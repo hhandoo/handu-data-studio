@@ -172,6 +172,16 @@ mod tests {
             )
             .is_err()
         );
+        for sql in [
+            "SELECT * FROM read_csv('https://example.com/x.csv')",
+            "SELECT * FROM 'https://example.com/x.parquet'",
+            "INSTALL httpfs",
+            "LOAD httpfs",
+        ] {
+            let r = s.run(sql, 1);
+            eprintln!("{sql} -> {r:?}");
+            assert!(r.is_err(), "{sql} must fail without network access");
+        }
     }
 
     #[test]
