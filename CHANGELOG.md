@@ -16,3 +16,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - Settings: theme, offline mode, database-connection block, update preferences.
 - CI (format, lint, tests on three OSes, MSRV, desktop builds) and a tag-gated release workflow producing signed checksums.
 - Architecture documentation and ADRs 0001–0010.
+
+### Fixed
+
+- Linux: C++ exceptions thrown by the native engine (any DuckDB error, e.g. a SQL typo) terminated the application, because `libflutter_linux_gtk.so` exports part of LLVM's libunwind ahead of libgcc. The runner now links `libgcc_s` first. Covered by an end-to-end test.
+
+### Security
+
+- Explicit `INSTALL`/`LOAD` of DuckDB extensions from the SQL console is now refused and the DuckDB configuration is locked; previously `INSTALL httpfs` would attempt a download.

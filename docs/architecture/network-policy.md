@@ -26,7 +26,7 @@ policy.check(NetworkPurpose::UpdateCheck)?; // Err(CoreError::NetworkDisabled { 
 
 The updater calls `check` before every request; the HTTP client is constructed with `https_only(true)`. Download URLs must be HTTPS on `github.com`, `objects.githubusercontent.com` or `release-assets.githubusercontent.com`.
 
-DuckDB connections disable extension auto-install and auto-load. A test verifies `httpfs` cannot be installed implicitly, so SQL in the console cannot reach the network.
+DuckDB connections disable extension auto-install and auto-load and lock their configuration; extension-management statements (`INSTALL`, `LOAD`, …) are rejected before execution. Tests verify that neither implicit nor explicit installs can reach the network, so SQL in the console cannot open connections.
 
 ## Proxies
 

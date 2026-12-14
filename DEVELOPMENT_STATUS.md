@@ -26,13 +26,13 @@ Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 | hds-metadata (store, migrations) | ✅ | ✓ |
 | hds-project (.hdw) | ✅ | ✓ |
 | hds-credentials | 🟡 OS vault + session vault; not wired to UI; no encrypted-file fallback | 3 |
-| hds-file-engine | ✅ for listed formats | 25 |
+| hds-file-engine | ✅ for listed formats | 26 |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |
 | hds_bridge (FRB API) | ✅ | via app |
-| design_system | ✅ | analyze |
+| design_system | ✅ | 3 |
 | data_grid | ✅ | 7 |
 | sql_editor (highlighting; no completion yet) | 🟡 | 3 |
-| Desktop app (Shell, Home, Explorer, Settings, Update dialog) | ✅ | 7 widget tests |
+| Desktop app (Shell, Home, Explorer, Settings, Update dialog) | ✅ | 7 widget tests + 1 end-to-end test through the real engine |
 
 ## Platforms
 
@@ -50,7 +50,7 @@ No platform beyond Linux is claimed as supported until built and tested.
 - Deep scrolling in very large CSVs rescans from the start of the file for each page (memory stays flat; latency grows with depth). Parquet is unaffected.
 - Spreadsheets show cached formula values; workbooks are read-only.
 - Grid filters exist in the engine API; the UI currently exposes global search only.
-- SQL editor has highlighting but no autocomplete.
+- SQL editor has highlighting but no autocomplete. `SET` statements are unavailable because the DuckDB configuration is locked (network-safety measure).
 - Credentials are not yet used (no remote connections exist).
 - Update source is unconfigured until `HDS_GITHUB_OWNER`, `HDS_GITHUB_REPOSITORY` and `HDS_UPDATE_PUBLIC_KEY` are set at build time.
 - `.rpm`, `.msix` and `.apk` packaging are supported by the updater but not produced by the release workflow yet.

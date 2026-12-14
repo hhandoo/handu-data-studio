@@ -291,6 +291,9 @@ impl TabularDataset {
         let Some((last, rest)) = stmts.split_last() else {
             return Err(FileEngineError::Query("nothing to execute".into()));
         };
+        for s in &stmts {
+            crate::analytics::check_statement_allowed(s)?;
+        }
         for s in rest {
             self.conn.execute_batch(s)?;
         }

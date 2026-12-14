@@ -33,9 +33,11 @@ Every DuckDB connection runs:
 ```sql
 SET autoinstall_known_extensions = false;
 SET autoload_known_extensions = false;
+SET allow_community_extensions = false;
+SET lock_configuration = true;   -- SQL cannot re-enable the above
 ```
 
-Parquet and JSON are compiled in (`duckdb` crate features `bundled, parquet, json`). A test asserts that `httpfs` cannot be auto-installed, so a query such as `read_csv('https://…')` fails instead of opening a network connection.
+In addition, `INSTALL`, `FORCE INSTALL`, `LOAD` and `UPDATE EXTENSIONS` statements are rejected before execution, because an explicit `INSTALL` would otherwise download from extensions.duckdb.org. Parquet and JSON are compiled in (`duckdb` crate features `bundled, parquet, json`). Tests assert that `read_csv('https://…')`, explicit installs and attempts to re-enable autoinstall all fail without a network connection. A consequence of the configuration lock is that `SET` statements are not available in the console.
 
 ## SQL console
 

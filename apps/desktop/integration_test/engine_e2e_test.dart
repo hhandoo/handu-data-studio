@@ -3,7 +3,6 @@
 import 'dart:io';
 
 import 'package:data_grid/data_grid.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
@@ -42,13 +41,11 @@ void main() {
     final scope = AppScope.of(tester.element(find.byType(Shell)));
     expect(scope.app.status!.info.duckdbVersion, isNotEmpty);
 
-    debugPrint('CHECKPOINT 0');
     // Project round trip.
     expect(await scope.app.createProject(tmp.path, 'E2E'), isTrue);
     expect(scope.app.project!.path, endsWith('E2E.hdw'));
     expect(await scope.app.checkIntegrity(), isEmpty);
 
-    debugPrint('CHECKPOINT 1');
     // Dataset.
     scope.app.setWorkspace(Workspace.explorer);
     await scope.explorer.openFile(csv.path);
@@ -59,7 +56,6 @@ void main() {
     expect(find.byType(DataGrid), findsOneWidget);
     expect(find.text('person_0'), findsOneWidget);
 
-    debugPrint('CHECKPOINT 2');
     final desc = await scope.engine.datasetPage(
       tab.opened.handle,
       0,
@@ -79,7 +75,6 @@ void main() {
     ); // unique: no longer ids exist
     expect(searched.matchingRows, 1);
 
-    debugPrint('CHECKPOINT 3');
     // SQL console through DuckDB, recorded in project history.
     final sql = scope.explorer.openSqlConsole(initialSql: "SELECT count(*) AS n, max(score) AS m FROM read_csv_auto('${csv.path}')");
     await sql.run();
@@ -89,13 +84,17 @@ void main() {
     final history = await scope.engine.queryHistory(10);
     expect(history, isNotEmpty);
 
-    debugPrint('CHECKPOINT 4');
+    sql.editor.text = 'SELECT boom FROM nowhere';
+    await sql.run();
+    expect(sql.error, contains('nowhere'));
     // Network: no runtime extension download is possible.
     sql.editor.text = "SELECT * FROM read_csv('https://example.com/x.csv')";
     await sql.run();
     expect(sql.error, isNotNull);
+    sql.editor.text = 'INSTALL httpfs';
+    await sql.run();
+    expect(sql.error, contains('disabled'));
 
-    debugPrint('CHECKPOINT 5');
     await scope.explorer.closeActive();
     await scope.explorer.closeActive();
     await scope.app.closeProject();

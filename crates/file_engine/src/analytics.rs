@@ -20,10 +20,34 @@ use std::time::Instant;
 pub use duckdb::InterruptHandle;
 
 /// Settings applied to every DuckDB connection the application creates.
+///
+/// Extension autoinstall/autoload are disabled so a query can never trigger
+/// a download, and the configuration is then locked so SQL cannot turn them
+/// back on.
 pub const SAFE_SETTINGS: &str = "
     SET autoinstall_known_extensions = false;
     SET autoload_known_extensions = false;
+    SET allow_community_extensions = false;
+    SET lock_configuration = true;
 ";
+
+/// Statements that manage DuckDB extensions. `INSTALL` downloads from the
+/// network, so all of them are refused: Parquet and JSON are compiled in and
+/// nothing else is loaded at runtime.
+pub fn check_statement_allowed(stmt: &str) -> FileEngineResult<()> {
+    let kw = crate::sql_text::leading_keyword(stmt);
+    let lowered = stmt.trim_start().to_ascii_lowercase();
+    let blocked = matches!(kw.as_str(), "install" | "load" | "force")
+        || (kw == "update" && lowered.split_whitespace().nth(1) == Some("extensions"));
+    if blocked {
+        return Err(FileEngineError::Query(
+            "installing or loading DuckDB extensions is disabled: handu Data Studio never downloads \
+             code at runtime. Parquet and JSON support are built in."
+                .into(),
+        ));
+    }
+    Ok(())
+}
 
 /// Open an in-memory DuckDB with the safe settings applied.
 pub fn open_engine() -> FileEngineResult<Connection> {
@@ -91,6 +115,9 @@ impl AnalyticsSession {
         let Some((last, rest)) = statements.split_last() else {
             return Err(FileEngineError::Query("nothing to execute".into()));
         };
+        for s in &statements {
+            check_statement_allowed(s)?;
+        }
         for s in rest {
             self.conn.execute_batch(s)?;
         }
@@ -176,12 +203,48 @@ mod tests {
             "SELECT * FROM read_csv('https://example.com/x.csv')",
             "SELECT * FROM 'https://example.com/x.parquet'",
             "INSTALL httpfs",
+            "  -- comment\n  install httpfs from 'https://example.com'",
             "LOAD httpfs",
+            "FORCE INSTALL httpfs",
+            "UPDATE EXTENSIONS",
+            "SET autoinstall_known_extensions = true",
+            "SELECT 1; INSTALL httpfs",
         ] {
             let r = s.run(sql, 1);
-            eprintln!("{sql} -> {r:?}");
             assert!(r.is_err(), "{sql} must fail without network access");
         }
+    }
+
+    #[test]
+    fn missing_extension_after_successful_query_is_an_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let csv = dir.path().join("p.csv");
+        std::fs::write(&csv, "id,score\n1,5\n2,7\n").expect("write");
+        let s = AnalyticsSession::new().expect("session");
+        let ok = s
+            .run(
+                &format!(
+                    "SELECT count(*) AS n, max(score) AS m FROM read_csv_auto('{}')",
+                    csv.display()
+                ),
+                10_000,
+            )
+            .expect("query");
+        assert_eq!(
+            ok.result.rows,
+            vec![vec![Some("2".to_string()), Some("7".to_string())]]
+        );
+        for _ in 0..3 {
+            assert!(
+                s.run(
+                    "SELECT * FROM read_csv('https://example.com/x.csv')",
+                    10_000
+                )
+                .is_err()
+            );
+        }
+        // The session is still usable afterwards.
+        assert!(s.run("SELECT 1", 10).is_ok());
     }
 
     #[test]

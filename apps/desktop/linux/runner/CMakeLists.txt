@@ -19,6 +19,15 @@ apply_standard_settings(${BINARY_NAME})
 # Add preprocessor definitions for the application ID.
 add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 
+# libflutter_linux_gtk.so exports part of LLVM's libunwind (_Unwind_RaiseException
+# and nine others). If it precedes libgcc_s in the global symbol lookup order,
+# libstdc++ and Rust mix two unwinders and every C++ exception thrown by the
+# native engine (DuckDB, SQLite) ends in std::terminate. Linking libgcc_s
+# first makes the whole process use one consistent unwinder.
+# Regression test: integration_test/engine_e2e_test.dart (SQL error path).
+target_link_options(${BINARY_NAME} BEFORE PRIVATE
+  "LINKER:--push-state,--no-as-needed" "-lgcc_s" "LINKER:--pop-state")
+
 # Add dependency libraries. Add any application-specific dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
