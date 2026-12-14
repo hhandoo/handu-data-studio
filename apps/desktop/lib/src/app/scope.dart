@@ -1,0 +1,26 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../engine/engine.dart';
+import '../explorer/explorer_controller.dart';
+import '../updates/update_controller.dart';
+import 'app_controller.dart';
+
+/// Provides the application controllers to the widget tree.
+class AppScope extends InheritedWidget {
+  const AppScope({super.key, required this.engine, required this.app, required this.updates, required this.explorer, required super.child});
+
+  final Engine engine;
+  final AppController app;
+  final UpdateController updates;
+  final ExplorerController explorer;
+
+  static AppScope of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
+    assert(scope != null, 'AppScope missing from the widget tree');
+    return scope!;
+  }
+
+  @override
+  bool updateShouldNotify(AppScope oldWidget) =>
+      engine != oldWidget.engine || app != oldWidget.app || updates != oldWidget.updates || explorer != oldWidget.explorer;
+}

@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not include passwords, connection strings with credentials, or confidential data.
+        Security issues: use a private security advisory instead (see SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → About shows the version.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux, Android, iOS]
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package type
+      description: e.g. setup.exe, MSIX, DMG, AppImage, deb, rpm, built from source
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: Logs are local only (Settings → About shows the folder). Review them for sensitive data before pasting.
+      render: text

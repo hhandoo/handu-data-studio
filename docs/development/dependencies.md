@@ -1,0 +1,42 @@
+# Dependencies and licenses
+
+All dependencies are compatible with Apache-2.0. Versions reflect `Cargo.lock` / `pubspec.lock` at the time of writing.
+
+## Rust
+
+| Crate | Version | License | Use |
+| --- | --- | --- | --- |
+| duckdb (bundles DuckDB 2.0.1) | 1.20001.0 | MIT | file analytics engine |
+| arrow (via duckdb) | 60.2 | Apache-2.0 | columnar results |
+| rusqlite (bundles SQLite) | 0.44.0 | MIT (SQLite: public domain) | metadata store |
+| calamine | 0.40.0 | MIT | Excel / ODS reader |
+| keyring | 4.2.0 | MIT OR Apache-2.0 | OS credential vaults |
+| ureq | 3.6.0 | MIT OR Apache-2.0 | HTTPS client (updater only) |
+| rustls / rustls-platform-verifier | via ureq | Apache-2.0 / ISC / MIT | TLS |
+| ed25519-dalek | 3.0.0 | BSD-3-Clause | signature verification |
+| sha2 | 0.11 | MIT OR Apache-2.0 | checksums |
+| semver | 1.0 | MIT OR Apache-2.0 | version comparison |
+| flutter_rust_bridge | 2.13.0 | MIT | FFI |
+| tracing, tracing-subscriber, tracing-appender | 0.1 / 0.3 / 0.2 | MIT | local logging |
+| serde, serde_json, thiserror, anyhow, uuid, chrono, directories, base64, hex, parking_lot | latest | MIT / Apache-2.0 | utilities |
+| tokio | 1.x (transitive via flutter_rust_bridge) | MIT | async runtime |
+| rust_xlsxwriter (dev only) | 0.106 | MIT OR Apache-2.0 | test fixtures |
+| tempfile (dev) | 3 | MIT OR Apache-2.0 | tests |
+
+Planned, not yet added: `petgraph` (MIT/Apache-2.0, model graphs, Phase 5), `tantivy` (MIT, metadata search, Phase 4+), database drivers for Phase 3 (to be selected with an ADR each).
+
+## Dart / Flutter
+
+| Package | Version | License |
+| --- | --- | --- |
+| material_ui | ^1.13.0 | BSD-3-Clause |
+| two_dimensional_scrollables | 0.5.9 | BSD-3-Clause |
+| file_selector | ^1.1.0 | BSD-3-Clause |
+| url_launcher | ^6.3.3 | BSD-3-Clause |
+| path_provider | ^2.1.6 | BSD-3-Clause |
+| flutter_rust_bridge | 2.13.0 | MIT |
+| flutter_lints (dev) | ^6.0.0 | BSD-3-Clause |
+
+## Policy
+
+New dependencies need a license from the allow-list in CONTRIBUTING.md, must not perform network access on their own, and must be recorded here.

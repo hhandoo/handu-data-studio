@@ -1,0 +1,21 @@
+name: data_grid
+description: Virtualized, paged data grid for very large result sets (two-dimensional lazy rendering).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.13.0
+  two_dimensional_scrollables: ^0.5.9
+  design_system:
+    path: ../design_system
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

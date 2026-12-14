@@ -1,0 +1,27 @@
+//! Local file and dataset engine.
+//!
+//! * [`format`] detects what a file is (magic bytes first, extension second)
+//!   and which viewer suits it. Not every file is forced into a table.
+//! * [`tabular`] opens CSV, TSV, Parquet, JSON and JSON Lines through DuckDB,
+//!   which scans files lazily: pages, counts, sorts, filters and profiles are
+//!   computed by DuckDB without loading the whole file into memory.
+//! * [`analytics`] runs ad-hoc SQL over local files (`read_parquet(...)`,
+//!   `read_csv_auto(...)`) with row caps and cancellation.
+//! * [`spreadsheet`] reads XLSX / XLS / ODS workbooks with calamine.
+//! * [`text`] pages through text and log files by byte offset.
+//!
+//! DuckDB is configured so that it never installs or loads extensions at
+//! runtime: Parquet and JSON support are compiled in, and
+//! `autoinstall_known_extensions` / `autoload_known_extensions` are off.
+
+pub mod analytics;
+pub mod cells;
+pub mod error;
+pub mod format;
+pub mod spreadsheet;
+pub mod sql_text;
+pub mod tabular;
+pub mod text;
+
+pub use error::{FileEngineError, FileEngineResult};
+pub use format::{FileKind, ViewerKind, detect};

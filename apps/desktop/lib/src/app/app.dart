@@ -1,0 +1,108 @@
+import 'dart:async';
+
+import 'package:design_system/design_system.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../engine/engine.dart';
+import '../explorer/explorer_controller.dart';
+import '../shell/shell.dart';
+import '../updates/update_controller.dart';
+import 'app_controller.dart';
+import 'scope.dart';
+
+class HanduDataStudio extends StatefulWidget {
+  const HanduDataStudio({super.key, required this.engine, this.dataDirOverride, this.checkUpdatesOnLaunch = true});
+
+  final Engine engine;
+  final String? dataDirOverride;
+  final bool checkUpdatesOnLaunch;
+
+  @override
+  State<HanduDataStudio> createState() => _HanduDataStudioState();
+}
+
+class _HanduDataStudioState extends State<HanduDataStudio> {
+  late final AppController _app = AppController(widget.engine);
+  late final UpdateController _updates = UpdateController(widget.engine);
+  late final ExplorerController _explorer = ExplorerController(widget.engine, _app);
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_start());
+  }
+
+  Future<void> _start() async {
+    await _app.start(dataDirOverride: widget.dataDirOverride);
+    if (_app.ready && widget.checkUpdatesOnLaunch) {
+      // Fire-and-forget: never blocks startup or the UI.
+      unawaited(_updates.checkOnLaunch());
+    }
+  }
+
+  @override
+  void dispose() {
+    _explorer.dispose();
+    _updates.dispose();
+    _app.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppScope(
+      engine: widget.engine,
+      app: _app,
+      updates: _updates,
+      explorer: _explorer,
+      child: ListenableBuilder(
+        listenable: _app,
+        builder: (BuildContext context, _) => MaterialApp(
+          title: 'handu Data Studio',
+          debugShowCheckedModeBanner: false,
+          theme: buildHdsTheme(Brightness.light),
+          darkTheme: buildHdsTheme(Brightness.dark),
+          themeMode: _app.themeMode,
+          home: _app.startupError != null
+              ? _StartupFailure(error: _app.startupError!)
+              : _app.ready
+              ? const Shell()
+              : const _Splash(),
+        ),
+      ),
+    );
+  }
+}
+
+class _Splash extends StatelessWidget {
+  const _Splash();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text('handu Data Studio', style: context.text.titleLarge),
+          const SizedBox(height: HdsSpace.lg),
+          const SizedBox(width: 160, child: LinearProgressIndicator(minHeight: 2)),
+        ],
+      ),
+    ),
+  );
+}
+
+class _StartupFailure extends StatelessWidget {
+  const _StartupFailure({required this.error});
+
+  final Object error;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: EmptyState(
+      icon: Icons.error_outline,
+      title: 'handu Data Studio could not start',
+      message: '${describeError(error)}\n\nNo user data was changed. Details are in the local log folder.',
+    ),
+  );
+}

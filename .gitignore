@@ -1,0 +1,26 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec_overrides.yaml
+**/coverage/
+
+# Update signing material must never be committed
+*.signing-key
+hds-update-signing*.key
+SHA256SUMS.sig.tmp
+
+# Local data created by HDS_DATA_DIR during development
+/.hds-data/
+
+# Editors / OS
+.idea/
+*.iml
+.DS_Store
+*.swp

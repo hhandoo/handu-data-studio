@@ -1,0 +1,35 @@
+[package]
+name = "hds_bridge"
+description = "flutter_rust_bridge boundary between the Flutter UI and the handu Data Studio engine crates."
+version.workspace = true
+# The generated FFI glue targets edition 2021.
+edition = "2021"
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+anyhow.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+hds-core.workspace = true
+hds-metadata.workspace = true
+hds-project.workspace = true
+hds-credentials.workspace = true
+hds-updater.workspace = true
+hds-file-engine.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# Generated code (frb_generated.rs) uses unsafe FFI, so the workspace-wide
+# `unsafe_code = "deny"` lint is intentionally not inherited here.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

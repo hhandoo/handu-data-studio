@@ -1,0 +1,270 @@
+//! File type detection and viewer selection.
+
+use crate::error::{FileEngineError, FileEngineResult};
+use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    Csv,
+    Tsv,
+    Parquet,
+    Json,
+    JsonLines,
+    Xlsx,
+    Xls,
+    Ods,
+    Xml,
+    Yaml,
+    Text,
+    Log,
+    Avro,
+    Orc,
+    ArrowIpc,
+    Sqlite,
+    DuckDb,
+    Pdf,
+    Image,
+    Zip,
+    Unknown,
+}
+
+/// Which viewer the UI should use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewerKind {
+    /// Paged data grid backed by DuckDB.
+    Table,
+    /// Workbook with sheet tabs.
+    Spreadsheet,
+    /// Paged plain-text viewer (also used for XML / YAML source).
+    Text,
+    /// Rendered natively by the UI.
+    Image,
+    /// Recognised, but no viewer exists yet in this build.
+    Unsupported,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Detection {
+    pub kind: FileKind,
+    pub viewer: ViewerKind,
+    pub size_bytes: u64,
+    /// Present when `viewer` is `Unsupported`: what the user can do instead.
+    pub note: Option<String>,
+}
+
+impl FileKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            FileKind::Csv => "CSV",
+            FileKind::Tsv => "TSV",
+            FileKind::Parquet => "Parquet",
+            FileKind::Json => "JSON",
+            FileKind::JsonLines => "JSON Lines",
+            FileKind::Xlsx => "Excel workbook",
+            FileKind::Xls => "Excel 97-2003 workbook",
+            FileKind::Ods => "OpenDocument spreadsheet",
+            FileKind::Xml => "XML",
+            FileKind::Yaml => "YAML",
+            FileKind::Text => "Text",
+            FileKind::Log => "Log",
+            FileKind::Avro => "Avro",
+            FileKind::Orc => "ORC",
+            FileKind::ArrowIpc => "Arrow IPC / Feather",
+            FileKind::Sqlite => "SQLite database",
+            FileKind::DuckDb => "DuckDB database",
+            FileKind::Pdf => "PDF",
+            FileKind::Image => "Image",
+            FileKind::Zip => "ZIP archive",
+            FileKind::Unknown => "Unknown",
+        }
+    }
+
+    pub fn viewer(self) -> ViewerKind {
+        match self {
+            FileKind::Csv
+            | FileKind::Tsv
+            | FileKind::Parquet
+            | FileKind::Json
+            | FileKind::JsonLines => ViewerKind::Table,
+            FileKind::Xlsx | FileKind::Xls | FileKind::Ods => ViewerKind::Spreadsheet,
+            FileKind::Xml | FileKind::Yaml | FileKind::Text | FileKind::Log => ViewerKind::Text,
+            FileKind::Image => ViewerKind::Image,
+            FileKind::Avro
+            | FileKind::Orc
+            | FileKind::ArrowIpc
+            | FileKind::Sqlite
+            | FileKind::DuckDb
+            | FileKind::Pdf
+            | FileKind::Zip
+            | FileKind::Unknown => ViewerKind::Unsupported,
+        }
+    }
+
+    fn unsupported_note(self) -> Option<&'static str> {
+        Some(match self {
+            FileKind::Sqlite | FileKind::DuckDb => {
+                "Database files will open in the Connection Manager (planned for Phase 3)."
+            }
+            FileKind::Avro | FileKind::Orc | FileKind::ArrowIpc => {
+                "A reader for this columnar format is planned; it is not available in this build."
+            }
+            FileKind::Pdf => "A PDF viewer is planned; it is not available in this build.",
+            FileKind::Zip => "An archive browser is planned; it is not available in this build.",
+            FileKind::Unknown => "This file type is not recognised.",
+            _ => return None,
+        })
+    }
+}
+
+fn by_extension(path: &Path) -> FileKind {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "csv" => FileKind::Csv,
+        "tsv" | "tab" => FileKind::Tsv,
+        "parquet" | "pq" => FileKind::Parquet,
+        "json" => FileKind::Json,
+        "jsonl" | "ndjson" => FileKind::JsonLines,
+        "xlsx" | "xlsm" | "xlsb" => FileKind::Xlsx,
+        "xls" => FileKind::Xls,
+        "ods" => FileKind::Ods,
+        "xml" => FileKind::Xml,
+        "yaml" | "yml" => FileKind::Yaml,
+        "txt" | "md" | "ini" | "cfg" | "toml" | "sql" => FileKind::Text,
+        "log" => FileKind::Log,
+        "avro" => FileKind::Avro,
+        "orc" => FileKind::Orc,
+        "arrow" | "feather" | "ipc" => FileKind::ArrowIpc,
+        "sqlite" | "sqlite3" | "db" => FileKind::Sqlite,
+        "duckdb" | "ddb" => FileKind::DuckDb,
+        "pdf" => FileKind::Pdf,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => FileKind::Image,
+        "zip" => FileKind::Zip,
+        _ => FileKind::Unknown,
+    }
+}
+
+fn by_magic(head: &[u8], ext_kind: FileKind) -> Option<FileKind> {
+    let starts = |m: &[u8]| head.starts_with(m);
+    if starts(b"PAR1") {
+        return Some(FileKind::Parquet);
+    }
+    if starts(b"SQLite format 3\0") {
+        return Some(FileKind::Sqlite);
+    }
+    if head.len() >= 12 && &head[8..12] == b"DUCK" {
+        return Some(FileKind::DuckDb);
+    }
+    if starts(b"%PDF-") {
+        return Some(FileKind::Pdf);
+    }
+    if starts(b"Obj\x01") {
+        return Some(FileKind::Avro);
+    }
+    if starts(b"ORC") {
+        return Some(FileKind::Orc);
+    }
+    if starts(b"ARROW1") {
+        return Some(FileKind::ArrowIpc);
+    }
+    if starts(b"\x89PNG") || starts(b"\xFF\xD8\xFF") || starts(b"GIF8") || starts(b"BM") {
+        return Some(FileKind::Image);
+    }
+    if head.len() >= 12 && starts(b"RIFF") && &head[8..12] == b"WEBP" {
+        return Some(FileKind::Image);
+    }
+    if starts(b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1") {
+        return Some(FileKind::Xls);
+    }
+    if starts(b"PK\x03\x04") {
+        // XLSX and ODS are ZIP containers; trust the extension to tell them apart.
+        return Some(match ext_kind {
+            FileKind::Xlsx | FileKind::Ods => ext_kind,
+            _ => FileKind::Zip,
+        });
+    }
+    None
+}
+
+/// Detect the kind of a file and the viewer to use.
+pub fn detect(path: &Path) -> FileEngineResult<Detection> {
+    let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => FileEngineError::NotFound(path.display().to_string()),
+        _ => FileEngineError::io(path, e),
+    })?;
+    if meta.is_dir() {
+        return Err(FileEngineError::Unsupported(format!(
+            "{} is a folder",
+            path.display()
+        )));
+    }
+    let mut head = [0u8; 16];
+    let n = std::fs::File::open(path)
+        .and_then(|mut f| f.read(&mut head))
+        .map_err(|e| FileEngineError::io(path, e))?;
+    let ext_kind = by_extension(path);
+    let mut kind = by_magic(&head[..n], ext_kind).unwrap_or(ext_kind);
+    // Unknown extension but looks like text: offer the text viewer.
+    if kind == FileKind::Unknown && n > 0 && std::str::from_utf8(&head[..n]).is_ok() {
+        kind = FileKind::Text;
+    }
+    Ok(Detection {
+        kind,
+        viewer: kind.viewer(),
+        size_bytes: meta.len(),
+        note: kind.unsupported_note().map(str::to_string),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(dir: &Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let p = dir.join(name);
+        std::fs::write(&p, bytes).expect("write");
+        p
+    }
+
+    #[test]
+    fn detection_prefers_magic_bytes() {
+        let d = tempfile::tempdir().expect("tempdir");
+        // Parquet content with a misleading extension.
+        let p = write(d.path(), "data.csv", b"PAR1....");
+        assert_eq!(detect(&p).expect("detect").kind, FileKind::Parquet);
+        let p = write(d.path(), "x.db", b"SQLite format 3\0rest");
+        assert_eq!(detect(&p).expect("detect").kind, FileKind::Sqlite);
+        let p = write(d.path(), "book.xlsx", b"PK\x03\x04zipdata");
+        assert_eq!(detect(&p).expect("detect").viewer, ViewerKind::Spreadsheet);
+        let p = write(d.path(), "archive.bin", b"PK\x03\x04zipdata");
+        assert_eq!(detect(&p).expect("detect").kind, FileKind::Zip);
+    }
+
+    #[test]
+    fn extension_fallback_and_text_sniffing() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = write(d.path(), "a.tsv", b"a\tb\n1\t2\n");
+        assert_eq!(detect(&p).expect("detect").kind, FileKind::Tsv);
+        let p = write(d.path(), "README", b"hello world");
+        assert_eq!(detect(&p).expect("detect").viewer, ViewerKind::Text);
+        let p = write(d.path(), "blob.bin", &[0xff, 0xfe, 0x00, 0x81]);
+        let det = detect(&p).expect("detect");
+        assert_eq!(det.viewer, ViewerKind::Unsupported);
+        assert!(det.note.is_some());
+    }
+
+    #[test]
+    fn missing_file() {
+        assert!(matches!(
+            detect(Path::new("/definitely/not/here.csv")),
+            Err(FileEngineError::NotFound(_))
+        ));
+    }
+}

@@ -1,0 +1,37 @@
+# Network policy
+
+## Permitted application-initiated traffic
+
+1. Connections to database servers explicitly configured by the user.
+2. Database operations explicitly initiated by the user.
+3. Checking the official GitHub Releases API/page for updates.
+4. Downloading an update after the user approves it.
+
+Nothing else. In particular: no telemetry, analytics, crash reporting, license checks, font/CDN fetches, or runtime downloads of database drivers or DuckDB extensions.
+
+## Enforcement
+
+`hds_core::network::NetworkPolicy` is the single gate:
+
+```rust
+pub enum NetworkPurpose { UserDatabaseConnection, UpdateCheck, UpdateDownload }
+policy.check(NetworkPurpose::UpdateCheck)?; // Err(CoreError::NetworkDisabled { .. })
+```
+
+| Setting | Blocks |
+| --- | --- |
+| `offline_mode` | UpdateCheck, UpdateDownload — i.e. all traffic the application initiates on its own |
+| `update_checks_enabled = false` | UpdateCheck |
+| `block_database_connections` | UserDatabaseConnection (user-initiated traffic; a separate switch so offline mode never silently breaks a session the user started) |
+
+The updater calls `check` before every request; the HTTP client is constructed with `https_only(true)`. Download URLs must be HTTPS on `github.com`, `objects.githubusercontent.com` or `release-assets.githubusercontent.com`.
+
+DuckDB connections disable extension auto-install and auto-load. A test verifies `httpfs` cannot be installed implicitly, so SQL in the console cannot reach the network.
+
+## Proxies
+
+The update client honours the standard `HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY` environment variables. TLS uses rustls with the operating system's certificate verifier, so enterprise root CAs installed in the OS trust store work.
+
+## Rate limiting
+
+GitHub API rate-limit responses (403/429 with `x-ratelimit-remaining: 0`) are reported as "rate limited — try again later" without retries in a loop. Automatic checks run at most once per configured interval (default 24 h).

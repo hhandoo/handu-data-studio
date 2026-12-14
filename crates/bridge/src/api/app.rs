@@ -1,0 +1,126 @@
+//! Application lifecycle, identity and settings.
+
+use crate::state::{self, PREF_NETWORK, PREF_THEME};
+use anyhow::Result;
+use flutter_rust_bridge::frb;
+use hds_core::network::NetworkSettings;
+use hds_core::AppPaths;
+
+#[frb(init)]
+pub fn init_app() {
+    flutter_rust_bridge::setup_default_user_utils();
+}
+
+pub struct AppInfo {
+    pub name: String,
+    pub company: String,
+    pub tagline: String,
+    pub version: String,
+    pub os: String,
+    pub arch: String,
+    pub duckdb_version: String,
+}
+
+pub struct EngineStatus {
+    pub info: AppInfo,
+    pub data_dir: String,
+    pub log_dir: String,
+    pub default_projects_dir: String,
+    /// Non-empty when the application database was migrated on this launch.
+    pub migration_summary: String,
+    pub migration_backup: Option<String>,
+}
+
+pub struct NetworkSettingsDto {
+    pub offline_mode: bool,
+    pub block_database_connections: bool,
+    pub update_checks_enabled: bool,
+}
+
+#[frb(sync)]
+pub fn app_info() -> AppInfo {
+    AppInfo {
+        name: hds_core::APP_NAME.into(),
+        company: hds_core::COMPANY.into(),
+        tagline: hds_core::TAGLINE.into(),
+        version: hds_core::APP_VERSION.into(),
+        os: hds_core::identity::current_os().into(),
+        arch: hds_core::identity::current_arch().into(),
+        duckdb_version: duckdb_version(),
+    }
+}
+
+fn duckdb_version() -> String {
+    hds_file_engine::analytics::open_engine()
+        .ok()
+        .and_then(|c| {
+            c.query_row("SELECT version()", [], |r| r.get::<_, String>(0))
+                .ok()
+        })
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// Initialise the engine. `data_dir_override` supports portable mode and the
+/// sandboxed data directories of mobile platforms.
+pub fn init_engine(data_dir_override: Option<String>) -> Result<EngineStatus> {
+    let paths = match data_dir_override {
+        Some(dir) if !dir.trim().is_empty() => AppPaths::rooted_at(dir),
+        _ => AppPaths::resolve()?,
+    };
+    let s = state::init(paths)?;
+    let m = &s.app_migration;
+    Ok(EngineStatus {
+        info: app_info(),
+        data_dir: s.paths.data_dir.display().to_string(),
+        log_dir: s.paths.log_dir.display().to_string(),
+        default_projects_dir: s.paths.default_projects_dir().display().to_string(),
+        migration_summary: if m.applied.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "Application data upgraded from schema v{} to v{}",
+                m.from_version, m.to_version
+            )
+        },
+        migration_backup: m.backup_path.as_ref().map(|p| p.display().to_string()),
+    })
+}
+
+pub fn get_network_settings() -> Result<NetworkSettingsDto> {
+    let s = state::get()?.policy.settings();
+    Ok(NetworkSettingsDto {
+        offline_mode: s.offline_mode,
+        block_database_connections: s.block_database_connections,
+        update_checks_enabled: s.update_checks_enabled,
+    })
+}
+
+pub fn set_network_settings(settings: NetworkSettingsDto) -> Result<()> {
+    let st = state::get()?;
+    let s = NetworkSettings {
+        offline_mode: settings.offline_mode,
+        block_database_connections: settings.block_database_connections,
+        update_checks_enabled: settings.update_checks_enabled,
+    };
+    st.store.lock().set_pref(PREF_NETWORK, &s)?;
+    st.policy.update(s);
+    Ok(())
+}
+
+/// "system", "light" or "dark".
+pub fn get_theme_mode() -> Result<String> {
+    Ok(state::get()?
+        .store
+        .lock()
+        .get_pref::<String>(PREF_THEME)?
+        .unwrap_or_else(|| "system".into()))
+}
+
+pub fn set_theme_mode(mode: String) -> Result<()> {
+    anyhow::ensure!(
+        matches!(mode.as_str(), "system" | "light" | "dark"),
+        "unknown theme mode {mode}"
+    );
+    state::get()?.store.lock().set_pref(PREF_THEME, &mode)?;
+    Ok(())
+}

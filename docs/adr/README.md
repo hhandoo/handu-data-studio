@@ -1,0 +1,14 @@
+# Architecture decision records
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-flutter-ui-with-rust-engine.md) | Flutter UI with a Rust engine | Accepted |
+| [0003](0003-flutter-rust-bridge.md) | flutter_rust_bridge for FFI | Accepted |
+| [0004](0004-duckdb-for-local-analytics.md) | DuckDB for file analytics | Accepted |
+| [0005](0005-calamine-for-spreadsheets.md) | calamine for spreadsheets | Accepted |
+| [0006](0006-sqlite-metadata-with-backup-first-migrations.md) | SQLite metadata with backup-first migrations | Accepted |
+| [0007](0007-signed-github-releases-updater.md) | GitHub Releases updater with signed checksum manifests | Accepted |
+| [0008](0008-local-first-network-policy.md) | Local-first operation and a central network policy | Accepted |
+| [0009](0009-os-credential-vaults.md) | OS credential vaults for secrets | Accepted |
+| [0010](0010-ui-architecture.md) | UI architecture: controllers, Engine interface, custom grid | Accepted |

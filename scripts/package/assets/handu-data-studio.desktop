@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=handu Data Studio
+Comment=Model. Connect. Explore.
+Exec=handu-data-studio %F
+Icon=handu-data-studio
+Terminal=false
+Categories=Development;Database;
+StartupWMClass=handu_data_studio
