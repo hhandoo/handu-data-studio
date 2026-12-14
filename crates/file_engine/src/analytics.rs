@@ -129,6 +129,31 @@ impl AnalyticsSession {
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
     }
+
+    /// Export the full result of a single row-returning statement (no row
+    /// limit: DuckDB streams it straight to the file).
+    pub fn export(
+        &self,
+        sql: &str,
+        dest: &std::path::Path,
+        format: crate::export::ExportFormat,
+        overwrite: bool,
+    ) -> FileEngineResult<crate::export::ExportOutcome> {
+        let statements = split_statements(sql);
+        let [stmt] = statements.as_slice() else {
+            return Err(FileEngineError::Query(
+                "export needs exactly one query; select the statement to export".into(),
+            ));
+        };
+        check_statement_allowed(stmt)?;
+        if !crate::sql_text::is_row_returning(stmt) {
+            return Err(FileEngineError::Query(
+                "only queries that return rows (SELECT, WITH, VALUES, …) can be exported".into(),
+            ));
+        }
+        let body = stmt.trim().trim_end_matches(';');
+        crate::export::copy_select(&self.conn, body, dest, format, overwrite)
+    }
 }
 
 #[cfg(test)]
@@ -245,6 +270,53 @@ mod tests {
         }
         // The session is still usable afterwards.
         assert!(s.run("SELECT 1", 10).is_ok());
+    }
+
+    #[test]
+    fn exports_full_query_results_beyond_display_limit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let s = AnalyticsSession::new().expect("session");
+        let dest = dir.path().join("big.parquet");
+        let out = s
+            .export(
+                "SELECT range AS id FROM range(25000);",
+                &dest,
+                crate::export::ExportFormat::Parquet,
+                false,
+            )
+            .expect("export");
+        assert_eq!(out.rows, 25_000);
+        let back = s
+            .run(
+                &format!(
+                    "SELECT count(*), max(id) FROM read_parquet('{}')",
+                    dest.display()
+                ),
+                1,
+            )
+            .expect("read back");
+        assert_eq!(
+            back.result.rows[0],
+            vec![Some("25000".into()), Some("24999".into())]
+        );
+        assert!(
+            s.export(
+                "SELECT 1; SELECT 2",
+                &dest,
+                crate::export::ExportFormat::Csv,
+                true
+            )
+            .is_err()
+        );
+        assert!(
+            s.export(
+                "CREATE TABLE t (a INT)",
+                &dest,
+                crate::export::ExportFormat::Csv,
+                true
+            )
+            .is_err()
+        );
     }
 
     #[test]

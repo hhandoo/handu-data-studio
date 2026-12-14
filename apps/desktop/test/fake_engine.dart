@@ -14,6 +14,12 @@ class FakeEngine implements Engine {
   NetworkSettingsDto network = const NetworkSettingsDto(offlineMode: false, blockDatabaseConnections: false, updateChecksEnabled: true);
   ProjectSummary? project;
   final List<SavedQueryDto> saved = <SavedQueryDto>[];
+
+  /// Paths treated as existing files by the export methods.
+  final Set<String> existingFiles = <String>{};
+
+  /// Files written by exports, with the row count.
+  final Map<String, int> written = <String, int>{};
   UpdatePreferencesDto prefs = const UpdatePreferencesDto(
     checkOnStartup: true,
     prereleaseChannel: false,
@@ -105,12 +111,18 @@ class FakeEngine implements Engine {
         ? ViewerType.table
         : name.endsWith('.log')
         ? ViewerType.text
+        : name.endsWith('.db')
+        ? ViewerType.database
         : ViewerType.unsupported;
     return FileDetection(
       path: path,
       fileName: name,
       kind: viewer.name,
-      kindLabel: viewer == ViewerType.table ? 'CSV' : 'Other',
+      kindLabel: switch (viewer) {
+        ViewerType.table => 'CSV',
+        ViewerType.database => 'SQLite database',
+        _ => 'Other',
+      },
       viewer: viewer,
       sizeBytes: 2048,
       note: viewer == ViewerType.unsupported ? 'Planned for a later phase.' : null,
@@ -128,13 +140,76 @@ class FakeEngine implements Engine {
       rowCount: rowCount,
       sizeBytes: 2048,
       sourceSql: "read_csv_auto('$path')",
+      canProfile: true,
+      exportFormats: const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines],
     );
   }
 
   @override
+  Future<List<DbObjectDto>> listDatabaseObjects(String path) async {
+    calls.add('listDb:$path');
+    return const <DbObjectDto>[
+      DbObjectDto(schema: 'main', name: 'customers', isView: false),
+      DbObjectDto(schema: 'main', name: 'big_customers', isView: true),
+    ];
+  }
+
+  @override
+  Future<DatasetOpened> openDatabaseTable(String path, String schema, String name) async {
+    calls.add('openTable:$schema.$name');
+    return DatasetOpened(
+      handle: 2,
+      path: '$path › $name',
+      kindLabel: 'SQLite database',
+      columns: columns,
+      rowCount: rowCount,
+      sizeBytes: 4096,
+      sourceSql: '"$name"',
+      canProfile: false,
+      exportFormats: const <ExportFormatDto>[ExportFormatDto.csv],
+    );
+  }
+
+  ExportResultDto _export(String dest, bool overwrite, int rows) {
+    if (existingFiles.contains(dest) && !overwrite) {
+      return ExportResultDto(path: dest, written: false, alreadyExists: true, rows: 0);
+    }
+    existingFiles.add(dest);
+    written[dest] = rows;
+    return ExportResultDto(path: dest, written: true, alreadyExists: false, rows: rows);
+  }
+
+  @override
+  Future<ExportResultDto> exportDataset(
+    int handle, {
+    required List<SortDto> sort,
+    required List<FilterDto> filters,
+    required String? search,
+    required List<String> columns,
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) async {
+    calls.add(
+      'exportDataset:$dest:${format.name}:$overwrite:${columns.join(',')}:'
+      '${filters.map((FilterDto f) => '${f.column} ${f.op.name} ${f.value}').join(';')}',
+    );
+    return _export(dest, overwrite, filters.isEmpty ? rowCount : 1);
+  }
+
+  @override
+  Future<ExportResultDto> exportSql(String sql, {required String dest, required ExportFormatDto format, required bool overwrite}) async {
+    calls.add('exportSql:$sql:$dest:${format.name}:$overwrite');
+    return _export(dest, overwrite, 1);
+  }
+
+  @override
   Future<PageDto> datasetPage(int handle, int offset, int limit, List<SortDto> sort, List<FilterDto> filters, String? search) async {
-    calls.add('page:$offset:$limit:${sort.map((SortDto s) => '${s.column}${s.descending ? '-' : '+'}').join(',')}:${search ?? ''}');
-    final total = search == null ? rowCount : 1;
+    calls.add(
+      'page:$offset:$limit:${sort.map((SortDto s) => '${s.column}${s.descending ? '-' : '+'}').join(',')}:${search ?? ''}:'
+      '${filters.map((FilterDto f) => '${f.column} ${f.op.name} ${f.value}').join(';')}',
+    );
+    final total = search == null && filters.isEmpty ? rowCount : 1;
     final end = (offset + limit).clamp(0, total);
     return PageDto(
       offset: offset,

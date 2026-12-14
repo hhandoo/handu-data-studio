@@ -11,13 +11,22 @@ All notable changes to this project are documented here. The format follows [Kee
 - SQLite metadata store with backup-first, transactional, validated migrations; newer schemas refused.
 - `.hdw` project format: create, open, rename, Save As, backup, integrity check, recent projects, saved queries, query history.
 - Data Explorer: CSV, TSV, Parquet, JSON, JSON Lines (DuckDB), Excel/ODS (calamine), text/log paging, images; virtualized paged grid; sort, search, column visibility, profiling, copy; SQL console with cancellation and row limits.
+- Data Explorer: read-only browsing of SQLite and DuckDB database files (tables and views).
+- Data Explorer: column filters with removable chips and match counts.
+- Export of the filtered, sorted, visible rows (CSV, Parquet, JSON Lines; CSV for SQLite tables) and of full SQL console results. Existing files are only replaced after explicit confirmation; exports are written to a temporary file and renamed on success.
 - OS credential vault abstraction (not yet used by the UI).
 - GitHub Releases updater: semver channels, platform artifact matching, Ed25519-signed SHA-256 manifest, verified downloads, install planning per platform, skip / remind later, release history. `hds-sign-manifest` tool for CI.
 - Settings: theme, offline mode, database-connection block, update preferences.
 - CI (format, lint, tests on three OSes, MSRV, desktop builds) and a tag-gated release workflow producing signed checksums.
 - Architecture documentation and ADRs 0001–0010.
 
+### Changed
+
+- Minimum supported Rust version is now 1.89 (required by calamine and rusqlite).
+
 ### Fixed
+
+- macOS: the app failed to link because the Rust static library needs `libc++`; the bridge podspecs now link it.
 
 - Linux: C++ exceptions thrown by the native engine (any DuckDB error, e.g. a SQL typo) terminated the application, because `libflutter_linux_gtk.so` exports part of LLVM's libunwind ahead of libgcc. The runner now links `libgcc_s` first. Covered by an end-to-end test.
 

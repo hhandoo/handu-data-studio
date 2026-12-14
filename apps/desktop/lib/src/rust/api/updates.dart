@@ -9,38 +9,51 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `last_check`, `prefs`, `save_prefs`, `status`
 
-Future<UpdatePreferencesDto> getUpdatePreferences() => RustLib.instance.api.crateApiUpdatesGetUpdatePreferences();
+Future<UpdatePreferencesDto> getUpdatePreferences() =>
+    RustLib.instance.api.crateApiUpdatesGetUpdatePreferences();
 
-Future<void> setUpdatePreferences({required bool checkOnStartup, required bool prereleaseChannel, required int frequencyHours}) =>
-    RustLib.instance.api.crateApiUpdatesSetUpdatePreferences(
-      checkOnStartup: checkOnStartup,
-      prereleaseChannel: prereleaseChannel,
-      frequencyHours: frequencyHours,
-    );
+Future<void> setUpdatePreferences({
+  required bool checkOnStartup,
+  required bool prereleaseChannel,
+  required int frequencyHours,
+}) => RustLib.instance.api.crateApiUpdatesSetUpdatePreferences(
+  checkOnStartup: checkOnStartup,
+  prereleaseChannel: prereleaseChannel,
+  frequencyHours: frequencyHours,
+);
 
-Future<void> clearSkippedVersions() => RustLib.instance.api.crateApiUpdatesClearSkippedVersions();
+Future<void> clearSkippedVersions() =>
+    RustLib.instance.api.crateApiUpdatesClearSkippedVersions();
 
-UpdateSourceInfo updateSourceInfo() => RustLib.instance.api.crateApiUpdatesUpdateSourceInfo();
+UpdateSourceInfo updateSourceInfo() =>
+    RustLib.instance.api.crateApiUpdatesUpdateSourceInfo();
 
 /// Check GitHub Releases. `manual` bypasses the schedule (but never offline
 /// mode). Automatic checks that are not due return `Disabled` quietly.
-Future<UpdateStatus> checkUpdates({required bool manual}) => RustLib.instance.api.crateApiUpdatesCheckUpdates(manual: manual);
+Future<UpdateStatus> checkUpdates({required bool manual}) =>
+    RustLib.instance.api.crateApiUpdatesCheckUpdates(manual: manual);
 
-Future<void> skipUpdateVersion({required String version}) => RustLib.instance.api.crateApiUpdatesSkipUpdateVersion(version: version);
+Future<void> skipUpdateVersion({required String version}) =>
+    RustLib.instance.api.crateApiUpdatesSkipUpdateVersion(version: version);
 
-Future<void> remindUpdateLater({required int hours}) => RustLib.instance.api.crateApiUpdatesRemindUpdateLater(hours: hours);
+Future<void> remindUpdateLater({required int hours}) =>
+    RustLib.instance.api.crateApiUpdatesRemindUpdateLater(hours: hours);
 
 /// Download and verify the last offered update, streaming progress. The
 /// final event carries the install plan for the confirmation dialog.
-Stream<DownloadProgress> downloadUpdate() => RustLib.instance.api.crateApiUpdatesDownloadUpdate();
+Stream<DownloadProgress> downloadUpdate() =>
+    RustLib.instance.api.crateApiUpdatesDownloadUpdate();
 
-Future<void> cancelUpdateDownload() => RustLib.instance.api.crateApiUpdatesCancelUpdateDownload();
+Future<void> cancelUpdateDownload() =>
+    RustLib.instance.api.crateApiUpdatesCancelUpdateDownload();
 
 /// Execute the install plan for the verified download. Only call after the
 /// user confirmed the dialog showing the plan summary.
-Future<void> installDownloadedUpdate() => RustLib.instance.api.crateApiUpdatesInstallDownloadedUpdate();
+Future<void> installDownloadedUpdate() =>
+    RustLib.instance.api.crateApiUpdatesInstallDownloadedUpdate();
 
-Future<List<ReleaseHistoryEntry>> releaseHistory() => RustLib.instance.api.crateApiUpdatesReleaseHistory();
+Future<List<ReleaseHistoryEntry>> releaseHistory() =>
+    RustLib.instance.api.crateApiUpdatesReleaseHistory();
 
 class DownloadProgress {
   final PlatformInt64 downloaded;
@@ -107,7 +120,13 @@ class ReleaseHistoryEntry {
   });
 
   @override
-  int get hashCode => version.hashCode ^ name.hashCode ^ notes.hashCode ^ publishedAt.hashCode ^ url.hashCode ^ prerelease.hashCode;
+  int get hashCode =>
+      version.hashCode ^
+      name.hashCode ^
+      notes.hashCode ^
+      publishedAt.hashCode ^
+      url.hashCode ^
+      prerelease.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -200,7 +219,15 @@ class UpdateSourceInfo {
           installTarget == other.installTarget;
 }
 
-enum UpdateState { upToDate, available, noCompatibleArtifact, skipped, notConfigured, disabled, unavailable }
+enum UpdateState {
+  upToDate,
+  available,
+  noCompatibleArtifact,
+  skipped,
+  notConfigured,
+  disabled,
+  unavailable,
+}
 
 class UpdateStatus {
   final UpdateState state;

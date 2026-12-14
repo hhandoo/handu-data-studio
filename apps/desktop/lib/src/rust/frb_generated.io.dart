@@ -28,7 +28,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
-  RustStreamSink<DownloadProgress> dco_decode_StreamSink_download_progress_Sse(dynamic raw);
+  RustStreamSink<DownloadProgress> dco_decode_StreamSink_download_progress_Sse(
+    dynamic raw,
+  );
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -61,10 +63,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DatasetRefDto dco_decode_dataset_ref_dto(dynamic raw);
 
   @protected
+  DbObjectDto dco_decode_db_object_dto(dynamic raw);
+
+  @protected
   DownloadProgress dco_decode_download_progress(dynamic raw);
 
   @protected
   EngineStatus dco_decode_engine_status(dynamic raw);
+
+  @protected
+  ExportFormatDto dco_decode_export_format_dto(dynamic raw);
+
+  @protected
+  ExportResultDto dco_decode_export_result_dto(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -98,6 +109,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DatasetRefDto> dco_decode_list_dataset_ref_dto(dynamic raw);
+
+  @protected
+  List<DbObjectDto> dco_decode_list_db_object_dto(dynamic raw);
+
+  @protected
+  List<ExportFormatDto> dco_decode_list_export_format_dto(dynamic raw);
 
   @protected
   List<FilterDto> dco_decode_list_filter_dto(dynamic raw);
@@ -202,7 +219,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
-  RustStreamSink<DownloadProgress> sse_decode_StreamSink_download_progress_Sse(SseDeserializer deserializer);
+  RustStreamSink<DownloadProgress> sse_decode_StreamSink_download_progress_Sse(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -217,10 +236,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
-  NetworkSettingsDto sse_decode_box_autoadd_network_settings_dto(SseDeserializer deserializer);
+  NetworkSettingsDto sse_decode_box_autoadd_network_settings_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  ProjectSummary sse_decode_box_autoadd_project_summary(SseDeserializer deserializer);
+  ProjectSummary sse_decode_box_autoadd_project_summary(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ColumnDto sse_decode_column_dto(SseDeserializer deserializer);
@@ -235,10 +258,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DatasetRefDto sse_decode_dataset_ref_dto(SseDeserializer deserializer);
 
   @protected
+  DbObjectDto sse_decode_db_object_dto(SseDeserializer deserializer);
+
+  @protected
   DownloadProgress sse_decode_download_progress(SseDeserializer deserializer);
 
   @protected
   EngineStatus sse_decode_engine_status(SseDeserializer deserializer);
+
+  @protected
+  ExportFormatDto sse_decode_export_format_dto(SseDeserializer deserializer);
+
+  @protected
+  ExportResultDto sse_decode_export_result_dto(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -268,19 +300,35 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ColumnDto> sse_decode_list_column_dto(SseDeserializer deserializer);
 
   @protected
-  List<ColumnProfileDto> sse_decode_list_column_profile_dto(SseDeserializer deserializer);
+  List<ColumnProfileDto> sse_decode_list_column_profile_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  List<DatasetRefDto> sse_decode_list_dataset_ref_dto(SseDeserializer deserializer);
+  List<DatasetRefDto> sse_decode_list_dataset_ref_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DbObjectDto> sse_decode_list_db_object_dto(SseDeserializer deserializer);
+
+  @protected
+  List<ExportFormatDto> sse_decode_list_export_format_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<FilterDto> sse_decode_list_filter_dto(SseDeserializer deserializer);
 
   @protected
-  List<HistoryEntryDto> sse_decode_list_history_entry_dto(SseDeserializer deserializer);
+  List<HistoryEntryDto> sse_decode_list_history_entry_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  List<List<String?>> sse_decode_list_list_opt_String(SseDeserializer deserializer);
+  List<List<String?>> sse_decode_list_list_opt_String(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<String?> sse_decode_list_opt_String(SseDeserializer deserializer);
@@ -292,19 +340,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
-  List<RecentProjectDto> sse_decode_list_recent_project_dto(SseDeserializer deserializer);
+  List<RecentProjectDto> sse_decode_list_recent_project_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  List<ReleaseHistoryEntry> sse_decode_list_release_history_entry(SseDeserializer deserializer);
+  List<ReleaseHistoryEntry> sse_decode_list_release_history_entry(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  List<SavedQueryDto> sse_decode_list_saved_query_dto(SseDeserializer deserializer);
+  List<SavedQueryDto> sse_decode_list_saved_query_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<SortDto> sse_decode_list_sort_dto(SseDeserializer deserializer);
 
   @protected
-  NetworkSettingsDto sse_decode_network_settings_dto(SseDeserializer deserializer);
+  NetworkSettingsDto sse_decode_network_settings_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -313,7 +369,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
-  ProjectSummary? sse_decode_opt_box_autoadd_project_summary(SseDeserializer deserializer);
+  ProjectSummary? sse_decode_opt_box_autoadd_project_summary(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PageDto sse_decode_page_dto(SseDeserializer deserializer);
@@ -325,7 +383,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecentProjectDto sse_decode_recent_project_dto(SseDeserializer deserializer);
 
   @protected
-  ReleaseHistoryEntry sse_decode_release_history_entry(SseDeserializer deserializer);
+  ReleaseHistoryEntry sse_decode_release_history_entry(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RowSetDto sse_decode_row_set_dto(SseDeserializer deserializer);
@@ -355,7 +415,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  UpdatePreferencesDto sse_decode_update_preferences_dto(SseDeserializer deserializer);
+  UpdatePreferencesDto sse_decode_update_preferences_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   UpdateSourceInfo sse_decode_update_source_info(SseDeserializer deserializer);
@@ -373,10 +435,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WorkbookOpened sse_decode_workbook_opened(SseDeserializer deserializer);
 
   @protected
-  void sse_encode_AnyhowException(AnyhowException self, SseSerializer serializer);
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_StreamSink_download_progress_Sse(RustStreamSink<DownloadProgress> self, SseSerializer serializer);
+  void sse_encode_StreamSink_download_progress_Sse(
+    RustStreamSink<DownloadProgress> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
@@ -388,19 +456,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_i_64(PlatformInt64 self, SseSerializer serializer);
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_box_autoadd_network_settings_dto(NetworkSettingsDto self, SseSerializer serializer);
+  void sse_encode_box_autoadd_network_settings_dto(
+    NetworkSettingsDto self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_box_autoadd_project_summary(ProjectSummary self, SseSerializer serializer);
+  void sse_encode_box_autoadd_project_summary(
+    ProjectSummary self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_column_dto(ColumnDto self, SseSerializer serializer);
 
   @protected
-  void sse_encode_column_profile_dto(ColumnProfileDto self, SseSerializer serializer);
+  void sse_encode_column_profile_dto(
+    ColumnProfileDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_dataset_opened(DatasetOpened self, SseSerializer serializer);
@@ -409,10 +489,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_dataset_ref_dto(DatasetRefDto self, SseSerializer serializer);
 
   @protected
-  void sse_encode_download_progress(DownloadProgress self, SseSerializer serializer);
+  void sse_encode_db_object_dto(DbObjectDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_download_progress(
+    DownloadProgress self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_engine_status(EngineStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_export_format_dto(
+    ExportFormatDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_export_result_dto(
+    ExportResultDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
@@ -424,10 +522,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_filter_dto(FilterDto self, SseSerializer serializer);
 
   @protected
-  void sse_encode_filter_operator(FilterOperator self, SseSerializer serializer);
+  void sse_encode_filter_operator(
+    FilterOperator self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_history_entry_dto(HistoryEntryDto self, SseSerializer serializer);
+  void sse_encode_history_entry_dto(
+    HistoryEntryDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -439,67 +543,130 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_column_dto(List<ColumnDto> self, SseSerializer serializer);
+  void sse_encode_list_column_dto(
+    List<ColumnDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_column_profile_dto(List<ColumnProfileDto> self, SseSerializer serializer);
+  void sse_encode_list_column_profile_dto(
+    List<ColumnProfileDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_dataset_ref_dto(List<DatasetRefDto> self, SseSerializer serializer);
+  void sse_encode_list_dataset_ref_dto(
+    List<DatasetRefDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_filter_dto(List<FilterDto> self, SseSerializer serializer);
+  void sse_encode_list_db_object_dto(
+    List<DbObjectDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_history_entry_dto(List<HistoryEntryDto> self, SseSerializer serializer);
+  void sse_encode_list_export_format_dto(
+    List<ExportFormatDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_list_opt_String(List<List<String?>> self, SseSerializer serializer);
+  void sse_encode_list_filter_dto(
+    List<FilterDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_history_entry_dto(
+    List<HistoryEntryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_list_opt_String(
+    List<List<String?>> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_opt_String(List<String?> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_prim_u_32_strict(Uint32List self, SseSerializer serializer);
+  void sse_encode_list_prim_u_32_strict(
+    Uint32List self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_prim_u_8_strict(Uint8List self, SseSerializer serializer);
+  void sse_encode_list_prim_u_8_strict(
+    Uint8List self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_recent_project_dto(List<RecentProjectDto> self, SseSerializer serializer);
+  void sse_encode_list_recent_project_dto(
+    List<RecentProjectDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_release_history_entry(List<ReleaseHistoryEntry> self, SseSerializer serializer);
+  void sse_encode_list_release_history_entry(
+    List<ReleaseHistoryEntry> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_saved_query_dto(List<SavedQueryDto> self, SseSerializer serializer);
+  void sse_encode_list_saved_query_dto(
+    List<SavedQueryDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_sort_dto(List<SortDto> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_network_settings_dto(NetworkSettingsDto self, SseSerializer serializer);
+  void sse_encode_network_settings_dto(
+    NetworkSettingsDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_i_64(PlatformInt64? self, SseSerializer serializer);
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_opt_box_autoadd_project_summary(ProjectSummary? self, SseSerializer serializer);
+  void sse_encode_opt_box_autoadd_project_summary(
+    ProjectSummary? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_page_dto(PageDto self, SseSerializer serializer);
 
   @protected
-  void sse_encode_project_summary(ProjectSummary self, SseSerializer serializer);
+  void sse_encode_project_summary(
+    ProjectSummary self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_recent_project_dto(RecentProjectDto self, SseSerializer serializer);
+  void sse_encode_recent_project_dto(
+    RecentProjectDto self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_release_history_entry(ReleaseHistoryEntry self, SseSerializer serializer);
+  void sse_encode_release_history_entry(
+    ReleaseHistoryEntry self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_row_set_dto(RowSetDto self, SseSerializer serializer);
@@ -529,10 +696,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
-  void sse_encode_update_preferences_dto(UpdatePreferencesDto self, SseSerializer serializer);
+  void sse_encode_update_preferences_dto(
+    UpdatePreferencesDto self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_update_source_info(UpdateSourceInfo self, SseSerializer serializer);
+  void sse_encode_update_source_info(
+    UpdateSourceInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_update_state(UpdateState self, SseSerializer serializer);
@@ -544,17 +717,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_viewer_type(ViewerType self, SseSerializer serializer);
 
   @protected
-  void sse_encode_workbook_opened(WorkbookOpened self, SseSerializer serializer);
+  void sse_encode_workbook_opened(
+    WorkbookOpened self,
+    SseSerializer serializer,
+  );
 }
 
 // Section: wire_class
 
 class RustLibWire implements BaseWire {
-  factory RustLibWire.fromExternalLibrary(ExternalLibrary lib) => RustLibWire(lib.ffiDynamicLibrary);
+  factory RustLibWire.fromExternalLibrary(ExternalLibrary lib) =>
+      RustLibWire(lib.ffiDynamicLibrary);
 
   /// Holds the symbol lookup function.
-  final ffi.Pointer<T> Function<T extends ffi.NativeType>(String symbolName) _lookup;
+  final ffi.Pointer<T> Function<T extends ffi.NativeType>(String symbolName)
+  _lookup;
 
   /// The symbols are looked up in [dynamicLibrary].
-  RustLibWire(ffi.DynamicLibrary dynamicLibrary) : _lookup = dynamicLibrary.lookup;
+  RustLibWire(ffi.DynamicLibrary dynamicLibrary)
+    : _lookup = dynamicLibrary.lookup;
 }

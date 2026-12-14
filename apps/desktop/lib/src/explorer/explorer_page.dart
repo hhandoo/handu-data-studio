@@ -13,6 +13,8 @@ import '../shell/actions.dart';
 import '../updates/update_dialog.dart' show formatBytes;
 import 'explorer_controller.dart';
 import 'explorer_tabs.dart';
+import 'export_flow.dart';
+import 'filter_dialog.dart';
 
 /// Data Explorer workspace: session file list on the left, tabbed viewers
 /// on the right. All state lives in [ExplorerController] and the tab models;
@@ -65,7 +67,7 @@ class _FilesPanel extends StatelessWidget {
                     padding: const EdgeInsets.all(HdsSpace.lg),
                     child: Text(
                       'Files you open appear here. Supported for viewing: CSV, TSV, Parquet, JSON, JSON Lines, '
-                      'Excel (XLSX/XLS/ODS), text and log files, YAML, XML and images.',
+                      'Excel (XLSX/XLS/ODS), SQLite and DuckDB database files (read-only), text and log files, YAML, XML and images.',
                       style: context.text.bodySmall?.copyWith(color: c.textMuted),
                     ),
                   )
@@ -151,6 +153,7 @@ class _TabsArea extends StatelessWidget {
                 TextTab t => _TextView(tab: t),
                 ImageTab t => _ImageView(tab: t),
                 UnsupportedTab t => _UnsupportedView(tab: t),
+                DatabaseTab t => _DatabaseView(tab: t),
                 SqlTab t => _SqlView(tab: t),
               },
             ),
@@ -245,6 +248,16 @@ class _DatasetViewState extends State<_DatasetView> {
     super.dispose();
   }
 
+  Future<void> _addFilter(BuildContext context) async {
+    final f = await showDialog<FilterDto>(
+      context: context,
+      builder: (_) => FilterDialog(columns: widget.tab.opened.columns),
+    );
+    if (f != null) {
+      widget.tab.addFilter(f);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = widget.tab;
@@ -293,16 +306,32 @@ class _DatasetViewState extends State<_DatasetView> {
             ),
             const ToolbarSeparator(),
             ToolbarIconButton(
+              icon: Icons.filter_alt_outlined,
+              tooltip: 'Add column filter',
+              active: t.filters.isNotEmpty,
+              onPressed: o.columns.isEmpty ? null : () => _addFilter(context),
+            ),
+            ToolbarIconButton(
               icon: Icons.analytics_outlined,
-              tooltip: t.showProfile ? 'Hide column profile' : 'Profile columns',
+              tooltip: !o.canProfile
+                  ? 'Column profiles are available for files and DuckDB tables'
+                  : t.showProfile
+                  ? 'Hide column profile'
+                  : 'Profile columns',
               active: t.showProfile,
-              onPressed: t.showProfile ? t.hideProfile : t.loadProfile,
+              onPressed: !o.canProfile ? null : (t.showProfile ? t.hideProfile : t.loadProfile),
             ),
             _ColumnsMenu(tab: t),
             ToolbarIconButton(
               icon: Icons.terminal,
-              tooltip: 'Query this file in a SQL console',
-              onPressed: () => explorer.queryFile(o.path),
+              tooltip: t.canQueryInConsole ? 'Query this file in a SQL console' : 'Database tables are browsed read-only here',
+              onPressed: t.canQueryInConsole ? () => explorer.queryFile(o.path) : null,
+            ),
+            ExportMenuButton(
+              formats: o.exportFormats,
+              busy: t.exporting,
+              tooltip: t.isNarrowed ? 'Export matching rows' : 'Export rows',
+              onSelected: (ExportFormatDto f) => runExport(context, baseName: _exportBase(t.title), format: f, attempt: t.export),
             ),
             ToolbarIconButton(icon: Icons.refresh, tooltip: 'Reload rows', onPressed: t.source.reset),
             if (t.profiling) ToolbarIconButton(icon: Icons.stop_circle_outlined, tooltip: 'Cancel', color: c.danger, onPressed: t.cancel),
@@ -310,6 +339,7 @@ class _DatasetViewState extends State<_DatasetView> {
             Text(o.kindLabel, style: TextStyle(color: c.textMuted, fontSize: 12)),
           ],
         ),
+        if (t.filters.isNotEmpty) _FilterBar(tab: t),
         Expanded(
           child: t.showProfile
               ? ResizableSplit(
@@ -322,16 +352,51 @@ class _DatasetViewState extends State<_DatasetView> {
         ),
         _InfoLine(
           parts: <String>[
-            if (t.search.trim().isNotEmpty && t.matchingRows >= 0)
-              '${_n(t.matchingRows)} of ${_n(o.rowCount)} rows match'
-            else
-              '${_n(o.rowCount)} rows',
+            if (t.isNarrowed && t.matchingRows >= 0) '${_n(t.matchingRows)} of ${_n(o.rowCount)} rows match' else '${_n(o.rowCount)} rows',
             '${o.columns.length} columns${t.hidden.isEmpty ? '' : ' (${t.hidden.length} hidden)'}',
             formatBytes(o.sizeBytes),
             o.path,
           ],
         ),
       ],
+    );
+  }
+}
+
+String _exportBase(String title) {
+  final dot = title.lastIndexOf('.');
+  return dot > 0 ? title.substring(0, dot) : title;
+}
+
+class _FilterBar extends StatelessWidget {
+  const _FilterBar({required this.tab});
+
+  final DatasetTab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: HdsSpace.xs),
+      decoration: BoxDecoration(
+        color: c.panel,
+        border: Border(bottom: BorderSide(color: c.border)),
+      ),
+      child: Wrap(
+        spacing: HdsSpace.sm,
+        runSpacing: HdsSpace.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          for (var i = 0; i < tab.filters.length; i++)
+            InputChip(
+              visualDensity: VisualDensity.compact,
+              label: Text(describeFilter(tab.filters[i]), style: const TextStyle(fontSize: 12)),
+              onDeleted: () => tab.removeFilterAt(i),
+              deleteButtonTooltipMessage: 'Remove filter',
+            ),
+          TextButton(onPressed: tab.clearFilters, child: const Text('Clear filters')),
+        ],
+      ),
     );
   }
 }
@@ -695,6 +760,85 @@ class _UnsupportedView extends StatelessWidget {
   }
 }
 
+// ---- database file -----------------------------------------------------------
+
+class _DatabaseView extends StatelessWidget {
+  const _DatabaseView({required this.tab});
+
+  final DatabaseTab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    final explorer = AppScope.of(context).explorer;
+    final Widget body;
+    if (tab.loading) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (tab.error != null) {
+      body = EmptyState(
+        icon: Icons.error_outline,
+        title: 'Could not read the database',
+        message: tab.error,
+        actions: <Widget>[OutlinedButton(onPressed: tab.load, child: const Text('Try again'))],
+      );
+    } else if (tab.objects.isEmpty) {
+      body = const EmptyState(
+        icon: Icons.storage_outlined,
+        title: 'No tables or views',
+        message: 'This database file contains no user tables or views.',
+      );
+    } else {
+      final items = tab.visibleObjects;
+      final showSchema = tab.objects.any((DbObjectDto o) => o.schema != tab.objects.first.schema);
+      body = ListView.builder(
+        itemCount: items.length,
+        itemBuilder: (BuildContext context, int i) {
+          final o = items[i];
+          return ListTile(
+            dense: true,
+            leading: Icon(o.isView ? Icons.visibility_outlined : Icons.table_rows_outlined, size: HdsSize.iconSm),
+            title: Text(showSchema ? '${o.schema}.${o.name}' : o.name),
+            subtitle: Text(o.isView ? 'View' : 'Table', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            trailing: const Icon(Icons.chevron_right, size: HdsSize.iconSm),
+            onTap: () => explorer.openDatabaseObject(tab, o),
+          );
+        },
+      );
+    }
+    final tables = tab.objects.where((DbObjectDto o) => !o.isView).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        HdsToolbar(
+          children: <Widget>[
+            SizedBox(
+              width: 280,
+              height: 26,
+              child: TextField(
+                onChanged: tab.setFilter,
+                style: const TextStyle(fontSize: 13),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'Filter tables and views',
+                  prefixIcon: Icon(Icons.search, size: 16),
+                  prefixIconConstraints: BoxConstraints(minWidth: 28),
+                  contentPadding: EdgeInsets.symmetric(horizontal: HdsSpace.sm),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            ToolbarIconButton(icon: Icons.refresh, tooltip: 'Reload', onPressed: tab.loading ? null : tab.load),
+            const Spacer(),
+            Text('${tab.kindLabel} · read-only', style: TextStyle(color: c.textMuted, fontSize: 12)),
+          ],
+        ),
+        Expanded(child: body),
+        _InfoLine(parts: <String>['$tables tables', '${tab.objects.length - tables} views', tab.filePath]),
+      ],
+    );
+  }
+}
+
 // ---- SQL console ------------------------------------------------------------
 
 class _SqlView extends StatelessWidget {
@@ -806,6 +950,15 @@ class _SqlView extends StatelessWidget {
               icon: Icons.bookmark_add_outlined,
               tooltip: hasProject ? 'Save query to project' : 'Open or create a project to save queries',
               onPressed: hasProject ? () => _save(context) : null,
+            ),
+            ExportMenuButton(
+              formats: const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines],
+              enabled: tab.exportableSql != null,
+              busy: tab.exporting,
+              tooltip: tab.exportableSql != null
+                  ? 'Export the full result (ignores the row limit)'
+                  : 'Run a single query that returns rows to export',
+              onSelected: (ExportFormatDto f) => runExport(context, baseName: 'query-result', format: f, attempt: tab.export),
             ),
             const ToolbarSeparator(),
             Text('Row limit', style: TextStyle(fontSize: 12, color: c.textMuted)),

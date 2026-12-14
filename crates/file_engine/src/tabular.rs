@@ -9,6 +9,7 @@
 use crate::analytics::{InterruptHandle, collect, open_engine};
 use crate::cells::{ColumnMeta, RowSet};
 use crate::error::{FileEngineError, FileEngineResult};
+use crate::export::{ExportFormat, ExportOutcome, copy_select};
 use crate::format::{FileKind, detect};
 use crate::sql_text::{quote_ident, quote_literal};
 use duckdb::Connection;
@@ -118,6 +119,48 @@ impl TabularDataset {
         let kind = kind.unwrap_or(detection.kind);
         let source_sql = reader_sql(path, kind)?;
         let conn = open_engine()?;
+        Self::from_source(
+            conn,
+            source_sql,
+            path.display().to_string(),
+            kind,
+            detection.size_bytes,
+        )
+    }
+
+    /// Open one table or view of a DuckDB database file, attached read-only.
+    /// The file is never modified (DuckDB refuses writes to a read-only attach).
+    pub fn open_duckdb_table(db_path: &Path, schema: &str, table: &str) -> FileEngineResult<Self> {
+        let detection = detect(db_path)?;
+        if detection.kind != FileKind::DuckDb {
+            return Err(FileEngineError::Unsupported(format!(
+                "{} is not a DuckDB database",
+                db_path.display()
+            )));
+        }
+        let conn = crate::database::attach_duckdb_read_only(db_path)?;
+        let source_sql = format!(
+            "{}.{}.{}",
+            crate::database::DUCKDB_ALIAS,
+            quote_ident(schema),
+            quote_ident(table)
+        );
+        Self::from_source(
+            conn,
+            source_sql,
+            format!("{} › {}.{}", db_path.display(), schema, table),
+            FileKind::DuckDb,
+            detection.size_bytes,
+        )
+    }
+
+    fn from_source(
+        conn: Connection,
+        source_sql: String,
+        display_path: String,
+        kind: FileKind,
+        size_bytes: u64,
+    ) -> FileEngineResult<Self> {
         conn.execute_batch(&format!("CREATE VIEW {VIEW} AS SELECT * FROM {source_sql}"))?;
         let (schema_rows, _) = collect(&conn, &format!("DESCRIBE {VIEW}"), usize::MAX)?;
         let columns = schema_rows
@@ -133,11 +176,11 @@ impl TabularDataset {
         Ok(Self {
             conn,
             info: DatasetInfo {
-                path: path.display().to_string(),
+                path: display_path,
                 kind,
                 columns,
                 row_count: row_count.max(0) as u64,
-                size_bytes: detection.size_bytes,
+                size_bytes,
                 source_sql,
             },
         })
@@ -219,10 +262,7 @@ impl TabularDataset {
             .unwrap_or_else(|| "VARCHAR".into())
     }
 
-    /// Fetch one page.
-    pub fn page(&self, req: &PageRequest) -> FileEngineResult<Page> {
-        let limit = req.limit.clamp(1, MAX_PAGE_SIZE);
-        let where_sql = self.where_clause(req)?;
+    fn order_clause(&self, req: &PageRequest) -> FileEngineResult<String> {
         let mut order = Vec::new();
         for s in &req.sort {
             order.push(format!(
@@ -231,11 +271,18 @@ impl TabularDataset {
                 if s.descending { "DESC" } else { "ASC" }
             ));
         }
-        let order_sql = if order.is_empty() {
+        Ok(if order.is_empty() {
             String::new()
         } else {
             format!(" ORDER BY {}", order.join(", "))
-        };
+        })
+    }
+
+    /// Fetch one page.
+    pub fn page(&self, req: &PageRequest) -> FileEngineResult<Page> {
+        let limit = req.limit.clamp(1, MAX_PAGE_SIZE);
+        let where_sql = self.where_clause(req)?;
+        let order_sql = self.order_clause(req)?;
         let sql = format!(
             "SELECT * FROM {VIEW}{where_sql}{order_sql} LIMIT {limit} OFFSET {}",
             req.offset
@@ -256,6 +303,33 @@ impl TabularDataset {
             rows,
             matching_rows,
         })
+    }
+
+    /// Export the rows matching `req` (filters, search and sort; offset and
+    /// limit are ignored) with the given `columns` (all when empty).
+    pub fn export(
+        &self,
+        req: &PageRequest,
+        columns: &[String],
+        dest: &Path,
+        format: ExportFormat,
+        overwrite: bool,
+    ) -> FileEngineResult<ExportOutcome> {
+        let select_list = if columns.is_empty() {
+            "*".to_string()
+        } else {
+            columns
+                .iter()
+                .map(|c| self.check_column(c))
+                .collect::<FileEngineResult<Vec<_>>>()?
+                .join(", ")
+        };
+        let sql = format!(
+            "SELECT {select_list} FROM {VIEW}{}{}",
+            self.where_clause(req)?,
+            self.order_clause(req)?
+        );
+        copy_select(&self.conn, &sql, dest, format, overwrite)
     }
 
     /// Column statistics computed by DuckDB's `SUMMARIZE`.
@@ -319,6 +393,57 @@ mod tests {
         s.push_str("250,Zoë Ünicode,33,Zürich\n");
         std::fs::write(&p, s).expect("write");
         p
+    }
+
+    #[test]
+    fn exports_filtered_sorted_view_with_selected_columns() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let src = d.path().join("in.csv");
+        std::fs::write(&src, "id,name,score\n1,a,5\n2,b,9\n3,c,7\n4,d,1\n").expect("write");
+        let ds = TabularDataset::open(&src, None).expect("open");
+        let req = PageRequest {
+            filters: vec![ColumnFilter {
+                column: "score".into(),
+                op: FilterOp::GreaterThan,
+                value: "4".into(),
+            }],
+            sort: vec![SortKey {
+                column: "score".into(),
+                descending: true,
+            }],
+            ..Default::default()
+        };
+        let dest = d.path().join("out.csv");
+        let out = ds
+            .export(
+                &req,
+                &["name".into(), "score".into()],
+                &dest,
+                ExportFormat::Csv,
+                false,
+            )
+            .expect("export");
+        assert_eq!(out.rows, 3);
+        assert_eq!(
+            std::fs::read_to_string(&dest).expect("read"),
+            "name,score\nb,9\nc,7\na,5\n"
+        );
+        let jl = d.path().join("out.jsonl");
+        ds.export(&req, &[], &jl, ExportFormat::JsonLines, false)
+            .expect("jsonl");
+        assert_eq!(
+            std::fs::read_to_string(&jl).expect("read").lines().count(),
+            3
+        );
+        assert!(
+            ds.export(&req, &["nope".into()], &dest, ExportFormat::Csv, true)
+                .is_err()
+        );
+        // The source is never the target of an implicit overwrite.
+        let again = ds
+            .export(&req, &[], &src, ExportFormat::Csv, false)
+            .expect("export");
+        assert!(again.already_exists && !again.written);
     }
 
     #[test]

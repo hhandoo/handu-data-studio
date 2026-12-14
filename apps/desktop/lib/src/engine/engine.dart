@@ -55,6 +55,19 @@ abstract interface class Engine {
   Future<SqlResultDto> runSql(String sql, int maxRows);
   Future<void> cancelSql();
   Future<String> readerSqlFor(String path);
+  Future<List<DbObjectDto>> listDatabaseObjects(String path);
+  Future<DatasetOpened> openDatabaseTable(String path, String schema, String name);
+  Future<ExportResultDto> exportDataset(
+    int handle, {
+    required List<SortDto> sort,
+    required List<FilterDto> filters,
+    required String? search,
+    required List<String> columns,
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  });
+  Future<ExportResultDto> exportSql(String sql, {required String dest, required ExportFormatDto format, required bool overwrite});
 
   // Updates
   UpdateSourceInfo updateSourceInfo();
@@ -146,6 +159,34 @@ class BridgeEngine implements Engine {
   Future<void> cancelSql() => rust.cancelSql();
   @override
   Future<String> readerSqlFor(String path) => rust.readerSqlFor(path: path);
+  @override
+  Future<List<DbObjectDto>> listDatabaseObjects(String path) => rust.listDatabaseObjects(path: path);
+  @override
+  Future<DatasetOpened> openDatabaseTable(String path, String schema, String name) =>
+      rust.openDatabaseTable(path: path, schema: schema, name: name);
+  @override
+  Future<ExportResultDto> exportDataset(
+    int handle, {
+    required List<SortDto> sort,
+    required List<FilterDto> filters,
+    required String? search,
+    required List<String> columns,
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) => rust.exportDataset(
+    handle: handle,
+    sort: sort,
+    filters: filters,
+    search: search,
+    columns: columns,
+    dest: dest,
+    format: format,
+    overwrite: overwrite,
+  );
+  @override
+  Future<ExportResultDto> exportSql(String sql, {required String dest, required ExportFormatDto format, required bool overwrite}) =>
+      rust.exportSql(sql: sql, dest: dest, format: format, overwrite: overwrite);
 
   @override
   UpdateSourceInfo updateSourceInfo() => rust.updateSourceInfo();

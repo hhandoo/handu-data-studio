@@ -10,7 +10,8 @@
 | Spreadsheet | XLSX, XLSM, XLSB, XLS, ODS | calamine |
 | Text | TXT, LOG, YAML, XML, Markdown, other text | byte-offset paging |
 | Image | PNG, JPEG, GIF, WebP, BMP | Flutter image codec |
-| Unsupported | Avro, ORC, Arrow IPC, PDF, ZIP, SQLite/DuckDB databases | explanatory note (planned phase) |
+| Database | SQLite (`.sqlite`, `.db`, …), DuckDB (`.duckdb`) | rusqlite / DuckDB `ATTACH … (READ_ONLY)` |
+| Unsupported | Avro, ORC, Arrow IPC, PDF, ZIP | explanatory note (planned phase) |
 
 Formats are only shown as supported once implemented and covered by tests.
 
@@ -38,6 +39,34 @@ SET lock_configuration = true;   -- SQL cannot re-enable the above
 ```
 
 In addition, `INSTALL`, `FORCE INSTALL`, `LOAD` and `UPDATE EXTENSIONS` statements are rejected before execution, because an explicit `INSTALL` would otherwise download from extensions.duckdb.org. Parquet and JSON are compiled in (`duckdb` crate features `bundled, parquet, json`). Tests assert that `read_csv('https://…')`, explicit installs and attempts to re-enable autoinstall all fail without a network connection. A consequence of the configuration lock is that `SET` statements are not available in the console.
+
+## Column filters
+
+Filters (`contains`, `=`, `≠`, `>`, `<`, `is empty`, `is not empty`) combine with AND and with global search. Column names are validated against the dataset schema and values are bound as literals, never spliced as SQL. `>`/`<` compare numerically when the value parses as a number. The UI shows active filters as removable chips and reports "N of M rows match".
+
+## Database files (read-only)
+
+Opening a SQLite or DuckDB file lists its user tables and views (`hds_file_engine::database::list_objects`); choosing one opens it as a dataset tab with the same paging, sort, filter, search and export as files.
+
+- **SQLite** is opened with `SQLITE_OPEN_READ_ONLY` and `PRAGMA query_only=ON`; paging uses SQLite SQL directly. Column profiles are not offered for SQLite tables. Long queries are cancellable through the SQLite interrupt handle.
+- **DuckDB** files are attached to a hardened in-memory session with `ATTACH … (READ_ONLY)` and served by the tabular engine, so profiles work.
+
+Tests assert that the file bytes are unchanged after browsing and that write statements on the handle fail.
+
+## Export
+
+Export writes the rows the user sees: current filters, search and sort, and visible columns in order — not just the loaded page. From the SQL console it writes the *full* result of the last single row-returning query, ignoring the display row limit.
+
+| Source | Formats |
+| --- | --- |
+| Files and DuckDB tables, SQL console | CSV (header), Parquet (zstd), JSON Lines |
+| SQLite tables | CSV (streamed) |
+
+Safety rules (`hds_file_engine::export`):
+
+1. If the destination exists and the caller did not pass `overwrite = true`, nothing is written and `already_exists` is returned. The UI then asks "Replace existing file?"; only an explicit **Replace** sends `overwrite = true`.
+2. Data is written to a hidden `.<name>.hds-partial` file in the destination folder and renamed into place only after the export succeeded, so a failed or cancelled export never damages an existing file and leaves no partial output.
+3. Directories are never targets; the destination's parent must exist.
 
 ## SQL console
 

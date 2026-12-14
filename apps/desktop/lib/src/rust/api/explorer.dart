@@ -7,11 +7,28 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dataset`, `kind_token`, `rowset`
+// These functions are ignored because they are not marked as `pub`: `dataset`, `export_format_dto`, `export_format`, `export_result`, `kind_token`, `page_request`, `register_dataset`, `rowset`
 
-Future<FileDetection> detectFile({required String path}) => RustLib.instance.api.crateApiExplorerDetectFile(path: path);
+Future<FileDetection> detectFile({required String path}) =>
+    RustLib.instance.api.crateApiExplorerDetectFile(path: path);
 
-Future<DatasetOpened> openDataset({required String path}) => RustLib.instance.api.crateApiExplorerOpenDataset(path: path);
+Future<DatasetOpened> openDataset({required String path}) =>
+    RustLib.instance.api.crateApiExplorerOpenDataset(path: path);
+
+/// Tables and views of a local SQLite or DuckDB file (opened read-only).
+Future<List<DbObjectDto>> listDatabaseObjects({required String path}) =>
+    RustLib.instance.api.crateApiExplorerListDatabaseObjects(path: path);
+
+/// Open one table or view of a database file as a read-only dataset.
+Future<DatasetOpened> openDatabaseTable({
+  required String path,
+  required String schema,
+  required String name,
+}) => RustLib.instance.api.crateApiExplorerOpenDatabaseTable(
+  path: path,
+  schema: schema,
+  name: name,
+);
 
 Future<PageDto> datasetPage({
   required PlatformInt64 handle,
@@ -29,15 +46,42 @@ Future<PageDto> datasetPage({
   search: search,
 );
 
-Future<List<ColumnProfileDto>> datasetProfile({required PlatformInt64 handle}) =>
-    RustLib.instance.api.crateApiExplorerDatasetProfile(handle: handle);
+/// Export the rows matching the current sort, filters and search to `dest`.
+/// `columns` lists the visible columns in order (all when empty). When `dest`
+/// exists and `overwrite` is false nothing is written and `already_exists` is set.
+Future<ExportResultDto> exportDataset({
+  required PlatformInt64 handle,
+  required List<SortDto> sort,
+  required List<FilterDto> filters,
+  String? search,
+  required List<String> columns,
+  required String dest,
+  required ExportFormatDto format,
+  required bool overwrite,
+}) => RustLib.instance.api.crateApiExplorerExportDataset(
+  handle: handle,
+  sort: sort,
+  filters: filters,
+  search: search,
+  columns: columns,
+  dest: dest,
+  format: format,
+  overwrite: overwrite,
+);
+
+Future<List<ColumnProfileDto>> datasetProfile({
+  required PlatformInt64 handle,
+}) => RustLib.instance.api.crateApiExplorerDatasetProfile(handle: handle);
 
 /// Interrupt whatever is running on this dataset (page, profile, export).
-Future<void> cancelDatasetWork({required PlatformInt64 handle}) => RustLib.instance.api.crateApiExplorerCancelDatasetWork(handle: handle);
+Future<void> cancelDatasetWork({required PlatformInt64 handle}) =>
+    RustLib.instance.api.crateApiExplorerCancelDatasetWork(handle: handle);
 
-Future<void> closeDataset({required PlatformInt64 handle}) => RustLib.instance.api.crateApiExplorerCloseDataset(handle: handle);
+Future<void> closeDataset({required PlatformInt64 handle}) =>
+    RustLib.instance.api.crateApiExplorerCloseDataset(handle: handle);
 
-Future<WorkbookOpened> openWorkbook({required String path}) => RustLib.instance.api.crateApiExplorerOpenWorkbook(path: path);
+Future<WorkbookOpened> openWorkbook({required String path}) =>
+    RustLib.instance.api.crateApiExplorerOpenWorkbook(path: path);
 
 Future<SheetPageDto> workbookPage({
   required PlatformInt64 handle,
@@ -53,21 +97,43 @@ Future<SheetPageDto> workbookPage({
   firstRowIsHeader: firstRowIsHeader,
 );
 
-Future<void> closeWorkbook({required PlatformInt64 handle}) => RustLib.instance.api.crateApiExplorerCloseWorkbook(handle: handle);
+Future<void> closeWorkbook({required PlatformInt64 handle}) =>
+    RustLib.instance.api.crateApiExplorerCloseWorkbook(handle: handle);
 
-Future<TextPageDto> textPage({required String path, required PlatformInt64 startOffset, required int maxLines}) =>
-    RustLib.instance.api.crateApiExplorerTextPage(path: path, startOffset: startOffset, maxLines: maxLines);
+Future<TextPageDto> textPage({
+  required String path,
+  required PlatformInt64 startOffset,
+  required int maxLines,
+}) => RustLib.instance.api.crateApiExplorerTextPage(
+  path: path,
+  startOffset: startOffset,
+  maxLines: maxLines,
+);
 
 /// Run SQL in the shared local DuckDB session. Recorded in project history
 /// when a project is open.
 Future<SqlResultDto> runSql({required String sql, required int maxRows}) =>
     RustLib.instance.api.crateApiExplorerRunSql(sql: sql, maxRows: maxRows);
 
+/// Export the full result of one query (not limited by the row limit).
+Future<ExportResultDto> exportSql({
+  required String sql,
+  required String dest,
+  required ExportFormatDto format,
+  required bool overwrite,
+}) => RustLib.instance.api.crateApiExplorerExportSql(
+  sql: sql,
+  dest: dest,
+  format: format,
+  overwrite: overwrite,
+);
+
 /// Cancel the running `run_sql` call, if any.
 Future<void> cancelSql() => RustLib.instance.api.crateApiExplorerCancelSql();
 
 /// SQL snippet that reads a file, for "Query this file".
-Future<String> readerSqlFor({required String path}) => RustLib.instance.api.crateApiExplorerReaderSqlFor(path: path);
+Future<String> readerSqlFor({required String path}) =>
+    RustLib.instance.api.crateApiExplorerReaderSqlFor(path: path);
 
 class ColumnDto {
   final String name;
@@ -80,7 +146,11 @@ class ColumnDto {
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is ColumnDto && runtimeType == other.runtimeType && name == other.name && dataType == other.dataType;
+      identical(this, other) ||
+      other is ColumnDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          dataType == other.dataType;
 }
 
 class ColumnProfileDto {
@@ -155,6 +225,10 @@ class DatasetOpened {
   final PlatformInt64 sizeBytes;
   final String sourceSql;
 
+  /// Column statistics are available (DuckDB-backed datasets).
+  final bool canProfile;
+  final List<ExportFormatDto> exportFormats;
+
   const DatasetOpened({
     required this.handle,
     required this.path,
@@ -163,11 +237,21 @@ class DatasetOpened {
     required this.rowCount,
     required this.sizeBytes,
     required this.sourceSql,
+    required this.canProfile,
+    required this.exportFormats,
   });
 
   @override
   int get hashCode =>
-      handle.hashCode ^ path.hashCode ^ kindLabel.hashCode ^ columns.hashCode ^ rowCount.hashCode ^ sizeBytes.hashCode ^ sourceSql.hashCode;
+      handle.hashCode ^
+      path.hashCode ^
+      kindLabel.hashCode ^
+      columns.hashCode ^
+      rowCount.hashCode ^
+      sizeBytes.hashCode ^
+      sourceSql.hashCode ^
+      canProfile.hashCode ^
+      exportFormats.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -180,7 +264,67 @@ class DatasetOpened {
           columns == other.columns &&
           rowCount == other.rowCount &&
           sizeBytes == other.sizeBytes &&
-          sourceSql == other.sourceSql;
+          sourceSql == other.sourceSql &&
+          canProfile == other.canProfile &&
+          exportFormats == other.exportFormats;
+}
+
+class DbObjectDto {
+  final String schema;
+  final String name;
+  final bool isView;
+
+  const DbObjectDto({
+    required this.schema,
+    required this.name,
+    required this.isView,
+  });
+
+  @override
+  int get hashCode => schema.hashCode ^ name.hashCode ^ isView.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DbObjectDto &&
+          runtimeType == other.runtimeType &&
+          schema == other.schema &&
+          name == other.name &&
+          isView == other.isView;
+}
+
+enum ExportFormatDto { csv, parquet, jsonLines }
+
+class ExportResultDto {
+  final String path;
+
+  /// False when nothing was written because the file exists (see `already_exists`).
+  final bool written;
+
+  /// The destination exists and overwrite was not confirmed.
+  final bool alreadyExists;
+  final PlatformInt64 rows;
+
+  const ExportResultDto({
+    required this.path,
+    required this.written,
+    required this.alreadyExists,
+    required this.rows,
+  });
+
+  @override
+  int get hashCode =>
+      path.hashCode ^ written.hashCode ^ alreadyExists.hashCode ^ rows.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ExportResultDto &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          written == other.written &&
+          alreadyExists == other.alreadyExists &&
+          rows == other.rows;
 }
 
 class FileDetection {
@@ -204,7 +348,13 @@ class FileDetection {
 
   @override
   int get hashCode =>
-      path.hashCode ^ fileName.hashCode ^ kind.hashCode ^ kindLabel.hashCode ^ viewer.hashCode ^ sizeBytes.hashCode ^ note.hashCode;
+      path.hashCode ^
+      fileName.hashCode ^
+      kind.hashCode ^
+      kindLabel.hashCode ^
+      viewer.hashCode ^
+      sizeBytes.hashCode ^
+      note.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -225,7 +375,11 @@ class FilterDto {
   final FilterOperator op;
   final String value;
 
-  const FilterDto({required this.column, required this.op, required this.value});
+  const FilterDto({
+    required this.column,
+    required this.op,
+    required this.value,
+  });
 
   @override
   int get hashCode => column.hashCode ^ op.hashCode ^ value.hashCode;
@@ -233,17 +387,33 @@ class FilterDto {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is FilterDto && runtimeType == other.runtimeType && column == other.column && op == other.op && value == other.value;
+      other is FilterDto &&
+          runtimeType == other.runtimeType &&
+          column == other.column &&
+          op == other.op &&
+          value == other.value;
 }
 
-enum FilterOperator { contains, equals, notEquals, greaterThan, lessThan, isNull, isNotNull }
+enum FilterOperator {
+  contains,
+  equals,
+  notEquals,
+  greaterThan,
+  lessThan,
+  isNull,
+  isNotNull,
+}
 
 class PageDto {
   final PlatformInt64 offset;
   final PlatformInt64 matchingRows;
   final RowSetDto rows;
 
-  const PageDto({required this.offset, required this.matchingRows, required this.rows});
+  const PageDto({
+    required this.offset,
+    required this.matchingRows,
+    required this.rows,
+  });
 
   @override
   int get hashCode => offset.hashCode ^ matchingRows.hashCode ^ rows.hashCode;
@@ -271,7 +441,11 @@ class RowSetDto {
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is RowSetDto && runtimeType == other.runtimeType && columns == other.columns && rows == other.rows;
+      identical(this, other) ||
+      other is RowSetDto &&
+          runtimeType == other.runtimeType &&
+          columns == other.columns &&
+          rows == other.rows;
 }
 
 class SheetPageDto {
@@ -345,7 +519,10 @@ class SortDto {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is SortDto && runtimeType == other.runtimeType && column == other.column && descending == other.descending;
+      other is SortDto &&
+          runtimeType == other.runtimeType &&
+          column == other.column &&
+          descending == other.descending;
 }
 
 class SqlResultDto {
@@ -364,7 +541,12 @@ class SqlResultDto {
   });
 
   @override
-  int get hashCode => result.hashCode ^ truncated.hashCode ^ statementsExecuted.hashCode ^ elapsedMs.hashCode ^ cancelled.hashCode;
+  int get hashCode =>
+      result.hashCode ^
+      truncated.hashCode ^
+      statementsExecuted.hashCode ^
+      elapsedMs.hashCode ^
+      cancelled.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -394,7 +576,12 @@ class TextPageDto {
   });
 
   @override
-  int get hashCode => startOffset.hashCode ^ nextOffset.hashCode ^ lines.hashCode ^ truncatedLines.hashCode ^ fileSize.hashCode;
+  int get hashCode =>
+      startOffset.hashCode ^
+      nextOffset.hashCode ^
+      lines.hashCode ^
+      truncatedLines.hashCode ^
+      fileSize.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -408,7 +595,7 @@ class TextPageDto {
           fileSize == other.fileSize;
 }
 
-enum ViewerType { table, spreadsheet, text, image, unsupported }
+enum ViewerType { table, spreadsheet, text, image, database, unsupported }
 
 class WorkbookOpened {
   final PlatformInt64 handle;
@@ -422,5 +609,8 @@ class WorkbookOpened {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is WorkbookOpened && runtimeType == other.runtimeType && handle == other.handle && sheets == other.sheets;
+      other is WorkbookOpened &&
+          runtimeType == other.runtimeType &&
+          handle == other.handle &&
+          sheets == other.sheets;
 }

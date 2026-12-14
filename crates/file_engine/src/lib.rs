@@ -7,6 +7,9 @@
 //!   computed by DuckDB without loading the whole file into memory.
 //! * [`analytics`] runs ad-hoc SQL over local files (`read_parquet(...)`,
 //!   `read_csv_auto(...)`) with row caps and cancellation.
+//! * [`database`] browses SQLite and DuckDB database files read-only.
+//! * [`export`] writes results to CSV, Parquet or JSON Lines without ever
+//!   replacing an existing file unless the caller confirmed it.
 //! * [`spreadsheet`] reads XLSX / XLS / ODS workbooks with calamine.
 //! * [`text`] pages through text and log files by byte offset.
 //!
@@ -16,7 +19,9 @@
 
 pub mod analytics;
 pub mod cells;
+pub mod database;
 pub mod error;
+pub mod export;
 pub mod format;
 pub mod spreadsheet;
 pub mod sql_text;

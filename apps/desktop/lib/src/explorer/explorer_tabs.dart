@@ -26,16 +26,25 @@ GridColumn _col(ColumnDto c) => GridColumn(name: c.name, dataType: c.dataType);
 // ---- tabular dataset --------------------------------------------------------
 
 class DatasetTab extends ExplorerTab {
-  DatasetTab({required super.id, required this.engine, required this.opened}) : super(title: opened.path.split(RegExp(r'[\\/]')).last) {
+  DatasetTab({required super.id, required this.engine, required this.opened, this.databasePath, this.databaseObject, String? title})
+    : super(title: title ?? opened.path.split(RegExp(r'[\\/]')).last) {
     source = PagedGridSource(columns: opened.columns.map(_col).toList(), rowCount: opened.rowCount, loader: _load);
   }
 
   final Engine engine;
   final DatasetOpened opened;
+
+  /// Set when this dataset is a table of a database file (read-only).
+  final String? databasePath;
+
+  /// `schema.name` of the database object, with [databasePath].
+  final String? databaseObject;
   late final PagedGridSource source;
   final List<GridSort> sort = <GridSort>[];
   final Set<String> hidden = <String>{};
+  final List<FilterDto> filters = <FilterDto>[];
   String search = '';
+  bool exporting = false;
   List<ColumnProfileDto>? profile;
   bool profiling = false;
   bool showProfile = false;
@@ -49,19 +58,71 @@ class DatasetTab extends ExplorerTab {
   String get path => opened.path;
 
   Future<GridPage> _load(int offset, int limit) async {
-    final page = await engine.datasetPage(
-      opened.handle,
-      offset,
-      limit,
-      sort.map((GridSort s) => SortDto(column: s.column, descending: s.direction == SortDirection.descending)).toList(),
-      const <FilterDto>[],
-      search.trim().isEmpty ? null : search.trim(),
-    );
+    final page = await engine.datasetPage(opened.handle, offset, limit, _sortDtos, List<FilterDto>.of(filters), _searchTerm);
     if (matchingRows != page.matchingRows) {
       matchingRows = page.matchingRows;
       scheduleMicrotask(notifyListeners);
     }
     return GridPage(offset: page.offset, rows: page.rows.rows, totalRows: page.matchingRows);
+  }
+
+  String? get _searchTerm => search.trim().isEmpty ? null : search.trim();
+
+  List<SortDto> get _sortDtos =>
+      sort.map((GridSort s) => SortDto(column: s.column, descending: s.direction == SortDirection.descending)).toList();
+
+  /// True when filters or search narrow the rows shown.
+  bool get isNarrowed => filters.isNotEmpty || _searchTerm != null;
+
+  /// Database tables can be queried only through their own file, which the
+  /// DuckDB SQL console does not attach; files can.
+  bool get canQueryInConsole => databasePath == null;
+
+  void addFilter(FilterDto filter) {
+    filters.add(filter);
+    source.reset();
+    notifyListeners();
+  }
+
+  void removeFilterAt(int index) {
+    filters.removeAt(index);
+    source.reset();
+    notifyListeners();
+  }
+
+  void clearFilters() {
+    if (filters.isEmpty) {
+      return;
+    }
+    filters.clear();
+    source.reset();
+    notifyListeners();
+  }
+
+  /// Export the rows matching the current sort, filters and search, with the
+  /// visible columns in order. Returns the engine's outcome; when the file
+  /// exists and [overwrite] is false nothing is written.
+  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
+    exporting = true;
+    notifyListeners();
+    try {
+      return await engine.exportDataset(
+        opened.handle,
+        sort: _sortDtos,
+        filters: List<FilterDto>.of(filters),
+        search: _searchTerm,
+        columns: <String>[
+          for (final c in opened.columns)
+            if (!hidden.contains(c.name)) c.name,
+        ],
+        dest: dest,
+        format: format,
+        overwrite: overwrite,
+      );
+    } finally {
+      exporting = false;
+      notifyListeners();
+    }
   }
 
   /// Cycles a column through ascending → descending → unsorted.
@@ -95,6 +156,9 @@ class DatasetTab extends ExplorerTab {
   }
 
   Future<void> loadProfile() async {
+    if (!opened.canProfile) {
+      return;
+    }
     showProfile = true;
     if (profile != null || profiling) {
       notifyListeners();
@@ -255,6 +319,54 @@ class UnsupportedTab extends ExplorerTab {
   String get path => detection.path;
 }
 
+// ---- database file ----------------------------------------------------------
+
+/// Lists the tables and views of a local SQLite or DuckDB file. The file is
+/// only ever opened read-only; objects open as [DatasetTab]s.
+class DatabaseTab extends ExplorerTab {
+  DatabaseTab({required super.id, required super.title, required this.engine, required this.filePath, required this.kindLabel});
+
+  final Engine engine;
+  final String filePath;
+  final String kindLabel;
+  List<DbObjectDto> objects = const <DbObjectDto>[];
+  bool loading = false;
+  String? error;
+  String filter = '';
+
+  @override
+  IconData get icon => Icons.storage_outlined;
+  @override
+  String get path => filePath;
+
+  List<DbObjectDto> get visibleObjects {
+    final f = filter.trim().toLowerCase();
+    if (f.isEmpty) {
+      return objects;
+    }
+    return objects.where((DbObjectDto o) => '${o.schema}.${o.name}'.toLowerCase().contains(f)).toList();
+  }
+
+  Future<void> load() async {
+    loading = true;
+    error = null;
+    notifyListeners();
+    try {
+      objects = await engine.listDatabaseObjects(filePath);
+    } catch (e) {
+      error = describeError(e);
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  void setFilter(String value) {
+    filter = value;
+    notifyListeners();
+  }
+}
+
 // ---- SQL console ------------------------------------------------------------
 
 class SqlTab extends ExplorerTab {
@@ -265,6 +377,7 @@ class SqlTab extends ExplorerTab {
   final SqlEditingController editor;
   int maxRows = 10000;
   bool running = false;
+  bool exporting = false;
   SqlResultDto? result;
   PagedGridSource? resultSource;
   String? error;
@@ -308,6 +421,31 @@ class SqlTab extends ExplorerTab {
   }
 
   Future<void> cancel() => engine.cancelSql();
+
+  /// The query whose full result can be exported: the last successful run
+  /// that returned rows. Export re-runs it without the row limit.
+  String? get exportableSql {
+    final r = result;
+    if (running || r == null || r.cancelled || r.result.columns.isEmpty || r.statementsExecuted != 1) {
+      return null;
+    }
+    return lastSql;
+  }
+
+  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
+    final sql = exportableSql;
+    if (sql == null) {
+      throw StateError('Run a single query that returns rows before exporting.');
+    }
+    exporting = true;
+    notifyListeners();
+    try {
+      return await engine.exportSql(sql, dest: dest, format: format, overwrite: overwrite);
+    } finally {
+      exporting = false;
+      notifyListeners();
+    }
+  }
 
   void setMaxRows(int v) {
     maxRows = v;

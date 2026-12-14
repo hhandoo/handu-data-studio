@@ -61,6 +61,10 @@ class ExplorerController extends ChangeNotifier {
           final text = TextTab(id: _nextId(), title: d.fileName, engine: engine, filePath: path);
           await text.loadMore();
           tab = text;
+        case ViewerType.database:
+          final db = DatabaseTab(id: _nextId(), title: d.fileName, engine: engine, filePath: path, kindLabel: d.kindLabel);
+          await db.load();
+          tab = db;
         case ViewerType.image:
           tab = ImageTab(id: _nextId(), title: d.fileName, filePath: path);
         case ViewerType.unsupported:
@@ -71,6 +75,27 @@ class ExplorerController extends ChangeNotifier {
       _add(tab);
     } catch (e) {
       app.notify('Could not open $path: ${describeError(e)}', isError: true);
+    } finally {
+      opening = false;
+      notifyListeners();
+    }
+  }
+
+  /// Open a table or view of a database file as a read-only dataset tab.
+  Future<void> openDatabaseObject(DatabaseTab db, DbObjectDto object) async {
+    final key = '${object.schema}.${object.name}';
+    final existing = tabs.indexWhere((ExplorerTab t) => t is DatasetTab && t.databasePath == db.filePath && t.databaseObject == key);
+    if (existing >= 0) {
+      activate(existing);
+      return;
+    }
+    opening = true;
+    notifyListeners();
+    try {
+      final opened = await engine.openDatabaseTable(db.filePath, object.schema, object.name);
+      _add(DatasetTab(id: _nextId(), engine: engine, opened: opened, databasePath: db.filePath, databaseObject: key, title: object.name));
+    } catch (e) {
+      app.notify('Could not open ${object.name}: ${describeError(e)}', isError: true);
     } finally {
       opening = false;
       notifyListeners();

@@ -43,6 +43,8 @@ pub enum ViewerKind {
     Text,
     /// Rendered natively by the UI.
     Image,
+    /// Local database file (SQLite / DuckDB): browse tables read-only.
+    Database,
     /// Recognised, but no viewer exists yet in this build.
     Unsupported,
 }
@@ -93,11 +95,10 @@ impl FileKind {
             FileKind::Xlsx | FileKind::Xls | FileKind::Ods => ViewerKind::Spreadsheet,
             FileKind::Xml | FileKind::Yaml | FileKind::Text | FileKind::Log => ViewerKind::Text,
             FileKind::Image => ViewerKind::Image,
+            FileKind::Sqlite | FileKind::DuckDb => ViewerKind::Database,
             FileKind::Avro
             | FileKind::Orc
             | FileKind::ArrowIpc
-            | FileKind::Sqlite
-            | FileKind::DuckDb
             | FileKind::Pdf
             | FileKind::Zip
             | FileKind::Unknown => ViewerKind::Unsupported,
@@ -106,9 +107,6 @@ impl FileKind {
 
     fn unsupported_note(self) -> Option<&'static str> {
         Some(match self {
-            FileKind::Sqlite | FileKind::DuckDb => {
-                "Database files will open in the Connection Manager (planned for Phase 3)."
-            }
             FileKind::Avro | FileKind::Orc | FileKind::ArrowIpc => {
                 "A reader for this columnar format is planned; it is not available in this build."
             }

@@ -4,8 +4,11 @@ use anyhow::{anyhow, Context, Result};
 use hds_core::network::NetworkSettings;
 use hds_core::{AppPaths, NetworkPolicy};
 use hds_file_engine::analytics::{AnalyticsSession, InterruptHandle};
+use hds_file_engine::database::{SqliteInterruptHandle, SqliteTable};
+use hds_file_engine::export::ExportFormat;
 use hds_file_engine::spreadsheet::Workbook;
-use hds_file_engine::tabular::TabularDataset;
+use hds_file_engine::tabular::{DatasetInfo, Page, PageRequest, TabularDataset};
+use hds_file_engine::FileEngineResult;
 use hds_metadata::{AppStore, MigrationReport};
 use hds_project::Project;
 use hds_updater::download::VerifiedArtifact;
@@ -19,9 +22,64 @@ pub const PREF_UPDATES: &str = "updates";
 pub const PREF_THEME: &str = "appearance.theme";
 pub const STATE_LAST_CHECK: &str = "last_check_at";
 
+/// An open dataset: a file or DuckDB-database table (DuckDB engine) or a
+/// SQLite table (SQLite engine). Both offer the same paging API.
+pub enum DatasetBackend {
+    Duck(TabularDataset),
+    Sqlite(SqliteTable),
+}
+
+pub enum DatasetInterrupt {
+    Duck(Arc<InterruptHandle>),
+    Sqlite(SqliteInterruptHandle),
+}
+
+impl DatasetInterrupt {
+    pub fn interrupt(&self) {
+        match self {
+            DatasetInterrupt::Duck(h) => h.interrupt(),
+            DatasetInterrupt::Sqlite(h) => h.interrupt(),
+        }
+    }
+}
+
+impl DatasetBackend {
+    pub fn info(&self) -> &DatasetInfo {
+        match self {
+            DatasetBackend::Duck(d) => d.info(),
+            DatasetBackend::Sqlite(t) => t.info(),
+        }
+    }
+
+    pub fn interrupt_handle(&self) -> DatasetInterrupt {
+        match self {
+            DatasetBackend::Duck(d) => DatasetInterrupt::Duck(d.interrupt_handle()),
+            DatasetBackend::Sqlite(t) => DatasetInterrupt::Sqlite(t.interrupt_handle()),
+        }
+    }
+
+    pub fn page(&self, req: &PageRequest) -> FileEngineResult<Page> {
+        match self {
+            DatasetBackend::Duck(d) => d.page(req),
+            DatasetBackend::Sqlite(t) => t.page(req),
+        }
+    }
+
+    pub fn export_formats(&self) -> &'static [ExportFormat] {
+        match self {
+            DatasetBackend::Duck(_) => &[
+                ExportFormat::Csv,
+                ExportFormat::Parquet,
+                ExportFormat::JsonLines,
+            ],
+            DatasetBackend::Sqlite(_) => &[ExportFormat::Csv],
+        }
+    }
+}
+
 pub struct OpenDataset {
-    pub dataset: Mutex<TabularDataset>,
-    pub interrupt: Arc<InterruptHandle>,
+    pub dataset: Mutex<DatasetBackend>,
+    pub interrupt: DatasetInterrupt,
 }
 
 pub struct AppState {

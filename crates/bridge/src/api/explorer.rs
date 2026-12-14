@@ -1,9 +1,11 @@
 //! Data Explorer: file detection, tabular datasets, workbooks, text, SQL.
 
 use crate::api::projects::{record_history_if_open, register_dataset_if_open};
-use crate::state::{self, OpenDataset};
+use crate::state::{self, DatasetBackend, OpenDataset};
 use anyhow::{Context, Result};
 use hds_file_engine::cells::RowSet;
+use hds_file_engine::database::{list_objects, DbObjectKind, SqliteTable};
+use hds_file_engine::export::{ExportFormat, ExportOutcome};
 use hds_file_engine::format::{FileKind, ViewerKind};
 use hds_file_engine::spreadsheet::Workbook;
 use hds_file_engine::tabular::{ColumnFilter, FilterOp, PageRequest, SortKey, TabularDataset};
@@ -18,7 +20,29 @@ pub enum ViewerType {
     Spreadsheet,
     Text,
     Image,
+    Database,
     Unsupported,
+}
+
+pub enum ExportFormatDto {
+    Csv,
+    Parquet,
+    JsonLines,
+}
+
+pub struct ExportResultDto {
+    pub path: String,
+    /// False when nothing was written because the file exists (see `already_exists`).
+    pub written: bool,
+    /// The destination exists and overwrite was not confirmed.
+    pub already_exists: bool,
+    pub rows: i64,
+}
+
+pub struct DbObjectDto {
+    pub schema: String,
+    pub name: String,
+    pub is_view: bool,
 }
 
 pub enum FilterOperator {
@@ -60,6 +84,9 @@ pub struct DatasetOpened {
     pub row_count: i64,
     pub size_bytes: i64,
     pub source_sql: String,
+    /// Column statistics are available (DuckDB-backed datasets).
+    pub can_profile: bool,
+    pub export_formats: Vec<ExportFormatDto>,
 }
 
 pub struct SortDto {
@@ -166,6 +193,7 @@ pub fn detect_file(path: String) -> Result<FileDetection> {
             ViewerKind::Spreadsheet => ViewerType::Spreadsheet,
             ViewerKind::Text => ViewerType::Text,
             ViewerKind::Image => ViewerType::Image,
+            ViewerKind::Database => ViewerType::Database,
             ViewerKind::Unsupported => ViewerType::Unsupported,
         },
         size_bytes: d.size_bytes as i64,
@@ -175,24 +203,51 @@ pub fn detect_file(path: String) -> Result<FileDetection> {
 
 // ---- tabular -------------------------------------------------------------
 
-pub fn open_dataset(path: String) -> Result<DatasetOpened> {
+fn export_format_dto(f: ExportFormat) -> ExportFormatDto {
+    match f {
+        ExportFormat::Csv => ExportFormatDto::Csv,
+        ExportFormat::Parquet => ExportFormatDto::Parquet,
+        ExportFormat::JsonLines => ExportFormatDto::JsonLines,
+    }
+}
+
+fn export_format(f: ExportFormatDto) -> ExportFormat {
+    match f {
+        ExportFormatDto::Csv => ExportFormat::Csv,
+        ExportFormatDto::Parquet => ExportFormat::Parquet,
+        ExportFormatDto::JsonLines => ExportFormat::JsonLines,
+    }
+}
+
+fn export_result(o: ExportOutcome) -> ExportResultDto {
+    ExportResultDto {
+        path: o.path,
+        written: o.written,
+        already_exists: o.already_exists,
+        rows: o.rows as i64,
+    }
+}
+
+/// Register an open backend and describe it to the UI.
+fn register_dataset(backend: DatasetBackend) -> Result<DatasetOpened> {
     let st = state::get()?;
-    let ds = TabularDataset::open(&PathBuf::from(&path), None)?;
-    let info = ds.info().clone();
+    let info = backend.info().clone();
+    let can_profile = matches!(backend, DatasetBackend::Duck(_));
+    let export_formats = backend
+        .export_formats()
+        .iter()
+        .copied()
+        .map(export_format_dto)
+        .collect();
     let handle = st.next_id();
-    let interrupt = ds.interrupt_handle();
+    let interrupt = backend.interrupt_handle();
     st.datasets.lock().insert(
         handle,
         Arc::new(OpenDataset {
-            dataset: Mutex::new(ds),
+            dataset: Mutex::new(backend),
             interrupt,
         }),
     );
-    let name = PathBuf::from(&path)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.clone());
-    register_dataset_if_open(&name, &info.path, &kind_token(info.kind));
     Ok(DatasetOpened {
         handle,
         path: info.path,
@@ -208,7 +263,48 @@ pub fn open_dataset(path: String) -> Result<DatasetOpened> {
         row_count: info.row_count as i64,
         size_bytes: info.size_bytes as i64,
         source_sql: info.source_sql,
+        can_profile,
+        export_formats,
     })
+}
+
+pub fn open_dataset(path: String) -> Result<DatasetOpened> {
+    let ds = TabularDataset::open(&PathBuf::from(&path), None)?;
+    let kind = kind_token(ds.info().kind);
+    let name = PathBuf::from(&path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.clone());
+    let opened = register_dataset(DatasetBackend::Duck(ds))?;
+    register_dataset_if_open(&name, &path, &kind);
+    Ok(opened)
+}
+
+// ---- database files ------------------------------------------------------
+
+/// Tables and views of a local SQLite or DuckDB file (opened read-only).
+pub fn list_database_objects(path: String) -> Result<Vec<DbObjectDto>> {
+    Ok(list_objects(&PathBuf::from(path))?
+        .into_iter()
+        .map(|o| DbObjectDto {
+            schema: o.schema,
+            name: o.name,
+            is_view: o.kind == DbObjectKind::View,
+        })
+        .collect())
+}
+
+/// Open one table or view of a database file as a read-only dataset.
+pub fn open_database_table(path: String, schema: String, name: String) -> Result<DatasetOpened> {
+    let p = PathBuf::from(&path);
+    let backend = match hds_file_engine::detect(&p)?.kind {
+        FileKind::Sqlite => DatasetBackend::Sqlite(SqliteTable::open(&p, &name)?),
+        FileKind::DuckDb => {
+            DatasetBackend::Duck(TabularDataset::open_duckdb_table(&p, &schema, &name)?)
+        }
+        other => anyhow::bail!("{} is not a database file", other.label()),
+    };
+    register_dataset(backend)
 }
 
 fn dataset(handle: i64) -> Result<Arc<OpenDataset>> {
@@ -220,16 +316,14 @@ fn dataset(handle: i64) -> Result<Arc<OpenDataset>> {
         .context("this dataset is no longer open")
 }
 
-pub fn dataset_page(
-    handle: i64,
+fn page_request(
     offset: i64,
     limit: u32,
     sort: Vec<SortDto>,
     filters: Vec<FilterDto>,
     search: Option<String>,
-) -> Result<PageDto> {
-    let ds = dataset(handle)?;
-    let req = PageRequest {
+) -> PageRequest {
+    PageRequest {
         offset: offset.max(0) as u64,
         limit,
         sort: sort
@@ -256,7 +350,19 @@ pub fn dataset_page(
             })
             .collect(),
         search,
-    };
+    }
+}
+
+pub fn dataset_page(
+    handle: i64,
+    offset: i64,
+    limit: u32,
+    sort: Vec<SortDto>,
+    filters: Vec<FilterDto>,
+    search: Option<String>,
+) -> Result<PageDto> {
+    let ds = dataset(handle)?;
+    let req = page_request(offset, limit, sort, filters, search);
     let page = ds.dataset.lock().page(&req)?;
     Ok(PageDto {
         offset: page.offset as i64,
@@ -265,9 +371,45 @@ pub fn dataset_page(
     })
 }
 
+/// Export the rows matching the current sort, filters and search to `dest`.
+/// `columns` lists the visible columns in order (all when empty). When `dest`
+/// exists and `overwrite` is false nothing is written and `already_exists` is set.
+#[allow(clippy::too_many_arguments)]
+pub fn export_dataset(
+    handle: i64,
+    sort: Vec<SortDto>,
+    filters: Vec<FilterDto>,
+    search: Option<String>,
+    columns: Vec<String>,
+    dest: String,
+    format: ExportFormatDto,
+    overwrite: bool,
+) -> Result<ExportResultDto> {
+    let ds = dataset(handle)?;
+    let req = page_request(0, 0, sort, filters, search);
+    let dest = PathBuf::from(dest);
+    let format = export_format(format);
+    let out = match &*ds.dataset.lock() {
+        DatasetBackend::Duck(d) => d.export(&req, &columns, &dest, format, overwrite)?,
+        DatasetBackend::Sqlite(t) => {
+            anyhow::ensure!(
+                format == ExportFormat::Csv,
+                "SQLite tables can be exported as CSV"
+            );
+            t.export_csv(&req, &columns, &dest, overwrite)?
+        }
+    };
+    Ok(export_result(out))
+}
+
 pub fn dataset_profile(handle: i64) -> Result<Vec<ColumnProfileDto>> {
     let ds = dataset(handle)?;
-    let prof = ds.dataset.lock().profile()?;
+    let prof = match &*ds.dataset.lock() {
+        DatasetBackend::Duck(d) => d.profile()?,
+        DatasetBackend::Sqlite(_) => {
+            anyhow::bail!("column profiles are not available for SQLite tables")
+        }
+    };
     Ok(prof
         .into_iter()
         .map(|c| ColumnProfileDto {
@@ -418,6 +560,25 @@ pub fn run_sql(sql: String, max_rows: u32) -> Result<SqlResultDto> {
             Err(e.into())
         }
     }
+}
+
+/// Export the full result of one query (not limited by the row limit).
+pub fn export_sql(
+    sql: String,
+    dest: String,
+    format: ExportFormatDto,
+    overwrite: bool,
+) -> Result<ExportResultDto> {
+    let st = state::get()?;
+    let out = st
+        .analytics
+        .lock()
+        .export(&sql, &PathBuf::from(dest), export_format(format), overwrite)
+        .map_err(|e| match e {
+            FileEngineError::Cancelled => anyhow::anyhow!("the export was cancelled"),
+            other => other.into(),
+        })?;
+    Ok(export_result(out))
 }
 
 /// Cancel the running `run_sql` call, if any.

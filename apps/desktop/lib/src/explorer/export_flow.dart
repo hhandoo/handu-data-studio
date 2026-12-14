@@ -1,0 +1,127 @@
+import 'package:design_system/design_system.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../app/app_controller.dart';
+import '../app/scope.dart';
+import '../engine/engine.dart';
+
+/// Performs one export attempt. With `overwrite: false` the engine writes
+/// nothing when the destination exists and reports `alreadyExists`.
+typedef ExportAttempt = Future<ExportResultDto> Function(String dest, ExportFormatDto format, {required bool overwrite});
+
+extension ExportFormatLabels on ExportFormatDto {
+  String get label => switch (this) {
+    ExportFormatDto.csv => 'CSV',
+    ExportFormatDto.parquet => 'Parquet',
+    ExportFormatDto.jsonLines => 'JSON Lines',
+  };
+
+  String get extension => switch (this) {
+    ExportFormatDto.csv => 'csv',
+    ExportFormatDto.parquet => 'parquet',
+    ExportFormatDto.jsonLines => 'jsonl',
+  };
+}
+
+/// Ask for a destination, export, and ask before replacing an existing file.
+/// Existing files are never replaced without an explicit "Replace".
+Future<void> runExport(
+  BuildContext context, {
+  required String baseName,
+  required ExportFormatDto format,
+  required ExportAttempt attempt,
+}) async {
+  final scope = AppScope.of(context);
+  final picked = await scope.dialogs.saveLocation(
+    suggestedName: '$baseName.${format.extension}',
+    label: format.label,
+    extensions: <String>[format.extension],
+  );
+  if (picked == null) {
+    return;
+  }
+  final dest = _withExtension(picked, format.extension);
+  try {
+    var result = await attempt(dest, format, overwrite: false);
+    if (result.alreadyExists) {
+      if (!context.mounted) {
+        return;
+      }
+      final replace = await confirmReplace(context, dest);
+      if (!replace) {
+        scope.app.notify('Export cancelled. $dest was left unchanged.');
+        return;
+      }
+      result = await attempt(dest, format, overwrite: true);
+    }
+    if (result.written) {
+      scope.app.notify('Exported ${result.rows} rows to ${result.path}');
+    }
+  } catch (e) {
+    scope.app.notify('Export failed: ${describeError(e)}', isError: true);
+  }
+}
+
+String _withExtension(String path, String ext) {
+  final name = path.split(RegExp(r'[\\/]')).last;
+  return name.contains('.') ? path : '$path.$ext';
+}
+
+/// Explicit confirmation before an existing file is replaced.
+Future<bool> confirmReplace(BuildContext context, String path) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext ctx) => AlertDialog(
+      title: const Text('Replace existing file?'),
+      content: SizedBox(
+        width: 440,
+        child: Text('"$path" already exists. Replacing it overwrites its current contents and cannot be undone.'),
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: ctx.hds.danger),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Replace'),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+/// Toolbar button listing the formats an export supports.
+class ExportMenuButton extends StatelessWidget {
+  const ExportMenuButton({
+    super.key,
+    required this.formats,
+    required this.onSelected,
+    this.enabled = true,
+    this.busy = false,
+    this.tooltip,
+  });
+
+  final List<ExportFormatDto> formats;
+  final ValueChanged<ExportFormatDto> onSelected;
+  final bool enabled;
+  final bool busy;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    if (busy) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: HdsSpace.sm),
+        child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
+    return MenuAnchor(
+      menuChildren: <Widget>[for (final f in formats) MenuItemButton(onPressed: () => onSelected(f), child: Text('Export as ${f.label}…'))],
+      builder: (BuildContext context, MenuController m, _) => ToolbarIconButton(
+        icon: Icons.file_download_outlined,
+        tooltip: tooltip ?? 'Export',
+        onPressed: enabled && formats.isNotEmpty ? () => m.isOpen ? m.close() : m.open() : null,
+      ),
+    );
+  }
+}

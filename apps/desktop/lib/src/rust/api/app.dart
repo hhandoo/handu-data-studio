@@ -13,9 +13,13 @@ AppInfo appInfo() => RustLib.instance.api.crateApiAppAppInfo();
 
 /// Initialise the engine. `data_dir_override` supports portable mode and the
 /// sandboxed data directories of mobile platforms.
-Future<EngineStatus> initEngine({String? dataDirOverride}) => RustLib.instance.api.crateApiAppInitEngine(dataDirOverride: dataDirOverride);
+Future<EngineStatus> initEngine({String? dataDirOverride}) => RustLib
+    .instance
+    .api
+    .crateApiAppInitEngine(dataDirOverride: dataDirOverride);
 
-Future<NetworkSettingsDto> getNetworkSettings() => RustLib.instance.api.crateApiAppGetNetworkSettings();
+Future<NetworkSettingsDto> getNetworkSettings() =>
+    RustLib.instance.api.crateApiAppGetNetworkSettings();
 
 Future<void> setNetworkSettings({required NetworkSettingsDto settings}) =>
     RustLib.instance.api.crateApiAppSetNetworkSettings(settings: settings);
@@ -23,7 +27,8 @@ Future<void> setNetworkSettings({required NetworkSettingsDto settings}) =>
 /// "system", "light" or "dark".
 Future<String> getThemeMode() => RustLib.instance.api.crateApiAppGetThemeMode();
 
-Future<void> setThemeMode({required String mode}) => RustLib.instance.api.crateApiAppSetThemeMode(mode: mode);
+Future<void> setThemeMode({required String mode}) =>
+    RustLib.instance.api.crateApiAppSetThemeMode(mode: mode);
 
 class AppInfo {
   final String name;
@@ -46,7 +51,13 @@ class AppInfo {
 
   @override
   int get hashCode =>
-      name.hashCode ^ company.hashCode ^ tagline.hashCode ^ version.hashCode ^ os.hashCode ^ arch.hashCode ^ duckdbVersion.hashCode;
+      name.hashCode ^
+      company.hashCode ^
+      tagline.hashCode ^
+      version.hashCode ^
+      os.hashCode ^
+      arch.hashCode ^
+      duckdbVersion.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -108,10 +119,17 @@ class NetworkSettingsDto {
   final bool blockDatabaseConnections;
   final bool updateChecksEnabled;
 
-  const NetworkSettingsDto({required this.offlineMode, required this.blockDatabaseConnections, required this.updateChecksEnabled});
+  const NetworkSettingsDto({
+    required this.offlineMode,
+    required this.blockDatabaseConnections,
+    required this.updateChecksEnabled,
+  });
 
   @override
-  int get hashCode => offlineMode.hashCode ^ blockDatabaseConnections.hashCode ^ updateChecksEnabled.hashCode;
+  int get hashCode =>
+      offlineMode.hashCode ^
+      blockDatabaseConnections.hashCode ^
+      updateChecksEnabled.hashCode;
 
   @override
   bool operator ==(Object other) =>

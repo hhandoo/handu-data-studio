@@ -10,7 +10,7 @@ Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 | --- | --- | --- |
 | 0 | Architecture, ADRs, monorepo, governance, CI | ✅ |
 | 1 | Shell, design system, project manager, metadata store, updater foundation | ✅ (desktop Linux verified; Windows/macOS via CI) |
-| 2 | Data Explorer | 🟡 vertical slice: CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images; Avro, ORC, Arrow IPC, PDF, ZIP, SQLite/DuckDB file browsing pending |
+| 2 | Data Explorer | 🟡 CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export (CSV/Parquet/JSONL) with overwrite confirmation; Avro, ORC, Arrow IPC, PDF, ZIP pending |
 | 3 | Connection Manager (drivers, credential vault UI, SSH/TLS) | ⏳ (vault abstraction exists) |
 | 4 | SQL Studio (connected databases, schema browser, completion) | ⏳ (DuckDB console over local files exists) |
 | 5 | Data Modeler (logical/physical models, diagrams, DDL, reverse engineering) | ⏳ |
@@ -26,13 +26,13 @@ Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 | hds-metadata (store, migrations) | ✅ | ✓ |
 | hds-project (.hdw) | ✅ | ✓ |
 | hds-credentials | 🟡 OS vault + session vault; not wired to UI; no encrypted-file fallback | 3 |
-| hds-file-engine | ✅ for listed formats | 26 |
+| hds-file-engine | ✅ for listed formats, database files, export | 37 |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |
 | hds_bridge (FRB API) | ✅ | via app |
 | design_system | ✅ | 3 |
 | data_grid | ✅ | 7 |
 | sql_editor (highlighting; no completion yet) | 🟡 | 3 |
-| Desktop app (Shell, Home, Explorer, Settings, Update dialog) | ✅ | 7 widget tests + 1 end-to-end test through the real engine |
+| Desktop app (Shell, Home, Explorer, Settings, Update dialog) | ✅ | 11 widget tests + 1 end-to-end test through the real engine |
 
 ## Platforms
 
@@ -49,7 +49,8 @@ No platform beyond Linux is claimed as supported until built and tested.
 
 - Deep scrolling in very large CSVs rescans from the start of the file for each page (memory stays flat; latency grows with depth). Parquet is unaffected.
 - Spreadsheets show cached formula values; workbooks are read-only.
-- Grid filters exist in the engine API; the UI currently exposes global search only.
+- Column profiles are not available for SQLite tables; SQLite tables export as CSV only.
+- Database tables cannot be opened in the SQL console (the console does not attach database files automatically).
 - SQL editor has highlighting but no autocomplete. `SET` statements are unavailable because the DuckDB configuration is locked (network-safety measure).
 - Credentials are not yet used (no remote connections exist).
 - Update source is unconfigured until `HDS_GITHUB_OWNER`, `HDS_GITHUB_REPOSITORY` and `HDS_UPDATE_PUBLIC_KEY` are set at build time.
@@ -58,6 +59,6 @@ No platform beyond Linux is claimed as supported until built and tested.
 ## Next milestones
 
 1. Run CI on GitHub for all three desktop OSes; fix platform-specific issues.
-2. Phase 2 completion: Avro/ORC/Arrow IPC readers, SQLite/DuckDB file browsing, column filters UI, export (CSV/Parquet) with overwrite confirmation.
+2. Phase 2 completion: Avro/ORC/Arrow IPC readers.
 3. Phase 3: driver selection ADR (PostgreSQL, MySQL/MariaDB, SQL Server, SQLite, DuckDB), connection UI, vault integration.
 4. Performance suite in `tests/performance` with recorded baselines.

@@ -5,16 +5,36 @@ import 'package:handu_data_studio/src/app/app_controller.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
+import 'package:handu_data_studio/src/platform/file_dialogs.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_engine.dart';
 
-Future<AppScope> pumpApp(WidgetTester tester, FakeEngine engine, {bool checkUpdates = false}) async {
+/// Save dialog stand-in: answers with [answer] and records requests.
+class FakeDialogs extends FileDialogs {
+  FakeDialogs(this.answer);
+
+  String? answer;
+  final List<String> suggested = <String>[];
+
+  @override
+  Future<String?> saveLocation({required String suggestedName, required String label, required List<String> extensions}) async {
+    suggested.add(suggestedName);
+    return answer;
+  }
+}
+
+Future<AppScope> pumpApp(
+  WidgetTester tester,
+  FakeEngine engine, {
+  bool checkUpdates = false,
+  FileDialogs dialogs = const FileDialogs(),
+}) async {
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: checkUpdates));
+  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: checkUpdates, dialogs: dialogs));
   await tester.pumpAndSettle();
   return AppScope.of(tester.element(find.byType(Shell)));
 }
@@ -60,6 +80,126 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.calls, contains('closeDataset:1'));
     expect(find.byType(DataGrid), findsNothing);
+  });
+
+  testWidgets('column filters narrow rows and are sent to the engine', (WidgetTester tester) async {
+    final engine = FakeEngine(rowCount: 500);
+    final scope = await pumpApp(tester, engine);
+    scope.app.setWorkspace(Workspace.explorer);
+    await scope.explorer.openFile('/data/people.csv');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Add column filter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add filter'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey<String>('filter-value')), 'ada');
+    // Let the text field's pending tap timer expire before tapping elsewhere.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
+    await tester.pumpAndSettle();
+
+    expect(engine.calls.last, endsWith(':id contains ada'));
+    expect(find.text('id contains "ada"'), findsOneWidget);
+    expect(find.textContaining('1 of 500 rows match'), findsOneWidget);
+
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('id contains "ada"'), findsNothing);
+    expect(find.textContaining('500 rows'), findsOneWidget);
+  });
+
+  testWidgets('export never replaces an existing file without confirmation', (WidgetTester tester) async {
+    final engine = FakeEngine(rowCount: 500)..existingFiles.add('/out/people.csv');
+    final dialogs = FakeDialogs('/out/people.csv');
+    final scope = await pumpApp(tester, engine, dialogs: dialogs);
+    scope.app.setWorkspace(Workspace.explorer);
+    await scope.explorer.openFile('/data/people.csv');
+    await tester.pumpAndSettle();
+    final tab = scope.explorer.activeTab! as DatasetTab;
+    tab.toggleColumn('name');
+    await tester.pumpAndSettle();
+
+    Future<void> exportCsv() async {
+      await tester.tap(find.byTooltip('Export rows'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export as CSV…'));
+      await tester.pumpAndSettle();
+    }
+
+    // Declining keeps the file: only the non-overwriting attempt is made.
+    await exportCsv();
+    expect(dialogs.suggested.last, 'people.csv');
+    expect(find.text('Replace existing file?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.calls.where((String c) => c.startsWith('exportDataset:')), <String>['exportDataset:/out/people.csv:csv:false:id:']);
+    expect(engine.written, isEmpty);
+
+    // Confirming replaces it, exporting only the visible columns.
+    await exportCsv();
+    await tester.tap(find.text('Replace'));
+    await tester.pumpAndSettle();
+    expect(engine.calls.last, 'exportDataset:/out/people.csv:csv:true:id:');
+    expect(engine.written['/out/people.csv'], 500);
+
+    // A new destination is written without asking.
+    dialogs.answer = '/out/fresh';
+    await exportCsv();
+    expect(find.text('Replace existing file?'), findsNothing);
+    expect(engine.written['/out/fresh.csv'], 500);
+  });
+
+  testWidgets('database files list tables and open them read-only', (WidgetTester tester) async {
+    final engine = FakeEngine(rowCount: 20);
+    final scope = await pumpApp(tester, engine);
+    scope.app.setWorkspace(Workspace.explorer);
+    await scope.explorer.openFile('/data/shop.db');
+    await tester.pumpAndSettle();
+
+    expect(engine.calls, contains('listDb:/data/shop.db'));
+    expect(find.text('customers'), findsOneWidget);
+    expect(find.text('big_customers'), findsOneWidget);
+    expect(find.textContaining('read-only'), findsOneWidget);
+
+    await tester.tap(find.text('customers'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('openTable:main.customers'));
+    final tab = scope.explorer.activeTab! as DatasetTab;
+    expect(tab.databasePath, '/data/shop.db');
+    expect(find.byType(DataGrid), findsOneWidget);
+    // SQLite tables: no profile, no console query; CSV export only.
+    final profile = tester.widget<InkWell>(
+      find.descendant(of: find.byTooltip('Column profiles are available for files and DuckDB tables'), matching: find.byType(InkWell)),
+    );
+    expect(profile.onTap, isNull);
+    expect(tab.opened.exportFormats, <ExportFormatDto>[ExportFormatDto.csv]);
+
+    // Opening the same object again focuses the existing tab.
+    final count = scope.explorer.tabs.length;
+    await scope.explorer.openDatabaseObject(
+      scope.explorer.tabs.first as DatabaseTab,
+      const DbObjectDto(schema: 'main', name: 'customers', isView: false),
+    );
+    expect(scope.explorer.tabs.length, count);
+  });
+
+  testWidgets('SQL console exports the full result of the last query', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final dialogs = FakeDialogs('/out/result.parquet');
+    final scope = await pumpApp(tester, engine, dialogs: dialogs);
+    scope.app.setWorkspace(Workspace.explorer);
+    final tab = scope.explorer.openSqlConsole(initialSql: 'SELECT 42 AS answer');
+    await tester.pumpAndSettle();
+    expect(tab.exportableSql, isNull);
+    await tab.run();
+    await tester.pumpAndSettle();
+    expect(tab.exportableSql, 'SELECT 42 AS answer');
+
+    await tester.tap(find.byTooltip('Export the full result (ignores the row limit)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export as Parquet…'));
+    await tester.pumpAndSettle();
+    expect(engine.calls.last, 'exportSql:SELECT 42 AS answer:/out/result.parquet:parquet:false');
   });
 
   testWidgets('unsupported files explain why instead of failing', (WidgetTester tester) async {

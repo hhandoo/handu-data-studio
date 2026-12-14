@@ -10,46 +10,72 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `record_history_if_open`, `register_dataset_if_open`, `summary`, `with_project`
 
 /// Create a project at `parent_dir/<name>.hdw` and open it.
-Future<ProjectSummary> createProject({required String parentDir, required String name}) =>
-    RustLib.instance.api.crateApiProjectsCreateProject(parentDir: parentDir, name: name);
+Future<ProjectSummary> createProject({
+  required String parentDir,
+  required String name,
+}) => RustLib.instance.api.crateApiProjectsCreateProject(
+  parentDir: parentDir,
+  name: name,
+);
 
-Future<ProjectSummary> openProject({required String path}) => RustLib.instance.api.crateApiProjectsOpenProject(path: path);
+Future<ProjectSummary> openProject({required String path}) =>
+    RustLib.instance.api.crateApiProjectsOpenProject(path: path);
 
-Future<void> closeProject() => RustLib.instance.api.crateApiProjectsCloseProject();
+Future<void> closeProject() =>
+    RustLib.instance.api.crateApiProjectsCloseProject();
 
-Future<ProjectSummary?> currentProject() => RustLib.instance.api.crateApiProjectsCurrentProject();
+Future<ProjectSummary?> currentProject() =>
+    RustLib.instance.api.crateApiProjectsCurrentProject();
 
-Future<ProjectSummary> renameProject({required String name}) => RustLib.instance.api.crateApiProjectsRenameProject(name: name);
+Future<ProjectSummary> renameProject({required String name}) =>
+    RustLib.instance.api.crateApiProjectsRenameProject(name: name);
 
-Future<List<RecentProjectDto>> recentProjects() => RustLib.instance.api.crateApiProjectsRecentProjects();
+Future<List<RecentProjectDto>> recentProjects() =>
+    RustLib.instance.api.crateApiProjectsRecentProjects();
 
 /// Remove from the recent list only. The project folder is never deleted.
-Future<void> forgetRecentProject({required String path}) => RustLib.instance.api.crateApiProjectsForgetRecentProject(path: path);
+Future<void> forgetRecentProject({required String path}) =>
+    RustLib.instance.api.crateApiProjectsForgetRecentProject(path: path);
 
 /// Human-readable integrity problems; empty when the project is healthy.
-Future<List<String>> checkProjectIntegrity() => RustLib.instance.api.crateApiProjectsCheckProjectIntegrity();
+Future<List<String>> checkProjectIntegrity() =>
+    RustLib.instance.api.crateApiProjectsCheckProjectIntegrity();
 
 /// Back up the open project into the application's backups folder.
-Future<String> backupProject() => RustLib.instance.api.crateApiProjectsBackupProject();
+Future<String> backupProject() =>
+    RustLib.instance.api.crateApiProjectsBackupProject();
 
 /// Copy the open project to a new location ("Save As") and switch to it.
-Future<ProjectSummary> saveProjectAs({required String destPath}) => RustLib.instance.api.crateApiProjectsSaveProjectAs(destPath: destPath);
+Future<ProjectSummary> saveProjectAs({required String destPath}) =>
+    RustLib.instance.api.crateApiProjectsSaveProjectAs(destPath: destPath);
 
-Future<List<SavedQueryDto>> listSavedQueries() => RustLib.instance.api.crateApiProjectsListSavedQueries();
+Future<List<SavedQueryDto>> listSavedQueries() =>
+    RustLib.instance.api.crateApiProjectsListSavedQueries();
 
 Future<SavedQueryDto> saveQuery({required String name, required String sql}) =>
     RustLib.instance.api.crateApiProjectsSaveQuery(name: name, sql: sql);
 
-Future<void> updateSavedQuery({required String id, required String name, required String sql}) =>
-    RustLib.instance.api.crateApiProjectsUpdateSavedQuery(id: id, name: name, sql: sql);
+Future<void> updateSavedQuery({
+  required String id,
+  required String name,
+  required String sql,
+}) => RustLib.instance.api.crateApiProjectsUpdateSavedQuery(
+  id: id,
+  name: name,
+  sql: sql,
+);
 
-Future<void> deleteSavedQuery({required String id}) => RustLib.instance.api.crateApiProjectsDeleteSavedQuery(id: id);
+Future<void> deleteSavedQuery({required String id}) =>
+    RustLib.instance.api.crateApiProjectsDeleteSavedQuery(id: id);
 
-Future<List<HistoryEntryDto>> queryHistory({required int limit}) => RustLib.instance.api.crateApiProjectsQueryHistory(limit: limit);
+Future<List<HistoryEntryDto>> queryHistory({required int limit}) =>
+    RustLib.instance.api.crateApiProjectsQueryHistory(limit: limit);
 
-Future<List<DatasetRefDto>> listProjectDatasets() => RustLib.instance.api.crateApiProjectsListProjectDatasets();
+Future<List<DatasetRefDto>> listProjectDatasets() =>
+    RustLib.instance.api.crateApiProjectsListProjectDatasets();
 
-Future<void> removeProjectDataset({required String id}) => RustLib.instance.api.crateApiProjectsRemoveProjectDataset(id: id);
+Future<void> removeProjectDataset({required String id}) =>
+    RustLib.instance.api.crateApiProjectsRemoveProjectDataset(id: id);
 
 class DatasetRefDto {
   final String id;
@@ -57,10 +83,16 @@ class DatasetRefDto {
   final String sourcePath;
   final String format;
 
-  const DatasetRefDto({required this.id, required this.name, required this.sourcePath, required this.format});
+  const DatasetRefDto({
+    required this.id,
+    required this.name,
+    required this.sourcePath,
+    required this.format,
+  });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode ^ sourcePath.hashCode ^ format.hashCode;
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ sourcePath.hashCode ^ format.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -138,7 +170,13 @@ class ProjectSummary {
   });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode ^ path.hashCode ^ createdAt.hashCode ^ updatedAt.hashCode ^ migrationNote.hashCode;
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      path.hashCode ^
+      createdAt.hashCode ^
+      updatedAt.hashCode ^
+      migrationNote.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -159,10 +197,16 @@ class RecentProjectDto {
   final String lastOpenedAt;
   final bool exists;
 
-  const RecentProjectDto({required this.path, required this.name, required this.lastOpenedAt, required this.exists});
+  const RecentProjectDto({
+    required this.path,
+    required this.name,
+    required this.lastOpenedAt,
+    required this.exists,
+  });
 
   @override
-  int get hashCode => path.hashCode ^ name.hashCode ^ lastOpenedAt.hashCode ^ exists.hashCode;
+  int get hashCode =>
+      path.hashCode ^ name.hashCode ^ lastOpenedAt.hashCode ^ exists.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -182,10 +226,21 @@ class SavedQueryDto {
   final String target;
   final String updatedAt;
 
-  const SavedQueryDto({required this.id, required this.name, required this.sql, required this.target, required this.updatedAt});
+  const SavedQueryDto({
+    required this.id,
+    required this.name,
+    required this.sql,
+    required this.target,
+    required this.updatedAt,
+  });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode ^ sql.hashCode ^ target.hashCode ^ updatedAt.hashCode;
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      sql.hashCode ^
+      target.hashCode ^
+      updatedAt.hashCode;
 
   @override
   bool operator ==(Object other) =>

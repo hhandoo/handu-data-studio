@@ -1444,6 +1444,7 @@ dependencies = [
  "calamine",
  "duckdb",
  "parking_lot",
+ "rusqlite",
  "rust_xlsxwriter",
  "serde",
  "serde_json",

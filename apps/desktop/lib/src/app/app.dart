@@ -5,17 +5,25 @@ import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
+import '../platform/file_dialogs.dart';
 import '../shell/shell.dart';
 import '../updates/update_controller.dart';
 import 'app_controller.dart';
 import 'scope.dart';
 
 class HanduDataStudio extends StatefulWidget {
-  const HanduDataStudio({super.key, required this.engine, this.dataDirOverride, this.checkUpdatesOnLaunch = true});
+  const HanduDataStudio({
+    super.key,
+    required this.engine,
+    this.dataDirOverride,
+    this.checkUpdatesOnLaunch = true,
+    this.dialogs = const FileDialogs(),
+  });
 
   final Engine engine;
   final String? dataDirOverride;
   final bool checkUpdatesOnLaunch;
+  final FileDialogs dialogs;
 
   @override
   State<HanduDataStudio> createState() => _HanduDataStudioState();
@@ -55,6 +63,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       app: _app,
       updates: _updates,
       explorer: _explorer,
+      dialogs: widget.dialogs,
       child: ListenableBuilder(
         listenable: _app,
         builder: (BuildContext context, _) => MaterialApp(
