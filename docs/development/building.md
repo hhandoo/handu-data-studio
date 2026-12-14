@@ -4,7 +4,7 @@
 
 | Tool | Version used in development | Notes |
 | --- | --- | --- |
-| Rust | 1.97 (MSRV 1.88) | `rustup component add rustfmt clippy` |
+| Rust | 1.97 (MSRV 1.89) | `rustup component add rustfmt clippy` |
 | Flutter | 3.50.3 (Dart 3.14.3) | stable channel |
 | flutter_rust_bridge_codegen | 2.13.0 | only needed to regenerate bindings |
 

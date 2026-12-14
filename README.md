@@ -50,7 +50,7 @@ docs/                  Architecture, ADRs, development, release and user docs
 
 ## Building
 
-Prerequisites: Rust ≥ 1.88, Flutter ≥ 3.50 (Dart ≥ 3.14), and the platform toolchain (on Linux: `clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev`).
+Prerequisites: Rust ≥ 1.89, Flutter ≥ 3.50 (Dart ≥ 3.14), and the platform toolchain (on Linux: `clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev`).
 
 ```bash
 cargo test --workspace

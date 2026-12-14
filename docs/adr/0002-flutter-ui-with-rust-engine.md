@@ -9,7 +9,7 @@ The product needs a native-feeling desktop UI on Windows, macOS and Linux with s
 
 ## Decision
 
-Flutter (Dart 3.14, Flutter 3.50) for all UI, Rust (edition 2024, MSRV 1.88) for all domain logic. The UI talks to Rust only through a single `Engine` interface.
+Flutter (Dart 3.14, Flutter 3.50) for all UI, Rust (edition 2024, MSRV 1.89) for all domain logic. The UI talks to Rust only through a single `Engine` interface.
 
 ## Consequences
 
