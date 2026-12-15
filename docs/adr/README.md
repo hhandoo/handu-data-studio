@@ -12,3 +12,5 @@
 | [0008](0008-local-first-network-policy.md) | Local-first operation and a central network policy | Accepted |
 | [0009](0009-os-credential-vaults.md) | OS credential vaults for secrets | Accepted |
 | [0010](0010-ui-architecture.md) | UI architecture: controllers, Engine interface, custom grid | Accepted |
+| [0011](0011-database-connectors.md) | Database connectors behind a capability-describing abstraction | Accepted |
+| [0012](0012-encrypted-credential-file.md) | Encrypted credential file as the vault fallback | Accepted |

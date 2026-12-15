@@ -14,7 +14,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - Data Explorer: read-only browsing of SQLite and DuckDB database files (tables and views).
 - Data Explorer: column filters with removable chips and match counts.
 - Export of the filtered, sorted, visible rows (CSV, Parquet, JSON Lines; CSV for SQLite tables) and of full SQL console results. Existing files are only replaced after explicit confirmation; exports are written to a temporary file and renamed on success.
-- OS credential vault abstraction (not yet used by the UI).
+- Connection Manager: PostgreSQL, MySQL, MariaDB, SQLite and DuckDB connectors (ADR-0011) with capability-driven navigator (databases, schemas, tables, views, materialized views, functions, procedures, sequences), columns, indexes, constraints, DDL and data preview.
+- Connection profiles with nested folders, favorites, tags, colours and descriptions; create, edit, duplicate, delete (with confirmation), test, connect, disconnect, reconnect; several simultaneous sessions with health indicators.
+- SSL/TLS (prefer, require, verify-full with OS trust store or CA file, client certificates), read-only connections enforced server- and client-side, connect and query timeouts, query cancellation.
+- Passwords saved in the OS credential vault or in an encrypted credential file (Argon2id + XChaCha20-Poly1305; ADR-0012); never in plain text.
+- Import and export of connection configurations; passwords only when sealed with an export passphrase.
 - GitHub Releases updater: semver channels, platform artifact matching, Ed25519-signed SHA-256 manifest, verified downloads, install planning per platform, skip / remind later, release history. `hds-sign-manifest` tool for CI.
 - Settings: theme, offline mode, database-connection block, update preferences.
 - CI (format, lint, tests on three OSes, MSRV, desktop builds) and a tag-gated release workflow producing signed checksums.

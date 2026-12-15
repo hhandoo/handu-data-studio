@@ -77,12 +77,14 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
-    return Container(
-      decoration: BoxDecoration(
-        color: c.panel,
-        border: Border.all(color: c.border),
+    // A Material (not a coloured box) so list tiles inside can paint ink.
+    return Material(
+      color: c.panel,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: c.border),
         borderRadius: BorderRadius.circular(HdsSize.radius),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[

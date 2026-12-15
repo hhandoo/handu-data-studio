@@ -25,6 +25,7 @@ hds-project.workspace = true
 hds-credentials.workspace = true
 hds-updater.workspace = true
 hds-file-engine.workspace = true
+hds-connectors.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

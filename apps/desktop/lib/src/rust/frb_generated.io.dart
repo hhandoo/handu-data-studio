@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/app.dart';
+import 'api/connections.dart';
 import 'api/explorer.dart';
 import 'api/projects.dart';
 import 'api/updates.dart';
@@ -42,6 +43,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  ConnectionSettingsDto dco_decode_box_autoadd_connection_settings_dto(
+    dynamic raw,
+  );
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -51,10 +57,58 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProjectSummary dco_decode_box_autoadd_project_summary(dynamic raw);
 
   @protected
+  SaveConnectionRequest dco_decode_box_autoadd_save_connection_request(
+    dynamic raw,
+  );
+
+  @protected
+  SessionInfoDto dco_decode_box_autoadd_session_info_dto(dynamic raw);
+
+  @protected
+  CapabilitiesDto dco_decode_capabilities_dto(dynamic raw);
+
+  @protected
   ColumnDto dco_decode_column_dto(dynamic raw);
 
   @protected
+  ColumnInfoDto dco_decode_column_info_dto(dynamic raw);
+
+  @protected
   ColumnProfileDto dco_decode_column_profile_dto(dynamic raw);
+
+  @protected
+  ConnectResultDto dco_decode_connect_result_dto(dynamic raw);
+
+  @protected
+  ConnectStatus dco_decode_connect_status(dynamic raw);
+
+  @protected
+  ConnectionFolderDto dco_decode_connection_folder_dto(dynamic raw);
+
+  @protected
+  ConnectionProfileDto dco_decode_connection_profile_dto(dynamic raw);
+
+  @protected
+  ConnectionSettingsDto dco_decode_connection_settings_dto(dynamic raw);
+
+  @protected
+  ConnectionTreeDto dco_decode_connection_tree_dto(dynamic raw);
+
+  @protected
+  ConnectionsExportResultDto dco_decode_connections_export_result_dto(
+    dynamic raw,
+  );
+
+  @protected
+  ConnectionsFileSummaryDto dco_decode_connections_file_summary_dto(
+    dynamic raw,
+  );
+
+  @protected
+  ConstraintInfoDto dco_decode_constraint_info_dto(dynamic raw);
+
+  @protected
+  CredentialStatusDto dco_decode_credential_status_dto(dynamic raw);
 
   @protected
   DatasetOpened dco_decode_dataset_opened(dynamic raw);
@@ -66,7 +120,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DbObjectDto dco_decode_db_object_dto(dynamic raw);
 
   @protected
+  DbObjectInfoDto dco_decode_db_object_info_dto(dynamic raw);
+
+  @protected
   DownloadProgress dco_decode_download_progress(dynamic raw);
+
+  @protected
+  DriverInfoDto dco_decode_driver_info_dto(dynamic raw);
 
   @protected
   EngineStatus dco_decode_engine_status(dynamic raw);
@@ -99,19 +159,45 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  ImportReportDto dco_decode_import_report_dto(dynamic raw);
+
+  @protected
+  IndexInfoDto dco_decode_index_info_dto(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
   List<ColumnDto> dco_decode_list_column_dto(dynamic raw);
 
   @protected
+  List<ColumnInfoDto> dco_decode_list_column_info_dto(dynamic raw);
+
+  @protected
   List<ColumnProfileDto> dco_decode_list_column_profile_dto(dynamic raw);
+
+  @protected
+  List<ConnectionFolderDto> dco_decode_list_connection_folder_dto(dynamic raw);
+
+  @protected
+  List<ConnectionProfileDto> dco_decode_list_connection_profile_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<ConstraintInfoDto> dco_decode_list_constraint_info_dto(dynamic raw);
 
   @protected
   List<DatasetRefDto> dco_decode_list_dataset_ref_dto(dynamic raw);
 
   @protected
   List<DbObjectDto> dco_decode_list_db_object_dto(dynamic raw);
+
+  @protected
+  List<DbObjectInfoDto> dco_decode_list_db_object_info_dto(dynamic raw);
+
+  @protected
+  List<DriverInfoDto> dco_decode_list_driver_info_dto(dynamic raw);
 
   @protected
   List<ExportFormatDto> dco_decode_list_export_format_dto(dynamic raw);
@@ -121,6 +207,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HistoryEntryDto> dco_decode_list_history_entry_dto(dynamic raw);
+
+  @protected
+  List<IndexInfoDto> dco_decode_list_index_info_dto(dynamic raw);
 
   @protected
   List<List<String?>> dco_decode_list_list_opt_String(dynamic raw);
@@ -144,6 +233,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SavedQueryDto> dco_decode_list_saved_query_dto(dynamic raw);
 
   @protected
+  List<SessionStatusDto> dco_decode_list_session_status_dto(dynamic raw);
+
+  @protected
   List<SortDto> dco_decode_list_sort_dto(dynamic raw);
 
   @protected
@@ -153,16 +245,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  ConnectionSettingsDto? dco_decode_opt_box_autoadd_connection_settings_dto(
+    dynamic raw,
+  );
+
+  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   ProjectSummary? dco_decode_opt_box_autoadd_project_summary(dynamic raw);
 
   @protected
+  SessionInfoDto? dco_decode_opt_box_autoadd_session_info_dto(dynamic raw);
+
+  @protected
   PageDto dco_decode_page_dto(dynamic raw);
 
   @protected
+  PasswordAction dco_decode_password_action(dynamic raw);
+
+  @protected
   ProjectSummary dco_decode_project_summary(dynamic raw);
+
+  @protected
+  QueryResultDto dco_decode_query_result_dto(dynamic raw);
 
   @protected
   RecentProjectDto dco_decode_recent_project_dto(dynamic raw);
@@ -174,7 +280,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RowSetDto dco_decode_row_set_dto(dynamic raw);
 
   @protected
+  SaveConnectionRequest dco_decode_save_connection_request(dynamic raw);
+
+  @protected
   SavedQueryDto dco_decode_saved_query_dto(dynamic raw);
+
+  @protected
+  SessionInfoDto dco_decode_session_info_dto(dynamic raw);
+
+  @protected
+  SessionStatusDto dco_decode_session_status_dto(dynamic raw);
 
   @protected
   SheetPageDto dco_decode_sheet_page_dto(dynamic raw);
@@ -186,7 +301,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SqlResultDto dco_decode_sql_result_dto(dynamic raw);
 
   @protected
+  TableDetailsDto dco_decode_table_details_dto(dynamic raw);
+
+  @protected
+  TestResultDto dco_decode_test_result_dto(dynamic raw);
+
+  @protected
   TextPageDto dco_decode_text_page_dto(dynamic raw);
+
+  @protected
+  TlsModeDto dco_decode_tls_mode_dto(dynamic raw);
+
+  @protected
+  int dco_decode_u_16(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -233,6 +360,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  ConnectionSettingsDto sse_decode_box_autoadd_connection_settings_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -246,10 +378,72 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SaveConnectionRequest sse_decode_box_autoadd_save_connection_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SessionInfoDto sse_decode_box_autoadd_session_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CapabilitiesDto sse_decode_capabilities_dto(SseDeserializer deserializer);
+
+  @protected
   ColumnDto sse_decode_column_dto(SseDeserializer deserializer);
 
   @protected
+  ColumnInfoDto sse_decode_column_info_dto(SseDeserializer deserializer);
+
+  @protected
   ColumnProfileDto sse_decode_column_profile_dto(SseDeserializer deserializer);
+
+  @protected
+  ConnectResultDto sse_decode_connect_result_dto(SseDeserializer deserializer);
+
+  @protected
+  ConnectStatus sse_decode_connect_status(SseDeserializer deserializer);
+
+  @protected
+  ConnectionFolderDto sse_decode_connection_folder_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConnectionProfileDto sse_decode_connection_profile_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConnectionSettingsDto sse_decode_connection_settings_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConnectionTreeDto sse_decode_connection_tree_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConnectionsExportResultDto sse_decode_connections_export_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConnectionsFileSummaryDto sse_decode_connections_file_summary_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConstraintInfoDto sse_decode_constraint_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CredentialStatusDto sse_decode_credential_status_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DatasetOpened sse_decode_dataset_opened(SseDeserializer deserializer);
@@ -261,7 +455,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DbObjectDto sse_decode_db_object_dto(SseDeserializer deserializer);
 
   @protected
+  DbObjectInfoDto sse_decode_db_object_info_dto(SseDeserializer deserializer);
+
+  @protected
   DownloadProgress sse_decode_download_progress(SseDeserializer deserializer);
+
+  @protected
+  DriverInfoDto sse_decode_driver_info_dto(SseDeserializer deserializer);
 
   @protected
   EngineStatus sse_decode_engine_status(SseDeserializer deserializer);
@@ -294,13 +494,39 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  ImportReportDto sse_decode_import_report_dto(SseDeserializer deserializer);
+
+  @protected
+  IndexInfoDto sse_decode_index_info_dto(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
   List<ColumnDto> sse_decode_list_column_dto(SseDeserializer deserializer);
 
   @protected
+  List<ColumnInfoDto> sse_decode_list_column_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ColumnProfileDto> sse_decode_list_column_profile_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ConnectionFolderDto> sse_decode_list_connection_folder_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ConnectionProfileDto> sse_decode_list_connection_profile_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ConstraintInfoDto> sse_decode_list_constraint_info_dto(
     SseDeserializer deserializer,
   );
 
@@ -313,6 +539,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DbObjectDto> sse_decode_list_db_object_dto(SseDeserializer deserializer);
 
   @protected
+  List<DbObjectInfoDto> sse_decode_list_db_object_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DriverInfoDto> sse_decode_list_driver_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ExportFormatDto> sse_decode_list_export_format_dto(
     SseDeserializer deserializer,
   );
@@ -322,6 +558,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HistoryEntryDto> sse_decode_list_history_entry_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<IndexInfoDto> sse_decode_list_index_info_dto(
     SseDeserializer deserializer,
   );
 
@@ -355,6 +596,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SessionStatusDto> sse_decode_list_session_status_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SortDto> sse_decode_list_sort_dto(SseDeserializer deserializer);
 
   @protected
@@ -366,6 +612,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  ConnectionSettingsDto? sse_decode_opt_box_autoadd_connection_settings_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -374,10 +625,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SessionInfoDto? sse_decode_opt_box_autoadd_session_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PageDto sse_decode_page_dto(SseDeserializer deserializer);
 
   @protected
+  PasswordAction sse_decode_password_action(SseDeserializer deserializer);
+
+  @protected
   ProjectSummary sse_decode_project_summary(SseDeserializer deserializer);
+
+  @protected
+  QueryResultDto sse_decode_query_result_dto(SseDeserializer deserializer);
 
   @protected
   RecentProjectDto sse_decode_recent_project_dto(SseDeserializer deserializer);
@@ -391,7 +653,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RowSetDto sse_decode_row_set_dto(SseDeserializer deserializer);
 
   @protected
+  SaveConnectionRequest sse_decode_save_connection_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SavedQueryDto sse_decode_saved_query_dto(SseDeserializer deserializer);
+
+  @protected
+  SessionInfoDto sse_decode_session_info_dto(SseDeserializer deserializer);
+
+  @protected
+  SessionStatusDto sse_decode_session_status_dto(SseDeserializer deserializer);
 
   @protected
   SheetPageDto sse_decode_sheet_page_dto(SseDeserializer deserializer);
@@ -403,7 +676,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SqlResultDto sse_decode_sql_result_dto(SseDeserializer deserializer);
 
   @protected
+  TableDetailsDto sse_decode_table_details_dto(SseDeserializer deserializer);
+
+  @protected
+  TestResultDto sse_decode_test_result_dto(SseDeserializer deserializer);
+
+  @protected
   TextPageDto sse_decode_text_page_dto(SseDeserializer deserializer);
+
+  @protected
+  TlsModeDto sse_decode_tls_mode_dto(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -456,6 +741,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_connection_settings_dto(
+    ConnectionSettingsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -474,11 +765,89 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_save_connection_request(
+    SaveConnectionRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_session_info_dto(
+    SessionInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_capabilities_dto(
+    CapabilitiesDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_column_dto(ColumnDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_column_info_dto(ColumnInfoDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_column_profile_dto(
     ColumnProfileDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_connect_result_dto(
+    ConnectResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_connect_status(ConnectStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_connection_folder_dto(
+    ConnectionFolderDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_connection_profile_dto(
+    ConnectionProfileDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_connection_settings_dto(
+    ConnectionSettingsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_connection_tree_dto(
+    ConnectionTreeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_connections_export_result_dto(
+    ConnectionsExportResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_connections_file_summary_dto(
+    ConnectionsFileSummaryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_constraint_info_dto(
+    ConstraintInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_credential_status_dto(
+    CredentialStatusDto self,
     SseSerializer serializer,
   );
 
@@ -492,10 +861,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_db_object_dto(DbObjectDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_db_object_info_dto(
+    DbObjectInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_download_progress(
     DownloadProgress self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_driver_info_dto(DriverInfoDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_engine_status(EngineStatus self, SseSerializer serializer);
@@ -540,6 +918,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_import_report_dto(
+    ImportReportDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_index_info_dto(IndexInfoDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -549,8 +936,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_column_info_dto(
+    List<ColumnInfoDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_column_profile_dto(
     List<ColumnProfileDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_connection_folder_dto(
+    List<ConnectionFolderDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_connection_profile_dto(
+    List<ConnectionProfileDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_constraint_info_dto(
+    List<ConstraintInfoDto> self,
     SseSerializer serializer,
   );
 
@@ -563,6 +974,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_db_object_dto(
     List<DbObjectDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_db_object_info_dto(
+    List<DbObjectInfoDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_driver_info_dto(
+    List<DriverInfoDto> self,
     SseSerializer serializer,
   );
 
@@ -581,6 +1004,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_history_entry_dto(
     List<HistoryEntryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_index_info_dto(
+    List<IndexInfoDto> self,
     SseSerializer serializer,
   );
 
@@ -624,6 +1053,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_session_status_dto(
+    List<SessionStatusDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_sort_dto(List<SortDto> self, SseSerializer serializer);
 
   @protected
@@ -634,6 +1069,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_connection_settings_dto(
+    ConnectionSettingsDto? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_i_64(
@@ -648,11 +1089,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_session_info_dto(
+    SessionInfoDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_page_dto(PageDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_password_action(
+    PasswordAction self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_project_summary(
     ProjectSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_query_result_dto(
+    QueryResultDto self,
     SseSerializer serializer,
   );
 
@@ -672,7 +1131,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_row_set_dto(RowSetDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_save_connection_request(
+    SaveConnectionRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_saved_query_dto(SavedQueryDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_session_info_dto(
+    SessionInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_session_status_dto(
+    SessionStatusDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_sheet_page_dto(SheetPageDto self, SseSerializer serializer);
@@ -684,7 +1161,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_sql_result_dto(SqlResultDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_table_details_dto(
+    TableDetailsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_test_result_dto(TestResultDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_text_page_dto(TextPageDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tls_mode_dto(TlsModeDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

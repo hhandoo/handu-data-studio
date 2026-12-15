@@ -35,7 +35,7 @@ Sales Analytics.hdw/
 
 ## Credentials
 
-Projects never contain passwords. A connection (Phase 3) stores only a `CredentialRef` (`hds-<uuid>`) that resolves in the OS vault on the machine where it was created. Exported projects therefore require re-entering secrets on another machine — by design.
+Projects never contain passwords. Connection profiles live in the application database (`app.sqlite`), not in projects, and store only a `CredentialRef` (`hds-<uuid>`). The reference resolves in the OS vault, or in the encrypted credential file, on the machine where it was created. Moving connections to another machine uses the connection export, which never contains a plain password (see `docs/architecture/connections.md`).
 
 ## Operations
 

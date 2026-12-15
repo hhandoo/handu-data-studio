@@ -310,4 +310,312 @@ class FakeEngine implements Engine {
   Future<void> installDownloadedUpdate() async {}
   @override
   Future<List<ReleaseHistoryEntry>> releaseHistory() async => const <ReleaseHistoryEntry>[];
+
+  // ---- Connection Manager -------------------------------------------------
+  // A single fake server: database "app" with schema "public" holding table
+  // "users" (3 rows) and view "active_users". Passwords: [serverPassword].
+
+  String serverPassword = 'secret';
+  final Map<String, ConnectionProfileDto> profiles = <String, ConnectionProfileDto>{};
+  final Map<String, String> savedPasswords = <String, String>{};
+  final List<ConnectionFolderDto> connFolders = <ConnectionFolderDto>[];
+  final Set<String> open = <String>{};
+  bool osVault = true;
+  int _ids = 0;
+
+  static const CapabilitiesDto pgCaps = CapabilitiesDto(
+    multipleDatabases: true,
+    schemas: true,
+    views: true,
+    materializedViews: true,
+    functions: true,
+    procedures: true,
+    sequences: true,
+    indexes: true,
+    foreignKeys: true,
+    checkConstraints: true,
+    tableDdl: false,
+    tls: true,
+    tlsPrefer: true,
+    cancel: true,
+    readOnly: true,
+  );
+
+  @override
+  Future<List<DriverInfoDto>> listDrivers() async => const <DriverInfoDto>[
+    DriverInfoDto(token: 'postgres', label: 'PostgreSQL', fileBased: false, defaultPort: 5432, capabilities: pgCaps),
+  ];
+
+  CredentialStatusDto get _cred => CredentialStatusDto(
+    osVaultAvailable: osVault,
+    osVaultName: 'Test Vault',
+    fileVaultPath: '/data/credentials.vault.json',
+    fileVaultExists: false,
+    fileVaultUnlocked: false,
+    recommendedStore: osVault ? 'os' : 'file',
+  );
+
+  @override
+  Future<CredentialStatusDto> credentialStatus() async => _cred;
+  @override
+  Future<CredentialStatusDto> createCredentialFile(String passphrase) async => _cred;
+  @override
+  Future<CredentialStatusDto> unlockCredentialFile(String passphrase) async => _cred;
+  @override
+  Future<CredentialStatusDto> lockCredentialFile() async => _cred;
+  @override
+  Future<CredentialStatusDto> changeCredentialFilePassphrase(String newPassphrase) async => _cred;
+
+  @override
+  Future<ConnectionTreeDto> connectionTree() async =>
+      ConnectionTreeDto(folders: List<ConnectionFolderDto>.of(connFolders), connections: profiles.values.toList());
+
+  @override
+  Future<ConnectionProfileDto> saveConnection(SaveConnectionRequest r) async {
+    calls.add('saveConnection:${r.name}:${r.passwordAction.name}');
+    if (r.settings.host.isEmpty) {
+      throw Exception('a host is required');
+    }
+    final id = r.id ?? 'conn-${_ids++}';
+    var storage = profiles[id]?.passwordStorage ?? 'none';
+    switch (r.passwordAction) {
+      case PasswordAction.keep:
+        break;
+      case PasswordAction.clear:
+        storage = 'none';
+        savedPasswords.remove(id);
+      case PasswordAction.save:
+        storage = r.passwordStore;
+        savedPasswords[id] = r.password ?? '';
+    }
+    final p = ConnectionProfileDto(
+      id: id,
+      name: r.name,
+      folderId: r.folderId,
+      settings: r.settings,
+      driverLabel: 'PostgreSQL',
+      color: r.color,
+      favorite: r.favorite,
+      tags: r.tags,
+      description: r.description,
+      passwordStorage: storage,
+      updatedAt: '2026-01-01',
+    );
+    profiles[id] = p;
+    return p;
+  }
+
+  @override
+  Future<void> deleteConnection(String id) async {
+    calls.add('deleteConnection:$id');
+    open.remove(id);
+    profiles.remove(id);
+    savedPasswords.remove(id);
+  }
+
+  ConnectionProfileDto _copy(
+    ConnectionProfileDto p, {
+    String? id,
+    String? name,
+    bool? favorite,
+    String? folderId,
+    bool moveFolder = false,
+  }) => ConnectionProfileDto(
+    id: id ?? p.id,
+    name: name ?? p.name,
+    folderId: moveFolder ? folderId : p.folderId,
+    settings: p.settings,
+    driverLabel: p.driverLabel,
+    color: p.color,
+    favorite: favorite ?? p.favorite,
+    tags: p.tags,
+    description: p.description,
+    passwordStorage: p.passwordStorage,
+    updatedAt: p.updatedAt,
+  );
+
+  @override
+  Future<ConnectionProfileDto> duplicateConnection(String id) async {
+    final src = profiles[id]!;
+    final copy = _copy(src, id: 'conn-${_ids++}', name: '${src.name} (copy)');
+    profiles[copy.id] = copy;
+    if (savedPasswords.containsKey(id)) {
+      savedPasswords[copy.id] = savedPasswords[id]!;
+    }
+    return copy;
+  }
+
+  @override
+  Future<void> setConnectionFavorite(String id, bool favorite) async => profiles[id] = _copy(profiles[id]!, favorite: favorite);
+  @override
+  Future<void> moveConnection(String id, String? folderId) async =>
+      profiles[id] = _copy(profiles[id]!, folderId: folderId, moveFolder: true);
+
+  @override
+  Future<ConnectionFolderDto> createConnectionFolder(String name, String? parentId) async {
+    final f = ConnectionFolderDto(id: 'folder-${_ids++}', name: name, parentId: parentId);
+    connFolders.add(f);
+    return f;
+  }
+
+  @override
+  Future<void> renameConnectionFolder(String id, String name) async {
+    final i = connFolders.indexWhere((ConnectionFolderDto f) => f.id == id);
+    connFolders[i] = ConnectionFolderDto(id: id, name: name, parentId: connFolders[i].parentId);
+  }
+
+  @override
+  Future<void> moveConnectionFolder(String id, String? parentId) async {
+    final i = connFolders.indexWhere((ConnectionFolderDto f) => f.id == id);
+    connFolders[i] = ConnectionFolderDto(id: id, name: connFolders[i].name, parentId: parentId);
+  }
+
+  @override
+  Future<void> deleteConnectionFolder(String id) async {
+    final f = connFolders.firstWhere((ConnectionFolderDto f) => f.id == id);
+    for (final p in profiles.values.toList()) {
+      if (p.folderId == id) {
+        profiles[p.id] = _copy(p, folderId: f.parentId, moveFolder: true);
+      }
+    }
+    connFolders.remove(f);
+  }
+
+  @override
+  Future<TestResultDto> testConnection(ConnectionSettingsDto settings, {String? password, String? profileId}) async {
+    calls.add('testConnection:${settings.host}');
+    final pw = password ?? (profileId == null ? null : savedPasswords[profileId]);
+    final ok = pw == serverPassword;
+    return TestResultDto(
+      ok: ok,
+      serverVersion: ok ? 'PostgreSQL 16 (fake)' : '',
+      currentDatabase: ok ? 'app' : '',
+      elapsedMs: 3,
+      errorKind: ok ? null : 'auth',
+      message: ok ? null : 'authentication failed: password authentication failed',
+    );
+  }
+
+  @override
+  Future<ConnectResultDto> connect(String id, {String? password, bool savePassword = false, String passwordStore = 'os'}) async {
+    calls.add('connect:$id${password == null ? '' : ':pw'}');
+    final pw = password ?? savedPasswords[id];
+    if (pw == null) {
+      return const ConnectResultDto(status: ConnectStatus.passwordRequired, errorKind: 'auth', message: 'password required');
+    }
+    if (pw != serverPassword) {
+      return const ConnectResultDto(status: ConnectStatus.failed, errorKind: 'auth', message: 'authentication failed');
+    }
+    open.add(id);
+    return ConnectResultDto(
+      status: ConnectStatus.connected,
+      session: SessionInfoDto(
+        profileId: id,
+        driver: 'postgres',
+        serverVersion: 'PostgreSQL 16 (fake)',
+        currentDatabase: 'app',
+        readOnly: false,
+        connectedAt: '2026-01-01',
+        capabilities: pgCaps,
+      ),
+    );
+  }
+
+  @override
+  Future<void> disconnect(String id) async {
+    calls.add('disconnect:$id');
+    open.remove(id);
+  }
+
+  @override
+  Future<SessionInfoDto> reconnect(String id) async {
+    calls.add('reconnect:$id');
+    return (await connect(id)).session!;
+  }
+
+  @override
+  Future<SessionStatusDto> checkConnection(String id) async {
+    if (!open.contains(id)) {
+      throw Exception('this connection is not open');
+    }
+    return SessionStatusDto(profileId: id, connectedAt: '2026-01-01', healthy: true, busy: false, latencyMs: 1);
+  }
+
+  @override
+  Future<List<String>> listDatabases(String id) async => <String>['app', 'postgres'];
+  @override
+  Future<List<String>> listSchemas(String id, String database) async => <String>['public'];
+  @override
+  Future<List<DbObjectInfoDto>> listDbObjects(String id, String database, String? schema) async => const <DbObjectInfoDto>[
+    DbObjectInfoDto(name: 'users', kind: 'table', detail: '', isRelation: true),
+    DbObjectInfoDto(name: 'active_users', kind: 'view', detail: '', isRelation: true),
+    DbObjectInfoDto(name: 'touch', kind: 'function', detail: '(integer)', isRelation: false),
+  ];
+
+  @override
+  Future<TableDetailsDto> describeDbObject(String id, String database, String? schema, String name) async {
+    calls.add('describe:$database.$schema.$name');
+    return const TableDetailsDto(
+      columns: <ColumnInfoDto>[
+        ColumnInfoDto(name: 'id', dataType: 'integer', nullable: false, primaryKey: true),
+        ColumnInfoDto(name: 'email', dataType: 'text', nullable: true, primaryKey: false),
+      ],
+      indexes: <IndexInfoDto>[
+        IndexInfoDto(name: 'users_pkey', columns: <String>['id'], unique: true, primary: true, definition: ''),
+      ],
+      constraints: <ConstraintInfoDto>[
+        ConstraintInfoDto(name: 'users_pkey', kind: 'primary_key', columns: <String>['id'], referencedColumns: <String>[], definition: ''),
+      ],
+    );
+  }
+
+  @override
+  Future<RowSetDto> previewDbObject(String id, String database, String? schema, String name, int limit) async {
+    calls.add('preview:$name:$limit');
+    return const RowSetDto(
+      columns: <ColumnDto>[
+        ColumnDto(name: 'id', dataType: 'integer'),
+        ColumnDto(name: 'email', dataType: 'text'),
+      ],
+      rows: <List<String?>>[
+        <String?>['1', 'ada@example.com'],
+        <String?>['2', null],
+        <String?>['3', 'grace@example.com'],
+      ],
+    );
+  }
+
+  @override
+  Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) async => QueryResultDto(
+    result: await previewDbObject(id, database ?? 'app', null, 'q', maxRows),
+    truncated: false,
+    statementsExecuted: 1,
+    elapsedMs: 1,
+  );
+  @override
+  Future<void> cancelConnectionWork(String id) async => calls.add('cancelConnectionWork:$id');
+
+  @override
+  Future<ConnectionsExportResultDto> exportConnectionsFile(
+    String dest,
+    List<String> ids, {
+    String? passphrase,
+    required bool overwrite,
+  }) async {
+    calls.add('exportConnections:$dest:${passphrase != null}');
+    return ConnectionsExportResultDto(
+      path: dest,
+      written: true,
+      alreadyExists: false,
+      connections: profiles.length,
+      includesPasswords: passphrase != null,
+    );
+  }
+
+  @override
+  Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path) async =>
+      const ConnectionsFileSummaryDto(connections: 1, folders: 0, hasPasswords: false);
+  @override
+  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) async =>
+      const ImportReportDto(connections: 1, folders: 0, passwords: 0);
 }

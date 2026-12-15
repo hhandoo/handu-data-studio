@@ -1,5 +1,7 @@
 import '../rust/api/app.dart';
 import '../rust/api/app.dart' as rust;
+import '../rust/api/connections.dart';
+import '../rust/api/connections.dart' as rust;
 import '../rust/api/explorer.dart';
 import '../rust/api/explorer.dart' as rust;
 import '../rust/api/projects.dart';
@@ -8,6 +10,7 @@ import '../rust/api/updates.dart';
 import '../rust/api/updates.dart' as rust;
 
 export '../rust/api/app.dart';
+export '../rust/api/connections.dart';
 export '../rust/api/explorer.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/updates.dart';
@@ -68,6 +71,39 @@ abstract interface class Engine {
     required bool overwrite,
   });
   Future<ExportResultDto> exportSql(String sql, {required String dest, required ExportFormatDto format, required bool overwrite});
+
+  // Connection Manager
+  Future<List<DriverInfoDto>> listDrivers();
+  Future<CredentialStatusDto> credentialStatus();
+  Future<CredentialStatusDto> createCredentialFile(String passphrase);
+  Future<CredentialStatusDto> unlockCredentialFile(String passphrase);
+  Future<CredentialStatusDto> lockCredentialFile();
+  Future<CredentialStatusDto> changeCredentialFilePassphrase(String newPassphrase);
+  Future<ConnectionTreeDto> connectionTree();
+  Future<ConnectionProfileDto> saveConnection(SaveConnectionRequest request);
+  Future<void> deleteConnection(String id);
+  Future<ConnectionProfileDto> duplicateConnection(String id);
+  Future<void> setConnectionFavorite(String id, bool favorite);
+  Future<void> moveConnection(String id, String? folderId);
+  Future<ConnectionFolderDto> createConnectionFolder(String name, String? parentId);
+  Future<void> renameConnectionFolder(String id, String name);
+  Future<void> moveConnectionFolder(String id, String? parentId);
+  Future<void> deleteConnectionFolder(String id);
+  Future<TestResultDto> testConnection(ConnectionSettingsDto settings, {String? password, String? profileId});
+  Future<ConnectResultDto> connect(String id, {String? password, bool savePassword = false, String passwordStore = 'os'});
+  Future<void> disconnect(String id);
+  Future<SessionInfoDto> reconnect(String id);
+  Future<SessionStatusDto> checkConnection(String id);
+  Future<List<String>> listDatabases(String id);
+  Future<List<String>> listSchemas(String id, String database);
+  Future<List<DbObjectInfoDto>> listDbObjects(String id, String database, String? schema);
+  Future<TableDetailsDto> describeDbObject(String id, String database, String? schema, String name);
+  Future<RowSetDto> previewDbObject(String id, String database, String? schema, String name, int limit);
+  Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows);
+  Future<void> cancelConnectionWork(String id);
+  Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite});
+  Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path);
+  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore});
 
   // Updates
   UpdateSourceInfo updateSourceInfo();
@@ -187,6 +223,79 @@ class BridgeEngine implements Engine {
   @override
   Future<ExportResultDto> exportSql(String sql, {required String dest, required ExportFormatDto format, required bool overwrite}) =>
       rust.exportSql(sql: sql, dest: dest, format: format, overwrite: overwrite);
+
+  @override
+  Future<List<DriverInfoDto>> listDrivers() => rust.listDrivers();
+  @override
+  Future<CredentialStatusDto> credentialStatus() => rust.credentialStatus();
+  @override
+  Future<CredentialStatusDto> createCredentialFile(String passphrase) => rust.createCredentialFile(passphrase: passphrase);
+  @override
+  Future<CredentialStatusDto> unlockCredentialFile(String passphrase) => rust.unlockCredentialFile(passphrase: passphrase);
+  @override
+  Future<CredentialStatusDto> lockCredentialFile() => rust.lockCredentialFile();
+  @override
+  Future<CredentialStatusDto> changeCredentialFilePassphrase(String newPassphrase) =>
+      rust.changeCredentialFilePassphrase(newPassphrase: newPassphrase);
+  @override
+  Future<ConnectionTreeDto> connectionTree() => rust.connectionTree();
+  @override
+  Future<ConnectionProfileDto> saveConnection(SaveConnectionRequest request) => rust.saveConnection(request: request);
+  @override
+  Future<void> deleteConnection(String id) => rust.deleteConnection(id: id);
+  @override
+  Future<ConnectionProfileDto> duplicateConnection(String id) => rust.duplicateConnection(id: id);
+  @override
+  Future<void> setConnectionFavorite(String id, bool favorite) => rust.setConnectionFavorite(id: id, favorite: favorite);
+  @override
+  Future<void> moveConnection(String id, String? folderId) => rust.moveConnection(id: id, folderId: folderId);
+  @override
+  Future<ConnectionFolderDto> createConnectionFolder(String name, String? parentId) =>
+      rust.createConnectionFolder(name: name, parentId: parentId);
+  @override
+  Future<void> renameConnectionFolder(String id, String name) => rust.renameConnectionFolder(id: id, name: name);
+  @override
+  Future<void> moveConnectionFolder(String id, String? parentId) => rust.moveConnectionFolder(id: id, parentId: parentId);
+  @override
+  Future<void> deleteConnectionFolder(String id) => rust.deleteConnectionFolder(id: id);
+  @override
+  Future<TestResultDto> testConnection(ConnectionSettingsDto settings, {String? password, String? profileId}) =>
+      rust.testConnection(settings: settings, password: password, profileId: profileId);
+  @override
+  Future<ConnectResultDto> connect(String id, {String? password, bool savePassword = false, String passwordStore = 'os'}) =>
+      rust.connect(id: id, password: password, savePassword: savePassword, passwordStore: passwordStore);
+  @override
+  Future<void> disconnect(String id) => rust.disconnect(id: id);
+  @override
+  Future<SessionInfoDto> reconnect(String id) => rust.reconnect(id: id);
+  @override
+  Future<SessionStatusDto> checkConnection(String id) => rust.checkConnection(id: id);
+  @override
+  Future<List<String>> listDatabases(String id) => rust.listDatabases(id: id);
+  @override
+  Future<List<String>> listSchemas(String id, String database) => rust.listSchemas(id: id, database: database);
+  @override
+  Future<List<DbObjectInfoDto>> listDbObjects(String id, String database, String? schema) =>
+      rust.listDbObjects(id: id, database: database, schema: schema);
+  @override
+  Future<TableDetailsDto> describeDbObject(String id, String database, String? schema, String name) =>
+      rust.describeDbObject(id: id, database: database, schema: schema, name: name);
+  @override
+  Future<RowSetDto> previewDbObject(String id, String database, String? schema, String name, int limit) =>
+      rust.previewDbObject(id: id, database: database, schema: schema, name: name, limit: limit);
+  @override
+  Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) =>
+      rust.executeOnConnection(id: id, database: database, sql: sql, maxRows: maxRows);
+  @override
+  Future<void> cancelConnectionWork(String id) => rust.cancelConnectionWork(id: id);
+  @override
+  Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite}) =>
+      rust.exportConnectionsFile(dest: dest, ids: ids, passphrase: passphrase, overwrite: overwrite);
+  @override
+  Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path) => rust.inspectConnectionsFile(path: path);
+  @override
+  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) =>
+      rust.importConnectionsFile(path: path, passphrase: passphrase, passwordStore: passwordStore);
 
   @override
   UpdateSourceInfo updateSourceInfo() => rust.updateSourceInfo();

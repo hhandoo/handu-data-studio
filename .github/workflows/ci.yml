@@ -48,6 +48,55 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config
       - run: cargo test --workspace --locked
 
+  connectors-servers:
+    name: Database connectors against real servers
+    runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root-test-pw
+          MYSQL_DATABASE: hds_test
+          MYSQL_USER: hds
+          MYSQL_PASSWORD: hds-test-pw
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -proot-test-pw" --health-interval 5s --health-retries 30
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: root-test-pw
+          MARIADB_DATABASE: hds_test
+          MARIADB_USER: hds
+          MARIADB_PASSWORD: hds-test-pw
+        ports: ["3307:3306"]
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config openssl
+      - name: Start PostgreSQL 16 with TLS (self-signed certificate)
+        run: |
+          mkdir -p /tmp/pgtls && cd /tmp/pgtls
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=hds-test" -keyout server.key -out server.crt
+          sudo chown 999:999 server.key server.crt && sudo chmod 600 server.key
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_USER=hds -e POSTGRES_PASSWORD=hds-test-pw -e POSTGRES_DB=hds_test \
+            -v /tmp/pgtls:/tls:ro postgres:16 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
+          for i in $(seq 1 60); do docker exec pg pg_isready -U hds -d hds_test && break; sleep 1; done
+      - name: Allow KILL QUERY for the test user
+        run: |
+          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot-test-pw -e "GRANT PROCESS ON *.* TO 'hds'@'%'"
+          docker exec ${{ job.services.mariadb.id }} mariadb -uroot -proot-test-pw -e "GRANT PROCESS ON *.* TO 'hds'@'%'"
+      - name: PostgreSQL and MySQL 8
+        env:
+          HDS_TEST_PG: host=127.0.0.1 port=5432 user=hds password=hds-test-pw dbname=hds_test
+          HDS_TEST_MYSQL: host=127.0.0.1 port=3306 user=hds password=hds-test-pw dbname=hds_test
+        run: cargo test -p hds-connectors --locked -- --include-ignored
+      - name: MariaDB
+        env:
+          HDS_TEST_MYSQL: host=127.0.0.1 port=3307 user=hds password=hds-test-pw dbname=hds_test
+        run: cargo test -p hds-connectors --locked mysql -- --include-ignored
+
   rust-msrv:
     name: Rust MSRV (1.89)
     runs-on: ubuntu-24.04

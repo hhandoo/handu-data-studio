@@ -156,7 +156,7 @@ pub struct SqlResultDto {
     pub cancelled: bool,
 }
 
-fn rowset(r: RowSet) -> RowSetDto {
+pub(crate) fn rowset(r: RowSet) -> RowSetDto {
     RowSetDto {
         columns: r
             .columns

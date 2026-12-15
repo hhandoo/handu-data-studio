@@ -1,6 +1,6 @@
 # ADR-0009: OS credential vaults for secrets
 
-- **Status:** Accepted
+- **Status:** Accepted (amended by ADR-0012)
 - **Date:** 2026-12-14
 
 ## Context

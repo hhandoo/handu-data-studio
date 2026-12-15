@@ -1740,6 +1740,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "flutter_rust_bridge",
+ "hds-connectors",
  "hds-core",
  "hds-credentials",
  "hds-file-engine",

@@ -160,4 +160,125 @@ void main() {
     await scope.app.closeProject();
     await tester.pumpAndSettle();
   });
+
+  testWidgets('real engine: SQLite connection profile, navigator, read-only, export/import', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final engine = scope.engine;
+    final ctl = scope.connections;
+
+    final dbFile = File('${tmp.path}/shop.sqlite');
+    await dbFile.writeAsBytes(<int>[]);
+    ConnectionSettingsDto settings({required bool readOnly}) => ConnectionSettingsDto(
+      driver: 'sqlite',
+      host: '',
+      port: 0,
+      database: '',
+      username: '',
+      filePath: dbFile.path,
+      tlsMode: TlsModeDto.disable,
+      caCertPath: '',
+      clientCertPath: '',
+      clientKeyPath: '',
+      readOnly: readOnly,
+      connectTimeoutSecs: 15,
+      queryTimeoutSecs: 0,
+    );
+
+    final test = await engine.testConnection(settings(readOnly: false));
+    expect(test.ok, isTrue, reason: test.message);
+    expect(test.serverVersion, contains('SQLite'));
+
+    final folder = await engine.createConnectionFolder('Local', null);
+    final saved = await engine.saveConnection(
+      SaveConnectionRequest(
+        name: 'Shop',
+        folderId: folder.id,
+        settings: settings(readOnly: false),
+        favorite: true,
+        tags: const <String>['e2e'],
+        description: '',
+        passwordAction: PasswordAction.keep,
+        passwordStore: 'os',
+      ),
+    );
+    scope.app.setWorkspace(Workspace.connections);
+    await ctl.load();
+    await tester.pumpAndSettle();
+    expect(ctl.connections.single.name, 'Shop');
+
+    expect((await ctl.connect(saved.id)).status, ConnectStatus.connected);
+    final created = await engine.executeOnConnection(
+      saved.id,
+      null,
+      'CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL); '
+      "INSERT INTO items (name) VALUES ('pen'), ('ink'); SELECT count(*) AS n FROM items",
+      100,
+    );
+    expect(created.statementsExecuted, 3);
+    expect(created.result.rows.single.single, '2');
+    expect(await engine.listDatabases(saved.id), contains('main'));
+    final objects = await engine.listDbObjects(saved.id, 'main', null);
+    expect(objects.map((DbObjectInfoDto o) => o.name), contains('items'));
+    final details = await engine.describeDbObject(saved.id, 'main', null, 'items');
+    expect(details.columns.map((ColumnInfoDto c) => c.name), <String>['id', 'name']);
+    expect(details.ddl, contains('CREATE TABLE items'));
+    final preview = await engine.previewDbObject(saved.id, 'main', null, 'items', 10);
+    expect(preview.rows, hasLength(2));
+    final health = await engine.checkConnection(saved.id);
+    expect(health.healthy, isTrue);
+    await ctl.disconnect(saved.id);
+
+    // Read-only profiles refuse writes.
+    await engine.saveConnection(
+      SaveConnectionRequest(
+        id: saved.id,
+        name: 'Shop',
+        folderId: folder.id,
+        settings: settings(readOnly: true),
+        favorite: true,
+        tags: const <String>['e2e'],
+        description: '',
+        passwordAction: PasswordAction.keep,
+        passwordStore: 'os',
+      ),
+    );
+    expect((await ctl.connect(saved.id)).status, ConnectStatus.connected);
+    await expectLater(engine.executeOnConnection(saved.id, null, "INSERT INTO items (name) VALUES ('x')", 10), throwsA(anything));
+    expect((await engine.executeOnConnection(saved.id, null, 'SELECT count(*) FROM items', 10)).result.rows.single.single, '2');
+    await ctl.disconnect(saved.id);
+
+    // Export (no secrets) and re-import as new entries.
+    final exportPath = '${tmp.path}/connections.json';
+    final exported = await engine.exportConnectionsFile(exportPath, const <String>[], overwrite: false);
+    expect(exported.written, isTrue);
+    expect(File(exportPath).readAsStringSync(), isNot(contains('credential_ref')));
+    final again = await engine.exportConnectionsFile(exportPath, const <String>[], overwrite: false);
+    expect(again.alreadyExists, isTrue, reason: 'never overwrites without confirmation');
+    final summary = await engine.inspectConnectionsFile(exportPath);
+    expect(summary.connections, 1);
+    expect(summary.hasPasswords, isFalse);
+    final report = await engine.importConnectionsFile(exportPath, passwordStore: 'os');
+    expect(report.connections, 1);
+    expect((await engine.connectionTree()).connections, hasLength(2));
+
+    // Encrypted credential file fallback.
+    final status = await engine.createCredentialFile('correct horse battery');
+    expect(status.fileVaultExists, isTrue);
+    expect(status.fileVaultUnlocked, isTrue);
+    expect((await engine.lockCredentialFile()).fileVaultUnlocked, isFalse);
+    await expectLater(engine.unlockCredentialFile('wrong passphrase'), throwsA(anything));
+    expect((await engine.unlockCredentialFile('correct horse battery')).fileVaultUnlocked, isTrue);
+
+    await engine.deleteConnection(saved.id);
+    expect((await engine.connectionTree()).connections, hasLength(1));
+  });
 }

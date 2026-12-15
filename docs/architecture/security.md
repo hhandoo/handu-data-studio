@@ -14,7 +14,7 @@
 
 ## Credential vault
 
-`hds_credentials::OsVault` uses `keyring` 4 (Apple Keychain, Windows Credential Manager, Secret Service via D-Bus on Linux) with service `com.handu.datastudio`. If no vault is available (e.g. a headless Linux without Secret Service), `availability()` reports it and the UI must offer "session only" storage (`SessionVault`, memory only) — **never** plaintext on disk. An encrypted-file fallback protected by a user passphrase is a candidate for Phase 3 and will get its own ADR.
+`hds_credentials::OsVault` uses `keyring` 4 (Apple Keychain, Windows Credential Manager, Secret Service via D-Bus on Linux) with service `com.handu.datastudio`. If no vault is available (e.g. a Linux desktop without Secret Service), `availability()` reports it. The user can then either type the password on each connect (nothing is stored), or use the **encrypted credential file**: Argon2id + XChaCha20-Poly1305 under a master passphrase, as described in ADR-0012. Secrets are **never** stored as plaintext on disk. Connection exports contain passwords only when they are sealed with an export passphrase.
 
 ## Logging
 

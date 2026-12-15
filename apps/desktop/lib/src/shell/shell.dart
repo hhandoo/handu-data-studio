@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
 import '../app/scope.dart';
+import '../connections/connections_page.dart';
+import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
 import '../settings/settings_page.dart';
@@ -38,7 +40,7 @@ const List<_WorkspaceInfo> _workspaces = <_WorkspaceInfo>[
   _WorkspaceInfo(Workspace.home, 'Project', Icons.home_outlined),
   _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
   _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.account_tree_outlined, plannedPhase: 'Phase 5'),
-  _WorkspaceInfo(Workspace.connections, 'Connection Manager', Icons.storage_outlined, plannedPhase: 'Phase 3'),
+  _WorkspaceInfo(Workspace.connections, 'Connection Manager', Icons.storage_outlined),
   _WorkspaceInfo(Workspace.sqlStudio, 'SQL Studio', Icons.code, plannedPhase: 'Phase 4'),
 ];
 
@@ -158,6 +160,22 @@ class _ShellState extends State<Shell> {
         run: () => app.setWorkspace(Workspace.explorer),
       ),
       AppCommand(
+        id: 'view.connections',
+        category: 'View',
+        label: 'Go to Connection Manager',
+        shortcut: primary(LogicalKeyboardKey.digit3),
+        run: () => app.setWorkspace(Workspace.connections),
+      ),
+      AppCommand(
+        id: 'conn.new',
+        category: 'File',
+        label: 'New Connection…',
+        run: () {
+          app.setWorkspace(Workspace.connections);
+          newConnection(context, scope.connections);
+        },
+      ),
+      AppCommand(
         id: 'view.settings',
         category: 'View',
         label: 'Settings',
@@ -195,7 +213,7 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[scope.app, scope.updates, scope.explorer]),
+      listenable: Listenable.merge(<Listenable>[scope.app, scope.updates, scope.explorer, scope.connections]),
       builder: (BuildContext context, _) {
         final commands = _commands(context);
         return LayoutBuilder(
@@ -238,9 +256,10 @@ class _ShellState extends State<Shell> {
   Widget _workspaceBody(Workspace w) => switch (w) {
     Workspace.home => const HomePage(),
     Workspace.explorer => const ExplorerPage(),
+    Workspace.connections => const ConnectionsPage(),
     Workspace.settings => const SettingsPage(),
     // Disabled in navigation; never selected.
-    Workspace.modeler || Workspace.connections || Workspace.sqlStudio => const HomePage(),
+    Workspace.modeler || Workspace.sqlStudio => const HomePage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {
@@ -382,6 +401,7 @@ class _BottomNav extends StatelessWidget {
     const items = <(Workspace, String, IconData)>[
       (Workspace.home, 'Project', Icons.home_outlined),
       (Workspace.explorer, 'Explorer', Icons.travel_explore),
+      (Workspace.connections, 'Connections', Icons.storage_outlined),
       (Workspace.settings, 'Settings', Icons.settings_outlined),
     ];
     final index = items.indexWhere(((Workspace, String, IconData) i) => i.$1 == app.workspace);
@@ -403,36 +423,46 @@ class _StatusBar extends StatelessWidget {
     final app = scope.app;
     final c = context.hds;
     final info = scope.engine.appInfo();
-    return HdsStatusBar(
-      leading: <Widget>[
-        StatusItem(
-          icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_outlined,
-          text: app.project?.name ?? 'No project',
-          tooltip: app.project?.path,
-        ),
-        if (app.busy) const SizedBox(width: 60, child: LinearProgressIndicator(minHeight: 2)),
-        if (scope.explorer.opening) const StatusItem(icon: Icons.hourglass_top, text: 'Opening…'),
-      ],
-      trailing: <Widget>[
-        if (scope.updates.updateAvailable)
+    return ListenableBuilder(
+      listenable: scope.connections,
+      builder: (BuildContext context, _) => HdsStatusBar(
+        leading: <Widget>[
           StatusItem(
-            icon: Icons.system_update_alt,
-            text: 'Update ${scope.updates.status?.latestVersion ?? ''} available',
-            color: c.accent,
-            onTap: () => showUpdateDialog(context),
+            icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_outlined,
+            text: app.project?.name ?? 'No project',
+            tooltip: app.project?.path,
           ),
-        StatusItem(
-          icon: app.network.offlineMode ? Icons.cloud_off : Icons.lan_outlined,
-          text: app.network.offlineMode ? 'Offline mode' : 'Local',
-          color: app.network.offlineMode ? c.warning : null,
-          tooltip: app.network.offlineMode
-              ? 'Offline mode: no application-initiated network traffic.'
-              : 'No telemetry. Network is used only for your database connections and update checks.',
-          onTap: () => app.setWorkspace(Workspace.settings),
-        ),
-        StatusItem(text: 'DuckDB ${info.duckdbVersion}'),
-        StatusItem(text: 'v${info.version}'),
-      ],
+          if (app.busy) const SizedBox(width: 60, child: LinearProgressIndicator(minHeight: 2)),
+          if (scope.explorer.opening) const StatusItem(icon: Icons.hourglass_top, text: 'Opening…'),
+          if (scope.connections.sessions.isNotEmpty)
+            StatusItem(
+              icon: Icons.storage_outlined,
+              text: '${scope.connections.sessions.length} connection(s) open',
+              color: scope.connections.health.values.any((SessionStatusDto h) => !h.healthy) ? c.danger : null,
+              onTap: () => app.setWorkspace(Workspace.connections),
+            ),
+        ],
+        trailing: <Widget>[
+          if (scope.updates.updateAvailable)
+            StatusItem(
+              icon: Icons.system_update_alt,
+              text: 'Update ${scope.updates.status?.latestVersion ?? ''} available',
+              color: c.accent,
+              onTap: () => showUpdateDialog(context),
+            ),
+          StatusItem(
+            icon: app.network.offlineMode ? Icons.cloud_off : Icons.lan_outlined,
+            text: app.network.offlineMode ? 'Offline mode' : 'Local',
+            color: app.network.offlineMode ? c.warning : null,
+            tooltip: app.network.offlineMode
+                ? 'Offline mode: no application-initiated network traffic.'
+                : 'No telemetry. Network is used only for your database connections and update checks.',
+            onTap: () => app.setWorkspace(Workspace.settings),
+          ),
+          StatusItem(text: 'DuckDB ${info.duckdbVersion}'),
+          StatusItem(text: 'v${info.version}'),
+        ],
+      ),
     );
   }
 }

@@ -82,6 +82,28 @@ pub struct OpenDataset {
     pub interrupt: DatasetInterrupt,
 }
 
+/// An open database connection of the Connection Manager.
+pub struct LiveSession {
+    pub profile_id: String,
+    pub config: hds_connectors::ConnectionConfig,
+    /// Kept in memory only, for reconnecting; never written anywhere.
+    pub password: hds_connectors::Password,
+    pub connector: Mutex<Option<Box<dyn hds_connectors::Connector>>>,
+    pub cancel: Mutex<Arc<dyn hds_connectors::CancelHandle>>,
+    pub server_version: Mutex<String>,
+    pub current_database: Mutex<String>,
+    pub connected_at: Mutex<String>,
+    pub health: Mutex<SessionHealth>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SessionHealth {
+    pub healthy: bool,
+    pub last_checked_at: Option<String>,
+    pub latency_ms: Option<i64>,
+    pub last_error: Option<String>,
+}
+
 pub struct AppState {
     pub paths: AppPaths,
     pub store: Mutex<AppStore>,
@@ -94,6 +116,10 @@ pub struct AppState {
     pub analytics_interrupt: Arc<InterruptHandle>,
     pub pending_update: Mutex<Option<VerifiedArtifact>>,
     pub cancel_download: std::sync::atomic::AtomicBool,
+    /// Open Connection Manager sessions, keyed by profile id.
+    pub sessions: Mutex<HashMap<String, Arc<LiveSession>>>,
+    /// Encrypted credential file (fallback vault), opened on first use.
+    pub file_vault: Mutex<Option<Arc<hds_credentials::EncryptedFileVault>>>,
     next_id: AtomicI64,
 }
 
@@ -134,6 +160,8 @@ pub fn init(paths: AppPaths) -> Result<&'static AppState> {
         analytics_interrupt,
         pending_update: Mutex::new(None),
         cancel_download: std::sync::atomic::AtomicBool::new(false),
+        sessions: Mutex::new(HashMap::new()),
+        file_vault: Mutex::new(None),
         next_id: AtomicI64::new(1),
     };
     let _ = STATE.set(state);
@@ -141,6 +169,13 @@ pub fn init(paths: AppPaths) -> Result<&'static AppState> {
     STATE
         .get()
         .ok_or_else(|| anyhow!("state initialisation race"))
+}
+
+impl AppState {
+    /// Location of the encrypted credential file.
+    pub fn credential_file_path(&self) -> std::path::PathBuf {
+        self.paths.data_dir.join("credentials.vault.json")
+    }
 }
 
 pub fn get() -> Result<&'static AppState> {

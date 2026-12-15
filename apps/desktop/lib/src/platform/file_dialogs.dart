@@ -16,4 +16,13 @@ class FileDialogs {
     );
     return loc?.path;
   }
+
+  /// Ask for an existing file. An empty [extensions] list accepts any file.
+  /// Returns null when the user cancels.
+  Future<String?> openLocation({required String label, List<String> extensions = const <String>[]}) async {
+    final file = await fs.openFile(
+      acceptedTypeGroups: <fs.XTypeGroup>[fs.XTypeGroup(label: label, extensions: extensions.isEmpty ? null : extensions)],
+    );
+    return file?.path;
+  }
 }

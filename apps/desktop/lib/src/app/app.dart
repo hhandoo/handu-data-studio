@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../connections/connections_controller.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
 import '../platform/file_dialogs.dart';
@@ -18,12 +19,16 @@ class HanduDataStudio extends StatefulWidget {
     this.dataDirOverride,
     this.checkUpdatesOnLaunch = true,
     this.dialogs = const FileDialogs(),
+    this.healthCheckInterval = const Duration(seconds: 30),
   });
 
   final Engine engine;
   final String? dataDirOverride;
   final bool checkUpdatesOnLaunch;
   final FileDialogs dialogs;
+
+  /// Background health check period for open connections; null disables it.
+  final Duration? healthCheckInterval;
 
   @override
   State<HanduDataStudio> createState() => _HanduDataStudioState();
@@ -33,6 +38,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
   late final AppController _app = AppController(widget.engine);
   late final UpdateController _updates = UpdateController(widget.engine);
   late final ExplorerController _explorer = ExplorerController(widget.engine, _app);
+  late final ConnectionsController _connections = ConnectionsController(widget.engine, _app, healthInterval: widget.healthCheckInterval);
 
   @override
   void initState() {
@@ -50,6 +56,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
 
   @override
   void dispose() {
+    _connections.dispose();
     _explorer.dispose();
     _updates.dispose();
     _app.dispose();
@@ -63,6 +70,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       app: _app,
       updates: _updates,
       explorer: _explorer,
+      connections: _connections,
       dialogs: widget.dialogs,
       child: ListenableBuilder(
         listenable: _app,
