@@ -8,6 +8,10 @@
 - [ ] Set repository variables `HDS_GITHUB_OWNER` and `HDS_GITHUB_REPOSITORY` to the official repository.
 - [ ] (Recommended) Configure OS code signing: Windows Authenticode certificate, Apple Developer ID + notarization credentials.
 
+## How releases are cut
+
+`main` is the release branch. Every push to `main` runs `.github/workflows/release.yml`: when the version in `Cargo.toml` / `pubspec.yaml` has no GitHub Release yet, it builds Linux, Windows and macOS packages and publishes release `v<version>` on that commit. Versions with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. If the version is unchanged, nothing is released. Without the signing key the release is still published, but without `SHA256SUMS.sig`, and the in-app updater will not install it.
+
 ## Per release
 
 - [ ] All CI checks green on `main`.
@@ -15,10 +19,10 @@
 - [ ] `CHANGELOG.md`: move "Unreleased" to the new version with date.
 - [ ] `DEVELOPMENT_STATUS.md` updated.
 - [ ] Migration tests cover any schema change; upgrade tested from the previous release with real data.
-- [ ] Tag `vX.Y.Z` (or `vX.Y.Z-rc.N` for pre-releases) and push the tag.
-- [ ] Release workflow: builds, names artifacts `handu-data-studio-<ver>-<os>-<arch>[-setup].<ext>`, generates `SHA256SUMS`, signs `SHA256SUMS.sig`, verifies the signature, creates a **draft** release.
+- [ ] Merge to `main` (or push tag `vX.Y.Z`); the workflow tags and publishes.
+- [ ] Release workflow: builds, names artifacts `handu-data-studio-<ver>-<os>-<arch>[-setup].<ext>`, generates `SHA256SUMS`, signs `SHA256SUMS.sig` when configured, verifies the signature, publishes the release.
 - [ ] Smoke-test downloads on each platform; confirm the in-app updater on the previous version detects and verifies the draft (use a pre-release channel build to test before publishing).
-- [ ] Publish the release notes and un-draft.
+- [ ] Smoke-test the published downloads; if broken, mark the release as a pre-release and fix forward with a new version.
 
 ## Key rotation
 

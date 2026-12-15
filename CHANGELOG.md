@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0-alpha.1] - 2026-12-15
+
+First preview release: Phases 0–2 and the Phase 3 Connection Manager (see DEVELOPMENT_STATUS.md for what is complete, partial and pending). Linux is verified; Windows and macOS packages are built by CI and not yet verified on hardware.
+
 ### Added
 
 - Monorepo with Rust workspace (`crates/*`) and Flutter app and packages (`apps/desktop`, `packages/*`).

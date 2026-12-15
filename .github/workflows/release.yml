@@ -1,21 +1,36 @@
 name: Release
 
-# Builds, packages, checksums and signs a release when a version tag is pushed.
-# The release is created as a DRAFT; a maintainer publishes it after smoke tests
-# (see docs/release/release-checklist.md).
+# Publishes a GitHub Release for every new version that reaches `main`.
+#
+# The version comes from Cargo.toml / pubspec.yaml (they must agree). When
+# `v<version>` is not yet released, this workflow builds all desktop
+# packages, writes SHA256SUMS, signs it when the signing key is configured,
+# and publishes the release with tag `v<version>` on the pushed commit.
+# Versions with a suffix (0.2.0-beta.1) are marked as pre-releases.
+# Pushing a tag v<version> by hand works too.
+#
+# Bump the version to cut a release: see docs/release/release-checklist.md.
 
 on:
   push:
+    branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 env:
   FLUTTER_VERSION: "3.50.3"
-  # Embedded at build time; the private key never leaves the signing job.
-  HDS_GITHUB_OWNER: ${{ vars.HDS_GITHUB_OWNER }}
-  HDS_GITHUB_REPOSITORY: ${{ vars.HDS_GITHUB_REPOSITORY }}
+  # Embedded at build time so the in-app updater checks this repository.
+  # Defaults to the repository the workflow runs in; the private key never
+  # leaves the signing job.
+  HDS_GITHUB_OWNER: ${{ vars.HDS_GITHUB_OWNER || github.repository_owner }}
+  HDS_GITHUB_REPOSITORY: ${{ vars.HDS_GITHUB_REPOSITORY || github.event.repository.name }}
   HDS_UPDATE_PUBLIC_KEY: ${{ vars.HDS_UPDATE_PUBLIC_KEY }}
 
 jobs:
@@ -24,22 +39,28 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
+      release: ${{ steps.v.outputs.release }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check configuration
-        run: |
-          for v in HDS_GITHUB_OWNER HDS_GITHUB_REPOSITORY HDS_UPDATE_PUBLIC_KEY; do
-            if [ -z "${!v}" ]; then echo "::error::repository variable $v is not set"; exit 1; fi
-          done
       - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/check_version.sh "$GITHUB_REF_NAME"
-          version="${GITHUB_REF_NAME#v}"
+          scripts/check_version.sh
+          version="$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version *=/{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then scripts/check_version.sh "$GITHUB_REF_NAME"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$version already exists; nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
 
   test:
     needs: prepare
+    if: needs.prepare.outputs.release == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +81,7 @@ jobs:
             target: windows
           - os: macos-latest   # arm64
             target: macos
-          - os: macos-13       # x64
+          - os: macos-15-intel # x64
             target: macos
     runs-on: ${{ matrix.os }}
     env:
@@ -89,6 +110,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe")) { choco install innosetup -y --no-progress }
           $bundle = Resolve-Path apps/desktop/build/windows/x64/runner/Release
           New-Item -ItemType Directory -Force dist | Out-Null
           $outDir = Resolve-Path dist
@@ -107,7 +129,6 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    environment: release
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -126,17 +147,34 @@ jobs:
           sha256sum handu-data-studio-"$VERSION"-* > SHA256SUMS
           cat SHA256SUMS
       - name: Sign manifest
+        id: sign
         env:
           HDS_UPDATE_SIGNING_KEY: ${{ secrets.HDS_UPDATE_SIGNING_KEY }}
         run: |
-          test -n "$HDS_UPDATE_SIGNING_KEY" || { echo "::error::HDS_UPDATE_SIGNING_KEY secret missing"; exit 1; }
+          if [ -z "$HDS_UPDATE_SIGNING_KEY" ] || [ -z "$HDS_UPDATE_PUBLIC_KEY" ]; then
+            echo "::warning::Update signing is not configured (HDS_UPDATE_SIGNING_KEY secret / HDS_UPDATE_PUBLIC_KEY variable). Publishing without SHA256SUMS.sig; the in-app updater will not install this release."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           cargo run --locked --release -p hds-updater --bin hds-sign-manifest -- sign dist/SHA256SUMS > dist/SHA256SUMS.sig
           # Verify with the public key that is embedded in the builds.
           cargo run --locked --release -p hds-updater --bin hds-sign-manifest -- verify dist/SHA256SUMS dist/SHA256SUMS.sig "$HDS_UPDATE_PUBLIC_KEY"
-      - name: Create draft release
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=(--draft --title "handu Data Studio $VERSION" --notes-file <(awk -v v="$VERSION" '$0 ~ "^## \\[?"v {f=1;next} /^## /{f=0} f' CHANGELOG.md))
-          if [ "${{ needs.prepare.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*
+          {
+            awk -v v="$VERSION" '$0 ~ "^## \\[?"v {f=1;next} /^## /{f=0} f' CHANGELOG.md
+            echo
+            echo "### Downloads"
+            echo
+            echo "Verify a download with \`sha256sum -c SHA256SUMS --ignore-missing\`."
+            if [ "${{ steps.sign.outputs.signed }}" != "true" ]; then
+              echo
+              echo "> This release is not signed for the in-app updater (no update signing key is configured yet), so the updater will not offer it. Install it manually. The OS installers are not code-signed yet either."
+            fi
+          } > notes.md
+          flags=(--title "handu Data Studio $VERSION" --notes-file notes.md --target "$GITHUB_SHA")
+          if [ "${{ needs.prepare.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release create "v$VERSION" "${flags[@]}" dist/*
