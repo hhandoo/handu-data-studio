@@ -39,6 +39,12 @@ pub enum MetadataError {
     #[error("integrity check failed for {path}: {details}")]
     Integrity { path: String, details: String },
 
+    #[error("{0}")]
+    Invalid(String),
+
+    #[error("{0} was not found")]
+    NotFound(String),
+
     #[error("serialisation error: {0}")]
     Json(#[from] serde_json::Error),
 }

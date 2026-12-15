@@ -1,0 +1,697 @@
+//! Database connectors.
+//!
+//! Every database is reached through the [`Connector`] trait. A connector
+//! reports its [`Capabilities`] instead of pretending that every database
+//! supports the same operations: the UI builds its navigator and menus from
+//! those capabilities, never from the driver name.
+//!
+//! Rules every connector follows:
+//!
+//! * Remote connections are opened only after
+//!   [`NetworkPolicy::check`](hds_core::NetworkPolicy::check) allows
+//!   [`NetworkPurpose::UserDatabaseConnection`].
+//! * Passwords arrive as [`Password`], whose `Debug` output is redacted, and
+//!   are never logged.
+//! * Query results are bounded by `max_rows`; the remainder is not fetched
+//!   into memory (the server-side query is cancelled once the limit is hit).
+//! * Read-only connections are enforced by the server or engine (read-only
+//!   transactions, read-only open modes) *and* by a client-side statement
+//!   allowlist ([`check_read_only`]).
+
+mod duckdb_conn;
+mod mysql_conn;
+mod postgres_conn;
+pub mod profiles;
+mod sqlite_conn;
+mod tls;
+mod util;
+
+use hds_core::{NetworkPolicy, NetworkPurpose};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::Duration;
+use thiserror::Error;
+
+pub use hds_file_engine::cells::{ColumnMeta, RowSet};
+
+/// Result of running a script.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueryOutcome {
+    /// Rows of the last statement (empty columns when it returned no rows).
+    pub result: RowSet,
+    /// More rows existed than were fetched.
+    pub truncated: bool,
+    pub statements_executed: u32,
+    /// Rows affected by the last statement, when the engine reports it.
+    pub rows_affected: Option<u64>,
+    pub elapsed_ms: u64,
+}
+
+// ---- configuration ----------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Driver {
+    Postgres,
+    MySql,
+    MariaDb,
+    Sqlite,
+    DuckDb,
+}
+
+impl Driver {
+    pub const ALL: [Driver; 5] = [
+        Driver::Postgres,
+        Driver::MySql,
+        Driver::MariaDb,
+        Driver::Sqlite,
+        Driver::DuckDb,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Driver::Postgres => "PostgreSQL",
+            Driver::MySql => "MySQL",
+            Driver::MariaDb => "MariaDB",
+            Driver::Sqlite => "SQLite",
+            Driver::DuckDb => "DuckDB",
+        }
+    }
+
+    pub fn token(self) -> &'static str {
+        match self {
+            Driver::Postgres => "postgres",
+            Driver::MySql => "mysql",
+            Driver::MariaDb => "mariadb",
+            Driver::Sqlite => "sqlite",
+            Driver::DuckDb => "duckdb",
+        }
+    }
+
+    pub fn from_token(token: &str) -> Option<Driver> {
+        Driver::ALL.into_iter().find(|d| d.token() == token)
+    }
+
+    /// File-based engines run in-process; server engines use the network.
+    pub fn is_file_based(self) -> bool {
+        matches!(self, Driver::Sqlite | Driver::DuckDb)
+    }
+
+    pub fn default_port(self) -> u16 {
+        match self {
+            Driver::Postgres => 5432,
+            Driver::MySql | Driver::MariaDb => 3306,
+            Driver::Sqlite | Driver::DuckDb => 0,
+        }
+    }
+
+    pub fn capabilities(self) -> Capabilities {
+        match self {
+            Driver::Postgres => Capabilities {
+                multiple_databases: true,
+                schemas: true,
+                views: true,
+                materialized_views: true,
+                functions: true,
+                procedures: true,
+                sequences: true,
+                indexes: true,
+                foreign_keys: true,
+                check_constraints: true,
+                table_ddl: false,
+                tls: true,
+                tls_prefer: true,
+                cancel: true,
+                read_only: true,
+            },
+            Driver::MySql | Driver::MariaDb => Capabilities {
+                multiple_databases: true,
+                schemas: false,
+                views: true,
+                materialized_views: false,
+                functions: true,
+                procedures: true,
+                sequences: self == Driver::MariaDb,
+                indexes: true,
+                foreign_keys: true,
+                check_constraints: true,
+                table_ddl: true,
+                tls: true,
+                tls_prefer: false,
+                cancel: true,
+                read_only: true,
+            },
+            Driver::Sqlite => Capabilities {
+                multiple_databases: true, // attached databases
+                schemas: false,
+                views: true,
+                materialized_views: false,
+                functions: false,
+                procedures: false,
+                sequences: false,
+                indexes: true,
+                foreign_keys: true,
+                check_constraints: false,
+                table_ddl: true,
+                tls: false,
+                tls_prefer: false,
+                cancel: true,
+                read_only: true,
+            },
+            Driver::DuckDb => Capabilities {
+                multiple_databases: true,
+                schemas: true,
+                views: true,
+                materialized_views: false,
+                functions: false,
+                procedures: false,
+                sequences: true,
+                indexes: true,
+                foreign_keys: true,
+                check_constraints: true,
+                table_ddl: true,
+                tls: false,
+                tls_prefer: false,
+                cancel: true,
+                read_only: true,
+            },
+        }
+    }
+}
+
+/// What a connector can do. The navigator hierarchy and available actions
+/// are derived from this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capabilities {
+    /// More than one database (catalog) can be browsed.
+    pub multiple_databases: bool,
+    /// Databases contain schemas (otherwise objects live directly in a database).
+    pub schemas: bool,
+    pub views: bool,
+    pub materialized_views: bool,
+    pub functions: bool,
+    pub procedures: bool,
+    pub sequences: bool,
+    pub indexes: bool,
+    pub foreign_keys: bool,
+    pub check_constraints: bool,
+    /// The engine can produce a table's DDL natively.
+    pub table_ddl: bool,
+    pub tls: bool,
+    /// TLS "prefer" (opportunistic) mode is available.
+    pub tls_prefer: bool,
+    pub cancel: bool,
+    pub read_only: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TlsMode {
+    /// Plain TCP.
+    Disable,
+    /// Use TLS when the server offers it, otherwise plain TCP (PostgreSQL only).
+    #[default]
+    Prefer,
+    /// Encrypt, but do not verify the server certificate.
+    Require,
+    /// Encrypt and verify the certificate chain and host name.
+    VerifyFull,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TlsConfig {
+    pub mode: TlsMode,
+    /// PEM file with trusted CA certificates. When empty, the operating
+    /// system's trust store is used.
+    #[serde(default)]
+    pub ca_cert_path: String,
+    /// PEM client certificate chain for certificate authentication.
+    #[serde(default)]
+    pub client_cert_path: String,
+    /// PEM private key for `client_cert_path`.
+    #[serde(default)]
+    pub client_key_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionConfig {
+    pub driver: Driver,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub port: u16,
+    /// Initial database. For SQLite/DuckDB unused (see `file_path`).
+    #[serde(default)]
+    pub database: String,
+    #[serde(default)]
+    pub username: String,
+    /// Database file for SQLite and DuckDB.
+    #[serde(default)]
+    pub file_path: String,
+    #[serde(default)]
+    pub tls: TlsConfig,
+    #[serde(default)]
+    pub read_only: bool,
+    /// Seconds to wait for the connection to open.
+    #[serde(default = "default_connect_timeout")]
+    pub connect_timeout_secs: u32,
+    /// Seconds after which a running query is cancelled; 0 = no limit.
+    #[serde(default)]
+    pub query_timeout_secs: u32,
+}
+
+fn default_connect_timeout() -> u32 {
+    15
+}
+
+impl ConnectionConfig {
+    pub fn new(driver: Driver) -> Self {
+        Self {
+            driver,
+            host: if driver.is_file_based() {
+                String::new()
+            } else {
+                "localhost".into()
+            },
+            port: driver.default_port(),
+            database: String::new(),
+            username: String::new(),
+            file_path: String::new(),
+            tls: TlsConfig::default(),
+            read_only: false,
+            connect_timeout_secs: default_connect_timeout(),
+            query_timeout_secs: 0,
+        }
+    }
+
+    /// Check the settings before any connection attempt.
+    pub fn validate(&self) -> ConnectorResult<()> {
+        let bad = |m: &str| Err(ConnectorError::Config(m.into()));
+        if self.driver.is_file_based() {
+            if self.file_path.trim().is_empty() {
+                return bad("choose a database file");
+            }
+            return Ok(());
+        }
+        if self.host.trim().is_empty() {
+            return bad("enter a host name");
+        }
+        if self.port == 0 {
+            return bad("enter a port");
+        }
+        if self.username.trim().is_empty() {
+            return bad("enter a user name");
+        }
+        if self.connect_timeout_secs == 0 {
+            return bad("the connect timeout must be at least one second");
+        }
+        if self.tls.mode == TlsMode::Prefer && !self.driver.capabilities().tls_prefer {
+            return bad(
+                "TLS \"prefer\" is not available for this database; choose disable, require or verify-full",
+            );
+        }
+        if self.tls.client_cert_path.is_empty() != self.tls.client_key_path.is_empty() {
+            return bad("a client certificate needs both a certificate file and a key file");
+        }
+        Ok(())
+    }
+
+    fn connect_timeout(&self) -> Duration {
+        Duration::from_secs(u64::from(self.connect_timeout_secs.max(1)))
+    }
+}
+
+/// A password held in memory for the duration of a connection attempt.
+/// `Debug` is redacted.
+#[derive(Clone, Default)]
+pub struct Password(String);
+
+impl Password {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+    pub fn none() -> Self {
+        Self(String::new())
+    }
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password(<redacted>)")
+    }
+}
+
+// ---- metadata -----------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObjectKind {
+    Table,
+    View,
+    MaterializedView,
+    Function,
+    Procedure,
+    Sequence,
+}
+
+impl ObjectKind {
+    /// Kinds whose rows can be previewed and whose structure can be inspected.
+    pub fn is_relation(self) -> bool {
+        matches!(
+            self,
+            ObjectKind::Table | ObjectKind::View | ObjectKind::MaterializedView
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DbObject {
+    pub name: String,
+    pub kind: ObjectKind,
+    /// Extra detail (e.g. a routine's signature), may be empty.
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnInfo {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    pub default_value: Option<String>,
+    pub primary_key: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexInfo {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub unique: bool,
+    pub primary: bool,
+    /// Engine-provided definition when available.
+    pub definition: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConstraintKind {
+    PrimaryKey,
+    ForeignKey,
+    Unique,
+    Check,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConstraintInfo {
+    pub name: String,
+    pub kind: ConstraintKind,
+    pub columns: Vec<String>,
+    /// Referenced table for foreign keys (qualified as the engine reports it).
+    pub referenced_table: Option<String>,
+    pub referenced_columns: Vec<String>,
+    /// Engine-provided definition text when available.
+    pub definition: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableDetails {
+    pub columns: Vec<ColumnInfo>,
+    pub indexes: Vec<IndexInfo>,
+    pub constraints: Vec<ConstraintInfo>,
+    /// Native DDL when the engine provides it (`Capabilities::table_ddl`).
+    pub ddl: Option<String>,
+}
+
+/// Location of an object. `schema` is `None` for engines without schemas.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ObjectPath {
+    pub database: String,
+    pub schema: Option<String>,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerInfo {
+    /// Product and version as reported by the server or engine.
+    pub version: String,
+    /// The database the connection is attached to by default.
+    pub current_database: String,
+}
+
+// ---- errors -------------------------------------------------------------------
+
+#[derive(Debug, Error)]
+pub enum ConnectorError {
+    #[error("{0}")]
+    Config(String),
+    #[error("{0}")]
+    NetworkBlocked(String),
+    #[error("authentication failed: {0}")]
+    Auth(String),
+    #[error("could not connect: {0}")]
+    Connect(String),
+    #[error("TLS error: {0}")]
+    Tls(String),
+    #[error("{0}")]
+    Query(String),
+    #[error("the query was cancelled")]
+    Cancelled,
+    #[error("the query exceeded the {0} s timeout and was cancelled")]
+    Timeout(u32),
+    #[error("{0}")]
+    ReadOnly(String),
+    #[error("{0}")]
+    Unsupported(String),
+    #[error("the connection was lost: {0}")]
+    Disconnected(String),
+}
+
+pub type ConnectorResult<T> = Result<T, ConnectorError>;
+
+impl From<hds_file_engine::FileEngineError> for ConnectorError {
+    fn from(e: hds_file_engine::FileEngineError) -> Self {
+        match e {
+            hds_file_engine::FileEngineError::Cancelled => ConnectorError::Cancelled,
+            other => ConnectorError::Query(other.to_string()),
+        }
+    }
+}
+
+// ---- the abstraction ----------------------------------------------------------
+
+/// Interrupts the query currently running on a connection. Safe to call from
+/// any thread, and harmless when nothing is running.
+pub trait CancelHandle: Send + Sync {
+    fn cancel(&self) -> ConnectorResult<()>;
+}
+
+/// An open connection to one database server or file.
+///
+/// Methods take `&mut self`: a connection runs one operation at a time.
+/// Use [`Connector::cancel_handle`] to interrupt from another thread.
+pub trait Connector: Send {
+    fn driver(&self) -> Driver;
+    fn capabilities(&self) -> Capabilities {
+        self.driver().capabilities()
+    }
+    fn server_info(&mut self) -> ConnectorResult<ServerInfo>;
+    /// Cheap round trip used by health checks.
+    fn ping(&mut self) -> ConnectorResult<()>;
+    fn list_databases(&mut self) -> ConnectorResult<Vec<String>>;
+    /// Empty when the engine has no schemas.
+    fn list_schemas(&mut self, database: &str) -> ConnectorResult<Vec<String>>;
+    fn list_objects(
+        &mut self,
+        database: &str,
+        schema: Option<&str>,
+    ) -> ConnectorResult<Vec<DbObject>>;
+    fn describe(&mut self, object: &ObjectPath) -> ConnectorResult<TableDetails>;
+    /// First `limit` rows of a table or view.
+    fn preview(&mut self, object: &ObjectPath, limit: usize) -> ConnectorResult<RowSet>;
+    /// Run a script in `database` (the connection's default when `None`).
+    /// Rows of the last statement are returned, at most `max_rows`.
+    fn execute_script(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        max_rows: usize,
+    ) -> ConnectorResult<QueryOutcome>;
+    fn cancel_handle(&self) -> Arc<dyn CancelHandle>;
+}
+
+/// Open a connection. Remote drivers consult the network policy first.
+pub fn connect(
+    config: &ConnectionConfig,
+    password: &Password,
+    policy: &NetworkPolicy,
+) -> ConnectorResult<Box<dyn Connector>> {
+    config.validate()?;
+    if !config.driver.is_file_based() {
+        policy
+            .check(NetworkPurpose::UserDatabaseConnection)
+            .map_err(|e| ConnectorError::NetworkBlocked(e.to_string()))?;
+    }
+    tracing::info!(
+        driver = config.driver.token(),
+        host = %config.host,
+        read_only = config.read_only,
+        "opening database connection"
+    );
+    let conn: Box<dyn Connector> = match config.driver {
+        Driver::Postgres => Box::new(postgres_conn::PgConnector::connect(config, password)?),
+        Driver::MySql | Driver::MariaDb => {
+            Box::new(mysql_conn::MySqlConnector::connect(config, password)?)
+        }
+        Driver::Sqlite => Box::new(sqlite_conn::SqliteConnector::open(config)?),
+        Driver::DuckDb => Box::new(duckdb_conn::DuckDbConnector::open(config)?),
+    };
+    Ok(conn)
+}
+
+/// Run `execute_script` with the configured query timeout: when it elapses,
+/// the query is cancelled through the connection's cancel handle.
+pub fn execute_with_timeout(
+    conn: &mut dyn Connector,
+    database: Option<&str>,
+    sql: &str,
+    max_rows: usize,
+    timeout_secs: u32,
+) -> ConnectorResult<QueryOutcome> {
+    if timeout_secs == 0 {
+        return conn.execute_script(database, sql, max_rows);
+    }
+    let watchdog = util::Watchdog::start(
+        conn.cancel_handle(),
+        Duration::from_secs(u64::from(timeout_secs)),
+    );
+    let result = conn.execute_script(database, sql, max_rows);
+    if watchdog.finish() {
+        // Some engines end an interrupted statement without an error (MySQL's
+        // SLEEP() returns 1); once the deadline fired the result is partial.
+        return Err(ConnectorError::Timeout(timeout_secs));
+    }
+    result
+}
+
+// ---- read-only guard ------------------------------------------------------------
+
+/// Client-side check for read-only connections: only statements that read
+/// are sent. The server-side protection (read-only transactions or open
+/// modes) remains in force; this guard additionally keeps session settings
+/// that could lift it (`SET`, `BEGIN`, …) from being sent at all.
+pub fn check_read_only(driver: Driver, statement: &str) -> ConnectorResult<()> {
+    let kw = hds_file_engine::sql_text::leading_keyword(statement);
+    let allowed = matches!(
+        kw.as_str(),
+        "select" | "with" | "values" | "table" | "show" | "explain" | "describe" | "desc"
+    ) || (kw == "pragma" && driver == Driver::Sqlite)
+        || (kw == "from" && driver == Driver::DuckDb);
+    if !allowed {
+        return Err(ConnectorError::ReadOnly(format!(
+            "this connection is read-only: {} statements are not allowed",
+            if kw.is_empty() {
+                "these".to_string()
+            } else {
+                kw.to_uppercase()
+            }
+        )));
+    }
+    if matches!(driver, Driver::MySql | Driver::MariaDb) {
+        let lower = statement.to_ascii_lowercase();
+        if lower.contains("into outfile") || lower.contains("into dumpfile") {
+            return Err(ConnectorError::ReadOnly(
+                "this connection is read-only: SELECT … INTO OUTFILE/DUMPFILE is not allowed"
+                    .into(),
+            ));
+        }
+    }
+    if driver == Driver::DuckDb {
+        hds_file_engine::analytics::check_statement_allowed(statement)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_is_redacted() {
+        assert_eq!(
+            format!("{:?}", Password::new("s3cret")),
+            "Password(<redacted>)"
+        );
+    }
+
+    #[test]
+    fn read_only_guard_allows_reads_only() {
+        for ok in [
+            "SELECT 1",
+            "  with x as (select 1) select * from x",
+            "(SELECT 1)",
+            "show tables",
+            "EXPLAIN SELECT 1",
+        ] {
+            assert!(check_read_only(Driver::Postgres, ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "INSERT INTO t VALUES (1)",
+            "set default_transaction_read_only = off",
+            "BEGIN",
+            "drop table t",
+            "COPY t TO '/tmp/x'",
+            "",
+        ] {
+            assert!(
+                matches!(
+                    check_read_only(Driver::Postgres, bad),
+                    Err(ConnectorError::ReadOnly(_))
+                ),
+                "{bad}"
+            );
+        }
+        assert!(check_read_only(Driver::MySql, "SELECT * FROM t INTO OUTFILE '/tmp/x'").is_err());
+        assert!(check_read_only(Driver::Sqlite, "PRAGMA table_info(t)").is_ok());
+        assert!(check_read_only(Driver::Postgres, "PRAGMA x").is_err());
+    }
+
+    #[test]
+    fn validation_catches_incomplete_settings() {
+        let mut c = ConnectionConfig::new(Driver::Postgres);
+        assert!(c.validate().is_err()); // no user
+        c.username = "me".into();
+        assert!(c.validate().is_ok());
+        let mut m = ConnectionConfig::new(Driver::MySql);
+        m.username = "me".into();
+        assert!(m.validate().is_err(), "MySQL does not offer TLS prefer");
+        m.tls.mode = TlsMode::Require;
+        assert!(m.validate().is_ok());
+        m.tls.client_cert_path = "/c.pem".into();
+        assert!(m.validate().is_err());
+        assert!(ConnectionConfig::new(Driver::Sqlite).validate().is_err());
+    }
+
+    #[test]
+    fn blocked_network_refuses_remote_but_not_files() {
+        let policy = NetworkPolicy::new(hds_core::network::NetworkSettings {
+            block_database_connections: true,
+            ..Default::default()
+        });
+        let mut c = ConnectionConfig::new(Driver::Postgres);
+        c.username = "me".into();
+        // Nothing listens on this port; the policy must refuse before trying.
+        c.port = 1;
+        assert!(matches!(
+            connect(&c, &Password::none(), &policy),
+            Err(ConnectorError::NetworkBlocked(_))
+        ));
+        let d = tempfile::tempdir().expect("tmp");
+        let mut f = ConnectionConfig::new(Driver::DuckDb);
+        let file = d.path().join("x.duckdb");
+        drop(duckdb::Connection::open(&file).expect("create"));
+        f.file_path = file.display().to_string();
+        assert!(connect(&f, &Password::none(), &policy).is_ok());
+    }
+}

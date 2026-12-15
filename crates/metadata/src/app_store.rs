@@ -8,10 +8,11 @@ use std::path::Path;
 
 pub static APP_MIGRATIONS: MigrationSet = MigrationSet {
     name: "app",
-    migrations: &[Migration {
-        version: 1,
-        name: "preferences, recent projects, update state",
-        sql: r#"
+    migrations: &[
+        Migration {
+            version: 1,
+            name: "preferences, recent projects, update state",
+            sql: r#"
             CREATE TABLE preferences (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL,          -- JSON
@@ -35,7 +36,38 @@ pub static APP_MIGRATIONS: MigrationSet = MigrationSet {
                 detail TEXT
             );
         "#,
-    }],
+        },
+        Migration {
+            version: 2,
+            name: "connection profiles and folders",
+            sql: r#"
+            CREATE TABLE connection_folders (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                parent_id TEXT REFERENCES connection_folders (id),
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE connections (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                folder_id TEXT REFERENCES connection_folders (id),
+                driver TEXT NOT NULL,
+                config TEXT NOT NULL,             -- JSON; never contains secrets
+                credential_ref TEXT,              -- opaque key into a vault
+                credential_store TEXT NOT NULL DEFAULT 'none', -- none | os | file
+                color TEXT,
+                favorite INTEGER NOT NULL DEFAULT 0,
+                tags TEXT NOT NULL DEFAULT '[]',  -- JSON array
+                description TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                last_connected_at TEXT
+            );
+            CREATE INDEX connections_by_folder ON connections (folder_id);
+        "#,
+        },
+    ],
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -46,7 +78,7 @@ pub struct RecentProject {
 }
 
 pub struct AppStore {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl AppStore {
@@ -167,7 +199,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let (store, report) =
             AppStore::open(&dir.path().join("app.sqlite"), dir.path()).expect("open");
-        assert_eq!(report.to_version, 1);
+        assert_eq!(report.to_version, 2);
 
         assert_eq!(store.get_pref::<bool>("theme.dark").expect("get"), None);
         store.set_pref("theme.dark", &true).expect("set");

@@ -7,6 +7,7 @@ members = [
     "crates/credentials",
     "crates/updater",
     "crates/file_engine",
+    "crates/connectors",
     "crates/bridge",
 ]
 
@@ -26,6 +27,7 @@ hds-project = { path = "crates/project" }
 hds-credentials = { path = "crates/credentials" }
 hds-updater = { path = "crates/updater" }
 hds-file-engine = { path = "crates/file_engine" }
+hds-connectors = { path = "crates/connectors" }
 
 anyhow = "1"
 thiserror = "2"
@@ -37,7 +39,7 @@ tracing-appender = "0.2"
 directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
-rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup", "column_decltype"] }
 duckdb = { version = "1", default-features = false, features = ["bundled", "parquet", "json"] }
 calamine = { version = "0.40", features = ["dates"] }
 semver = { version = "1", features = ["serde"] }
@@ -49,6 +51,17 @@ ureq = { version = "3", default-features = false, features = ["rustls", "platfor
 keyring = "4"
 tempfile = "3"
 parking_lot = "0.12"
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "io-util"] }
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["aws-lc-rs"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+mysql = { version = "28", default-features = false, features = ["minimal-rust", "rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+rustls-platform-verifier = "0.7"
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+getrandom = "0.3"
+zeroize = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -57,6 +70,12 @@ unsafe_code = "deny"
 dbg_macro = "warn"
 todo = "warn"
 unwrap_used = "warn"
+
+# Key derivation is deliberately slow; keep it usable in debug builds and tests.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

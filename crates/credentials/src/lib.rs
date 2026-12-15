@@ -1,11 +1,16 @@
 //! Credential storage.
 //!
-//! Secrets (database passwords, SSH key passphrases, tokens) are stored only
-//! in the operating system's credential vault:
+//! Secrets (database passwords, SSH key passphrases, tokens) are stored in
+//! the operating system's credential vault:
 //!
 //! * Windows: Credential Manager
 //! * macOS / iOS: Keychain
 //! * Linux: Secret Service (GNOME Keyring, KWallet)
+//!
+//! When no OS vault is usable, the documented fallback is an
+//! [`EncryptedFileVault`]: a file encrypted with a master passphrase
+//! (Argon2id + XChaCha20-Poly1305, see [`sealed`]). A third option is
+//! [`SessionVault`], which keeps a secret only until the application exits.
 //!
 //! Projects and connection profiles hold only a [`CredentialRef`], an opaque
 //! key that is meaningless without the vault of the machine that created it.
@@ -13,6 +18,11 @@
 //!
 //! The [`Secret`] type never reveals its value through `Debug`/`Display`, so a
 //! stray `tracing::info!(?secret)` cannot leak it.
+
+pub mod file_vault;
+pub mod sealed;
+
+pub use file_vault::EncryptedFileVault;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -32,6 +42,10 @@ pub enum CredentialError {
     VaultUnavailable(String),
     #[error("credential vault error: {0}")]
     Vault(String),
+    #[error("the passphrase is wrong, or the encrypted data was modified")]
+    WrongPassphrase,
+    #[error("the encrypted credential file is locked; unlock it with its passphrase first")]
+    Locked,
 }
 
 pub type CredentialResult<T> = Result<T, CredentialError>;
