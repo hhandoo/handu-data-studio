@@ -36,7 +36,7 @@ Observed locally:
 
 | Check | Result |
 | --- | --- |
-| `cargo fmt --all -- --check` (after pass 1 + pass 2 edits) | pass |
+| `cargo fmt --all -- --check` (after pass 1 + pass 2 edits, release 0.1.0-alpha.2) | pass |
 
 ## Phase 1, passes 1 and 2: release 0.1.0-alpha.2 (2026-12-16)
 
@@ -55,3 +55,42 @@ New or changed tests that must pass:
 | All existing tests (regressions) | — |
 
 Rust formatting is confirmed locally. Dart formatting was written by hand to match `dart format -l 140`; CI's format check will confirm it. Note that the Release workflow gates only on `cargo test` and a successful `flutter build`. The Dart tests and format checks run in the CI workflow, so a release can publish while CI is red. Check both.
+
+## Phase 1 pass 2 and Phase 2 pass 1: release 0.1.0-alpha.3 (2026-12-16)
+
+Changes for HDS-005, 015, 017…024, 026, 028, 029, and the Phase 2 shell and design-system work. **Status: not yet run in CI.** Nothing in this release has been compiled or executed. The Rust code wasn't compiled, the Flutter app wasn't built, and no Dart or Rust test was run.
+
+Observed locally:
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| Every changed or new Dart file parses (Dart 3.7 `dart format --output=none`, used only as a syntax check because its tall-style rules differ from the CI formatter) | pass |
+| No changed Dart line exceeds 140 columns, apart from one string literal in `connections_page.dart` that existed before this release | pass |
+
+**Hand-edited bridge bindings.** `flutter_rust_bridge_codegen` isn't installed, and installing software on this machine isn't permitted. So the generated files (`crates/bridge/src/frb_generated.rs` and `apps/desktop/lib/src/rust/frb_generated.dart`, plus `rust/api/explorer.dart` and `rust/api/app.dart`) were edited by hand. The edits change the signatures of `run_sql`, `export_sql` and `cancel_sql` (new leading `session: i64`) and add `close_sql_session` (funcId 85), `get_ui_layout` (86) and `set_ui_layout` (87). The content hash is unchanged on both sides. Running the codegen on a machine that has it should give an equivalent result; if CI or the app reports a binding mismatch, regenerate first.
+
+New or changed tests that must pass:
+
+| Test | Covers |
+| --- | --- |
+| `crates/bridge` `state::tests::sql_sessions_are_isolated` | HDS-005 |
+| `crates/bridge` `state::tests::cancelling_one_console_leaves_the_others_running` | HDS-005 |
+| `crates/bridge` `state::tests::closing_a_console_drops_its_session` | HDS-005 |
+| `apps/desktop` "each SQL console has its own engine session" | HDS-005 |
+| `crates/bridge` `api::explorer::tests::open_dialog_filter_matches_the_engine` | HDS-019 |
+| `crates/file_engine` `format::tests::viewable_extensions_open_in_a_viewer` | HDS-019 |
+| `packages/design_system` "HdsColors copyWith and lerp interpolate every field" | HDS-026 |
+| `packages/design_system` "HdsMotion drops durations when animations are disabled" | Phase 2 tokens |
+| `packages/design_system` "ResizableSplit can size the second pane" | Phase 2 Messages panel |
+| `packages/design_system` "BusyButton…", "HdsProgress…", "LongOperationPanel shows elapsed time and cancels" | Phase 2 loading kit |
+| `apps/desktop` `shell_test.dart`: LayoutPrefs round trip and malformed input, NotificationCentre | Phase 2 layout, notifications |
+| `apps/desktop` "notices are kept in the Messages panel" | Phase 2 notification centre, Ctrl+J |
+| `apps/desktop` "the sidebar collapses, and the layout is restored on the next launch" | Phase 2 navigation and persisted layout; HDS-029 |
+| `apps/desktop` "keyboard shortcuts switch workspaces and toggle the sidebar" | Phase 2 keyboard navigation |
+| `apps/desktop` "every workspace lays out without overflow at 1280x720" and "…3840x2160" | Phase 2 exit criterion |
+| `apps/desktop` "prepareForExit releases tabs, sessions and the project" | HDS-023 |
+| `apps/desktop` "closing a SQL console while its query runs is safe" (now also checks the running panel) | HDS-004, loading kit |
+| All existing tests (regressions), including the SQL export test that now records the session id | — |
+
+**Not covered by any test in this release:** HDS-015 (stale row count), 017 (database filter box), 018 (new connection selection), 020 (export cancel), 021 (password zeroing), 022 (Android update offers), 024 (connect and health-check guards). Golden tests for light and dark themes (Phase 2 exit criterion) weren't written, because reference images can't be generated without a working Flutter toolchain.

@@ -202,7 +202,28 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Export as Parquet…'));
     await tester.pumpAndSettle();
-    expect(engine.calls.last, 'exportSql:SELECT 42 AS answer:/out/result.parquet:parquet:false');
+    expect(engine.calls.last, 'exportSql:${tab.session}:SELECT 42 AS answer:/out/result.parquet:parquet:false');
+  });
+
+  testWidgets('each SQL console has its own engine session', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpApp(tester, engine);
+    scope.app.setWorkspace(Workspace.explorer);
+    final first = scope.explorer.openSqlConsole(initialSql: 'SELECT 1');
+    final second = scope.explorer.openSqlConsole(initialSql: 'SELECT 2');
+    await tester.pumpAndSettle();
+    expect(first.session, isNot(second.session));
+
+    await first.run();
+    await second.run();
+    expect(engine.sqlSessions, <int>{first.session, second.session});
+
+    await second.cancel();
+    expect(engine.calls.where((String c) => c.startsWith('cancelSql')), <String>['cancelSql:${second.session}']);
+
+    await scope.explorer.closeTab(scope.explorer.tabs.indexOf(second));
+    await tester.pumpAndSettle();
+    expect(engine.sqlSessions, <int>{first.session});
   });
 
   testWidgets('closing a SQL console while its query runs is safe', (WidgetTester tester) async {
@@ -214,9 +235,11 @@ void main() {
     final running = tab.run();
     await tester.pump();
     expect(tab.running, isTrue);
+    expect(find.text('Running query'), findsOneWidget);
+    expect(find.text('0:00'), findsOneWidget);
 
     await scope.explorer.closeActive();
-    expect(engine.calls, contains('cancelSql'));
+    expect(engine.calls, contains('closeSqlSession:${tab.session}'));
     engine.sqlGate!.complete();
     await running;
     await tester.pumpAndSettle();

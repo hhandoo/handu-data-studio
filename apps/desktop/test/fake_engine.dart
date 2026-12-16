@@ -16,6 +16,9 @@ class FakeEngine implements Engine {
 
   /// When set, [runSql] waits for it, simulating a long-running query.
   Completer<void>? sqlGate;
+
+  /// SQL console sessions that have run a query and are not closed.
+  final Set<int> sqlSessions = <int>{};
   final List<SavedQueryDto> saved = <SavedQueryDto>[];
 
   /// Paths treated as existing files by the export methods.
@@ -68,6 +71,13 @@ class FakeEngine implements Engine {
   Future<String> themeMode() async => 'system';
   @override
   Future<void> setThemeMode(String mode) async => calls.add('theme:$mode');
+
+  /// The persisted workbench layout document.
+  String layout = '{}';
+  @override
+  Future<String> uiLayout() async => layout;
+  @override
+  Future<void> setUiLayout(String json) async => layout = json;
 
   ProjectSummary _summary(String path, String name) =>
       ProjectSummary(id: 'p1', name: name, path: path, createdAt: '2026-01-01', updatedAt: '2026-01-01', migrationNote: '');
@@ -201,8 +211,14 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<ExportResultDto> exportSql(String sql, {required String dest, required ExportFormatDto format, required bool overwrite}) async {
-    calls.add('exportSql:$sql:$dest:${format.name}:$overwrite');
+  Future<ExportResultDto> exportSql(
+    int session,
+    String sql, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) async {
+    calls.add('exportSql:$session:$sql:$dest:${format.name}:$overwrite');
     return _export(dest, overwrite, 1);
   }
 
@@ -244,8 +260,9 @@ class FakeEngine implements Engine {
       const TextPageDto(startOffset: 0, lines: <String>['first line', 'second line'], truncatedLines: 0, fileSize: 22);
 
   @override
-  Future<SqlResultDto> runSql(String sql, int maxRows) async {
+  Future<SqlResultDto> runSql(int session, String sql, int maxRows) async {
     calls.add('sql:$sql');
+    sqlSessions.add(session);
     await sqlGate?.future;
     if (sql.contains('boom')) {
       throw Exception('Parser Error: syntax error at or near "boom"');
@@ -265,7 +282,12 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<void> cancelSql() async => calls.add('cancelSql');
+  Future<void> cancelSql(int session) async => calls.add('cancelSql:$session');
+  @override
+  Future<void> closeSqlSession(int session) async {
+    calls.add('closeSqlSession:$session');
+    sqlSessions.remove(session);
+  }
   @override
   Future<String> readerSqlFor(String path) async => "read_csv_auto('$path')";
 

@@ -71,7 +71,7 @@ Future<void> newConnection(BuildContext context, ConnectionsController ctl, {Str
   }
   final saved = await ConnectionEditorDialog.show(context, ctl, folderId: folderId);
   if (saved != null) {
-    ctl.selectedKey = 'c:${saved.id}';
+    ctl.selectKey('c:${saved.id}');
   }
 }
 

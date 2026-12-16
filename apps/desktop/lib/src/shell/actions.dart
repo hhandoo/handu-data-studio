@@ -11,27 +11,47 @@ import '../updates/update_dialog.dart';
 
 bool get _isDesktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
+/// Extensions the engine opens in a viewer. Must match `VIEWABLE_EXTENSIONS`
+/// in `crates/file_engine/src/format.rs`; a bridge test compares the two.
+const List<String> dataFileExtensions = <String>[
+  'csv',
+  'tsv',
+  'tab',
+  'parquet',
+  'pq',
+  'json',
+  'jsonl',
+  'ndjson',
+  'xlsx',
+  'xlsm',
+  'xlsb',
+  'xls',
+  'ods',
+  'xml',
+  'yaml',
+  'yml',
+  'txt',
+  'md',
+  'ini',
+  'cfg',
+  'toml',
+  'sql',
+  'log',
+  'sqlite',
+  'sqlite3',
+  'db',
+  'duckdb',
+  'ddb',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+];
+
 const List<XTypeGroup> _dataFileTypes = <XTypeGroup>[
-  XTypeGroup(
-    label: 'Data files',
-    extensions: <String>[
-      'csv',
-      'tsv',
-      'parquet',
-      'json',
-      'jsonl',
-      'ndjson',
-      'xlsx',
-      'xlsm',
-      'xls',
-      'ods',
-      'txt',
-      'log',
-      'xml',
-      'yaml',
-      'yml',
-    ],
-  ),
+  XTypeGroup(label: 'Data files', extensions: dataFileExtensions),
   XTypeGroup(label: 'All files'),
 ];
 

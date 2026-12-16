@@ -118,6 +118,14 @@ impl FileKind {
     }
 }
 
+/// Extensions that open in a viewer (anything but `Unsupported`). The desktop
+/// app's Open Data File filter must list exactly these (checked by a bridge test).
+pub const VIEWABLE_EXTENSIONS: &[&str] = &[
+    "csv", "tsv", "tab", "parquet", "pq", "json", "jsonl", "ndjson", "xlsx", "xlsm", "xlsb", "xls",
+    "ods", "xml", "yaml", "yml", "txt", "md", "ini", "cfg", "toml", "sql", "log", "sqlite",
+    "sqlite3", "db", "duckdb", "ddb", "png", "jpg", "jpeg", "gif", "webp", "bmp",
+];
+
 fn by_extension(path: &Path) -> FileKind {
     let ext = path
         .extension()
@@ -256,6 +264,17 @@ mod tests {
         let det = detect(&p).expect("detect");
         assert_eq!(det.viewer, ViewerKind::Unsupported);
         assert!(det.note.is_some());
+    }
+
+    #[test]
+    fn viewable_extensions_open_in_a_viewer() {
+        for ext in VIEWABLE_EXTENSIONS {
+            let kind = by_extension(Path::new(&format!("file.{ext}")));
+            assert_ne!(kind.viewer(), ViewerKind::Unsupported, "{ext}");
+        }
+        for ext in ["avro", "orc", "arrow", "feather", "pdf", "zip", "bin"] {
+            assert!(!VIEWABLE_EXTENSIONS.contains(&ext), "{ext}");
+        }
     }
 
     #[test]

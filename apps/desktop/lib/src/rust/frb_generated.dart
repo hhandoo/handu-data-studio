@@ -95,7 +95,11 @@ abstract class RustLibApi extends BaseApi {
     required PlatformInt64 handle,
   });
 
-  Future<void> crateApiExplorerCancelSql();
+  Future<void> crateApiExplorerCancelSql({required PlatformInt64 session});
+
+  Future<void> crateApiExplorerCloseSqlSession({
+    required PlatformInt64 session,
+  });
 
   Future<void> crateApiUpdatesCancelUpdateDownload();
 
@@ -209,6 +213,7 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<ExportResultDto> crateApiExplorerExportSql({
+    required PlatformInt64 session,
     required String sql,
     required String dest,
     required ExportFormatDto format,
@@ -220,6 +225,10 @@ abstract class RustLibApi extends BaseApi {
   Future<NetworkSettingsDto> crateApiAppGetNetworkSettings();
 
   Future<String> crateApiAppGetThemeMode();
+
+  Future<String> crateApiAppGetUiLayout();
+
+  Future<void> crateApiAppSetUiLayout({required String json});
 
   Future<UpdatePreferencesDto> crateApiUpdatesGetUpdatePreferences();
 
@@ -320,6 +329,7 @@ abstract class RustLibApi extends BaseApi {
   Future<ProjectSummary> crateApiProjectsRenameProject({required String name});
 
   Future<SqlResultDto> crateApiExplorerRunSql({
+    required PlatformInt64 session,
     required String sql,
     required int maxRows,
   });
@@ -511,11 +521,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiExplorerCancelSql() {
+  Future<void> crateApiExplorerCancelSql({required PlatformInt64 session}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(session, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -528,14 +539,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiExplorerCancelSqlConstMeta,
-        argValues: [],
+        argValues: [session],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiExplorerCancelSqlConstMeta =>
-      const TaskConstMeta(debugName: "cancel_sql", argNames: []);
+      const TaskConstMeta(debugName: "cancel_sql", argNames: ["session"]);
+
+  @override
+  Future<void> crateApiExplorerCloseSqlSession({
+    required PlatformInt64 session,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(session, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 85,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiExplorerCloseSqlSessionConstMeta,
+        argValues: [session],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiExplorerCloseSqlSessionConstMeta =>
+      const TaskConstMeta(
+        debugName: "close_sql_session",
+        argNames: ["session"],
+      );
 
   @override
   Future<void> crateApiUpdatesCancelUpdateDownload() {
@@ -1478,6 +1522,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<ExportResultDto> crateApiExplorerExportSql({
+    required PlatformInt64 session,
     required String sql,
     required String dest,
     required ExportFormatDto format,
@@ -1487,6 +1532,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(session, serializer);
           sse_encode_String(sql, serializer);
           sse_encode_String(dest, serializer);
           sse_encode_export_format_dto(format, serializer);
@@ -1503,7 +1549,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiExplorerExportSqlConstMeta,
-        argValues: [sql, dest, format, overwrite],
+        argValues: [session, sql, dest, format, overwrite],
         apiImpl: this,
       ),
     );
@@ -1511,7 +1557,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiExplorerExportSqlConstMeta => const TaskConstMeta(
     debugName: "export_sql",
-    argNames: ["sql", "dest", "format", "overwrite"],
+    argNames: ["session", "sql", "dest", "format", "overwrite"],
   );
 
   @override
@@ -1598,6 +1644,61 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiAppGetThemeModeConstMeta =>
       const TaskConstMeta(debugName: "get_theme_mode", argNames: []);
+
+  @override
+  Future<String> crateApiAppGetUiLayout() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 86,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiAppGetUiLayoutConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAppGetUiLayoutConstMeta =>
+      const TaskConstMeta(debugName: "get_ui_layout", argNames: []);
+
+  @override
+  Future<void> crateApiAppSetUiLayout({required String json}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(json, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 87,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiAppSetUiLayoutConstMeta,
+        argValues: [json],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAppSetUiLayoutConstMeta =>
+      const TaskConstMeta(debugName: "set_ui_layout", argNames: ["json"]);
 
   @override
   Future<UpdatePreferencesDto> crateApiUpdatesGetUpdatePreferences() {
@@ -2547,6 +2648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<SqlResultDto> crateApiExplorerRunSql({
+    required PlatformInt64 session,
     required String sql,
     required int maxRows,
   }) {
@@ -2554,6 +2656,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(session, serializer);
           sse_encode_String(sql, serializer);
           sse_encode_u_32(maxRows, serializer);
           pdeCallFfi(
@@ -2568,14 +2671,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiExplorerRunSqlConstMeta,
-        argValues: [sql, maxRows],
+        argValues: [session, sql, maxRows],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiExplorerRunSqlConstMeta =>
-      const TaskConstMeta(debugName: "run_sql", argNames: ["sql", "maxRows"]);
+  TaskConstMeta get kCrateApiExplorerRunSqlConstMeta => const TaskConstMeta(
+    debugName: "run_sql",
+    argNames: ["session", "sql", "maxRows"],
+  );
 
   @override
   Future<ConnectionProfileDto> crateApiConnectionsSaveConnection({

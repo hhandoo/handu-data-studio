@@ -282,7 +282,22 @@ class ConnectionsController extends ChangeNotifier {
 
   /// Connect a profile. The caller handles [ConnectStatus.passwordRequired]
   /// and [ConnectStatus.vaultLocked] by asking the user and calling again.
-  Future<ConnectResultDto> connect(String id, {String? password, bool savePassword = false, String? passwordStore}) async {
+  ///
+  /// A second request while one is in flight for the same profile (for example
+  /// a double-click) shares the first attempt instead of opening a second session.
+  Future<ConnectResultDto> connect(String id, {String? password, bool savePassword = false, String? passwordStore}) {
+    final inFlight = _connectInFlight[id];
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final attempt = _connect(id, password: password, savePassword: savePassword, passwordStore: passwordStore);
+    _connectInFlight[id] = attempt;
+    return attempt.whenComplete(() => _connectInFlight.remove(id));
+  }
+
+  final Map<String, Future<ConnectResultDto>> _connectInFlight = <String, Future<ConnectResultDto>>{};
+
+  Future<ConnectResultDto> _connect(String id, {String? password, bool savePassword = false, String? passwordStore}) async {
     connecting.add(id);
     _notify();
     try {
@@ -383,11 +398,25 @@ class ConnectionsController extends ChangeNotifier {
       return;
     }
     _healthTimer = Timer.periodic(every, (_) async {
-      for (final id in sessions.keys.toList()) {
-        await checkHealth(id);
+      // A slow server can make one round outlast the period; skip the tick.
+      if (_checkingHealth) {
+        return;
+      }
+      _checkingHealth = true;
+      try {
+        for (final id in sessions.keys.toList()) {
+          if (_disposed) {
+            return;
+          }
+          await checkHealth(id);
+        }
+      } finally {
+        _checkingHealth = false;
       }
     });
   }
+
+  bool _checkingHealth = false;
 
   Future<TestResultDto> test(ConnectionSettingsDto settings, {String? password, String? profileId}) =>
       engine.testConnection(settings, password: password, profileId: profileId);
@@ -704,6 +733,16 @@ class ConnectionsController extends ChangeNotifier {
   }
 
   // ---- selection and object details -------------------------------------------
+
+  /// Select a folder or connection row by key and refresh the details panel.
+  void selectKey(String key) {
+    if (selectedKey == key) {
+      return;
+    }
+    selectedKey = key;
+    details = null;
+    _notify();
+  }
 
   Future<void> select(TreeRow row) async {
     selectedKey = row.key;

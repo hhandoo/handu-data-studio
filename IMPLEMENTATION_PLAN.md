@@ -9,7 +9,7 @@ _Created 2026-12-16 after the Phase 0 audit. This is the dependency-aware roadma
 | Architecture | Single-process Flutter desktop UI + Rust engine through flutter_rust_bridge (ADR-0002/0003). No server, no background process. |
 | Working | Projects (`.hdw`), Data Explorer (files, database files, filters, profiling, export, DuckDB console), Connection Manager (PostgreSQL, MySQL, MariaDB, SQLite, DuckDB; TLS; OS vault and encrypted credential file), signed updater, settings, offline mode. |
 | Not present | Data Modeler, SQL Studio, notebooks, Python, Spark, pipelines, scheduler, background runtime, triggers, warehouse, Git, catalogue, lineage, quality. |
-| Quality | CI green on Linux, Windows and macOS (Rust tests, clippy, MSRV, Flutter analyze and test, connector tests against real servers, release builds). 28 latent defects found by audit; 14 fixed in Phase 1 pass 1. |
+| Quality | CI green on Linux, Windows and macOS (Rust tests, clippy, MSRV, Flutter analyze and test, connector tests against real servers, release builds). 28 latent defects found by audit; 15 fixed in Phase 1 pass 1, the rest in pass 2 (0.1.0-alpha.3, awaiting CI). |
 | Packaging | Inno Setup (Windows), AppImage/deb scripts (Linux), DMG script (macOS); unsigned, no services. |
 
 The scope requested in the master brief is a multi-quarter programme, not a single change. This plan orders it so that every phase ends with a shippable, tested checkpoint and nothing is shown in the UI before it works.
@@ -42,10 +42,10 @@ Each decision gets an ADR in `docs/adr/` when its phase starts. Rejected alterna
 
 Each phase ends with: CI green on all three OSes, new tests passing, docs updated, and DEVELOPMENT_STATUS.md showing what was verified and what wasn't.
 
-### Phase 1: Stabilisation (in progress)
-- Pass 1 (done, awaiting CI): HDS-001…004, 006…013, 016, 025.
-- Pass 2: HDS-005 (per-console DuckDB sessions), HDS-014, 015, 017…021, 023, 024, 027, 028.
-- **Exit:** register has no Open High or Medium defects; widget tests cover each fix.
+### Phase 1: Stabilisation (code complete, awaiting CI)
+- Pass 1 (0.1.0-alpha.2): HDS-001…004, 006…014, 016, 025.
+- Pass 2 (0.1.0-alpha.3): HDS-005 (per-console DuckDB sessions), 015, 017…024, 026, 028, and HDS-029 found during Phase 2. HDS-027 was investigated and is not a defect.
+- **Exit:** register has no Open High or Medium defects (met in code; each row stays "Fixed (unverified)" until CI passes); tests cover each fix (not yet for HDS-002, 006, 008, 010, 011, 012, 013, 015, 016, 017, 018, 020, 021, 022, 024).
 
 ### Phase 2: Shell and design system modernisation
 - Design tokens v2 (neutral palette, type scale, elevation, motion with reduced-motion support), complete `HdsColors.lerp`/`copyWith`.
@@ -53,6 +53,8 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Persisted layout: open tabs, panel sizes and theme in `app.sqlite`.
 - Loading-state kit: skeletons, button busy states, determinate and indeterminate progress, long-operation panel (stage, elapsed time, cancel).
 - **Exit:** golden tests for light and dark themes; keyboard-only navigation test; no layout overflow at 1280×720 or 3840×2160.
+
+**Progress (0.1.0-alpha.3, pass 1):** tokens v2 (type scale, radii, motion with reduced-motion support, elevation) and full `HdsColors.lerp`/`copyWith`; grouped, collapsible navigation that lists only working workspaces; Messages panel backed by a session notification centre, with an unread badge, a status bar indicator and Ctrl+J; sidebar toggle (Ctrl+B); persisted layout (sidebar, Messages panel open and height, Explorer file panel width, last workspace) in `app.sqlite` preferences; the loading kit, used for SQL console runs and column profiling; overflow tests at 1280×720 and 3840×2160; keyboard shortcut tests. **Remaining:** the multi-document tab strip shared by all workspaces, a resizable inspector, open-tab persistence, and golden tests (they need a Flutter toolchain to generate the reference images, which this development machine does not have).
 
 ### Phase 3: Core data engineering (SQL Studio + Data Modeler + Data Preparation)
 - **SQL Studio:** multi-tab editor against any open connection or local DuckDB; schema-aware completion (from connector metadata); formatter; run selection or statement; cancel; multiple result sets in the existing virtualised grid; history and saved queries UI (G-04); export; `EXPLAIN` where supported.

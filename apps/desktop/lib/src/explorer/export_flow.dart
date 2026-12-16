@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app/app_controller.dart';
 import '../app/scope.dart';
 import '../engine/engine.dart';
+import 'explorer_tabs.dart' show ExportCancelled;
 
 /// Performs one export attempt. With `overwrite: false` the engine writes
 /// nothing when the destination exists and reports `alreadyExists`.
@@ -57,6 +58,8 @@ Future<void> runExport(
     if (result.written) {
       scope.app.notify('Exported ${result.rows} rows to ${result.path}');
     }
+  } on ExportCancelled {
+    scope.app.notify('Export cancelled. Nothing was written to $dest.');
   } catch (e) {
     scope.app.notify('Export failed: ${describeError(e)}', isError: true);
   }
@@ -98,6 +101,7 @@ class ExportMenuButton extends StatelessWidget {
     required this.onSelected,
     this.enabled = true,
     this.busy = false,
+    this.onCancel,
     this.tooltip,
   });
 
@@ -105,14 +109,24 @@ class ExportMenuButton extends StatelessWidget {
   final ValueChanged<ExportFormatDto> onSelected;
   final bool enabled;
   final bool busy;
+
+  /// Shown as a Cancel button while [busy].
+  final VoidCallback? onCancel;
   final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     if (busy) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: HdsSpace.sm),
-        child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: HdsSpace.sm),
+            child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+          ),
+          if (onCancel != null)
+            ToolbarIconButton(icon: Icons.stop_circle_outlined, tooltip: 'Cancel export', color: context.hds.danger, onPressed: onCancel),
+        ],
       );
     }
     return MenuAnchor(

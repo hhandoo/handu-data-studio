@@ -117,7 +117,7 @@ class ExplorerController extends ChangeNotifier {
 
   SqlTab openSqlConsole({String initialSql = ''}) {
     _consoles++;
-    final tab = SqlTab(id: _nextId(), title: 'SQL Console $_consoles', engine: engine, initialSql: initialSql);
+    final tab = SqlTab(id: _nextId(), title: 'SQL Console $_consoles', engine: engine, session: _consoles, initialSql: initialSql);
     _add(tab);
     return tab;
   }
@@ -152,6 +152,13 @@ class ExplorerController extends ChangeNotifier {
   }
 
   Future<void> closeActive() => closeTab(active);
+
+  /// Close every tab, releasing its engine resources.
+  Future<void> closeAll() async {
+    while (tabs.isNotEmpty) {
+      await closeTab(tabs.length - 1);
+    }
+  }
 
   @override
   void dispose() {

@@ -1,6 +1,6 @@
 # Storage and migrations
 
-Both the application store (`app.sqlite`) and each project store (`project.sqlite`) use the same engine, `hds_metadata::migrate::open_and_migrate`.
+Both the application store (`app.sqlite`) and each project store (`metadata.sqlite`) use the same engine, `hds_metadata::migrate::open_and_migrate`.
 
 ## Algorithm
 

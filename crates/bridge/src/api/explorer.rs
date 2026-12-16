@@ -512,13 +512,13 @@ pub fn text_page(path: String, start_offset: i64, max_lines: u32) -> Result<Text
 
 // ---- SQL over files --------------------------------------------------------
 
-/// Run SQL in the shared local DuckDB session. Recorded in project history
-/// when a project is open.
-pub fn run_sql(sql: String, max_rows: u32) -> Result<SqlResultDto> {
-    let st = state::get()?;
+/// Run SQL in the DuckDB session of one console (created on first use).
+/// Recorded in project history when a project is open.
+pub fn run_sql(session: i64, sql: String, max_rows: u32) -> Result<SqlResultDto> {
+    let console = state::get()?.sql_sessions.get_or_create(session)?;
     let started_at = chrono::Utc::now().to_rfc3339();
     let t0 = Instant::now();
-    let result = st
+    let result = console
         .analytics
         .lock()
         .run(&sql, max_rows.clamp(1, 100_000) as usize);
@@ -562,15 +562,17 @@ pub fn run_sql(sql: String, max_rows: u32) -> Result<SqlResultDto> {
     }
 }
 
-/// Export the full result of one query (not limited by the row limit).
+/// Export the full result of one query (not limited by the row limit), in
+/// the console's session so its tables and views are visible.
 pub fn export_sql(
+    session: i64,
     sql: String,
     dest: String,
     format: ExportFormatDto,
     overwrite: bool,
 ) -> Result<ExportResultDto> {
-    let st = state::get()?;
-    let out = st
+    let console = state::get()?.sql_sessions.get_or_create(session)?;
+    let out = console
         .analytics
         .lock()
         .export(&sql, &PathBuf::from(dest), export_format(format), overwrite)
@@ -581,9 +583,15 @@ pub fn export_sql(
     Ok(export_result(out))
 }
 
-/// Cancel the running `run_sql` call, if any.
-pub fn cancel_sql() -> Result<()> {
-    state::get()?.analytics_interrupt.interrupt();
+/// Cancel the running `run_sql` or `export_sql` call of one console, if any.
+pub fn cancel_sql(session: i64) -> Result<()> {
+    state::get()?.sql_sessions.interrupt(session);
+    Ok(())
+}
+
+/// Release a console's DuckDB session, stopping any query still running in it.
+pub fn close_sql_session(session: i64) -> Result<()> {
+    state::get()?.sql_sessions.remove(session);
     Ok(())
 }
 
@@ -592,4 +600,29 @@ pub fn reader_sql_for(path: String) -> Result<String> {
     let p = PathBuf::from(&path);
     let d = hds_file_engine::detect(&p)?;
     Ok(hds_file_engine::tabular::reader_sql(&p, d.kind)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use hds_file_engine::format::VIEWABLE_EXTENSIONS;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn open_dialog_filter_matches_the_engine() {
+        let actions = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/desktop/lib/src/shell/actions.dart");
+        let source = std::fs::read_to_string(&actions).expect("read actions.dart");
+        let start = source
+            .find("const List<String> dataFileExtensions = <String>[")
+            .expect("dataFileExtensions list");
+        let body = &source[start..];
+        let body = &body[body.find('[').expect("[") + 1..body.find("];").expect("];")];
+        let dart: BTreeSet<&str> = body
+            .split(',')
+            .map(|s| s.trim().trim_matches('\''))
+            .filter(|s| !s.is_empty())
+            .collect();
+        let engine: BTreeSet<&str> = VIEWABLE_EXTENSIONS.iter().copied().collect();
+        assert_eq!(dart, engine);
+    }
 }

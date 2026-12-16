@@ -110,26 +110,41 @@ Future<TextPageDto> textPage({
   maxLines: maxLines,
 );
 
-/// Run SQL in the shared local DuckDB session. Recorded in project history
-/// when a project is open.
-Future<SqlResultDto> runSql({required String sql, required int maxRows}) =>
-    RustLib.instance.api.crateApiExplorerRunSql(sql: sql, maxRows: maxRows);
+/// Run SQL in the DuckDB session of one console (created on first use).
+/// Recorded in project history when a project is open.
+Future<SqlResultDto> runSql({
+  required PlatformInt64 session,
+  required String sql,
+  required int maxRows,
+}) => RustLib.instance.api.crateApiExplorerRunSql(
+  session: session,
+  sql: sql,
+  maxRows: maxRows,
+);
 
-/// Export the full result of one query (not limited by the row limit).
+/// Export the full result of one query (not limited by the row limit), in
+/// the console's session so its tables and views are visible.
 Future<ExportResultDto> exportSql({
+  required PlatformInt64 session,
   required String sql,
   required String dest,
   required ExportFormatDto format,
   required bool overwrite,
 }) => RustLib.instance.api.crateApiExplorerExportSql(
+  session: session,
   sql: sql,
   dest: dest,
   format: format,
   overwrite: overwrite,
 );
 
-/// Cancel the running `run_sql` call, if any.
-Future<void> cancelSql() => RustLib.instance.api.crateApiExplorerCancelSql();
+/// Cancel the running `run_sql` or `export_sql` call of one console, if any.
+Future<void> cancelSql({required PlatformInt64 session}) =>
+    RustLib.instance.api.crateApiExplorerCancelSql(session: session);
+
+/// Release a console's DuckDB session, stopping any query still running in it.
+Future<void> closeSqlSession({required PlatformInt64 session}) =>
+    RustLib.instance.api.crateApiExplorerCloseSqlSession(session: session);
 
 /// SQL snippet that reads a file, for "Query this file".
 Future<String> readerSqlFor({required String path}) =>

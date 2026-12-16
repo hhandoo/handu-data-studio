@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
+import 'layout_prefs.dart';
+import 'notifications.dart';
 
 enum Workspace { home, explorer, modeler, connections, sqlStudio, settings }
 
-/// A transient message for the user (rendered as a snackbar by the shell).
+/// A message for the user: shown briefly as a snackbar and kept in the
+/// Messages panel for the rest of the session.
 class Notice {
   const Notice(this.message, {this.isError = false});
 
@@ -20,6 +23,7 @@ class AppController extends ChangeNotifier {
 
   final Engine engine;
   final StreamController<Notice> _notices = StreamController<Notice>.broadcast();
+  final NotificationCentre notifications = NotificationCentre();
 
   EngineStatus? status;
   Object? startupError;
@@ -29,11 +33,19 @@ class AppController extends ChangeNotifier {
   List<RecentProjectDto> recentProjects = <RecentProjectDto>[];
   NetworkSettingsDto network = const NetworkSettingsDto(offlineMode: false, blockDatabaseConnections: false, updateChecksEnabled: true);
   bool busy = false;
+  LayoutPrefs layout = const LayoutPrefs();
 
   Stream<Notice> get notices => _notices.stream;
   bool get ready => status != null;
 
-  void notify(String message, {bool isError = false}) => _notices.add(Notice(message, isError: isError));
+  void notify(String message, {bool isError = false}) {
+    if (_notices.isClosed) {
+      return;
+    }
+    final notice = Notice(message, isError: isError);
+    notifications.add(notice, read: layout.messagesOpen);
+    _notices.add(notice);
+  }
 
   /// Initialise the native engine and load persisted settings.
   Future<void> start({String? dataDirOverride}) async {
@@ -42,6 +54,8 @@ class AppController extends ChangeNotifier {
       themeMode = _parseTheme(await engine.themeMode());
       network = await engine.networkSettings();
       recentProjects = await engine.recentProjects();
+      layout = await _loadLayout();
+      workspace = layout.workspace;
       final s = status!;
       if (s.migrationSummary.isNotEmpty) {
         notify('${s.migrationSummary}. A backup was kept at ${s.migrationBackup ?? 'the backups folder'}.');
@@ -62,7 +76,47 @@ class AppController extends ChangeNotifier {
     if (workspace != w) {
       workspace = w;
       notifyListeners();
+      if (LayoutPrefs.restorable.contains(w)) {
+        unawaited(updateLayout(layout.copyWith(workspace: w)));
+      }
     }
+  }
+
+  /// A layout that cannot be read is replaced by the defaults; it is never
+  /// worth blocking startup for.
+  Future<LayoutPrefs> _loadLayout() async {
+    try {
+      return LayoutPrefs.fromJson(await engine.uiLayout());
+    } catch (_) {
+      return const LayoutPrefs();
+    }
+  }
+
+  /// Applies [next] immediately and persists it in the background.
+  Future<void> updateLayout(LayoutPrefs next) async {
+    if (next == layout) {
+      return;
+    }
+    layout = next;
+    notifyListeners();
+    if (!ready) {
+      return;
+    }
+    try {
+      await engine.setUiLayout(next.toJson());
+    } catch (e) {
+      notify('Could not save the window layout: ${describeError(e)}', isError: true);
+    }
+  }
+
+  void toggleNavCollapsed() => unawaited(updateLayout(layout.copyWith(navCollapsed: !layout.navCollapsed)));
+
+  void toggleMessages() {
+    final open = !layout.messagesOpen;
+    if (open) {
+      notifications.markAllRead();
+    }
+    unawaited(updateLayout(layout.copyWith(messagesOpen: open)));
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -172,6 +226,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _notices.close();
+    notifications.dispose();
     super.dispose();
   }
 }

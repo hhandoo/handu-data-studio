@@ -7,9 +7,11 @@ handu Data Studio combines four workspaces that share one project format:
 | Workspace | Purpose | Status |
 | --- | --- | --- |
 | **Data Explorer** | Open local data files, inspect schemas, browse millions of rows, profile columns, query files with SQL | **Working (vertical slice)** |
-| Connection Manager | Manage connections to database servers, credentials in the OS vault | Planned — Phase 3 |
-| SQL Studio | Full SQL IDE against connected databases | Planned — Phase 4 |
-| Data Modeler | Logical/physical ER modeling, diagrams, DDL generation, reverse engineering | Planned — Phase 5 |
+| **Connection Manager** | Connect to PostgreSQL, MySQL/MariaDB, SQLite and DuckDB; browse schemas and preview rows; credentials in the OS vault or an encrypted file | **Working (alpha)** |
+| SQL Studio | Full SQL IDE against connected databases | Planned |
+| Data Modeler | Logical/physical ER modeling, diagrams, DDL generation, reverse engineering | Planned |
+
+Planned workspaces are not shown in the application until they work. The phase order is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 Only features that are built **and** tested are listed as working. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for the precise current state.
 
@@ -23,11 +25,14 @@ Only features that are built **and** tested are listed as working. See [DEVELOPM
 ## What works today
 
 - Projects (`.hdw` folders): create, open, rename, Save As, backup, integrity check, recent projects.
-- Data Explorer: CSV, TSV, Parquet, JSON, JSON Lines, Excel (XLSX/XLS/XLSB/ODS), text/log/YAML/XML text view, images.
+- Data Explorer: CSV, TSV, Parquet, JSON, JSON Lines, Excel (XLSX/XLS/XLSB/ODS), SQLite and DuckDB database files (read-only), text/log/YAML/XML text view, images.
   - Virtualized grid in both directions (tested with 1,500 columns), paged loading — files are never loaded wholesale into memory.
-  - Sort, global search, column show/hide, copy as TSV, column profiling (min/max/distinct/null %/quartiles).
+  - Sort, column filters, global search, column show/hide, copy as TSV, column profiling (min/max/distinct/null %/quartiles).
+  - Export to CSV, Parquet or JSON Lines, never overwriting without confirmation, and cancellable.
   - Spreadsheets: sheet tabs, header-row toggle, type inference, formula and error-cell reporting.
-  - SQL console over local files (DuckDB), multi-statement scripts, cancellation, row limits, saved queries and query history per project.
+  - SQL consoles over local files (DuckDB): each console has its own session, multi-statement scripts, cancellation, row limits, saving queries to the project. Query history is recorded but has no UI yet.
+- Connection Manager: saved connections in folders, test and connect, schema browser, object details and row preview, import/export of connection files.
+- Workbench: grouped, collapsible navigation, a Messages panel with this session's notices (Ctrl+J), keyboard shortcuts, and a window layout that is remembered between launches.
 - Settings: theme, offline mode, update preferences, release history.
 - Secure updater: signed SHA-256 manifest (Ed25519), verify-before-install, never automatic.
 
@@ -41,7 +46,8 @@ packages/sql_editor    SQL tokenizer and highlighting editor controller
 crates/core            Identity, paths, logging, network policy
 crates/metadata        SQLite store with backup-first versioned migrations
 crates/project         .hdw project format
-crates/credentials     OS credential vault abstraction
+crates/credentials     OS credential vault abstraction and encrypted credential file
+crates/connectors      Database drivers (PostgreSQL, MySQL/MariaDB, SQLite, DuckDB) and connection profiles
 crates/file_engine     File detection and DuckDB/calamine-backed readers
 crates/updater         GitHub Releases updater with signature verification
 crates/bridge          flutter_rust_bridge API surface

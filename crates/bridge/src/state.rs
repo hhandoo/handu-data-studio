@@ -20,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 pub const PREF_NETWORK: &str = "network";
 pub const PREF_UPDATES: &str = "updates";
 pub const PREF_THEME: &str = "appearance.theme";
+pub const PREF_LAYOUT: &str = "appearance.layout";
 pub const STATE_LAST_CHECK: &str = "last_check_at";
 
 /// An open dataset: a file or DuckDB-database table (DuckDB engine) or a
@@ -82,6 +83,51 @@ pub struct OpenDataset {
     pub interrupt: DatasetInterrupt,
 }
 
+/// The private DuckDB session of one SQL console. Tables, views and settings
+/// created in one console are invisible to the others, and cancelling one
+/// console interrupts only its own query.
+pub struct SqlSession {
+    pub analytics: Mutex<AnalyticsSession>,
+    pub interrupt: Arc<InterruptHandle>,
+}
+
+/// SQL console sessions keyed by the console id chosen by the UI. A session
+/// is created on first use and dropped when its console closes.
+#[derive(Default)]
+pub struct SqlSessions {
+    sessions: Mutex<HashMap<i64, Arc<SqlSession>>>,
+}
+
+impl SqlSessions {
+    pub fn get_or_create(&self, id: i64) -> FileEngineResult<Arc<SqlSession>> {
+        let mut sessions = self.sessions.lock();
+        if let Some(s) = sessions.get(&id) {
+            return Ok(s.clone());
+        }
+        let analytics = AnalyticsSession::new()?;
+        let session = Arc::new(SqlSession {
+            interrupt: analytics.interrupt_handle(),
+            analytics: Mutex::new(analytics),
+        });
+        sessions.insert(id, session.clone());
+        Ok(session)
+    }
+
+    /// Interrupt the running query of one console, if any.
+    pub fn interrupt(&self, id: i64) {
+        if let Some(s) = self.sessions.lock().get(&id) {
+            s.interrupt.interrupt();
+        }
+    }
+
+    /// Drop a console's session, interrupting any query still running in it.
+    pub fn remove(&self, id: i64) {
+        if let Some(s) = self.sessions.lock().remove(&id) {
+            s.interrupt.interrupt();
+        }
+    }
+}
+
 /// An open database connection of the Connection Manager.
 pub struct LiveSession {
     pub profile_id: String,
@@ -112,8 +158,7 @@ pub struct AppState {
     pub project: Mutex<Option<Project>>,
     pub datasets: Mutex<HashMap<i64, Arc<OpenDataset>>>,
     pub workbooks: Mutex<HashMap<i64, Arc<Mutex<Workbook>>>>,
-    pub analytics: Mutex<AnalyticsSession>,
-    pub analytics_interrupt: Arc<InterruptHandle>,
+    pub sql_sessions: SqlSessions,
     pub pending_update: Mutex<Option<VerifiedArtifact>>,
     pub cancel_download: std::sync::atomic::AtomicBool,
     /// Open Connection Manager sessions, keyed by profile id.
@@ -146,8 +191,6 @@ pub fn init(paths: AppPaths) -> Result<&'static AppState> {
     let (store, report) = AppStore::open(&paths.app_database(), &paths.backups_dir())
         .context("opening application metadata")?;
     let settings: NetworkSettings = store.get_pref(PREF_NETWORK)?.unwrap_or_default();
-    let analytics = AnalyticsSession::new()?;
-    let analytics_interrupt = analytics.interrupt_handle();
     let state = AppState {
         paths,
         store: Mutex::new(store),
@@ -156,8 +199,7 @@ pub fn init(paths: AppPaths) -> Result<&'static AppState> {
         project: Mutex::new(None),
         datasets: Mutex::new(HashMap::new()),
         workbooks: Mutex::new(HashMap::new()),
-        analytics: Mutex::new(analytics),
-        analytics_interrupt,
+        sql_sessions: SqlSessions::default(),
         pending_update: Mutex::new(None),
         cancel_download: std::sync::atomic::AtomicBool::new(false),
         sessions: Mutex::new(HashMap::new()),
@@ -182,4 +224,71 @@ pub fn get() -> Result<&'static AppState> {
     STATE
         .get()
         .ok_or_else(|| anyhow!("the engine has not been initialised; call initEngine first"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn sql_sessions_are_isolated() {
+        let sessions = SqlSessions::default();
+        let a = sessions.get_or_create(1).expect("session a");
+        let b = sessions.get_or_create(2).expect("session b");
+        assert!(Arc::ptr_eq(
+            &a,
+            &sessions.get_or_create(1).expect("a again")
+        ));
+
+        a.analytics
+            .lock()
+            .run("CREATE TABLE only_in_a(x INT); SELECT 1", 1)
+            .expect("create");
+        assert!(a.analytics.lock().run("SELECT * FROM only_in_a", 1).is_ok());
+        assert!(b
+            .analytics
+            .lock()
+            .run("SELECT * FROM only_in_a", 1)
+            .is_err());
+    }
+
+    #[test]
+    fn cancelling_one_console_leaves_the_others_running() {
+        let sessions = SqlSessions::default();
+        let a = sessions.get_or_create(1).expect("session a");
+        let b = sessions.get_or_create(2).expect("session b");
+        let long = std::thread::spawn(move || {
+            b.analytics.lock().run(
+                "SELECT count(*) FROM range(100000000000) a WHERE a % 7 = 3",
+                1,
+            )
+        });
+        std::thread::sleep(Duration::from_millis(200));
+
+        // Console A is neither blocked by B's query nor able to cancel it.
+        assert!(a.analytics.lock().run("SELECT 42", 1).is_ok());
+        sessions.interrupt(1);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!long.is_finished(), "cancelling A must not stop B");
+
+        sessions.interrupt(2);
+        assert!(long.join().expect("join").is_err());
+    }
+
+    #[test]
+    fn closing_a_console_drops_its_session() {
+        let sessions = SqlSessions::default();
+        let first = sessions.get_or_create(7).expect("session");
+        first
+            .analytics
+            .lock()
+            .run("CREATE TABLE t(x INT); SELECT 1", 1)
+            .expect("create");
+        sessions.remove(7);
+        sessions.interrupt(7);
+        let second = sessions.get_or_create(7).expect("new session");
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(second.analytics.lock().run("SELECT * FROM t", 1).is_err());
+    }
 }
