@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:data_grid/data_grid.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
@@ -200,6 +202,37 @@ void main() {
     await tester.tap(find.text('Export as Parquet…'));
     await tester.pumpAndSettle();
     expect(engine.calls.last, 'exportSql:SELECT 42 AS answer:/out/result.parquet:parquet:false');
+  });
+
+  testWidgets('closing a SQL console while its query runs is safe', (WidgetTester tester) async {
+    final engine = FakeEngine()..sqlGate = Completer<void>();
+    final scope = await pumpApp(tester, engine);
+    scope.app.setWorkspace(Workspace.explorer);
+    final tab = scope.explorer.openSqlConsole(initialSql: 'SELECT 42 AS answer');
+    await tester.pumpAndSettle();
+    final running = tab.run();
+    await tester.pump();
+    expect(tab.running, isTrue);
+
+    await scope.explorer.closeActive();
+    expect(engine.calls, contains('cancelSql'));
+    engine.sqlGate!.complete();
+    await running;
+    await tester.pumpAndSettle();
+    expect(tab.isClosed, isTrue);
+    expect(tab.resultSource, isNull, reason: 'no grid source is created for a closed tab');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opening the same file twice concurrently creates one tab', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpApp(tester, engine);
+    scope.app.setWorkspace(Workspace.explorer);
+    await Future.wait(<Future<void>>[scope.explorer.openFile('/data/people.csv'), scope.explorer.openFile('/data/people.csv')]);
+    await tester.pumpAndSettle();
+    expect(scope.explorer.tabs.length, 1);
+    expect(engine.calls.where((String c) => c == 'open:/data/people.csv').length, 1);
+    expect(scope.explorer.opening, isFalse);
   });
 
   testWidgets('unsupported files explain why instead of failing', (WidgetTester tester) async {

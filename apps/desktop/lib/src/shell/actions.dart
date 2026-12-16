@@ -44,12 +44,13 @@ class AppActions {
   AppScope get _scope => AppScope.of(context);
 
   Future<void> openDataFile() async {
+    final scope = _scope;
     final file = await openFile(acceptedTypeGroups: _dataFileTypes);
     if (file == null) {
       return;
     }
-    _scope.app.setWorkspace(Workspace.explorer);
-    await _scope.explorer.openFile(file.path);
+    scope.app.setWorkspace(Workspace.explorer);
+    await scope.explorer.openFile(file.path);
   }
 
   void newSqlConsole() {
@@ -71,9 +72,10 @@ class AppActions {
   }
 
   Future<void> openProject() async {
+    final app = _scope.app;
     final dir = await getDirectoryPath(confirmButtonText: 'Open project');
     if (dir != null) {
-      await _scope.app.openProject(dir);
+      await app.openProject(dir);
     }
   }
 
@@ -220,7 +222,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
                   OutlinedButton(
                     onPressed: () async {
                       final d = await getDirectoryPath(initialDirectory: _dir.text);
-                      if (d != null) {
+                      if (d != null && mounted) {
                         setState(() => _dir.text = d);
                       }
                     },

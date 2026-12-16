@@ -97,6 +97,36 @@ void main() {
     expect(src.error, isA<StateError>());
   });
 
+  test('a failed page is not re-requested until retry', () async {
+    var calls = 0;
+    var fail = true;
+    final src = PagedGridSource(
+      columns: cols,
+      rowCount: 10,
+      loader: (int o, int l) async {
+        calls++;
+        if (fail) {
+          throw StateError('boom');
+        }
+        return GridPage(offset: o, rows: _rows(o, l, 10), totalRows: 10);
+      },
+    );
+    src.rowAt(0);
+    await Future<void>.delayed(Duration.zero);
+    for (var i = 0; i < 5; i++) {
+      expect(src.rowAt(0), isNull);
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(calls, 1);
+    fail = false;
+    src.retry();
+    expect(src.error, isNull);
+    src.rowAt(0);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, 2);
+    expect(src.rowAt(0), <String?>['0', null]);
+  });
+
   test('TSV export escapes separators and NULLs', () {
     final tsv = rowsToTsv(cols, <List<String?>>[
       <String?>['1', 'a\tb\nc'],
@@ -128,6 +158,35 @@ void main() {
     expect(find.text('NULL'), findsWidgets);
     expect(loads, 1, reason: 'only the visible page is requested');
     expect(find.text('id'), findsOneWidget);
+  });
+
+  testWidgets('load errors are shown with a working Retry', (WidgetTester tester) async {
+    var fail = true;
+    final src = PagedGridSource(
+      columns: cols,
+      rowCount: 3,
+      loader: (int o, int l) async {
+        if (fail) {
+          throw StateError('disk unavailable');
+        }
+        return GridPage(offset: o, rows: _rows(o, l, 3), totalRows: 3);
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHdsTheme(Brightness.dark),
+        home: Scaffold(body: DataGrid(source: src)),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('disk unavailable'), findsOneWidget);
+    fail = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('disk unavailable'), findsNothing);
+    expect(find.text('v1'), findsOneWidget);
   });
 
   testWidgets('header click requests sort', (WidgetTester tester) async {

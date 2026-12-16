@@ -1,0 +1,126 @@
+# Implementation plan: Enterprise Local Data Studio
+
+_Created 2026-12-16 after the Phase 0 audit. This is the dependency-aware roadmap from the current product (Data Explorer + Connection Manager, v0.1.0-alpha.1) to the full local data platform. Progress is tracked in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md), defects in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and test evidence in [TEST_REPORT.md](TEST_REPORT.md)._
+
+## 1. Where we start
+
+| Area | State at `91e1387` |
+| --- | --- |
+| Architecture | Single-process Flutter desktop UI + Rust engine through flutter_rust_bridge (ADR-0002/0003). No server, no background process. |
+| Working | Projects (`.hdw`), Data Explorer (files, database files, filters, profiling, export, DuckDB console), Connection Manager (PostgreSQL, MySQL, MariaDB, SQLite, DuckDB; TLS; OS vault and encrypted credential file), signed updater, settings, offline mode. |
+| Not present | Data Modeler, SQL Studio, notebooks, Python, Spark, pipelines, scheduler, background runtime, triggers, warehouse, Git, catalogue, lineage, quality. |
+| Quality | CI green on Linux, Windows and macOS (Rust tests, clippy, MSRV, Flutter analyze and test, connector tests against real servers, release builds). 28 latent defects found by audit; 14 fixed in Phase 1 pass 1. |
+| Packaging | Inno Setup (Windows), AppImage/deb scripts (Linux), DMG script (macOS); unsigned, no services. |
+
+The scope requested in the master brief is a multi-quarter programme, not a single change. This plan orders it so that every phase ends with a shippable, tested checkpoint and nothing is shown in the UI before it works.
+
+## 2. Architecture decisions
+
+Each decision gets an ADR in `docs/adr/` when its phase starts. Rejected alternatives are listed so they are not re-litigated.
+
+| # | Decision | Rationale | Rejected |
+| --- | --- | --- | --- |
+| D1 | **Keep Flutter + Rust.** Build the modeler and pipeline canvases with Flutter `CustomPainter` + `InteractiveViewer`, and the code editor on the existing `sql_editor` package (evaluate `re_editor` for folding and large files). | The stack works and is green on three OSes, with about 16k lines of tested code. The UI is native-rendered and needs no browser engine. Data stays in Rust. | Tauri/Electron + React: a full rewrite with no functional gain, plus a second runtime to bundle. |
+| D2 | **A separate background runtime process `hds-runtime`** (new crate `crates/runtime`, Rust binary). It owns the scheduler, trigger engine, job queue, workers and execution history. The UI is a client. | Required for headless scheduling, survival when the UI closes, and OS-level startup. Rust shares the existing domain crates. | Scheduling inside the UI process (dies with the window), or one engine per OS. |
+| D3 | **Local IPC:** a named pipe (Windows, with an ACL for the installing user and the service SID) or a Unix domain socket (0600, in the runtime's state dir), carrying JSON-RPC 2.0 with a per-install token. **No TCP listener by default.** The CLI (`hds`) uses the same IPC. | Authenticated, local-only, no port exposure. | Loopback HTTP (only as an opt-in for the "local API trigger", token-authenticated). |
+| D4 | **Runtime metadata in `runtime.sqlite`** (WAL, `busy_timeout`, `BEGIN IMMEDIATE` for writes), using the existing backup-first migration engine. **Scheduler lease row** with a heartbeat prevents two dispatchers. The **occurrence ledger** has `UNIQUE(trigger_id, occurrence_key)`; occurrence and execution request are inserted in one transaction. | Crash-safe and deduplicated: a crash between detection and enqueue loses nothing and duplicates nothing. | In-memory timers as the source of truth; frontend storage. |
+| D5 | **Scheduling core** is pure Rust with an **injectable `Clock`**: `croner` for cron parsing, `chrono-tz` for zones, explicit DST policy (skip or run-once for gaps; first or both for folds), and wall clock for occurrences with monotonic clock for durations. Missed-run reconciliation computes occurrences between the persisted `last_evaluated_at` and now. | Deterministic tests for every trigger type, DST and clock jumps. | Polling "does cron match this minute?". |
+| D6 | **OS service adapters** behind one trait: Windows SCM (`windows-service` crate), with a Task Scheduler per-user fallback; macOS `launchd` (LaunchAgent default, LaunchDaemon opt-in, registered via `SMAppService`); Linux systemd (user unit default with optional lingering, system unit from .deb/.rpm). Boot identity: Windows boot time from `GetTickCount64` + last boot event; macOS `kern.boottime`; Linux `/proc/sys/kernel/random/boot_id`. | Native, supported mechanisms. Honest per-mode reporting (system, user-login, manual). | Bypassing approval dialogs or running notebooks as root/SYSTEM. |
+| D7 | **Embedded Python:** `python-build-standalone` CPython 3.12 per target, with a **read-only base environment** built at package time from a pinned, hashed lock file. Project environments are created with bundled **`uv`** (`uv venv` + `uv pip install --offline --find-links <wheelhouse>`). The network index is disabled unless the user authorises it. | Relocatable, reproducible and offline. `uv` is a single static binary (MIT/Apache). | Conda (size, licensing), pip-only (slow, weaker resolver), relying on system Python. |
+| D8 | **Notebooks are real Jupyter:** `.ipynb` (nbformat 4.5) as the storage format; each kernel is an `ipykernel` process in the selected environment. The Rust side speaks the Jupyter messaging protocol over ZeroMQ on loopback with HMAC-signed messages (`jupyter-protocol`/`runtimelib` crates, as used by Zed; or `zeromq` + our own message layer). **Headless runs** use `nbclient` (via a small Python runner script) in a fresh kernel, with Papermill-style parameter-cell injection. | A proven protocol, every library's display hooks work, and the files are interoperable. | A home-grown REPL protocol; exposing a Jupyter Server. |
+| D9 | **Rich output rendering** in Flutter: text, errors, images (PNG/SVG), Markdown, and tables (`application/vnd.dataresource+json`, or pandas HTML parsed into the existing grid). **HTML/JS outputs are not executed**; Plotly is rendered via static image export (`kaleido`) or a sandboxed offline webview only after review. | No CDN, no active content from imported notebooks. | An embedded browser running arbitrary output JS. |
+| D10 | **Spark:** a bundled Eclipse Temurin JRE 17 (GPLv2 + Classpath Exception) and Apache Spark 3.5.x (`pyspark` from the same release) in `local[N]` mode. It starts lazily through the notebook SDK (`hds.spark()`) or the Spark activity. Spark UI bound to 127.0.0.1 or disabled; no Ivy/Maven resolution (`spark.jars.ivy` pointed at an empty dir and packages pre-bundled); temp dirs under the runtime's managed scratch. | Real Spark, offline, with no cluster. | Remote clusters; downloading jars at runtime. |
+| D11 | **Warehouse:** a DuckDB database per warehouse (managed tables, views, schemas), plus registered external Parquet datasets. **The runtime is the single writer**; readers use read-only connections or snapshots. Spark and Python exchange data through Parquet staged in the warehouse's storage, then commit with a DuckDB transaction. Delta/Iceberg are deferred: the DuckDB extensions would have to be statically linked because runtime extension loading is locked (network policy). | One transactional engine already embedded and tested; no concurrent multi-engine writers. | Delta Lake via delta-rs from day one (adds a second table format and engine coordination). |
+| D12 | **Git:** the `git2` crate (vendored libgit2, GPLv2 with linking exception) for status, stage, commit, branch, merge, stash, fetch and push over HTTPS/SSH; credentials in the OS vault. The **cell-level notebook diff** is implemented in Rust over parsed nbformat, so the UI needs no Python; nbdime is optional for 3-way merges. Hooks are never executed (libgit2 does not run hooks). Pre-commit/pre-push scanner for prohibited paths and secret patterns. | No Git install needed, and hooks can't run, which is exactly the trust posture required. | Bundling `git.exe` (size, hook execution); gitoxide (push/merge incomplete today). |
+| D13 | **Untrusted code policy:** imported or cloned notebooks, pipelines and scripts are marked untrusted until the user reviews them. Production jobs run **immutable snapshots** (content hash + optional Git commit), never the working copy. | Required by the brief, and the only safe default. | — |
+| D14 | **Worker isolation:** each notebook, Python or Spark execution runs in a child process under the runtime's least-privileged identity, with OS job limits (Windows Job Objects, `setrlimit`/cgroups v2 on Linux, `posix_spawn` limits on macOS). Strict offline profile: Windows Filtering Platform rule per worker (Windows), cgroup-bpf/nftables owner match (Linux), and a sandbox profile (macOS). **Where enforcement is unavailable, the UI says so and strict-offline jobs refuse to run.** | Python can always open sockets; an application toggle is not security. | Claiming isolation from import hooks. |
+| D15 | **Installers:** Windows Inno Setup (exists), extended with optional service registration and the runtime bundles; macOS signed/notarised `.app` in a DMG with `SMAppService` registration; Linux `.deb`/`.rpm` with systemd units, plus an AppImage documented as user-service-only. Separate x64 and arm64 artifacts. | Native installers and honest startup modes. | One "universal" installer. |
+
+**Size budget.** The brief requires bundling Python + scientific stack (~500–800 MB installed), a JRE (~50 MB), Spark (~350 MB) and Git. Expect **0.9–1.4 GB installers** per platform. Phase 10 measures the real numbers; an optional "core" installer without Spark is worth considering.
+
+## 3. Phases
+
+Each phase ends with: CI green on all three OSes, new tests passing, docs updated, and DEVELOPMENT_STATUS.md showing what was verified and what wasn't.
+
+### Phase 1: Stabilisation (in progress)
+- Pass 1 (done, awaiting CI): HDS-001…004, 006…013, 016, 025.
+- Pass 2: HDS-005 (per-console DuckDB sessions), HDS-014, 015, 017…021, 023, 024, 027, 028.
+- **Exit:** register has no Open High or Medium defects; widget tests cover each fix.
+
+### Phase 2: Shell and design system modernisation
+- Design tokens v2 (neutral palette, type scale, elevation, motion with reduced-motion support), complete `HdsColors.lerp`/`copyWith`.
+- Workbench shell: grouped primary navigation (the information architecture in the brief, showing only workspaces that work), contextual explorer, **multi-document tab strip shared by all workspaces**, resizable inspector, collapsible output panel, command palette (exists), notification centre, and a status bar with real indicators.
+- Persisted layout: open tabs, panel sizes and theme in `app.sqlite`.
+- Loading-state kit: skeletons, button busy states, determinate and indeterminate progress, long-operation panel (stage, elapsed time, cancel).
+- **Exit:** golden tests for light and dark themes; keyboard-only navigation test; no layout overflow at 1280×720 or 3840×2160.
+
+### Phase 3: Core data engineering (SQL Studio + Data Modeler + Data Preparation)
+- **SQL Studio:** multi-tab editor against any open connection or local DuckDB; schema-aware completion (from connector metadata); formatter; run selection or statement; cancel; multiple result sets in the existing virtualised grid; history and saved queries UI (G-04); export; `EXPLAIN` where supported.
+- **Data Modeler (G-01):** model document stored in the project (`models/*.hdm.json`, versioned schema), with entities, attributes, keys, relationships (1:1, 1:N, M:N with bridge generation), logical and physical views, fact, dimension and bridge stereotypes, and calculated columns. Canvas with pan and zoom, minimap, multi-select, snap and alignment guides, auto-layout (layered/Sugiyama), undo and redo (command stack), and autosave. **Reverse engineering** from connector metadata (tables, PK/FK). **Forward engineering:** dialect-specific DDL preview and diff-to-ALTER, applied only after explicit confirmation on non-read-only connections. Relationship suggestions from naming and type heuristics, labelled as suggestions.
+- **Data Preparation:** a step-based recipe (JSON) compiled to DuckDB SQL; bounded previews using the same SQL with `LIMIT`; the step list with undo and redo.
+- **Exit:** modeler round trip test (reverse-engineer a SQLite schema, edit, generate DDL, apply to a scratch DB, re-reverse, then compare); preview vs full-run equivalence tests for recipes.
+
+### Phase 4: Python and Notebook Studio
+- Packaging spike first: build the `python-build-standalone` + wheelhouse for Windows x64 in CI and measure size. **This gates the phase.**
+- Kernel manager in Rust (D8): start, interrupt, restart, shutdown, heartbeat, crash recovery, and per-kernel resource limits.
+- Notebook editor: cells (Python, SQL via DuckDB or a connection, Markdown, raw), run controls, execution counters and timing, output rendering (D9), outline, and autosave to `.ipynb`.
+- Environment manager UI over `uv` (D7): list packages, create, duplicate, import requirements or wheels offline, export lock files.
+- `hds` Python SDK (`hds.connection(name)`, `hds.table(name)`, `hds.write(df, name)`, `hds.params()`, `hds.secret(name)` as a redacted handle, `hds.emit(event)`, `hds.output(**values)`).
+- **Exit:** the notebook scenarios in the brief (items 1–12 and 21), run in CI against the real bundled Python on all three OSes.
+
+### Phase 5: Pipelines and the unified execution engine
+- `crates/runtime` (D2–D4) as a library first, hosted in-process for debug runs, with the same code later run by the service.
+- DAG engine: activities, dependency conditions (success, failure, completion, skipped), parallel branches, retries with backoff, timeouts, cancellation, checkpoints, and immutable published snapshots.
+- Activity library, in order: SQL, Copy (connection to warehouse/file), Notebook, Python script, data quality checks, control flow (If, ForEach, Until, Wait, variables, Execute pipeline).
+- Pipeline canvas (shared canvas package with the modeler), validation, debug run, run monitor with a Gantt timeline.
+- **Exit:** Scenario A in the brief runs end to end in CI with SQLite and PostgreSQL sources.
+
+### Phase 6: Background runtime and scheduler
+- `hds-runtime` binary + IPC (D3), OS adapters (D6), startup settings UI that shows the **actual** mode.
+- Triggers in priority order: manual, one-time, recurring/cron, fixed interval, tumbling window (with backfill), system startup, runtime and app startup, resume, user login, upstream completion, file arrival (notify + reconciliation scan + stability check), SQL condition, warehouse update, custom event, local API/CLI. Then SQL change detection (watermark/CDC where supported), readiness conditions, data-quality events, Git events, continuous runs.
+- Missed-run policies, catch-up limits, maintenance windows, and concurrency limits at job, trigger and global level.
+- Scheduler Studio: inventory, wizard, calendar, and "why did or didn't this run" diagnostics from the occurrence ledger.
+- **Exit:** deterministic scheduler test suite (injected clock) covering every trigger, DST and clock jumps; on-hardware Scenario C and D per OS, recorded in TEST_REPORT.md.
+
+### Phase 7: Spark and warehouse
+- Bundled JRE + Spark (D10), `hds.spark()` session manager, Spark SQL cells, Spark activity, and job monitoring via the local status REST API on 127.0.0.1.
+- Warehouse (D11): explorer, managed and external tables, incremental and merge loads, SCD2 helper, backup and restore, storage usage.
+- **Exit:** Scenario B (Spark parts) and A (warehouse parts); measured benchmarks in PERFORMANCE_REPORT.md.
+
+### Phase 8: Git and GitHub
+- Source Control panel over `git2` (D12), a notebook-aware diff, stash, branches, and merge with conflict UI.
+- Optional GitHub: OAuth device flow or a token in the vault; push and pull are always user-initiated; the transmission review lists files and scanner results.
+- Jobs pinned to commits.
+- **Exit:** Scenario E against a local bare repository in CI; GitHub against a test repository, run manually.
+
+### Phase 9: Governance and security
+- Catalogue (built from the warehouse, connections and pipelines), lineage from declared activity inputs and outputs (verified vs inferred), quality rules and scorecards, audit log, and worker network enforcement (D14).
+- **Exit:** Scenario G with traffic capture (offline verification).
+
+### Phase 10: Packaging
+- Per-OS, per-arch installers with all runtimes, service registration, repair, upgrade with job drain, uninstall that keeps data, SBOM (CycloneDX via `cargo-cyclonedx` + pip-licenses + bundled-binary inventory), and third-party notices.
+- **Exit:** clean-VM install, upgrade and uninstall tests per OS.
+
+### Phase 11: Hardening
+- Performance suite, accessibility audit, soak tests of the runtime (7-day scheduled workload), and documentation (USER_GUIDE, INSTALLATION, KNOWN_ISSUES).
+
+## 4. Dependencies between phases
+
+```
+1 Stabilise → 2 Shell → 3 SQL/Modeler/Prep ─┐
+                         4 Python/Notebooks ─┼→ 5 Pipelines/Engine → 6 Runtime/Scheduler → 7 Spark/Warehouse
+                                             │                                            ↘
+                                             └──────────────→ 8 Git ─────────────────────→ 9 Governance → 10 Packaging → 11 Hardening
+```
+
+Phases 3 and 4 can proceed in parallel once Phase 2's tab and panel framework exists. The Phase 4 packaging spike should start as early as possible because bundle size and code-signing constraints shape Phases 7 and 10.
+
+## 5. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| Bundle size (~1 GB+) and notarisation of many native Python and JVM binaries on macOS | Early CI spike (Phase 4). Sign every Mach-O in the bundle; consider a "core" edition without Spark. |
+| Per-worker network enforcement differs widely by OS | Report the actual enforcement level per OS; strict-offline jobs refuse to run where it can't be enforced (D14). |
+| Windows services cannot reach user-scoped credentials or mapped drives | Unattended credentials provisioned to a service-scoped vault entry; jobs needing user resources wait in a "blocked: requires user session" state. |
+| Spark on Windows needs `winutils`-free operation | Use Spark's local filesystem without Hadoop native libs; test in CI on Windows. |
+| No local toolchain on the current dev machine | Install Rust (MSVC), Flutter and the VS Build Tools, or rely on CI per push (see TEST_REPORT.md). |

@@ -371,7 +371,7 @@ class _CredentialFooter extends StatelessWidget {
                 case 'lock':
                   await ctl.lockCredentialFile();
                 case 'change':
-                  final p = await askText(context, title: 'New master passphrase', label: 'Passphrase', obscure: true, confirm: 'Change');
+                  final p = await askNewPassphrase(context, ctl, 'New master passphrase', 'Change');
                   if (p != null) {
                     await ctl.changeCredentialPassphrase(p);
                   }

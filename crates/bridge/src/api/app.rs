@@ -5,6 +5,7 @@ use anyhow::Result;
 use flutter_rust_bridge::frb;
 use hds_core::network::NetworkSettings;
 use hds_core::AppPaths;
+use std::sync::OnceLock;
 
 #[frb(init)]
 pub fn init_app() {
@@ -50,14 +51,21 @@ pub fn app_info() -> AppInfo {
     }
 }
 
+/// `app_info` is a sync call made from widget builds, so the DuckDB instance
+/// needed to read the version must be opened at most once per process.
 fn duckdb_version() -> String {
-    hds_file_engine::analytics::open_engine()
-        .ok()
-        .and_then(|c| {
-            c.query_row("SELECT version()", [], |r| r.get::<_, String>(0))
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            hds_file_engine::analytics::open_engine()
                 .ok()
+                .and_then(|c| {
+                    c.query_row("SELECT version()", [], |r| r.get::<_, String>(0))
+                        .ok()
+                })
+                .unwrap_or_else(|| "unknown".into())
         })
-        .unwrap_or_else(|| "unknown".into())
+        .clone()
 }
 
 /// Initialise the engine. `data_dir_override` supports portable mode and the

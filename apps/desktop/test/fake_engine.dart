@@ -13,6 +13,9 @@ class FakeEngine implements Engine {
   final List<String> calls = <String>[];
   NetworkSettingsDto network = const NetworkSettingsDto(offlineMode: false, blockDatabaseConnections: false, updateChecksEnabled: true);
   ProjectSummary? project;
+
+  /// When set, [runSql] waits for it, simulating a long-running query.
+  Completer<void>? sqlGate;
   final List<SavedQueryDto> saved = <SavedQueryDto>[];
 
   /// Paths treated as existing files by the export methods.
@@ -243,6 +246,7 @@ class FakeEngine implements Engine {
   @override
   Future<SqlResultDto> runSql(String sql, int maxRows) async {
     calls.add('sql:$sql');
+    await sqlGate?.future;
     if (sql.contains('boom')) {
       throw Exception('Parser Error: syntax error at or near "boom"');
     }

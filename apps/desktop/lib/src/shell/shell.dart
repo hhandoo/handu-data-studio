@@ -12,6 +12,7 @@ import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
 import '../settings/settings_page.dart';
+import '../updates/update_controller.dart';
 import '../updates/update_dialog.dart';
 import 'actions.dart';
 import 'commands.dart';
@@ -46,6 +47,7 @@ const List<_WorkspaceInfo> _workspaces = <_WorkspaceInfo>[
 
 class _ShellState extends State<Shell> {
   StreamSubscription<Notice>? _notices;
+  UpdateController? _updates;
   bool _updatePrompted = false;
 
   @override
@@ -53,8 +55,10 @@ class _ShellState extends State<Shell> {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _notices ??= scope.app.notices.listen(_showNotice);
-    scope.updates.removeListener(_maybePromptUpdate);
-    scope.updates.addListener(_maybePromptUpdate);
+    if (!identical(_updates, scope.updates)) {
+      _updates?.removeListener(_maybePromptUpdate);
+      _updates = scope.updates..addListener(_maybePromptUpdate);
+    }
     // The launch check may have finished before the shell was mounted.
     _maybePromptUpdate();
   }
@@ -62,6 +66,7 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     _notices?.cancel();
+    _updates?.removeListener(_maybePromptUpdate);
     super.dispose();
   }
 
@@ -87,9 +92,12 @@ class _ShellState extends State<Shell> {
   /// Show the update notification once per launch when the automatic check
   /// finds an update (and the user has not asked to be reminded later).
   void _maybePromptUpdate() {
-    final updates = AppScope.of(context).updates;
+    final updates = _updates;
+    if (!mounted || updates == null) {
+      return;
+    }
     final s = updates.status;
-    if (!_updatePrompted && s != null && updates.updateAvailable && s.shouldNotify && mounted) {
+    if (!_updatePrompted && s != null && updates.updateAvailable && s.shouldNotify) {
       _updatePrompted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -142,7 +150,7 @@ class _ShellState extends State<Shell> {
         category: 'View',
         label: 'Close Tab',
         shortcut: primary(LogicalKeyboardKey.keyW),
-        enabled: scope.explorer.activeTab != null,
+        enabled: app.workspace == Workspace.explorer && scope.explorer.activeTab != null,
         run: scope.explorer.closeActive,
       ),
       AppCommand(
@@ -278,6 +286,7 @@ class _ShellState extends State<Shell> {
       menu('File', 'File'),
       menu('Project', 'Project'),
       menu('View', 'View'),
+      menu('Network', 'Network'),
       menu('Help', 'Help'),
     ];
   }

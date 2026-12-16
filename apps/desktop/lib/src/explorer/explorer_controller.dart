@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
@@ -13,9 +15,14 @@ class ExplorerController extends ChangeNotifier {
   final List<ExplorerTab> tabs = <ExplorerTab>[];
   final List<String> sessionFiles = <String>[];
   int active = -1;
-  bool opening = false;
   int _seq = 0;
   int _consoles = 0;
+
+  /// Keys of files and database objects being opened, so a second request
+  /// for the same target while the first is in flight is ignored.
+  final Set<String> _pending = <String>{};
+
+  bool get opening => _pending.isNotEmpty;
 
   ExplorerTab? get activeTab => active >= 0 && active < tabs.length ? tabs[active] : null;
 
@@ -42,7 +49,10 @@ class ExplorerController extends ChangeNotifier {
       activate(existing);
       return;
     }
-    opening = true;
+    final key = 'file:$path';
+    if (!_pending.add(key)) {
+      return;
+    }
     notifyListeners();
     try {
       final d = await engine.detectFile(path);
@@ -76,28 +86,31 @@ class ExplorerController extends ChangeNotifier {
     } catch (e) {
       app.notify('Could not open $path: ${describeError(e)}', isError: true);
     } finally {
-      opening = false;
+      _pending.remove(key);
       notifyListeners();
     }
   }
 
   /// Open a table or view of a database file as a read-only dataset tab.
   Future<void> openDatabaseObject(DatabaseTab db, DbObjectDto object) async {
-    final key = '${object.schema}.${object.name}';
-    final existing = tabs.indexWhere((ExplorerTab t) => t is DatasetTab && t.databasePath == db.filePath && t.databaseObject == key);
+    final name = '${object.schema}.${object.name}';
+    final existing = tabs.indexWhere((ExplorerTab t) => t is DatasetTab && t.databasePath == db.filePath && t.databaseObject == name);
     if (existing >= 0) {
       activate(existing);
       return;
     }
-    opening = true;
+    final key = 'object:${db.filePath}:$name';
+    if (!_pending.add(key)) {
+      return;
+    }
     notifyListeners();
     try {
       final opened = await engine.openDatabaseTable(db.filePath, object.schema, object.name);
-      _add(DatasetTab(id: _nextId(), engine: engine, opened: opened, databasePath: db.filePath, databaseObject: key, title: object.name));
+      _add(DatasetTab(id: _nextId(), engine: engine, opened: opened, databasePath: db.filePath, databaseObject: name, title: object.name));
     } catch (e) {
       app.notify('Could not open ${object.name}: ${describeError(e)}', isError: true);
     } finally {
-      opening = false;
+      _pending.remove(key);
       notifyListeners();
     }
   }
@@ -143,8 +156,10 @@ class ExplorerController extends ChangeNotifier {
   @override
   void dispose() {
     for (final t in tabs) {
-      t.close();
+      // The app is shutting down; there is nowhere left to report a failure.
+      unawaited(t.close().catchError((Object _) {}).whenComplete(t.dispose));
     }
+    tabs.clear();
     super.dispose();
   }
 }

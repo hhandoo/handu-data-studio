@@ -9,16 +9,42 @@ import '../engine/engine.dart';
 
 /// Base class for Data Explorer tabs. Each tab owns its native resources and
 /// releases them in [close].
+///
+/// Engine calls can complete after the tab was closed. Work resumed after an
+/// `await` must check [isClosed] before touching resources, and notifications
+/// after [dispose] are dropped.
 sealed class ExplorerTab extends ChangeNotifier {
   ExplorerTab({required this.id, required this.title});
 
   final String id;
   final String title;
+  bool _closed = false;
+  bool _disposed = false;
 
   IconData get icon;
   String? get path => null;
 
-  Future<void> close() async {}
+  bool get isClosed => _closed;
+
+  /// Overrides must call `super.close()` first.
+  @mustCallSuper
+  Future<void> close() async {
+    _closed = true;
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) {
+      super.notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _disposed = true;
+    super.dispose();
+  }
 }
 
 GridColumn _col(ColumnDto c) => GridColumn(name: c.name, dataType: c.dataType);
@@ -186,6 +212,7 @@ class DatasetTab extends ExplorerTab {
 
   @override
   Future<void> close() async {
+    await super.close();
     _debounce?.cancel();
     source.dispose();
     await engine.closeDataset(opened.handle);
@@ -206,19 +233,26 @@ class SheetTab extends ExplorerTab {
   SheetPageDto? firstPage;
   String? error;
   bool loading = false;
+  int _selection = 0;
 
   @override
   IconData get icon => Icons.grid_on_outlined;
   @override
   String get path => filePath;
 
+  /// Only the most recent selection is applied; a slower response for a
+  /// sheet the user already switched away from is discarded.
   Future<void> selectSheet(String sheet) async {
+    final ticket = ++_selection;
     activeSheet = sheet;
     loading = true;
     error = null;
     notifyListeners();
     try {
       final first = await engine.workbookPage(workbook.handle, sheet, 0, 200, firstRowIsHeader);
+      if (isClosed || ticket != _selection) {
+        return;
+      }
       firstPage = first;
       source?.dispose();
       source = PagedGridSource(
@@ -232,10 +266,14 @@ class SheetTab extends ExplorerTab {
         },
       );
     } catch (e) {
-      error = describeError(e);
+      if (ticket == _selection) {
+        error = describeError(e);
+      }
     } finally {
-      loading = false;
-      notifyListeners();
+      if (ticket == _selection) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -248,6 +286,7 @@ class SheetTab extends ExplorerTab {
 
   @override
   Future<void> close() async {
+    await super.close();
     source?.dispose();
     await engine.closeWorkbook(workbook.handle);
   }
@@ -398,6 +437,9 @@ class SqlTab extends ExplorerTab {
     notifyListeners();
     try {
       final r = await engine.runSql(sql, maxRows);
+      if (isClosed) {
+        return;
+      }
       result = r;
       resultSource?.dispose();
       final rows = r.result.rows;
@@ -454,6 +496,7 @@ class SqlTab extends ExplorerTab {
 
   @override
   Future<void> close() async {
+    await super.close();
     if (running) {
       await engine.cancelSql();
     }
