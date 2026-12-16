@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] - 2026-12-16
+
+Stabilisation release (Phase 1 of IMPLEMENTATION_PLAN.md). No new features. This build was not run on any machine before publishing; please smoke-test it (see "Testing this release" below).
+
+### Testing this release
+
+- **Save As guard:** Project → Save Project As… and choose a folder inside the open project. It is refused with a message, and nothing is copied.
+- **Grid error:** open a CSV, delete or rename the file on disk, then sort a column. An error banner with **Retry** appears instead of grey cells.
+- **Tab closing:** start a long query in a SQL console (for example a `CROSS JOIN` of a large file with itself) and close the tab while it runs. Nothing errors.
+- **Duplicate open:** open the same file twice in quick succession; one tab opens.
+- **Passphrase change:** Connections → credential menu → Change passphrase…. You are asked twice, and a mismatch is refused.
+- **Ctrl+W:** with an Explorer tab open, switch to Connections and press Ctrl+W. The Explorer tab stays open.
+
 ### Fixed
 
 - Save Project As or backup into a folder inside the project no longer copies the project into itself without end; it is refused with an explanation (HDS-001).
@@ -14,6 +27,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - Ctrl+W only closes Data Explorer tabs while the Data Explorer is visible (HDS-010).
 - Leaked text controllers in connection dialogs and unsafe state updates after dialogs close (HDS-009, HDS-011–013).
 - macOS: the Network menu (offline mode) is present in the menu bar (HDS-025).
+- Menu, shortcut and command-palette actions that fail now show an error notice instead of failing silently (HDS-014).
+
+### Known issues
+
+- All SQL consoles share one DuckDB session: cancelling or closing one console also cancels a query running in another (HDS-005). Remaining open defects are listed in ISSUE_REGISTER.md.
 
 ## [0.1.0-alpha.1] - 2026-12-15
 

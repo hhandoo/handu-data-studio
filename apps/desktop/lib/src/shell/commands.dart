@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:design_system/design_system.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -19,7 +21,22 @@ class AppCommand {
   final String category;
   final SingleActivator? shortcut;
   final bool enabled;
-  final VoidCallback run;
+  final FutureOr<void> Function() run;
+
+  /// A copy whose [run] reports failures, synchronous or asynchronous, to
+  /// [onError]. Menus, shortcuts and the palette never await commands, so
+  /// without this an error would escape as an unhandled exception.
+  AppCommand guarded(void Function(Object error) onError) {
+    final action = run;
+    return AppCommand(
+      id: id,
+      label: label,
+      category: category,
+      shortcut: shortcut,
+      enabled: enabled,
+      run: () => unawaited(Future<void>.sync(action).catchError(onError)),
+    );
+  }
 
   String get shortcutLabel {
     final s = shortcut;
@@ -61,7 +78,7 @@ Future<void> showCommandPalette(BuildContext context, List<AppCommand> commands)
     barrierColor: Colors.black26,
     builder: (BuildContext ctx) => _Palette(commands: commands.where((AppCommand c) => c.enabled).toList()),
   );
-  chosen?.run();
+  await chosen?.run();
 }
 
 class _Palette extends StatefulWidget {

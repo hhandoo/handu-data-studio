@@ -112,7 +112,7 @@ class _ShellState extends State<Shell> {
     final app = scope.app;
     final a = AppActions(context);
     final hasProject = app.project != null;
-    return <AppCommand>[
+    final commands = <AppCommand>[
       AppCommand(
         id: 'file.open',
         category: 'File',
@@ -208,6 +208,7 @@ class _ShellState extends State<Shell> {
       ),
       AppCommand(id: 'help.about', category: 'Help', label: 'About handu Data Studio', run: a.showAbout),
     ];
+    return <AppCommand>[for (final c in commands) c.guarded((Object e) => app.notify(describeError(e), isError: true))];
   }
 
   Map<ShortcutActivator, VoidCallback> _bindings(List<AppCommand> commands) => <ShortcutActivator, VoidCallback>{

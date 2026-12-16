@@ -8,6 +8,7 @@ import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
 import 'package:handu_data_studio/src/platform/file_dialogs.dart';
+import 'package:handu_data_studio/src/shell/commands.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -303,6 +304,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.calls, contains('skip:0.2.0'));
     expect(engine.calls.where((String c) => c.startsWith('install')), isEmpty);
+  });
+
+  test('guarded commands report sync and async failures instead of throwing', () async {
+    final errors = <Object>[];
+    final failing = <VoidCallback>[
+      AppCommand(id: 'a', label: 'Async', run: () async => throw StateError('async')).guarded(errors.add).run,
+      AppCommand(id: 's', label: 'Sync', run: () => throw StateError('sync')).guarded(errors.add).run,
+    ];
+    for (final run in failing) {
+      run();
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(errors.map((Object e) => (e as StateError).message), unorderedEquals(<String>['async', 'sync']));
   });
 
   test('describeError strips bridge wrappers', () {

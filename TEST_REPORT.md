@@ -26,17 +26,21 @@ The previous commit (`f1394aa`) failed CI and Release on macOS linking; `91e1387
 
 ## Local environment (2026-12-16)
 
-The Windows 11 development machine has Git, Node.js and Python, and **no Rust toolchain, Flutter SDK, CMake, or MSVC Build Tools**. Nothing in this repository can be built or tested locally until those are installed:
+The Windows 11 development machine now has Rust 1.100.1 (MSVC, with rustfmt and clippy) and Visual Studio Build Tools 2022.
 
-```powershell
-winget install Rustlang.Rustup
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-# Flutter 3.50.3 (matches CI): https://docs.flutter.dev/get-started/install/windows/desktop
-```
+- **Flutter:** the installed SDK at `C:\Flutter` is 3.29.2 (Dart 3.7). It can't build this project, which needs Flutter ≥ 3.50 and Dart ≥ 3.14, and its startup script currently fails. Dart formatting, analysis and tests can't run locally.
+- **Rust builds:** these could not run from the agent's sandboxed shell, because build-script executables are blocked with os error 6. Rust compilation and tests are left to CI.
+- **Pushing:** pushes from this machine are blocked by a system Git hook (`C:\ProgramData\GitGuard`) for public repositories. Commits are carried to another machine as a git bundle and pushed from there.
 
-## Phase 1, pass 1 (uncommitted working tree, 2026-12-16)
+Observed locally:
 
-Changes for HDS-001…004, 006…013, 016, 025. **Status: not yet run.** No toolchain locally, and the changes have not been pushed.
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` (after pass 1 + pass 2 edits) | pass |
+
+## Phase 1, passes 1 and 2: release 0.1.0-alpha.2 (2026-12-16)
+
+Changes for HDS-001…004, 006…014, 016, 025. **Status: not yet run in CI.** Verification happens through the CI and Release workflows when the commits reach GitHub, plus a manual smoke test of the published installers (see CHANGELOG 0.1.0-alpha.2, "Testing this release").
 
 New or changed tests that must pass:
 
@@ -47,6 +51,7 @@ New or changed tests that must pass:
 | `packages/data_grid`: "load errors are shown with a working Retry" | HDS-003 |
 | `apps/desktop`: "closing a SQL console while its query runs is safe" | HDS-004 |
 | `apps/desktop`: "opening the same file twice concurrently creates one tab" | HDS-007 |
+| `apps/desktop`: "guarded commands report sync and async failures instead of throwing" | HDS-014 |
 | All existing tests (regressions) | — |
 
-Formatting was written to match `rustfmt` and `dart format -l 140` by hand. CI's format checks will confirm it.
+Rust formatting is confirmed locally. Dart formatting was written by hand to match `dart format -l 140`; CI's format check will confirm it. Note that the Release workflow gates only on `cargo test` and a successful `flutter build`. The Dart tests and format checks run in the CI workflow, so a release can publish while CI is red. Check both.

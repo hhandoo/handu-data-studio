@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: 2026-12-16 · version 0.1.0 (unreleased)_
+_Last updated: 2026-12-16 · version 0.1.0-alpha.2_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
-The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Current work: **Phase 1 stabilisation**. 14 defects are fixed in the working tree, awaiting a CI run.
+The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Current work: **Phase 1 stabilisation**. Release 0.1.0-alpha.2 carries 15 defect fixes, which are awaiting their first CI run.
 
 ## Phases
 
