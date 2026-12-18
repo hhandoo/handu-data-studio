@@ -226,14 +226,20 @@ class ModelerController extends ChangeNotifier {
 
   // ---- editing ------------------------------------------------------------------
 
-  /// Apply [change] to the open model as one undoable step.
+  /// Apply [change] to the open model as one undoable step. A change that
+  /// leaves the model as it was records nothing, so a field that commits the
+  /// same value twice (on Enter, then on losing focus) needs one undo.
   void edit(void Function(ModelDoc m) change) {
     final m = model;
     if (m == null) {
       return;
     }
-    _pushUndo(m.toJson());
+    final before = m.toJson();
     change(m);
+    if (m.toJson() == before) {
+      return;
+    }
+    _pushUndo(before);
     _changed();
   }
 

@@ -134,6 +134,19 @@ void main() {
   });
 
   group('ModelerController', () {
+    test('new tables are placed where they cover no other table', () {
+      final doc = ModelDoc.fromJson(shopJson());
+      expect(doc.entities, isNotEmpty);
+      for (final e in doc.entities) {
+        final at = freeSpot(doc, Offset(e.x + 10, e.y + 10));
+        final rect = at & Size(CardMetrics.width, CardMetrics.height(1));
+        expect(doc.entities.any((EntityDoc o) => CardMetrics.rect(o).overlaps(rect)), isFalse, reason: 'placed over ${e.name}');
+        expect((at - Offset(e.x, e.y)).distance, lessThan(800), reason: 'it stays near the requested spot');
+      }
+      final empty = ModelDoc.fromJson(shopJson())..entities.clear();
+      expect(freeSpot(empty, const Offset(40, 40)), const Offset(40, 40));
+    });
+
     test('singular names for foreign keys', () {
       expect(ModelerController.singular('customers'), 'customer');
       expect(ModelerController.singular('categories'), 'category');
@@ -170,11 +183,19 @@ void main() {
     expect(ctl.selectedEntity?.id, first.id, reason: 'a new table is selected for editing');
 
     // Rename in the inspector: applied on Enter, as one undo step.
+    final original = first.name;
     await tester.enterText(find.byKey(ValueKey<String>('entity-name-${first.id}')), 'customers');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(ctl.model!.entities.single.name, 'customers');
     expect(find.text('customers'), findsWidgets);
+    // Enter commits and the field then loses focus; that must not record a second step.
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(ctl.model!.entities.single.name, original);
+    await tester.tap(find.byTooltip('Redo'));
+    await tester.pumpAndSettle();
+    expect(ctl.model!.entities.single.name, 'customers');
 
     final second = ctl.addEntity(const Offset(480, 64))!;
     ctl.edit((ModelDoc m) => m.entity(second)!.name = 'orders');
@@ -266,7 +287,7 @@ void main() {
     engine.modelFiles['m1'] = shopJson();
     await scope.modeler.open('m1');
     await tester.pumpAndSettle();
-    expect(find.text('1 errors, 1 warnings'), findsOneWidget);
+    expect(find.text('1 error, 1 warning'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey<String>('issues-toggle')));
     await tester.pumpAndSettle();

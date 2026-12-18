@@ -38,6 +38,26 @@ Rect? modelBounds(ModelDoc m) {
   return r;
 }
 
+/// Top-left position for a new one-column card, as close to [preferred] as
+/// possible without covering (or touching) an existing card.
+Offset freeSpot(ModelDoc m, Offset preferred) {
+  const gap = 32.0;
+  final size = Size(CardMetrics.width, CardMetrics.height(1));
+  final taken = <Rect>[for (final e in m.entities) CardMetrics.rect(e).inflate(gap)];
+  bool free(Offset o) => !taken.any((Rect r) => r.overlaps(o & size));
+  final steps = <Offset>[
+    for (var i = -8; i <= 8; i++)
+      for (var j = -8; j <= 8; j++) Offset(i * (CardMetrics.width + gap) / 2, j * (CardMetrics.header + CardMetrics.row * 2)),
+  ]..sort((Offset a, Offset b) => a.distanceSquared.compareTo(b.distanceSquared));
+  for (final s in steps) {
+    if (free(preferred + s)) {
+      return preferred + s;
+    }
+  }
+  final bounds = modelBounds(m);
+  return bounds == null ? preferred : Offset(bounds.right + gap * 2, bounds.top);
+}
+
 /// The polyline drawn for a relationship, from the parent end to the child
 /// end. Lines leave and enter cards horizontally.
 List<Offset> relationshipRoute(ModelDoc m, RelationshipDoc r) {

@@ -466,7 +466,7 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
               ? null
               : () {
                   final centre = _transform.toScene(Offset(_viewport.width / 2, _viewport.height / 2));
-                  ctl.addEntity(centre - const Offset(CardMetrics.width / 2, 40));
+                  ctl.addEntity(freeSpot(m, centre - const Offset(CardMetrics.width / 2, 40)));
                 },
         ),
         ToolbarIconButton(
@@ -537,7 +537,11 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
                 ? c.warning
                 : c.success,
           ),
-          label: Text(errors == 0 && warnings == 0 ? 'No issues' : '$errors errors, $warnings warnings'),
+          label: Text(
+            errors == 0 && warnings == 0
+                ? 'No issues'
+                : '$errors error${errors == 1 ? '' : 's'}, $warnings warning${warnings == 1 ? '' : 's'}',
+          ),
         ),
         ToolbarIconButton(icon: Icons.code, tooltip: 'Generate DDL', onPressed: busy || m.entities.isEmpty ? null : _ddl),
         ToolbarIconButton(icon: Icons.history, tooltip: 'Versions', onPressed: busy ? null : () => showVersions(context, ctl)),

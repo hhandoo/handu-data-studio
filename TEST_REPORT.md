@@ -202,3 +202,37 @@ Follow-up found while running the real app under Xvfb to capture screenshots of 
 - **Test:** `describeError strips bridge wrappers` in `app_test.dart`. Re-run: `flutter analyze` no issues, app tests 62 pass, integration tests 4 pass.
 
 **Not run here:** Windows and macOS. `EXPLAIN` and per-statement runs on PostgreSQL and MySQL are covered only by the unit test of the statement builder and the fake-engine widget tests, not against live servers.
+
+## Data Modeler through the UI (unreleased, 2026-12-18)
+
+The earlier Data Modeler tests drove the controller, not the screens. This pass adds `integration_test/modeler_ui_test.dart`. It runs the real app with the real Rust engine and uses the Data Modeler as a person would: taps, typing and dialogs. It works on a SQLite database with four tables (one foreign key left undeclared) and an empty target database. It checks each step:
+
+1. The workspace opens from the navigation.
+2. **Import from Database** (pick the connection, Import) gives 4 tables and 2 relationships.
+3. Clicking a table selects it and shows it in the inspector.
+4. **Suggest relationships** offers `products.id → order_items.product_id`; ticking it and pressing **Add 1** adds it.
+5. **Add table** places a new table that covers no other table. Its name, a column, the type and NOT NULL are typed and set in the inspector.
+6. **Add relationship** (customers → reviews) adds the `customer_id` column, and validation reports no errors.
+7. An unsafe type (`int; DROP TABLE x`) is reported in the Issues panel. **Generate DDL** then shows "DDL cannot be generated yet" with no Apply button, and one **Undo** restores the type.
+8. **Generate DDL** → **Apply to connection…** → pick the target → confirm **Run DDL** runs 5 statements. Reading the target back gives 5 tables and 4 relationships.
+9. **Auto layout** works; **Versions** → **Save version…** saves "first draft", and it is listed.
+10. **All models** returns to the list, and the model file in the project contains the new table.
+
+Screenshots of each step were saved with `--dart-define=HDS_SHOTS=<folder>` and reviewed.
+
+Defects found and fixed in this pass (ISSUE_REGISTER.md):
+- HDS-033: an inspector edit confirmed with Enter took two Undo steps. The new Undo check in `modeler_test.dart` fails without the fix and passes with it.
+- HDS-034: **Add table** placed new tables on top of existing ones.
+- HDS-035: the remove button of key columns wrapped onto its own line.
+- The issue count now reads "1 error, 1 warning".
+
+Found and left open: HDS-036, relationship lines can run behind other tables.
+
+| Check | Result |
+| --- | --- |
+| `dart format -l 140 --set-exit-if-changed` (app, generated bindings excluded) | pass |
+| `flutter analyze` (app) | pass, no issues |
+| `flutter test` (app) | pass, 63 tests |
+| `xvfb-run -a flutter test integration_test -d linux` | pass, 5 tests |
+
+No Rust code changed in this pass, so the Rust checks from the SQL Studio run still apply. Linux only; nothing was pushed and nothing ran on GitHub.

@@ -397,24 +397,30 @@ class _ColumnEditor extends StatelessWidget {
             ],
           ),
           const SizedBox(height: HdsSpace.sm),
-          Wrap(
-            spacing: HdsSpace.xs,
-            runSpacing: HdsSpace.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: <Widget>[
-              flag(
-                'PK',
-                'Primary key',
-                column.primaryKey,
-                (bool v) => _col((ColumnDoc c) {
-                  c.primaryKey = v;
-                  if (v) {
-                    c.nullable = false;
-                  }
-                }),
+              // Ticked chips are wider; the buttons stay on this row.
+              Expanded(
+                child: Wrap(
+                  spacing: HdsSpace.xs,
+                  runSpacing: HdsSpace.xs,
+                  children: <Widget>[
+                    flag(
+                      'PK',
+                      'Primary key',
+                      column.primaryKey,
+                      (bool v) => _col((ColumnDoc c) {
+                        c.primaryKey = v;
+                        if (v) {
+                          c.nullable = false;
+                        }
+                      }),
+                    ),
+                    flag('NN', 'Not null', !column.nullable, (bool v) => _col((ColumnDoc c) => c.nullable = !v)),
+                    flag('UQ', 'Unique', column.unique, (bool v) => _col((ColumnDoc c) => c.unique = v)),
+                  ],
+                ),
               ),
-              flag('NN', 'Not null', !column.nullable, (bool v) => _col((ColumnDoc c) => c.nullable = !v)),
-              flag('UQ', 'Unique', column.unique, (bool v) => _col((ColumnDoc c) => c.unique = v)),
               IconButton(
                 tooltip: 'Move up',
                 visualDensity: VisualDensity.compact,

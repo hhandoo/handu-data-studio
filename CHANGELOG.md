@@ -32,7 +32,13 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - Error messages no longer end with a Rust stack backtrace.
+- Data Modeler: **Add table** in the toolbar puts the new table in free space near the centre of the view instead of on top of another table.
 - CI and release jobs on GitHub Actions run one at a time instead of in parallel, and pull requests into `main` no longer run CI a second time (the release run checks the merged commit).
+
+### Fixed
+
+- Data Modeler: a change typed in the inspector and confirmed with Enter took two Undo steps to revert.
+- Data Modeler: the column editor's move and remove buttons no longer wrap onto a line of their own for key columns, and the issue count reads "1 error" rather than "1 errors".
 
 ## [0.1.0-alpha.3] - 2026-12-18
 
