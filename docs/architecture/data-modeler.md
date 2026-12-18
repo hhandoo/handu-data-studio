@@ -76,6 +76,8 @@ Warnings: `no_primary_key`, `nullable_key`, `type_mismatch`.
 - Tables are dragged and snapped to a 16 px grid; dragging moves the whole selection.
 - Shift-click adds to the selection. Shortcuts: Ctrl/Cmd+A, Delete/Backspace, Esc, Ctrl/Cmd+Z, Ctrl+Shift+Z or Ctrl+Y, Ctrl/Cmd+S (save now).
 - Double-click the canvas to add a table. Click a line to select its relationship.
+- Relationship lines are horizontal and vertical segments that leave and enter cards on the side of the key column. `relationshipRoute` tries both sides of each card, with one vertical channel (a Z) or one horizontal channel (a detour) placed in the gap or beside nearby cards. It keeps the shortest route that passes no card (12 px clearance), and adds a cost per bend. Lines may cross each other. Only cards near the two ends are considered. In a debug build, 500 relationships among 500 tables route in about 90 ms.
+- **Add table** puts the new card in the nearest free space (`freeSpot`). Double-click adds it where you click.
 - Crow's-foot notation: two bars mark the "one" end and a crow's foot the "many" end. Unresolved many-to-many lines are drawn in the warning colour.
 - Card sizes match `hds_modeler::layout` (`CardMetrics` in Dart), so engine layout and canvas agree.
 

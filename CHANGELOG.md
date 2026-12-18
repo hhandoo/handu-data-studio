@@ -38,6 +38,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - Data Modeler: a change typed in the inspector and confirmed with Enter took two Undo steps to revert.
+- Data Modeler: relationship lines could run behind other tables. They are now routed around them.
 - Data Modeler: the column editor's move and remove buttons no longer wrap onto a line of their own for key columns, and the issue count reads "1 error" rather than "1 errors".
 
 ## [0.1.0-alpha.3] - 2026-12-18

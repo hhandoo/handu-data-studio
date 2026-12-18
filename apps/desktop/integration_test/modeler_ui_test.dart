@@ -251,6 +251,16 @@ void main() {
     // 9. Auto layout, then save and list a version.
     await tester.tap(find.byTooltip('Auto layout'));
     await shot('13-auto-layout');
+    final laid = modeler.model!;
+    for (final r in laid.relationships) {
+      final route = relationshipRoute(laid, r);
+      for (final e in laid.entities) {
+        final card = e.id == r.parent || e.id == r.child ? CardMetrics.rect(e).deflate(1) : CardMetrics.rect(e);
+        for (var i = 0; i + 1 < route.length; i++) {
+          expect(Rect.fromPoints(route[i], route[i + 1]).overlaps(card), isFalse, reason: 'the line ${r.id} runs behind ${e.name}');
+        }
+      }
+    }
     await tester.tap(find.byTooltip('Versions'));
     await settle();
     await tester.tap(find.text('Save version…'));

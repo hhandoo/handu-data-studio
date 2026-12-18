@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +64,49 @@ String shopJson({String id = 'm1'}) => jsonEncode(<String, Object?>{
 });
 
 /// Let pending saves and checks run.
+
+/// A model of cards at the given positions, each with [columns] columns
+/// named `<id>c1`, `<id>c2`…
+ModelDoc layoutDoc(Map<String, Offset> cards, {int columns = 3}) {
+  final doc = ModelDoc.fromJson(shopJson())
+    ..entities.clear()
+    ..relationships.clear();
+  cards.forEach((String id, Offset at) {
+    doc.entities.add(
+      EntityDoc(
+        id: id,
+        name: id,
+        x: at.dx,
+        y: at.dy,
+        columns: <ColumnDoc>[for (var i = 1; i <= columns; i++) ColumnDoc(id: '${id}c$i', name: 'c$i', dataType: 'integer')],
+      ),
+    );
+  });
+  return doc;
+}
+
+RelationshipDoc relate(ModelDoc doc, String id, String parent, String child, {int parentRow = 1, int childRow = 2}) {
+  final r = RelationshipDoc(
+    id: id,
+    parent: parent,
+    child: child,
+    columns: <ColumnPairDoc>[ColumnPairDoc(parent: '${parent}c$parentRow', child: '${child}c$childRow')],
+  );
+  doc.relationships.add(r);
+  return r;
+}
+
+/// Cards (other than the line's own) that a route passes through.
+List<String> crossedBy(ModelDoc doc, RelationshipDoc r, List<Offset> route) => <String>[
+  for (final e in doc.entities)
+    for (var i = 0; i + 1 < route.length; i++)
+      if (Rect.fromPoints(
+        route[i],
+        route[i + 1],
+      ).overlaps(e.id == r.parent || e.id == r.child ? CardMetrics.rect(e).deflate(1) : CardMetrics.rect(e)))
+        e.id,
+];
+
 Future<void> settleTimers(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
   await tester.pumpAndSettle();
@@ -112,6 +156,68 @@ void main() {
       expect(doc.freshEntityName('customers'), 'customers_2');
       doc.removeEntity('e1');
       expect(doc.relationships, isEmpty);
+    });
+
+    test('relationship lines run around cards in the way', () {
+      // A card sits on the straight line between parent and child.
+      final doc = layoutDoc(<String, Offset>{'p': Offset.zero, 'block': const Offset(400, 0), 'c': const Offset(800, 0)});
+      final r = relate(doc, 'r', 'p', 'c');
+      final route = relationshipRoute(doc, r);
+      expect(crossedBy(doc, r, route), isEmpty);
+      expect(route.first, Offset(CardMetrics.width, CardMetrics.rowCentre(doc.entity('p')!, 'pc1')));
+      expect(route.last, Offset(800, CardMetrics.rowCentre(doc.entity('c')!, 'cc2')));
+
+      // The layout seen after Auto layout: a parent in the first column, its
+      // child in the third, and two cards stacked in the middle column.
+      final shop = layoutDoc(<String, Offset>{
+        'customers': const Offset(0, 0),
+        'products': const Offset(0, 240),
+        'orders': const Offset(420, 0),
+        'reviews': const Offset(420, 220),
+        'items': const Offset(840, 0),
+      }, columns: 4);
+      final items = relate(shop, 'r', 'products', 'items');
+      expect(crossedBy(shop, items, relationshipRoute(shop, items)), isEmpty, reason: 'products → items avoids orders and reviews');
+      // Unobstructed lines stay simple: three segments at most.
+      final direct = relate(shop, 'd', 'orders', 'items');
+      expect(relationshipRoute(shop, direct).length, lessThanOrEqualTo(4));
+    });
+
+    test('routes leave and enter cards horizontally on random layouts', () {
+      final rnd = math.Random(7);
+      for (var round = 0; round < 40; round++) {
+        final cards = <String, Offset>{for (var i = 0; i < 8; i++) 'e$i': Offset(rnd.nextInt(12) * 160.0, rnd.nextInt(8) * 180.0)};
+        final doc = layoutDoc(cards);
+        for (var i = 0; i < 8; i++) {
+          final r = relate(doc, 'r$i', 'e${rnd.nextInt(8)}', 'e${rnd.nextInt(8)}');
+          final route = relationshipRoute(doc, r);
+          expect(route.length, greaterThanOrEqualTo(2));
+          for (var k = 0; k + 1 < route.length; k++) {
+            final d = route[k + 1] - route[k];
+            expect(d.dx == 0 || d.dy == 0, isTrue, reason: 'segments are horizontal or vertical');
+          }
+          expect(route[1].dy, route[0].dy, reason: 'leaves the parent horizontally');
+          expect(route[route.length - 2].dy, route.last.dy, reason: 'enters the child horizontally');
+          final pr = CardMetrics.rect(doc.entity(r.parent)!);
+          expect(route.first.dx == pr.left || route.first.dx == pr.right, isTrue);
+        }
+      }
+    });
+
+    test('routing 500 tables and 500 relationships stays fast', () {
+      final rnd = math.Random(3);
+      final doc = layoutDoc(<String, Offset>{for (var i = 0; i < 500; i++) 'e$i': Offset((i % 25) * 320.0, (i ~/ 25) * 200.0)});
+      for (var i = 0; i < 500; i++) {
+        relate(doc, 'r$i', 'e${rnd.nextInt(500)}', 'e${rnd.nextInt(500)}');
+      }
+      final watch = Stopwatch()..start();
+      for (final r in doc.relationships) {
+        relationshipRoute(doc, r);
+      }
+      watch.stop();
+      // ignore: avoid_print
+      print('routed 500 relationships among 500 tables in ${watch.elapsedMilliseconds} ms');
+      expect(watch.elapsedMilliseconds, lessThan(5000), reason: 'a guard against runaway cost, not a benchmark');
     });
 
     test('relationship lines are found near their route', () {

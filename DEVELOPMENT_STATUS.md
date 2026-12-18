@@ -74,7 +74,7 @@ Unreleased; committed locally. A library only: nothing in the app uses it yet. S
 | design_system (tokens v2, loading kit) | ✅ | 9 |
 | data_grid | ✅ | 7 |
 | sql_editor (highlighting, statement ranges, formatter, completion) | ✅ | 21 |
-| Desktop app (Shell, Home, Explorer, SQL Studio, Data Modeler, Connections, Settings, Update dialog) | ✅ | 63 widget and unit tests (including `shell_test.dart`, `modeler_test.dart`, `sql_studio_test.dart` and per-console sessions), plus 5 end-to-end tests through the real engine, one of which drives the Data Modeler through its screens |
+| Desktop app (Shell, Home, Explorer, SQL Studio, Data Modeler, Connections, Settings, Update dialog) | ✅ | 66 widget and unit tests (including `shell_test.dart`, `modeler_test.dart`, `sql_studio_test.dart` and per-console sessions), plus 5 end-to-end tests through the real engine, one of which drives the Data Modeler through its screens |
 
 ## Platforms
 

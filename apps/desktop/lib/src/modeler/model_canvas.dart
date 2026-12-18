@@ -58,8 +58,19 @@ Offset freeSpot(ModelDoc m, Offset preferred) {
   return bounds == null ? preferred : Offset(bounds.right + gap * 2, bounds.top);
 }
 
+/// Room kept between a relationship line and a card it passes.
+const double _clearance = 12;
+
 /// The polyline drawn for a relationship, from the parent end to the child
-/// end. Lines leave and enter cards horizontally.
+/// end. Lines leave and enter cards horizontally, and run around other cards
+/// rather than behind them.
+///
+/// Each end may use the left or right edge of its card. For each choice the
+/// candidates are a "Z" with one vertical channel, and a detour with one
+/// horizontal channel; channels are tried in the gap between the cards and
+/// beside every card near the line. The shortest candidate that crosses no
+/// card wins, with a cost per bend so simple lines are preferred. When every
+/// candidate crosses a card, the one crossing fewest is used.
 List<Offset> relationshipRoute(ModelDoc m, RelationshipDoc r) {
   final p = m.entity(r.parent);
   final c = m.entity(r.child);
@@ -76,16 +87,90 @@ List<Offset> relationshipRoute(ModelDoc m, RelationshipDoc r) {
     final x = pr.right + stub * 1.5;
     return <Offset>[Offset(pr.right, py), Offset(x, py), Offset(x, cy + CardMetrics.row), Offset(pr.right, cy + CardMetrics.row)];
   }
-  if (cr.left >= pr.right + stub) {
-    final mx = (pr.right + cr.left) / 2;
-    return <Offset>[Offset(pr.right, py), Offset(mx, py), Offset(mx, cy), Offset(cr.left, cy)];
+
+  // Only cards near the two ends can be in the way.
+  final near = pr.expandToInclude(cr).inflate(CardMetrics.width);
+  final others = <Rect>[
+    for (final e in m.entities)
+      if (e.id != p.id && e.id != c.id && CardMetrics.rect(e).overlaps(near)) CardMetrics.rect(e).inflate(_clearance),
+  ];
+  // The line may touch its own cards only where it leaves and enters them.
+  final own = <Rect>[pr.deflate(1), cr.deflate(1)];
+
+  List<Offset> best = const <Offset>[];
+  var bestCost = double.infinity;
+  void consider(List<Offset> points) {
+    final route = _simplify(points);
+    var cost = (route.length - 2) * 24.0;
+    for (var i = 0; i + 1 < route.length && cost < bestCost; i++) {
+      final seg = Rect.fromPoints(route[i], route[i + 1]);
+      cost += (route[i + 1] - route[i]).distance;
+      for (final o in others) {
+        if (seg.overlaps(o)) {
+          cost += 100000;
+        }
+      }
+      for (final o in own) {
+        if (seg.overlaps(o)) {
+          cost += 100000;
+        }
+      }
+    }
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = route;
+    }
   }
-  if (cr.right <= pr.left - stub) {
-    final mx = (pr.left + cr.right) / 2;
-    return <Offset>[Offset(pr.left, py), Offset(mx, py), Offset(mx, cy), Offset(cr.right, cy)];
+
+  final channelsX = <double>{
+    for (final o in others) ...<double>[o.left, o.right],
+  };
+  final channelsY = <double>{
+    py,
+    cy,
+    pr.top - _clearance,
+    pr.bottom + _clearance,
+    cr.top - _clearance,
+    cr.bottom + _clearance,
+    for (final o in others) ...<double>[o.top, o.bottom],
+  };
+  for (final parentRight in <bool>[true, false]) {
+    for (final childRight in <bool>[false, true]) {
+      final s = Offset(parentRight ? pr.right : pr.left, py);
+      final s1 = Offset(s.dx + (parentRight ? stub : -stub), py);
+      final e = Offset(childRight ? cr.right : cr.left, cy);
+      final e1 = Offset(e.dx + (childRight ? stub : -stub), cy);
+      bool fits(double x) => (parentRight ? x >= s1.dx : x <= s1.dx) && (childRight ? x >= e1.dx : x <= e1.dx);
+      for (final x in <double>{(s1.dx + e1.dx) / 2, s1.dx, e1.dx, ...channelsX}) {
+        if (fits(x)) {
+          consider(<Offset>[s, Offset(x, py), Offset(x, cy), e]);
+        }
+      }
+      for (final y in channelsY) {
+        consider(<Offset>[s, s1, Offset(s1.dx, y), Offset(e1.dx, y), e1, e]);
+      }
+    }
   }
-  final x = math.max(pr.right, cr.right) + stub;
-  return <Offset>[Offset(pr.right, py), Offset(x, py), Offset(x, cy), Offset(cr.right, cy)];
+  return best;
+}
+
+/// Drops repeated points and points in the middle of a straight run.
+List<Offset> _simplify(List<Offset> points) {
+  final out = <Offset>[];
+  for (final p in points) {
+    if (out.isNotEmpty && out.last == p) {
+      continue;
+    }
+    if (out.length >= 2) {
+      final a = out[out.length - 2];
+      final b = out.last;
+      if ((a.dx == b.dx && b.dx == p.dx) || (a.dy == b.dy && b.dy == p.dy)) {
+        out.removeLast();
+      }
+    }
+    out.add(p);
+  }
+  return out;
 }
 
 double _distanceToSegment(Offset p, Offset a, Offset b) {

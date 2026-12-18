@@ -226,7 +226,7 @@ Defects found and fixed in this pass (ISSUE_REGISTER.md):
 - HDS-035: the remove button of key columns wrapped onto its own line.
 - The issue count now reads "1 error, 1 warning".
 
-Found and left open: HDS-036, relationship lines can run behind other tables.
+Found here and fixed in the next pass: HDS-036, relationship lines could run behind other tables.
 
 | Check | Result |
 | --- | --- |
@@ -236,3 +236,23 @@ Found and left open: HDS-036, relationship lines can run behind other tables.
 | `xvfb-run -a flutter test integration_test -d linux` | pass, 5 tests |
 
 No Rust code changed in this pass, so the Rust checks from the SQL Studio run still apply. Linux only; nothing was pushed and nothing ran on GitHub.
+
+## Relationship line routing (unreleased, 2026-12-18)
+
+This pass fixes HDS-036. A line between tables in non-adjacent columns ran behind the tables between them. `relationshipRoute` now searches orthogonal routes around nearby cards (docs/architecture/data-modeler.md, "Canvas").
+
+| Check | Result |
+| --- | --- |
+| `dart format -l 140 --set-exit-if-changed` (app, generated bindings excluded) | pass |
+| `flutter analyze` (app) | pass, no issues |
+| `flutter test` (app) | pass, 66 tests |
+| `xvfb-run -a flutter test integration_test -d linux` | pass, 5 tests |
+
+Three new tests in `modeler_test.dart`:
+- **"relationship lines run around cards in the way"** checks a card on the straight path and the Auto layout arrangement where the defect was seen. It fails with the previous router: the line crossed the blocking card.
+- **"routes leave and enter cards horizontally on random layouts"** covers 40 seeded layouts with 8 lines each. Every segment is horizontal or vertical, and every end is on a card edge.
+- **"routing 500 tables and 500 relationships stays fast"** measured 90 ms in a debug build for random pairs. Its 5 s limit guards against runaway cost and is not a benchmark.
+
+`modeler_ui_test` now also checks, in the real app after Auto layout, that no line passes through a card. The screenshot shows the `products` → `order_items` line in the gap between `orders` and `reviews`.
+
+No Rust code changed. Linux only; nothing was pushed.
