@@ -1,21 +1,21 @@
 # Development status
 
-_Last updated: 2026-12-16 · version 0.1.0-alpha.3_
+_Last updated: 2026-12-18 · version 0.1.0-alpha.3_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
-The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Current work: **Phase 2, shell and design system** (IMPLEMENTATION_PLAN numbering). Release 0.1.0-alpha.3 completes the Phase 1 defect fixes in code: every audited defect is now fixed or reclassified. It also delivers the first Phase 2 pass. None of this has been compiled or run yet; it awaits its first CI run (see TEST_REPORT.md).
+The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Current work: **Phase 2, shell and design system** (IMPLEMENTATION_PLAN numbering). Release 0.1.0-alpha.3 completes the Phase 1 defect fixes in code: every audited defect is now fixed or reclassified. It also delivers the first Phase 2 pass. The whole suite was run on Linux on 2026-12-18 and passes (TEST_REPORT.md); Windows and macOS are checked by CI, which every release now requires.
 
 ### Phase 2 progress (IMPLEMENTATION_PLAN numbering)
 
 | Item | Status |
 | --- | --- |
-| Tokens v2: type scale, radii, motion with reduced-motion support, elevation; full `HdsColors.lerp`/`copyWith` | 🟡 code and tests written, not yet run |
-| Grouped, collapsible navigation showing only working workspaces | 🟡 code and tests written, not yet run |
-| Notification centre (Messages panel, unread badge, status bar indicator, Ctrl+J) | 🟡 code and tests written, not yet run |
-| Persisted layout: sidebar, Messages panel open state and height, Explorer file panel width, last workspace | 🟡 code and tests written, not yet run |
-| Loading kit: skeleton, busy button, progress, long-operation panel (used by SQL runs and profiling) | 🟡 code and tests written, not yet run |
-| Overflow checks at 1280×720 and 3840×2160; keyboard shortcut test | 🟡 tests written, not yet run |
+| Tokens v2: type scale, radii, motion with reduced-motion support, elevation; full `HdsColors.lerp`/`copyWith` | ✅ tests pass (Linux, 2026-12-18) |
+| Grouped, collapsible navigation showing only working workspaces | ✅ tests pass (Linux, 2026-12-18) |
+| Notification centre (Messages panel, unread badge, status bar indicator, Ctrl+J) | ✅ tests pass (Linux, 2026-12-18) |
+| Persisted layout: sidebar, Messages panel open state and height, Explorer file panel width, last workspace | ✅ tests pass (Linux, 2026-12-18) |
+| Loading kit: skeleton, busy button, progress, long-operation panel (used by SQL runs and profiling) | ✅ tests pass (Linux, 2026-12-18) |
+| Overflow checks at 1280×720 and 3840×2160; keyboard shortcut test | ✅ tests pass (Linux, 2026-12-18) |
 | Multi-document tab strip shared by all workspaces; resizable inspector; open-tab persistence | ⏳ |
 | Golden tests (light and dark) | ⏳ needs a working Flutter toolchain to generate reference images |
 
@@ -45,10 +45,10 @@ The roadmap to the full local data platform (notebooks, pipelines, background ru
 | hds-file-engine | ✅ for listed formats, database files, export | 38 |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |
 | hds_bridge (FRB API; bindings for alpha.3 hand-edited, see TEST_REPORT.md) | ✅ | 4 unit + via app |
-| design_system (tokens v2, loading kit) | 🟡 new widgets not yet run | 9 |
+| design_system (tokens v2, loading kit) | ✅ | 9 |
 | data_grid | ✅ | 7 |
 | sql_editor (highlighting; no completion yet) | 🟡 | 3 |
-| Desktop app (Shell, Home, Explorer, Connections, Settings, Update dialog) | ✅; 🟡 new shell not yet run | 17 widget tests, plus 10 new in alpha.3 (`shell_test.dart`, per-console sessions), plus 2 end-to-end tests through the real engine |
+| Desktop app (Shell, Home, Explorer, Connections, Settings, Update dialog) | ✅ | 30 widget tests (including `shell_test.dart` and per-console sessions), plus 2 end-to-end tests through the real engine |
 
 ## Platforms
 

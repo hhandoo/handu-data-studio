@@ -540,27 +540,33 @@ class _NavButton extends StatelessWidget {
         hoverColor: c.hover,
         child: Container(
           height: 34,
-          decoration: BoxDecoration(
-            color: selected ? c.selection : null,
-            borderRadius: BorderRadius.circular(HdsRadius.md),
-          ),
-          child: Row(
-            children: <Widget>[
-              SizedBox(
-                width: HdsSize.navWidthCollapsed - 2 * HdsSpace.xs,
-                child: Center(child: glyph),
-              ),
-              if (!collapsed)
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.fade,
-                    style: selected ? style?.copyWith(fontWeight: FontWeight.w600) : style,
+          decoration: BoxDecoration(color: selected ? c.selection : null, borderRadius: BorderRadius.circular(HdsRadius.md)),
+          // The sidebar animates its width and its right border takes a pixel,
+          // so the label is laid out only when there is room for it.
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) {
+              const glyphWidth = HdsSize.navWidthCollapsed - 2 * HdsSpace.xs;
+              if (collapsed || box.maxWidth < glyphWidth + HdsSpace.lg) {
+                return Center(child: glyph);
+              }
+              return Row(
+                children: <Widget>[
+                  SizedBox(
+                    width: glyphWidth,
+                    child: Center(child: glyph),
                   ),
-                ),
-            ],
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
+                      style: selected ? style?.copyWith(fontWeight: FontWeight.w600) : style,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),

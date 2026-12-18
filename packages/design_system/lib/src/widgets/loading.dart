@@ -43,7 +43,10 @@ class HdsSkeletonList extends StatelessWidget {
           for (var i = 0; i < lines; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: HdsSpace.md),
-              child: FractionallySizedBox(widthFactor: i.isEven ? 0.9 : 0.6, child: HdsSkeleton(height: lineHeight)),
+              child: FractionallySizedBox(
+                widthFactor: i.isEven ? 0.9 : 0.6,
+                child: HdsSkeleton(height: lineHeight),
+              ),
             ),
         ],
       ),
@@ -99,7 +102,11 @@ class HdsProgress extends StatelessWidget {
             children: <Widget>[
               if (label != null)
                 Expanded(
-                  child: Text(label!, overflow: TextOverflow.ellipsis, style: context.text.bodySmall?.copyWith(color: c.textMuted)),
+                  child: Text(
+                    label!,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodySmall?.copyWith(color: c.textMuted),
+                  ),
                 )
               else
                 const Spacer(),

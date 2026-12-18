@@ -94,3 +94,26 @@ New or changed tests that must pass:
 | All existing tests (regressions), including the SQL export test that now records the session id | — |
 
 **Not covered by any test in this release:** HDS-015 (stale row count), 017 (database filter box), 018 (new connection selection), 020 (export cancel), 021 (password zeroing), 022 (Android update offers), 024 (connect and health-check guards). Golden tests for light and dark themes (Phase 2 exit criterion) weren't written, because reference images can't be generated without a working Flutter toolchain.
+
+## Verification run before releasing 0.1.0-alpha.3 (2026-12-18)
+
+The alpha.3 work above, run for the first time, on Linux x86_64 with Rust 1.97 (and 1.89 for MSRV), Flutter 3.50.3 and `flutter_rust_bridge_codegen` 2.13.0. CI on the earlier push of this code failed at the `dart format` step (run 49757423659).
+
+Fixed before this run: bridge bindings regenerated (the hand-edited ones had the same API but different function ids and ordering; the generated ones replace them), five Dart files formatted, HDS-031 (sidebar overflow) and HDS-032 (fake engine startup notice), see ISSUE_REGISTER.md.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 122 passed, 3 ignored (the connector tests that need live PostgreSQL/MySQL/MariaDB servers; they run in the CI `connectors-servers` job) |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| `dart format -l 140 --set-exit-if-changed` (app and three packages, generated bindings excluded as in CI) | pass |
+| `flutter analyze`: app, `design_system`, `data_grid`, `sql_editor` | pass, no issues |
+| `flutter test`: `design_system` | pass, 9 tests |
+| `flutter test`: `data_grid` | pass, 9 tests |
+| `flutter test`: `sql_editor` | pass, 3 tests |
+| `flutter test`: app | pass, 30 tests. Before the HDS-031/032 fixes, 5 `shell_test` tests failed. |
+| `xvfb-run -a flutter test integration_test -d linux` (real Rust engine) | pass, 2 tests |
+
+Every test listed in the alpha.3 table above ran in this pass. **Not run here:** Windows and macOS builds and tests, and connector tests against live servers; they run in CI, and the release workflow now requires the whole CI workflow to pass before it builds. Still without a test: HDS-002, 006, 008, 010, 011, 013, 015, 016, 017, 018, 020, 021, 022, 024, and golden tests.
+

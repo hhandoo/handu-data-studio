@@ -25,6 +25,8 @@ flutter analyze && flutter test
 cd apps/desktop && flutter run -d windows   # or linux / macos
 ```
 
+Branches: work is pushed to `dev`; `main` only changes by merging a `dev` → `main` pull request, and each merge with a new version publishes a GitHub Release (see `docs/release/release-checklist.md`). Never hand-edit generated bindings.
+
 Regenerate bridge bindings after changing `crates/bridge/src/api/*`: `flutter_rust_bridge_codegen generate` (config in `apps/desktop/flutter_rust_bridge.yaml`).
 
 ## Rules

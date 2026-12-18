@@ -59,7 +59,7 @@ class FakeEngine implements Engine {
       dataDir: '/data',
       logDir: '/data/logs',
       defaultProjectsDir: '/home/projects',
-      migrationSummary: 'up to date',
+      migrationSummary: '', // The real engine reports nothing when no migration ran.
     );
   }
 
@@ -288,6 +288,7 @@ class FakeEngine implements Engine {
     calls.add('closeSqlSession:$session');
     sqlSessions.remove(session);
   }
+
   @override
   Future<String> readerSqlFor(String path) async => "read_csv_auto('$path')";
 

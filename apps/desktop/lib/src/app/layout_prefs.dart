@@ -60,13 +60,7 @@ class LayoutPrefs {
     'workspace': workspace.name,
   });
 
-  LayoutPrefs copyWith({
-    bool? navCollapsed,
-    bool? messagesOpen,
-    double? messagesHeight,
-    double? explorerFilesWidth,
-    Workspace? workspace,
-  }) {
+  LayoutPrefs copyWith({bool? navCollapsed, bool? messagesOpen, double? messagesHeight, double? explorerFilesWidth, Workspace? workspace}) {
     return LayoutPrefs(
       navCollapsed: navCollapsed ?? this.navCollapsed,
       messagesOpen: messagesOpen ?? this.messagesOpen,

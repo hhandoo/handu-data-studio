@@ -9,7 +9,7 @@ _Created 2026-12-16 after the Phase 0 audit. This is the dependency-aware roadma
 | Architecture | Single-process Flutter desktop UI + Rust engine through flutter_rust_bridge (ADR-0002/0003). No server, no background process. |
 | Working | Projects (`.hdw`), Data Explorer (files, database files, filters, profiling, export, DuckDB console), Connection Manager (PostgreSQL, MySQL, MariaDB, SQLite, DuckDB; TLS; OS vault and encrypted credential file), signed updater, settings, offline mode. |
 | Not present | Data Modeler, SQL Studio, notebooks, Python, Spark, pipelines, scheduler, background runtime, triggers, warehouse, Git, catalogue, lineage, quality. |
-| Quality | CI green on Linux, Windows and macOS (Rust tests, clippy, MSRV, Flutter analyze and test, connector tests against real servers, release builds). 28 latent defects found by audit; 15 fixed in Phase 1 pass 1, the rest in pass 2 (0.1.0-alpha.3, awaiting CI). |
+| Quality | CI green on Linux, Windows and macOS (Rust tests, clippy, MSRV, Flutter analyze and test, connector tests against real servers, release builds). 28 latent defects found by audit; 15 fixed in Phase 1 pass 1, the rest in pass 2 (0.1.0-alpha.3, verified locally 2026-12-18). |
 | Packaging | Inno Setup (Windows), AppImage/deb scripts (Linux), DMG script (macOS); unsigned, no services. |
 
 The scope requested in the master brief is a multi-quarter programme, not a single change. This plan orders it so that every phase ends with a shippable, tested checkpoint and nothing is shown in the UI before it works.
@@ -42,7 +42,7 @@ Each decision gets an ADR in `docs/adr/` when its phase starts. Rejected alterna
 
 Each phase ends with: CI green on all three OSes, new tests passing, docs updated, and DEVELOPMENT_STATUS.md showing what was verified and what wasn't.
 
-### Phase 1: Stabilisation (code complete, awaiting CI)
+### Phase 1: Stabilisation (code complete; suite passes on Linux, 2026-12-18)
 - Pass 1 (0.1.0-alpha.2): HDS-001…004, 006…014, 016, 025.
 - Pass 2 (0.1.0-alpha.3): HDS-005 (per-console DuckDB sessions), 015, 017…024, 026, 028, and HDS-029 found during Phase 2. HDS-027 was investigated and is not a defect.
 - **Exit:** register has no Open High or Medium defects (met in code; each row stays "Fixed (unverified)" until CI passes); tests cover each fix (not yet for HDS-002, 006, 008, 010, 011, 012, 013, 015, 016, 017, 018, 020, 021, 022, 024).

@@ -26,10 +26,7 @@ Future<String?> askText(
   bool obscure = false,
   String confirm = 'OK',
 }) {
-  return showDialog<String>(
-    context: context,
-    builder: (_) => _TextPromptDialog(title, label, initial, obscure, confirm),
-  );
+  return showDialog<String>(context: context, builder: (_) => _TextPromptDialog(title, label, initial, obscure, confirm));
 }
 
 /// Ask for a new passphrase twice. Returns null when cancelled or when the

@@ -4,9 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [0.1.0-alpha.3] - 2026-12-16
+## [0.1.0-alpha.3] - 2026-12-18
 
-The rest of the Phase 1 stabilisation fixes, and the first pass of Phase 2 (the workbench shell and design system). **This build was not compiled, tested or run on any machine before release**: no Rust or Flutter toolchain could run on the development machine. The bridge bindings were edited by hand (see TEST_REPORT.md). Check that the CI workflow is green before installing, and smoke-test the build using the steps below.
+The rest of the Phase 1 stabilisation fixes, and the first pass of Phase 2 (the workbench shell and design system). It also contains everything listed under 0.1.0-alpha.2, which was never published. Before release, the whole test suite was run (see TEST_REPORT.md); the problems that run found are fixed below.
 
 ### Testing this release
 
@@ -35,6 +35,9 @@ The rest of the Phase 1 stabilisation fixes, and the first pass of Phase 2 (the 
 
 ### Fixed
 
+- Sidebar items no longer overflow by a pixel while the sidebar animates or is collapsed (HDS-031).
+- Release pipeline: bridge bindings are generated rather than hand-edited, Dart sources pass the formatter, and a release now requires the full CI workflow (Dart and Flutter checks included) to pass (HDS-030).
+- Branch model: changes land on `dev`, and `dev` is merged into `main` by pull request; every merge to `main` with a new version publishes a release. Dependabot targets `dev`.
 - Each SQL console now has its own DuckDB session. Cancelling or closing one console no longer stops a query in another, and tables created in one console are not visible in others (HDS-005).
 - Exports can be cancelled; a cancelled export leaves no file behind (HDS-020).
 - The "N of M rows match" count can no longer show the count for an earlier filter or search (HDS-015).
