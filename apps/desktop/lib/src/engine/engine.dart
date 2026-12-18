@@ -18,6 +18,9 @@ export '../rust/api/modeler.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/updates.dart';
 
+/// History and saved-query target of the local DuckDB console.
+const String localDuckDbTarget = 'local-duckdb';
+
 /// The UI's only gateway to the native engine.
 ///
 /// Controllers depend on this interface rather than on generated bridge
@@ -44,9 +47,16 @@ abstract interface class Engine {
   Future<String> backupProject();
   Future<ProjectSummary> saveProjectAs(String destPath);
   Future<List<SavedQueryDto>> savedQueries();
-  Future<SavedQueryDto> saveQuery(String name, String sql);
+
+  /// Save a query for [target]: `local-duckdb` or a connection id.
+  Future<SavedQueryDto> saveQuery(String name, String sql, {String target = localDuckDbTarget});
+  Future<void> updateSavedQuery(String id, String name, String sql);
   Future<void> deleteSavedQuery(String id);
   Future<List<HistoryEntryDto>> queryHistory(int limit);
+
+  /// Deletes all query history of the open project; returns how many
+  /// entries were removed. Saved queries are kept.
+  Future<int> clearQueryHistory();
   Future<List<DatasetRefDto>> projectDatasets();
 
   // Explorer
@@ -65,6 +75,13 @@ abstract interface class Engine {
   Future<void> cancelSql(int session);
   Future<void> closeSqlSession(int session);
   Future<String> readerSqlFor(String path);
+
+  /// Relations and columns visible in a console's DuckDB session.
+  Future<List<CatalogColumnDto>> sqlSessionCatalog(int session);
+
+  /// The plan-only statement for [statement] on [driver] (`duckdb` for the
+  /// local console), or null when it has no plan there. Cheap and synchronous.
+  String? explainSql(String driver, String statement);
   Future<List<DbObjectDto>> listDatabaseObjects(String path);
   Future<DatasetOpened> openDatabaseTable(String path, String schema, String name);
   Future<ExportResultDto> exportDataset(
@@ -193,11 +210,16 @@ class BridgeEngine implements Engine {
   @override
   Future<List<SavedQueryDto>> savedQueries() => rust.listSavedQueries();
   @override
-  Future<SavedQueryDto> saveQuery(String name, String sql) => rust.saveQuery(name: name, sql: sql);
+  Future<SavedQueryDto> saveQuery(String name, String sql, {String target = localDuckDbTarget}) =>
+      rust.saveQuery(name: name, sql: sql, target: target);
+  @override
+  Future<void> updateSavedQuery(String id, String name, String sql) => rust.updateSavedQuery(id: id, name: name, sql: sql);
   @override
   Future<void> deleteSavedQuery(String id) => rust.deleteSavedQuery(id: id);
   @override
   Future<List<HistoryEntryDto>> queryHistory(int limit) => rust.queryHistory(limit: limit);
+  @override
+  Future<int> clearQueryHistory() => rust.clearQueryHistory();
   @override
   Future<List<DatasetRefDto>> projectDatasets() => rust.listProjectDatasets();
 
@@ -232,6 +254,10 @@ class BridgeEngine implements Engine {
   Future<void> closeSqlSession(int session) => rust.closeSqlSession(session: session);
   @override
   Future<String> readerSqlFor(String path) => rust.readerSqlFor(path: path);
+  @override
+  Future<List<CatalogColumnDto>> sqlSessionCatalog(int session) => rust.sqlSessionCatalog(session: session);
+  @override
+  String? explainSql(String driver, String statement) => rust.explainSql(driver: driver, statement: statement);
   @override
   Future<List<DbObjectDto>> listDatabaseObjects(String path) => rust.listDatabaseObjects(path: path);
   @override

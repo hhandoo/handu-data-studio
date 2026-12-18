@@ -5,8 +5,10 @@
 //! capabilities and renders the navigator from them.
 
 use crate::api::explorer::{rowset, RowSetDto};
+use crate::api::projects::record_history_if_open;
 use crate::state::{self, AppState, LiveSession, SessionHealth};
 use anyhow::{anyhow, bail, Context, Result};
+use flutter_rust_bridge::frb;
 use hds_connectors::profiles::{self, profile_config, set_profile_config};
 use hds_connectors::{
     Capabilities, ConnectionConfig, ConnectorError, ConstraintKind, Driver, ObjectKind, ObjectPath,
@@ -1093,12 +1095,15 @@ pub fn preview_db_object(
 }
 
 /// Run SQL on a session, honouring its read-only flag and query timeout.
+/// Recorded in the open project's history under the connection id.
 pub fn execute_on_connection(
     id: String,
     database: Option<String>,
     sql: String,
     max_rows: u32,
 ) -> Result<QueryResultDto> {
+    let started_at = chrono::Utc::now().to_rfc3339();
+    let t0 = Instant::now();
     let out = with_conn(&id, |c, cfg| {
         hds_connectors::execute_with_timeout(
             c,
@@ -1107,14 +1112,46 @@ pub fn execute_on_connection(
             max_rows.clamp(1, 100_000) as usize,
             cfg.query_timeout_secs,
         )
-    })?;
-    Ok(QueryResultDto {
-        result: rowset(out.result),
-        truncated: out.truncated,
-        statements_executed: out.statements_executed,
-        rows_affected: out.rows_affected.map(|n| n as i64),
-        elapsed_ms: out.elapsed_ms as i64,
-    })
+    });
+    let ms = t0.elapsed().as_millis() as i64;
+    match out {
+        Ok(out) => {
+            let count = if out.result.columns.is_empty() {
+                out.rows_affected.map(|n| n as i64)
+            } else {
+                Some(out.result.rows.len() as i64)
+            };
+            record_history_if_open(&sql, &id, &started_at, ms, count, "ok", None);
+            Ok(QueryResultDto {
+                result: rowset(out.result),
+                truncated: out.truncated,
+                statements_executed: out.statements_executed,
+                rows_affected: out.rows_affected.map(|n| n as i64),
+                elapsed_ms: out.elapsed_ms as i64,
+            })
+        }
+        Err(e) => {
+            let cancelled = matches!(
+                e.downcast_ref::<ConnectorError>(),
+                Some(ConnectorError::Cancelled)
+            );
+            let msg = e.to_string();
+            if cancelled {
+                record_history_if_open(&sql, &id, &started_at, ms, None, "cancelled", None);
+            } else {
+                record_history_if_open(&sql, &id, &started_at, ms, None, "error", Some(&msg));
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The statement that shows the plan of `statement` on `driver` (a driver
+/// token; the DuckDB console uses `duckdb`) without running it, or `None`
+/// when that kind of statement has no plan there.
+#[frb(sync)]
+pub fn explain_sql(driver: String, statement: String) -> Option<String> {
+    Driver::from_token(&driver)?.explain_sql(&statement)
 }
 
 /// Cancel whatever the session is running.

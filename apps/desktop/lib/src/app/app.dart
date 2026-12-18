@@ -7,6 +7,7 @@ import '../connections/connections_controller.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
 import '../modeler/modeler_controller.dart';
+import '../sql_studio/sql_studio_controller.dart';
 import '../platform/file_dialogs.dart';
 import '../shell/shell.dart';
 import '../updates/update_controller.dart';
@@ -41,6 +42,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
   late final ExplorerController _explorer = ExplorerController(widget.engine, _app);
   late final ConnectionsController _connections = ConnectionsController(widget.engine, _app, healthInterval: widget.healthCheckInterval);
   late final ModelerController _modeler = ModelerController(widget.engine, _app);
+  late final SqlStudioController _sqlStudio = SqlStudioController(widget.engine, _app, _connections);
 
   @override
   void initState() {
@@ -58,6 +60,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
 
   @override
   void dispose() {
+    _sqlStudio.dispose();
     _connections.dispose();
     _modeler.dispose();
     _explorer.dispose();
@@ -75,6 +78,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       explorer: _explorer,
       connections: _connections,
       modeler: _modeler,
+      sqlStudio: _sqlStudio,
       dialogs: widget.dialogs,
       child: ListenableBuilder(
         listenable: _app,

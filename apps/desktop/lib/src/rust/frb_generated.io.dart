@@ -69,6 +69,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CapabilitiesDto dco_decode_capabilities_dto(dynamic raw);
 
   @protected
+  CatalogColumnDto dco_decode_catalog_column_dto(dynamic raw);
+
+  @protected
   ColumnDto dco_decode_column_dto(dynamic raw);
 
   @protected
@@ -170,6 +173,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<CatalogColumnDto> dco_decode_list_catalog_column_dto(dynamic raw);
 
   @protected
   List<ColumnDto> dco_decode_list_column_dto(dynamic raw);
@@ -424,6 +430,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CapabilitiesDto sse_decode_capabilities_dto(SseDeserializer deserializer);
 
   @protected
+  CatalogColumnDto sse_decode_catalog_column_dto(SseDeserializer deserializer);
+
+  @protected
   ColumnDto sse_decode_column_dto(SseDeserializer deserializer);
 
   @protected
@@ -537,6 +546,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<CatalogColumnDto> sse_decode_list_catalog_column_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<ColumnDto> sse_decode_list_column_dto(SseDeserializer deserializer);
@@ -856,6 +870,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_catalog_column_dto(
+    CatalogColumnDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_column_dto(ColumnDto self, SseSerializer serializer);
 
   @protected
@@ -1004,6 +1024,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_catalog_column_dto(
+    List<CatalogColumnDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_column_dto(

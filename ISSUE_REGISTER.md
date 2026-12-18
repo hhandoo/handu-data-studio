@@ -17,7 +17,7 @@ Status values: **Open** · **Fixed (unverified)**: code changed, tests written, 
 | G-01 | Data Modeler | **Mostly closed (unreleased, 2026-12-18).** `hds-modeler` and the Data Modeler workspace are built and tested (TEST_REPORT.md, "Data Modeler"). Still missing from the Phase 3 scope: diff-to-ALTER against a live database and alignment guides. MySQL `ON DELETE` rules are not imported, because the connector does not report them. |
 | G-02 | SQL Studio | Not built. The DuckDB console in the Data Explorer is the only SQL editor. It has highlighting, but no completion, formatting or connected-database execution UI (`executeOnConnection` exists in the engine and is never called). |
 | G-03 | Notebooks, Python, Spark, pipelines, scheduler, background runtime, triggers, warehouse, Git, governance | Mostly not started. **Exception (unreleased, 2026-12-18):** the scheduler core library `hds-scheduler` exists and is tested: time-based schedules, missed-run policies and the occurrence ledger with lease. Nothing hosts it yet. There is no runtime process, no event triggers and no UI, so no scheduling is available to users. |
-| G-04 | Query history UI | The engine records history and exposes `queryHistory`/`deleteSavedQuery`, but no UI uses them. The README claims "query history per project". |
+| G-04 | Query history UI | **Closed (unreleased):** SQL Studio's library lists project history (with target, duration, rows, status), reopens entries, clears history after confirmation, and manages saved queries (open, save changes, rename, delete). Connection queries are now recorded too. Verified by `sql_studio_test.dart` and the SQL Studio end-to-end test. |
 
 ## Defects
 

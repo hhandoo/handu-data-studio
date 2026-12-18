@@ -5,6 +5,7 @@ import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
 import '../modeler/modeler_controller.dart';
 import '../platform/file_dialogs.dart';
+import '../sql_studio/sql_studio_controller.dart';
 import '../updates/update_controller.dart';
 import 'app_controller.dart';
 
@@ -18,6 +19,7 @@ class AppScope extends InheritedWidget {
     required this.explorer,
     required this.connections,
     required this.modeler,
+    required this.sqlStudio,
     this.dialogs = const FileDialogs(),
     required super.child,
   });
@@ -28,6 +30,7 @@ class AppScope extends InheritedWidget {
   final ExplorerController explorer;
   final ConnectionsController connections;
   final ModelerController modeler;
+  final SqlStudioController sqlStudio;
   final FileDialogs dialogs;
 
   static AppScope of(BuildContext context) {
@@ -44,5 +47,6 @@ class AppScope extends InheritedWidget {
       explorer != oldWidget.explorer ||
       connections != oldWidget.connections ||
       modeler != oldWidget.modeler ||
+      sqlStudio != oldWidget.sqlStudio ||
       dialogs != oldWidget.dialogs;
 }

@@ -8,6 +8,7 @@ import 'package:handu_data_studio/src/app/notifications.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/app/shutdown.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_engine.dart';
@@ -159,11 +160,20 @@ void main() {
       await scope.explorer.openFile('/data/people.csv');
       final console = scope.explorer.openSqlConsole(initialSql: 'SELECT 42 AS answer');
       await console.run();
+      final query = scope.sqlStudio.newTab(sql: 'SELECT 1; SELECT boom; SELECT 3');
+      await query.run(RunScope.script);
       for (final collapsed in <bool>[false, true]) {
         if (scope.app.layout.navCollapsed != collapsed) {
           scope.app.toggleNavCollapsed();
         }
-        for (final w in <Workspace>[Workspace.home, Workspace.explorer, Workspace.modeler, Workspace.connections, Workspace.settings]) {
+        for (final w in <Workspace>[
+          Workspace.home,
+          Workspace.explorer,
+          Workspace.sqlStudio,
+          Workspace.modeler,
+          Workspace.connections,
+          Workspace.settings,
+        ]) {
           scope.app.setWorkspace(w);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '$w at $size, sidebar collapsed: $collapsed');
@@ -179,6 +189,8 @@ void main() {
     await scope.explorer.openFile('/data/people.csv');
     final console = scope.explorer.openSqlConsole(initialSql: 'SELECT 1');
     await console.run();
+    final query = scope.sqlStudio.newTab(sql: 'SELECT 2');
+    await query.run();
     await tester.pumpAndSettle();
 
     await prepareForExit(scope);
@@ -186,6 +198,8 @@ void main() {
     expect(scope.explorer.tabs, isEmpty);
     expect(engine.calls, contains('closeDataset:1'));
     expect(engine.calls, contains('closeSqlSession:${console.session}'));
+    expect(engine.calls, contains('closeSqlSession:${query.localSession}'));
+    expect(scope.sqlStudio.tabs, isEmpty);
     expect(engine.sqlSessions, isEmpty);
     expect(scope.app.project, isNull);
   });

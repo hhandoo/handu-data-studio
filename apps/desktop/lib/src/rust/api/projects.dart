@@ -52,8 +52,16 @@ Future<ProjectSummary> saveProjectAs({required String destPath}) =>
 Future<List<SavedQueryDto>> listSavedQueries() =>
     RustLib.instance.api.crateApiProjectsListSavedQueries();
 
-Future<SavedQueryDto> saveQuery({required String name, required String sql}) =>
-    RustLib.instance.api.crateApiProjectsSaveQuery(name: name, sql: sql);
+/// Save a query. `target` is `local-duckdb` or a connection id.
+Future<SavedQueryDto> saveQuery({
+  required String name,
+  required String sql,
+  required String target,
+}) => RustLib.instance.api.crateApiProjectsSaveQuery(
+  name: name,
+  sql: sql,
+  target: target,
+);
 
 Future<void> updateSavedQuery({
   required String id,
@@ -70,6 +78,11 @@ Future<void> deleteSavedQuery({required String id}) =>
 
 Future<List<HistoryEntryDto>> queryHistory({required int limit}) =>
     RustLib.instance.api.crateApiProjectsQueryHistory(limit: limit);
+
+/// Delete all query history of the open project (saved queries are kept).
+/// Returns how many entries were removed.
+Future<int> clearQueryHistory() =>
+    RustLib.instance.api.crateApiProjectsClearQueryHistory();
 
 Future<List<DatasetRefDto>> listProjectDatasets() =>
     RustLib.instance.api.crateApiProjectsListProjectDatasets();

@@ -3,13 +3,14 @@ import 'dart:async';
 import 'scope.dart';
 
 /// Release native resources before the process exits (for example when an
-/// installer replaces the app): close Explorer tabs and their engine handles,
-/// disconnect database sessions and close the project. Failures are reported
-/// by the controllers and never block the exit; the whole sequence is bounded
-/// by [timeout].
+/// installer replaces the app): close Explorer and SQL Studio tabs and their
+/// engine handles, disconnect database sessions and close the project.
+/// Failures are reported by the controllers and never block the exit; the
+/// whole sequence is bounded by [timeout].
 Future<void> prepareForExit(AppScope scope, {Duration timeout = const Duration(seconds: 5)}) async {
   Future<void> run() async {
     await scope.explorer.closeAll();
+    await scope.sqlStudio.closeAll();
     for (final id in scope.connections.sessions.keys.toList()) {
       await scope.connections.disconnect(id);
     }

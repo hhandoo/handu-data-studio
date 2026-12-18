@@ -1,6 +1,6 @@
 //! Data Explorer: file detection, tabular datasets, workbooks, text, SQL.
 
-use crate::api::projects::{record_history_if_open, register_dataset_if_open};
+use crate::api::projects::{record_history_if_open, register_dataset_if_open, LOCAL_DUCKDB_TARGET};
 use crate::state::{self, DatasetBackend, OpenDataset};
 use anyhow::{Context, Result};
 use hds_file_engine::cells::RowSet;
@@ -146,6 +146,14 @@ pub struct TextPageDto {
     pub lines: Vec<String>,
     pub truncated_lines: u32,
     pub file_size: i64,
+}
+
+/// One column of a relation visible to a SQL console, for completion.
+pub struct CatalogColumnDto {
+    pub schema: String,
+    pub table: String,
+    pub column: String,
+    pub data_type: String,
 }
 
 pub struct SqlResultDto {
@@ -527,6 +535,7 @@ pub fn run_sql(session: i64, sql: String, max_rows: u32) -> Result<SqlResultDto>
         Ok(out) => {
             record_history_if_open(
                 &sql,
+                LOCAL_DUCKDB_TARGET,
                 &started_at,
                 ms,
                 Some(out.result.rows.len() as i64),
@@ -542,7 +551,15 @@ pub fn run_sql(session: i64, sql: String, max_rows: u32) -> Result<SqlResultDto>
             })
         }
         Err(FileEngineError::Cancelled) => {
-            record_history_if_open(&sql, &started_at, ms, None, "cancelled", None);
+            record_history_if_open(
+                &sql,
+                LOCAL_DUCKDB_TARGET,
+                &started_at,
+                ms,
+                None,
+                "cancelled",
+                None,
+            );
             Ok(SqlResultDto {
                 result: RowSetDto {
                     columns: vec![],
@@ -556,7 +573,15 @@ pub fn run_sql(session: i64, sql: String, max_rows: u32) -> Result<SqlResultDto>
         }
         Err(e) => {
             let msg = e.to_string();
-            record_history_if_open(&sql, &started_at, ms, None, "error", Some(&msg));
+            record_history_if_open(
+                &sql,
+                LOCAL_DUCKDB_TARGET,
+                &started_at,
+                ms,
+                None,
+                "error",
+                Some(&msg),
+            );
             Err(e.into())
         }
     }
@@ -593,6 +618,36 @@ pub fn cancel_sql(session: i64) -> Result<()> {
 pub fn close_sql_session(session: i64) -> Result<()> {
     state::get()?.sql_sessions.remove(session);
     Ok(())
+}
+
+/// Most catalog columns a console's completion asks for.
+const CATALOG_LIMIT: usize = 20_000;
+
+/// Tables, views and their columns visible in a console's DuckDB session
+/// (including tables the console created), for completion. Not recorded in
+/// query history: the user did not run it.
+pub fn sql_session_catalog(session: i64) -> Result<Vec<CatalogColumnDto>> {
+    let console = state::get()?.sql_sessions.get_or_create(session)?;
+    let out = console.analytics.lock().run(
+        "SELECT table_schema, table_name, column_name, data_type \
+         FROM information_schema.columns \
+         ORDER BY table_schema, table_name, ordinal_position",
+        CATALOG_LIMIT,
+    )?;
+    Ok(out
+        .result
+        .rows
+        .into_iter()
+        .filter_map(|r| {
+            let mut it = r.into_iter();
+            Some(CatalogColumnDto {
+                schema: it.next()??,
+                table: it.next()??,
+                column: it.next()??,
+                data_type: it.next().flatten().unwrap_or_default(),
+            })
+        })
+        .collect())
 }
 
 /// SQL snippet that reads a file, for "Query this file".

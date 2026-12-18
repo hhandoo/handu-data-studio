@@ -135,6 +135,19 @@ bool _isIdentPart(int c) => _isIdentStart(c) || (c >= 0x30 && c <= 0x39) || c ==
 bool _isDigit(int c) => c >= 0x30 && c <= 0x39;
 bool _isSpace(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
 
+/// End (exclusive) of a `$tag$` opener at [i], or -1. Tags follow
+/// PostgreSQL: empty, or an identifier that does not start with a digit, so
+/// `$1` parameters are not quotes.
+int _dollarTagEnd(String s, int i) {
+  var j = i + 1;
+  if (j < s.length && _isIdentStart(s.codeUnitAt(j))) {
+    while (j < s.length && _isIdentPart(s.codeUnitAt(j)) && s.codeUnitAt(j) != 0x24) {
+      j++;
+    }
+  }
+  return j < s.length && s.codeUnitAt(j) == 0x24 ? j + 1 : -1;
+}
+
 /// Tokenize SQL. Never throws; unterminated strings/comments run to the end.
 List<SqlToken> tokenizeSql(String s) {
   final out = <SqlToken>[];
@@ -170,6 +183,13 @@ List<SqlToken> tokenizeSql(String s) {
         i++;
       }
       out.add(SqlToken(c == 0x27 ? SqlTokenKind.string : SqlTokenKind.quotedIdentifier, start, i));
+    } else if (c == 0x24 && _dollarTagEnd(s, i) > 0) {
+      // PostgreSQL dollar quoting: $tag$ ... $tag$ (the tag may be empty).
+      final tagEnd = _dollarTagEnd(s, i);
+      final tag = s.substring(i, tagEnd);
+      final close = s.indexOf(tag, tagEnd);
+      i = close < 0 ? n : close + tag.length;
+      out.add(SqlToken(SqlTokenKind.string, start, i));
     } else if (_isDigit(c) || (c == 0x2E && i + 1 < n && _isDigit(s.codeUnitAt(i + 1)))) {
       while (i < n && (_isDigit(s.codeUnitAt(i)) || s.codeUnitAt(i) == 0x2E || s.codeUnitAt(i) == 0x5F)) {
         i++;

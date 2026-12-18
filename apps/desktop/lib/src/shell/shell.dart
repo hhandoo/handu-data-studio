@@ -13,6 +13,7 @@ import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
 import '../modeler/modeler_page.dart';
+import '../sql_studio/sql_studio_page.dart';
 import '../settings/settings_page.dart';
 import '../updates/update_controller.dart';
 import '../updates/update_dialog.dart';
@@ -38,13 +39,14 @@ class _WorkspaceInfo {
 }
 
 /// Navigation groups. Only implemented workspaces are listed; planned ones
-/// (SQL Studio) are left out until they work.
+/// are left out until they work.
 const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_WorkspaceInfo>)>[
   (
     'Work',
     <_WorkspaceInfo>[
       _WorkspaceInfo(Workspace.home, 'Project', Icons.home_outlined),
       _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
+      _WorkspaceInfo(Workspace.sqlStudio, 'SQL Studio', Icons.code),
       _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.schema_outlined),
     ],
   ),
@@ -156,12 +158,31 @@ class _ShellState extends State<Shell> {
       AppCommand(id: 'project.check', category: 'Project', label: 'Check Project Integrity', enabled: hasProject, run: a.checkIntegrity),
       AppCommand(id: 'project.close', category: 'Project', label: 'Close Project', enabled: hasProject, run: app.closeProject),
       AppCommand(
+        id: 'sqlStudio.new',
+        category: 'File',
+        label: 'New SQL Studio Query',
+        shortcut: primary(LogicalKeyboardKey.keyT, shift: true),
+        run: () {
+          app.setWorkspace(Workspace.sqlStudio);
+          scope.sqlStudio.newTab();
+        },
+      ),
+      AppCommand(
         id: 'tab.close',
         category: 'View',
         label: 'Close Tab',
         shortcut: primary(LogicalKeyboardKey.keyW),
-        enabled: app.workspace == Workspace.explorer && scope.explorer.activeTab != null,
-        run: scope.explorer.closeActive,
+        enabled:
+            (app.workspace == Workspace.explorer && scope.explorer.activeTab != null) ||
+            (app.workspace == Workspace.sqlStudio && scope.sqlStudio.active != null),
+        run: () async {
+          final sqlTab = scope.sqlStudio.active;
+          if (app.workspace == Workspace.sqlStudio && sqlTab != null) {
+            await closeSqlTab(context, scope.sqlStudio, sqlTab);
+          } else {
+            await scope.explorer.closeActive();
+          }
+        },
       ),
       AppCommand(
         id: 'view.home',
@@ -176,6 +197,13 @@ class _ShellState extends State<Shell> {
         label: 'Go to Data Explorer',
         shortcut: primary(LogicalKeyboardKey.digit2),
         run: () => app.setWorkspace(Workspace.explorer),
+      ),
+      AppCommand(
+        id: 'view.sqlStudio',
+        category: 'View',
+        label: 'Go to SQL Studio',
+        shortcut: primary(LogicalKeyboardKey.digit4),
+        run: () => app.setWorkspace(Workspace.sqlStudio),
       ),
       AppCommand(
         id: 'view.connections',
@@ -309,8 +337,7 @@ class _ShellState extends State<Shell> {
     Workspace.connections => const ConnectionsPage(),
     Workspace.settings => const SettingsPage(),
     Workspace.modeler => const ModelerPage(),
-    // Not in navigation yet; never selected.
-    Workspace.sqlStudio => const HomePage(),
+    Workspace.sqlStudio => const SqlStudioPage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {

@@ -108,16 +108,51 @@ class FakeEngine implements Engine {
   @override
   Future<List<SavedQueryDto>> savedQueries() async => saved;
   @override
-  Future<SavedQueryDto> saveQuery(String name, String sql) async {
-    final q = SavedQueryDto(id: 'q${saved.length}', name: name, sql: sql, target: 'duckdb', updatedAt: '');
+  Future<SavedQueryDto> saveQuery(String name, String sql, {String target = localDuckDbTarget}) async {
+    final q = SavedQueryDto(id: 'q${saved.length}', name: name, sql: sql, target: target, updatedAt: '');
     saved.add(q);
     return q;
   }
 
   @override
-  Future<void> deleteSavedQuery(String id) async => saved.removeWhere((SavedQueryDto q) => q.id == id);
+  Future<void> updateSavedQuery(String id, String name, String sql) async {
+    final i = saved.indexWhere((SavedQueryDto q) => q.id == id);
+    if (i < 0) {
+      throw Exception('query $id not found');
+    }
+    final old = saved[i];
+    saved[i] = SavedQueryDto(id: id, name: name, sql: sql, target: old.target, updatedAt: 'now');
+  }
+
   @override
-  Future<List<HistoryEntryDto>> queryHistory(int limit) async => const <HistoryEntryDto>[];
+  Future<void> deleteSavedQuery(String id) async => saved.removeWhere((SavedQueryDto q) => q.id == id);
+
+  /// Newest first, as the engine returns it.
+  final List<HistoryEntryDto> history = <HistoryEntryDto>[];
+  void _record(String sql, String target, String status, {int? rows, String? error}) => history.insert(
+    0,
+    HistoryEntryDto(
+      id: history.length + 1,
+      sql: sql,
+      target: target,
+      startedAt: '2026-01-01T00:00:0${history.length % 10}Z',
+      durationMs: 1,
+      rowCount: rows,
+      status: status,
+      error: error,
+    ),
+  );
+
+  @override
+  Future<List<HistoryEntryDto>> queryHistory(int limit) async => history.take(limit).toList();
+  @override
+  Future<int> clearQueryHistory() async {
+    calls.add('clearQueryHistory');
+    final n = history.length;
+    history.clear();
+    return n;
+  }
+
   @override
   Future<List<DatasetRefDto>> projectDatasets() async => const <DatasetRefDto>[];
 
@@ -270,8 +305,10 @@ class FakeEngine implements Engine {
     sqlSessions.add(session);
     await sqlGate?.future;
     if (sql.contains('boom')) {
+      _record(sql, localDuckDbTarget, 'error', error: 'syntax error');
       throw Exception('Parser Error: syntax error at or near "boom"');
     }
+    _record(sql, localDuckDbTarget, 'ok', rows: 1);
     return const SqlResultDto(
       result: RowSetDto(
         columns: <ColumnDto>[ColumnDto(name: 'answer', dataType: 'INTEGER')],
@@ -296,6 +333,33 @@ class FakeEngine implements Engine {
 
   @override
   Future<String> readerSqlFor(String path) async => "read_csv_auto('$path')";
+
+  @override
+  Future<List<CatalogColumnDto>> sqlSessionCatalog(int session) async {
+    calls.add('catalog:$session');
+    await catalogGate?.future;
+    return <CatalogColumnDto>[
+      ...extraCatalog,
+      const CatalogColumnDto(schema: 'main', table: 'trips', column: 'id', dataType: 'BIGINT'),
+      const CatalogColumnDto(schema: 'main', table: 'trips', column: 'fare', dataType: 'DOUBLE'),
+    ];
+  }
+
+  /// When set, [sqlSessionCatalog] waits for it.
+  Completer<void>? catalogGate;
+
+  /// Columns added to every console catalog (tables "created" by a test).
+  final List<CatalogColumnDto> extraCatalog = <CatalogColumnDto>[];
+
+  @override
+  String? explainSql(String driver, String statement) {
+    final s = statement.trim();
+    final kw = s.split(RegExp(r'\s+')).first.toLowerCase();
+    if (!<String>{'select', 'with', 'insert', 'update', 'delete', 'values'}.contains(kw)) {
+      return null;
+    }
+    return driver == 'sqlite' ? 'EXPLAIN QUERY PLAN $s' : 'EXPLAIN $s';
+  }
 
   @override
   UpdateSourceInfo updateSourceInfo() => const UpdateSourceInfo(
@@ -620,6 +684,23 @@ class FakeEngine implements Engine {
   @override
   Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) async {
     executed.add((id, database, sql));
+    await connectionGate?.future;
+    if (sql.contains('boom')) {
+      _record(sql, id, 'error', error: 'syntax error');
+      throw Exception('ERROR: syntax error at or near "boom"');
+    }
+    final lower = sql.trimLeft().toLowerCase();
+    if (lower.startsWith('update') || lower.startsWith('insert') || lower.startsWith('delete') || lower.startsWith('create')) {
+      _record(sql, id, 'ok', rows: 2);
+      return const QueryResultDto(
+        result: RowSetDto(columns: <ColumnDto>[], rows: <List<String?>>[]),
+        truncated: false,
+        statementsExecuted: 1,
+        rowsAffected: 2,
+        elapsedMs: 1,
+      );
+    }
+    _record(sql, id, 'ok', rows: 3);
     return QueryResultDto(
       result: await previewDbObject(id, database ?? 'app', null, 'q', maxRows),
       truncated: false,
@@ -627,6 +708,9 @@ class FakeEngine implements Engine {
       elapsedMs: 1,
     );
   }
+
+  /// When set, [executeOnConnection] waits for it (a long-running query).
+  Completer<void>? connectionGate;
 
   /// Scripts run through [executeOnConnection]: (connection, database, sql).
   final List<(String, String?, String)> executed = <(String, String?, String)>[];

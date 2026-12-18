@@ -165,3 +165,34 @@ What the scenarios check:
 - Reopening the ledger, and refusing a newer schema.
 
 Unit tests cover the spring-forward gap (`skip` and `run_after`), the fold (`first` and `both`, interleaved in instant order), New York wall time across the US change, interval and window arithmetic, and the scan limit. The Flutter app is unchanged in this slice. Its last run is in the Data Modeler section above.
+
+## SQL Studio (Phase 3, unreleased, 2026-12-18)
+
+Local run on Linux x86_64 (Rust 1.97 and 1.89 for MSRV, Flutter 3.50.3, `flutter_rust_bridge_codegen` 2.13.0, bindings regenerated). Developed and tested locally; nothing was pushed and nothing ran on GitHub.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass (after applying `cargo fmt` to two files) |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 174 passed, 3 ignored (the live-server connector tests). New: `explain_wraps_one_plannable_statement` (hds-connectors), and clear-history and saved-query targets in `queries_history_and_datasets` (hds-project). |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| `dart format -l 140 --set-exit-if-changed` (app and three packages, generated bindings excluded as in CI) | pass |
+| `flutter analyze`: app, `design_system`, `data_grid`, `sql_editor` | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 9 / 9 / 21. New in `sql_editor`: statement ranges (5), formatter (6: exact layouts, meaning-preservation over a corpus, idempotence), completion (7). |
+| `flutter test`: app | pass, 62 tests. New: 15 in `sql_studio_test.dart`; `shell_test` also lays out SQL Studio, with results, at 1280×720 and 3840×2160, and checks that exit releases SQL Studio sessions. |
+| `xvfb-run -a flutter test integration_test -d linux` (real Rust engine) | pass, 4 tests. New: "SQL Studio runs scripts, plans, completes, history and saved queries". |
+
+The end-to-end test runs against real DuckDB and SQLite:
+- A three-statement DuckDB script gives one result per statement, and completion then knows the new table and its columns.
+- A failing statement stops the script, and the statement after it is not executed (the row count proves it).
+- `EXPLAIN` of a `DELETE` returns a plan and deletes nothing.
+- On a SQLite connection it checks rows affected by an `UPDATE`, the result rows, `EXPLAIN QUERY PLAN`, and lazy column completion with a quoted `"Full Name"` column.
+- History records both targets, including the error. A saved query keeps its connection target, and clearing history keeps saved queries.
+
+A defect found and fixed in this pass:
+- **Symptom:** the first end-to-end run failed, because completion did not know a table created by the script.
+- **Cause:** a catalog reload requested while the tab's first catalog load was still running was dropped.
+- **Fix:** a request during a load now queues one more load.
+- **Test:** `a catalog reload asked for during a load is not lost` in `sql_studio_test.dart`.
+
+**Not run here:** Windows and macOS. `EXPLAIN` and per-statement runs on PostgreSQL and MySQL are covered only by the unit test of the statement builder and the fake-engine widget tests, not against live servers.

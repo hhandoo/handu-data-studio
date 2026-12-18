@@ -16,6 +16,16 @@ All notable changes to this project are documented here. The format follows [Kee
   - Import a schema from a connected database (tables, keys, foreign keys and SQLite/PostgreSQL ON DELETE rules), with automatic layout.
   - Relationship suggestions from column names and types. Each is added only when you tick it.
   - Named versions with restore. Import and export of model files; an export never replaces an existing file. Deleting a model moves it to the project's history folder.
+- **SQL Studio** (SQL Studio in the navigation, Ctrl+4; new query Ctrl+Shift+T):
+  - Query tabs run against Local DuckDB (files on this computer) or any open connection. Read-only connections stay read-only.
+  - Run the statement at the cursor or the selection (Ctrl+Enter), or the whole script (Ctrl+Shift+Enter). Statements run one by one, each with its own result tab: rows, rows affected, or the error. The first error stops the run. Esc cancels.
+  - EXPLAIN (Ctrl+E) shows the plan of the current statement without running it (PostgreSQL, MySQL/MariaDB, SQLite, DuckDB).
+  - Completion of tables, views, schemas, columns (including after `alias.`) and keywords, from the target's catalog. Names that need quoting are inserted quoted.
+  - Formatter (Ctrl+Shift+F) that changes only layout and keyword case.
+  - Project query history with target, duration, rows and status; open an entry in a new tab; clear it after confirmation.
+  - Saved queries remember their target. Ctrl+S saves changes; rename and delete them from the library. Tabs with unsaved text ask before closing.
+  - Full-result export for Local DuckDB queries.
+- Queries run on connections are recorded in the project's query history.
 - The SQLite connector reports foreign key ON UPDATE and ON DELETE rules in table details.
 - Scheduler core library (`hds-scheduler`) for the planned background runtime: cron schedules in any IANA time zone with explicit daylight-saving rules, intervals, tumbling windows, missed-run policies (skip, run latest, catch up), and a crash-safe run ledger that never queues the same run twice. Not yet used by the app.
 

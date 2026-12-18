@@ -92,6 +92,33 @@ impl Driver {
         Driver::ALL.into_iter().find(|d| d.token() == token)
     }
 
+    /// The statement that shows the plan of `statement` without running it,
+    /// or `None` when it is not a single statement whose kind has a plan on
+    /// this engine. Plain `EXPLAIN` (never `ANALYZE`) on every engine, and
+    /// `EXPLAIN QUERY PLAN` on SQLite, so nothing is executed.
+    pub fn explain_sql(self, statement: &str) -> Option<String> {
+        let mut parts = hds_file_engine::sql_text::split_statements(statement);
+        if parts.len() != 1 {
+            return None;
+        }
+        let stmt = parts.pop()?;
+        let kw = hds_file_engine::sql_text::leading_keyword(&stmt);
+        let plannable = match kw.as_str() {
+            "select" | "with" | "values" | "insert" | "update" | "delete" => true,
+            "table" => self != Driver::Sqlite,
+            "from" => self == Driver::DuckDb,
+            _ => false,
+        };
+        if !plannable {
+            return None;
+        }
+        let prefix = match self {
+            Driver::Sqlite => "EXPLAIN QUERY PLAN",
+            Driver::Postgres | Driver::MySql | Driver::MariaDb | Driver::DuckDb => "EXPLAIN",
+        };
+        Some(format!("{prefix} {stmt}"))
+    }
+
     /// File-based engines run in-process; server engines use the network.
     pub fn is_file_based(self) -> bool {
         matches!(self, Driver::Sqlite | Driver::DuckDb)
@@ -629,6 +656,34 @@ mod tests {
             format!("{:?}", Password::new("s3cret")),
             "Password(<redacted>)"
         );
+    }
+
+    #[test]
+    fn explain_wraps_one_plannable_statement() {
+        assert_eq!(
+            Driver::Postgres.explain_sql("  SELECT 1 ; ").as_deref(),
+            Some("EXPLAIN SELECT 1")
+        );
+        assert_eq!(
+            Driver::Sqlite
+                .explain_sql("-- c\nDELETE FROM t WHERE a = ';'")
+                .as_deref(),
+            Some("EXPLAIN QUERY PLAN -- c\nDELETE FROM t WHERE a = ';'")
+        );
+        assert_eq!(
+            Driver::DuckDb.explain_sql("FROM t").as_deref(),
+            Some("EXPLAIN FROM t")
+        );
+        assert!(Driver::Postgres.explain_sql("FROM t").is_none());
+        assert!(Driver::Sqlite.explain_sql("TABLE t").is_none());
+        assert!(Driver::MySql.explain_sql("SELECT 1; SELECT 2").is_none());
+        assert!(Driver::MySql.explain_sql("DROP TABLE t").is_none());
+        assert!(
+            Driver::Postgres
+                .explain_sql("EXPLAIN ANALYZE SELECT 1")
+                .is_none()
+        );
+        assert!(Driver::DuckDb.explain_sql("   ").is_none());
     }
 
     #[test]

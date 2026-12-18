@@ -186,6 +186,12 @@ impl Project {
         Ok(())
     }
 
+    /// Delete every history entry. Returns how many were removed. Saved
+    /// queries are not touched.
+    pub fn clear_history(&self) -> ProjectResult<usize> {
+        Ok(self.conn.execute("DELETE FROM query_history", [])?)
+    }
+
     pub fn history(&self, limit: u32) -> ProjectResult<Vec<QueryHistoryEntry>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, sql, target, started_at, duration_ms, row_count, status, error
@@ -251,6 +257,11 @@ mod tests {
         let h = p.history(10).expect("history");
         assert_eq!(h.len(), 2);
         assert_eq!(h[0].status, "error");
+        let q2 = p.save_query("kept", "SELECT 3", "conn-1").expect("save");
+        assert_eq!(p.clear_history().expect("clear"), 2);
+        assert!(p.history(10).expect("history").is_empty());
+        assert_eq!(p.saved_queries().expect("list")[0].id, q2.id);
+        assert_eq!(p.saved_queries().expect("list")[0].target, "conn-1");
 
         let d1 = p
             .add_dataset("orders", "/data/orders.csv", "csv")
