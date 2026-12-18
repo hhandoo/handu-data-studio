@@ -1699,6 +1699,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-modeler"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "chrono",
+ "hds-connectors",
+ "hds-core",
+ "hds-file-engine",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "hds-project"
 version = "0.1.0-alpha.3"
 dependencies = [
