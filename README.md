@@ -10,6 +10,7 @@ handu Data Studio combines four workspaces that share one project format:
 | **Connection Manager** | Connect to PostgreSQL, MySQL/MariaDB, SQLite and DuckDB; browse schemas and preview rows; credentials in the OS vault or an encrypted file | **Working (alpha)** |
 | **SQL Studio** | Multi-tab SQL editor against local DuckDB or connected databases: per-statement results, EXPLAIN, completion, formatter, history and saved queries | **Working (unreleased)** |
 | **Data Modeler** | Logical/physical ER modeling, diagrams, DDL generation, reverse engineering | **Working (unreleased)** |
+| **Data Preparation** | Step-based recipes that clean, reshape and combine data files, with previews of every step and runs to a new file | **Working (unreleased)** |
 
 Planned workspaces are not shown in the application until they work. The phase order is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
@@ -34,6 +35,7 @@ Only features that are built **and** tested are listed as working. See [DEVELOPM
 - Connection Manager: saved connections in folders, test and connect, schema browser, object details and row preview, import/export of connection files.
 - SQL Studio (unreleased): query tabs against local DuckDB or an open connection; run the statement at the cursor, the selection or the whole script, each statement with its own result; EXPLAIN without executing; completion and formatting; project query history and saved queries.
 - Data Modeler (unreleased): ER models in the project with a canvas, validation, DDL for four databases, reverse engineering and versions.
+- Data Preparation (unreleased): recipes of 22 kinds of step (columns, filters, cleaning, text and dates, grouping, pivot, window functions, joins, unions, custom SQL), checked as you edit, previewed at any step, and run to CSV, Parquet or JSON Lines.
 - Workbench: grouped, collapsible navigation, a Messages panel with this session's notices (Ctrl+J), keyboard shortcuts, and a window layout that is remembered between launches.
 - Settings: theme, offline mode, update preferences, release history.
 - Secure updater: signed SHA-256 manifest (Ed25519), verify-before-install, never automatic.

@@ -13,6 +13,7 @@ import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
 import '../modeler/modeler_page.dart';
+import '../prep/prep_page.dart';
 import '../sql_studio/sql_studio_page.dart';
 import '../settings/settings_page.dart';
 import '../updates/update_controller.dart';
@@ -47,6 +48,7 @@ const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_Workspac
       _WorkspaceInfo(Workspace.home, 'Project', Icons.home_outlined),
       _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
       _WorkspaceInfo(Workspace.sqlStudio, 'SQL Studio', Icons.code),
+      _WorkspaceInfo(Workspace.prep, 'Data Preparation', Icons.auto_fix_high_outlined),
       _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.schema_outlined),
     ],
   ),
@@ -168,6 +170,16 @@ class _ShellState extends State<Shell> {
         },
       ),
       AppCommand(
+        id: 'prep.new',
+        category: 'File',
+        label: 'New Data Preparation Recipe…',
+        enabled: hasProject,
+        run: () {
+          app.setWorkspace(Workspace.prep);
+          return newRecipeFlow(context, scope.prep);
+        },
+      ),
+      AppCommand(
         id: 'tab.close',
         category: 'View',
         label: 'Close Tab',
@@ -204,6 +216,13 @@ class _ShellState extends State<Shell> {
         label: 'Go to SQL Studio',
         shortcut: primary(LogicalKeyboardKey.digit4),
         run: () => app.setWorkspace(Workspace.sqlStudio),
+      ),
+      AppCommand(
+        id: 'view.prep',
+        category: 'View',
+        label: 'Go to Data Preparation',
+        shortcut: primary(LogicalKeyboardKey.digit5),
+        run: () => app.setWorkspace(Workspace.prep),
       ),
       AppCommand(
         id: 'view.connections',
@@ -338,6 +357,7 @@ class _ShellState extends State<Shell> {
     Workspace.settings => const SettingsPage(),
     Workspace.modeler => const ModelerPage(),
     Workspace.sqlStudio => const SqlStudioPage(),
+    Workspace.prep => const PrepPage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {

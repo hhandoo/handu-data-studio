@@ -171,6 +171,7 @@ void main() {
           Workspace.explorer,
           Workspace.sqlStudio,
           Workspace.modeler,
+          Workspace.prep,
           Workspace.connections,
           Workspace.settings,
         ]) {

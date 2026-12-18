@@ -1736,6 +1736,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-prep"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "chrono",
+ "duckdb",
+ "hds-file-engine",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "hds-project"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -1799,6 +1812,7 @@ dependencies = [
  "hds-file-engine",
  "hds-metadata",
  "hds-modeler",
+ "hds-prep",
  "hds-project",
  "hds-updater",
  "parking_lot",

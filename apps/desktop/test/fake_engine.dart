@@ -910,4 +910,227 @@ class FakeEngine implements Engine {
     modelFiles[m['id']! as String] = out;
     return ReverseResultDto(modelJson: out, truncated: 0, unresolvedForeignKeys: const <String>[]);
   }
+
+  // ---- Data Preparation -------------------------------------------------------------
+  // Recipes are kept as JSON by id. The column check follows a few step kinds
+  // so the UI can be driven; the real compiler is tested in the hds-prep crate
+  // and through the app in the integration tests.
+
+  final Map<String, String> recipeFiles = <String, String>{};
+  int _recipeSeq = 0;
+
+  /// Columns of every source file.
+  List<PrepColumnDto> prepSourceColumns = const <PrepColumnDto>[
+    PrepColumnDto(name: 'id', dataType: 'BIGINT'),
+    PrepColumnDto(name: 'name', dataType: 'VARCHAR'),
+    PrepColumnDto(name: 'amount', dataType: 'DOUBLE'),
+  ];
+
+  /// Rows every preview returns at most.
+  int prepRows = 3;
+
+  /// When set, [prepPreview] waits for it.
+  Completer<void>? prepGate;
+
+  /// Step ids the fake engine refuses, with the message.
+  final Map<String, String> prepFailures = <String, String>{};
+
+  Map<String, Object?> _decodeRecipe(String json) => jsonDecode(json) as Map<String, Object?>;
+
+  void _needRecipeProject() {
+    if (project == null) {
+      throw Exception('open or create a project to keep data preparation recipes');
+    }
+  }
+
+  @override
+  Future<List<RecipeSummaryDto>> listRecipes() async {
+    _needRecipeProject();
+    return <RecipeSummaryDto>[
+      for (final json in recipeFiles.values)
+        () {
+          final r = _decodeRecipe(json);
+          return RecipeSummaryDto(
+            id: r['id']! as String,
+            name: r['name']! as String,
+            input: (r['input']! as Map<String, Object?>)['name']! as String,
+            steps: (r['steps']! as List<Object?>).length,
+            modified: '2026-12-18 10:00',
+          );
+        }(),
+    ];
+  }
+
+  @override
+  Future<String> createRecipe(String name, String path) async {
+    _needRecipeProject();
+    calls.add('createRecipe:$name:$path');
+    final id = 'r${++_recipeSeq}';
+    final json = jsonEncode(<String, Object?>{
+      'format': 1,
+      'id': id,
+      'name': name,
+      'description': '',
+      'input': <String, Object?>{'id': 'input', 'name': path.split('/').last.split('.').first, 'path': path, 'format': ''},
+      'sources': <Object?>[],
+      'steps': <Object?>[],
+    });
+    recipeFiles[id] = json;
+    return json;
+  }
+
+  @override
+  Future<String> newRecipeSource(String path) async {
+    calls.add('newRecipeSource:$path');
+    return jsonEncode(<String, Object?>{
+      'id': 's${++_recipeSeq}',
+      'name': path.split('/').last.split('.').first,
+      'path': path,
+      'format': '',
+    });
+  }
+
+  @override
+  Future<String> loadRecipe(String id) async {
+    _needRecipeProject();
+    final json = recipeFiles[id];
+    if (json == null) {
+      throw Exception('no recipe "$id"');
+    }
+    return json;
+  }
+
+  @override
+  Future<void> saveRecipe(String recipeJson) async {
+    _needRecipeProject();
+    calls.add('saveRecipe');
+    recipeFiles[_decodeRecipe(recipeJson)['id']! as String] = recipeJson;
+  }
+
+  @override
+  Future<void> deleteRecipe(String id) async {
+    _needRecipeProject();
+    calls.add('deleteRecipe:$id');
+    recipeFiles.remove(id);
+  }
+
+  @override
+  Future<String> importRecipeFile(String path) async {
+    calls.add('importRecipeFile:$path');
+    return createRecipe('Imported', '/data/imported.csv');
+  }
+
+  @override
+  Future<void> exportRecipeFile(String recipeJson, String path) async {
+    if (existingFiles.contains(path)) {
+      throw Exception('$path already exists');
+    }
+    calls.add('exportRecipeFile:$path');
+    existingFiles.add(path);
+  }
+
+  static List<String> _strs(Object? v) => <String>[for (final x in v as List<Object?>? ?? const <Object?>[]) '$x'];
+
+  @override
+  Future<List<PrepStepStateDto>> prepAnalyze(int session, String recipeJson) async {
+    calls.add('prepAnalyze:$session');
+    sqlSessions.add(session);
+    final r = _decodeRecipe(recipeJson);
+    var cols = List<PrepColumnDto>.of(prepSourceColumns);
+    final out = <PrepStepStateDto>[PrepStepStateDto(columns: cols, blocked: false)];
+    var failed = false;
+    for (final raw in r['steps']! as List<Object?>) {
+      final s = raw! as Map<String, Object?>;
+      if (failed) {
+        out.add(const PrepStepStateDto(columns: <PrepColumnDto>[], blocked: true));
+        continue;
+      }
+      if (s['enabled'] == false) {
+        out.add(PrepStepStateDto(columns: cols, blocked: false));
+        continue;
+      }
+      final names = <String>{for (final c in cols) c.name};
+      final used = <String>[
+        if ((s['column'] as String? ?? '').isNotEmpty && s['op'] != 'window') s['column']! as String,
+        if (s['op'] != 'unpivot') ..._strs(s['columns']),
+      ];
+      final missing = used.where((String c) => !names.contains(c)).toList();
+      final error = prepFailures[s['id']] ?? (missing.isEmpty ? null : 'Step ${out.length}: there is no column "${missing.first}"');
+      if (error != null) {
+        failed = true;
+        out.add(PrepStepStateDto(columns: const <PrepColumnDto>[], error: error, blocked: false));
+        continue;
+      }
+      PrepColumnDto col(String n) => PrepColumnDto(name: n, dataType: 'VARCHAR');
+      cols = switch (s['op']) {
+        'select' => <PrepColumnDto>[for (final n in _strs(s['columns'])) cols.firstWhere((PrepColumnDto c) => c.name == n)],
+        'remove' => cols.where((PrepColumnDto c) => !_strs(s['columns']).contains(c.name)).toList(),
+        'rename' => <PrepColumnDto>[
+          for (final c in cols)
+            () {
+              final to = (s['renames']! as List<Object?>)
+                  .cast<Map<String, Object?>>()
+                  .where((Map<String, Object?> m) => m['from'] == c.name)
+                  .map((Map<String, Object?> m) => m['to']! as String)
+                  .firstOrNull;
+              return to == null ? c : PrepColumnDto(name: to, dataType: c.dataType);
+            }(),
+        ],
+        'calculated' || 'conditional' || 'window' => <PrepColumnDto>[...cols, col(s['name']! as String)],
+        _ => cols,
+      };
+      out.add(PrepStepStateDto(columns: cols, blocked: false));
+    }
+    return out;
+  }
+
+  @override
+  Future<SqlResultDto> prepPreview(int session, String recipeJson, int step, int limit) async {
+    calls.add('prepPreview:$step:$limit');
+    sqlSessions.add(session);
+    await prepGate?.future;
+    final states = await prepAnalyze(session, recipeJson);
+    calls.removeLast();
+    final state = states[step + 1];
+    if (state.error != null) {
+      throw Exception(state.error);
+    }
+    final n = prepRows < limit ? prepRows : limit;
+    return SqlResultDto(
+      result: RowSetDto(
+        columns: <ColumnDto>[for (final c in state.columns) ColumnDto(name: c.name, dataType: c.dataType)],
+        rows: <List<String?>>[
+          for (var i = 0; i < n; i++) <String?>[for (final c in state.columns) '${c.name}$i'],
+        ],
+      ),
+      truncated: prepRows > limit,
+      statementsExecuted: 1,
+      elapsedMs: 1,
+      cancelled: false,
+    );
+  }
+
+  @override
+  Future<int> prepCount(int session, String recipeJson, int step) async {
+    calls.add('prepCount:$step');
+    return 1234;
+  }
+
+  @override
+  Future<String> prepSql(String recipeJson, int step) async {
+    calls.add('prepSql:$step');
+    return 'WITH "src_0" AS (SELECT 1)\nSELECT * FROM "src_0" -- step $step';
+  }
+
+  @override
+  Future<ExportResultDto> prepRunToFile(
+    int session,
+    String recipeJson, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) async {
+    calls.add('prepRunToFile:$dest:${format.name}:$overwrite');
+    return _export(dest, overwrite, 1234);
+  }
 }

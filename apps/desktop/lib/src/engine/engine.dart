@@ -6,6 +6,8 @@ import '../rust/api/explorer.dart';
 import '../rust/api/explorer.dart' as rust;
 import '../rust/api/modeler.dart';
 import '../rust/api/modeler.dart' as rust;
+import '../rust/api/prep.dart';
+import '../rust/api/prep.dart' as rust;
 import '../rust/api/projects.dart';
 import '../rust/api/projects.dart' as rust;
 import '../rust/api/updates.dart';
@@ -15,6 +17,7 @@ export '../rust/api/app.dart';
 export '../rust/api/connections.dart';
 export '../rust/api/explorer.dart';
 export '../rust/api/modeler.dart';
+export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/updates.dart';
 
@@ -152,6 +155,31 @@ abstract interface class Engine {
   Future<String> autoLayoutModel(String modelJson);
   Future<String> resolveModelManyToMany(String modelJson, String relationshipId);
   Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name);
+
+  // Data Preparation: recipes cross the boundary as JSON documents. Previews,
+  // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
+  // `step` -1 is the source, 0.. are steps.
+  Future<List<RecipeSummaryDto>> listRecipes();
+  Future<String> createRecipe(String name, String path);
+  Future<String> newRecipeSource(String path);
+  Future<String> loadRecipe(String id);
+  Future<void> saveRecipe(String recipeJson);
+  Future<void> deleteRecipe(String id);
+  Future<String> importRecipeFile(String path);
+  Future<void> exportRecipeFile(String recipeJson, String path);
+  Future<List<PrepStepStateDto>> prepAnalyze(int session, String recipeJson);
+  Future<SqlResultDto> prepPreview(int session, String recipeJson, int step, int limit);
+  Future<int> prepCount(int session, String recipeJson, int step);
+
+  /// The recipe's query up to [step]; any step past the end means the whole recipe.
+  Future<String> prepSql(String recipeJson, int step);
+  Future<ExportResultDto> prepRunToFile(
+    int session,
+    String recipeJson, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  });
 
   // Updates
   UpdateSourceInfo updateSourceInfo();
@@ -400,6 +428,41 @@ class BridgeEngine implements Engine {
   @override
   Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name) =>
       rust.reverseEngineerModel(connectionId: connectionId, database: database, schema: schema, name: name);
+
+  @override
+  Future<List<RecipeSummaryDto>> listRecipes() => rust.listRecipes();
+  @override
+  Future<String> createRecipe(String name, String path) => rust.createRecipe(name: name, path: path);
+  @override
+  Future<String> newRecipeSource(String path) => rust.newRecipeSource(path: path);
+  @override
+  Future<String> loadRecipe(String id) => rust.loadRecipe(id: id);
+  @override
+  Future<void> saveRecipe(String recipeJson) => rust.saveRecipe(recipeJson: recipeJson);
+  @override
+  Future<void> deleteRecipe(String id) => rust.deleteRecipe(id: id);
+  @override
+  Future<String> importRecipeFile(String path) => rust.importRecipeFile(path: path);
+  @override
+  Future<void> exportRecipeFile(String recipeJson, String path) => rust.exportRecipeFile(recipeJson: recipeJson, path: path);
+  @override
+  Future<List<PrepStepStateDto>> prepAnalyze(int session, String recipeJson) =>
+      rust.prepAnalyze(sessionId: session, recipeJson: recipeJson);
+  @override
+  Future<SqlResultDto> prepPreview(int session, String recipeJson, int step, int limit) =>
+      rust.prepPreview(sessionId: session, recipeJson: recipeJson, step: step, limit: limit);
+  @override
+  Future<int> prepCount(int session, String recipeJson, int step) => rust.prepCount(sessionId: session, recipeJson: recipeJson, step: step);
+  @override
+  Future<String> prepSql(String recipeJson, int step) => rust.prepSql(recipeJson: recipeJson, step: step);
+  @override
+  Future<ExportResultDto> prepRunToFile(
+    int session,
+    String recipeJson, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) => rust.prepRunToFile(sessionId: session, recipeJson: recipeJson, dest: dest, format: format, overwrite: overwrite);
 
   @override
   UpdateSourceInfo updateSourceInfo() => rust.updateSourceInfo();

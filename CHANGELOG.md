@@ -25,6 +25,14 @@ All notable changes to this project are documented here. The format follows [Kee
   - Project query history with target, duration, rows and status; open an entry in a new tab; clear it after confirmation.
   - Saved queries remember their target. Ctrl+S saves changes; rename and delete them from the library. Tabs with unsaved text ask before closing.
   - Full-result export for Local DuckDB queries.
+- **Data Preparation** (Data Preparation in the navigation, Ctrl+5; it needs an open project). Recipes are stored in the project as `recipes/<id>.hdr.json` and never change the files they read.
+  - A recipe starts from a CSV, TSV, Parquet, JSON or JSON Lines file and applies steps in order. Steps: keep, remove and rename columns; change type; calculated and conditional columns; filter (all or any of several conditions); sort; remove duplicates; remove rows with missing values; fill missing values (a value, mean, median or mode); text transforms (trim, case, spaces, replace, regex, substring, split, pad, length); date and time parts and formats; replace values; group and aggregate; pivot; unpivot; window functions and ranking; join another file (inner, left, right, full, cross, semi, anti); append rows from other files; custom SQL over the previous step. Python and Spark steps are listed as planned.
+  - Each step is edited in a form with column pickers that know the columns at that point. The engine checks every step as you edit; a failing step is marked, the steps after it are marked as not checked, and Run is disabled until it is fixed.
+  - Preview of any step (first 100, 1,000 or 10,000 rows, or its columns and types), using the same query as the full run with a row limit. Count rows counts the whole result. Stop cancels a preview, count or run.
+  - Undo and redo (Ctrl+Z, Ctrl+Y), disable, duplicate, move and delete steps. Changes are saved automatically, and always before the project is closed or switched.
+  - Show the query of any step, copy it, or open it in SQL Studio.
+  - Run the recipe to a CSV, Parquet or JSON Lines file; an existing file is replaced only after confirmation.
+  - Import and export recipe files; an export never replaces a file. Deleting a recipe moves it to the project's history folder.
 - Queries run on connections are recorded in the project's query history.
 - The SQLite connector reports foreign key ON UPDATE and ON DELETE rules in table details.
 - Scheduler core library (`hds-scheduler`) for the planned background runtime: cron schedules in any IANA time zone with explicit daylight-saving rules, intervals, tumbling windows, missed-run policies (skip, run latest, catch up), and a crash-safe run ledger that never queues the same run twice. Not yet used by the app.
@@ -39,6 +47,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Data Modeler: a change typed in the inspector and confirmed with Enter took two Undo steps to revert.
 - Data Modeler: relationship lines could run behind other tables. They are now routed around them.
+- Data Modeler: the model list showed the raw saved timestamp (with nanoseconds and time zone). It now shows local date and time, as the recipe list does.
 - Data Modeler: the column editor's move and remove buttons no longer wrap onto a line of their own for key columns, and the issue count reads "1 error" rather than "1 errors".
 
 ## [0.1.0-alpha.3] - 2026-12-18

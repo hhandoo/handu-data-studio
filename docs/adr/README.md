@@ -18,3 +18,4 @@
 | [0014](0014-data-modeler.md) | Data Modeler: JSON model documents checked by a Rust engine | Accepted |
 | [0015](0015-scheduler-core.md) | Scheduler core: wall-clock schedules, explicit DST policy, durable occurrence ledger | Accepted |
 | [0016](0016-sql-studio.md) | SQL Studio: statement-by-statement runs and editor intelligence in Dart | Accepted |
+| [0017](0017-data-preparation.md) | Data Preparation: JSON recipes compiled to one DuckDB query | Accepted |

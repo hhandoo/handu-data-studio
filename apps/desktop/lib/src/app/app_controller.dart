@@ -6,7 +6,7 @@ import '../engine/engine.dart';
 import 'layout_prefs.dart';
 import 'notifications.dart';
 
-enum Workspace { home, explorer, modeler, connections, sqlStudio, settings }
+enum Workspace { home, explorer, modeler, prep, connections, sqlStudio, settings }
 
 /// A message for the user: shown briefly as a snackbar and kept in the
 /// Messages panel for the rest of the session.
@@ -253,6 +253,17 @@ class AppController extends ChangeNotifier {
     notifications.dispose();
     super.dispose();
   }
+}
+
+/// An engine timestamp (RFC 3339, UTC) as local `yyyy-MM-dd HH:mm`; text
+/// that is not a timestamp is returned as it is.
+String describeTime(String stamp) {
+  final t = DateTime.tryParse(stamp)?.toLocal();
+  if (t == null) {
+    return stamp;
+  }
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
 }
 
 /// Turn bridge exceptions into readable text.

@@ -10,6 +10,7 @@ members = [
     "crates/connectors",
     "crates/modeler",
     "crates/scheduler",
+    "crates/prep",
     "crates/bridge",
 ]
 
@@ -32,6 +33,7 @@ hds-file-engine = { path = "crates/file_engine" }
 hds-connectors = { path = "crates/connectors" }
 hds-modeler = { path = "crates/modeler" }
 hds-scheduler = { path = "crates/scheduler" }
+hds-prep = { path = "crates/prep" }
 
 anyhow = "1"
 thiserror = "2"

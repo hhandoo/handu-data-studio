@@ -4,6 +4,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app/app_controller.dart' show describeTime;
 import '../app/scope.dart';
 import '../connections/connection_dialogs.dart';
 import '../engine/engine.dart';
@@ -143,7 +144,7 @@ class _ModelList extends StatelessWidget {
                           ),
                           title: Text(m.name),
                           subtitle: Text(
-                            m.error ?? '${m.entities} tables · ${m.relationships} relationships · ${m.modified}',
+                            m.error ?? '${m.entities} tables · ${m.relationships} relationships · ${describeTime(m.modified)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),

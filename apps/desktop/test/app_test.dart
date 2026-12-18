@@ -349,4 +349,15 @@ void main() {
       'Binder Error: no column "x"',
     );
   });
+
+  test('describeTime shows engine timestamps as local minutes', () {
+    final local = DateTime.utc(2026, 12, 18, 14, 5, 29).toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    expect(
+      describeTime('2026-12-18T14:05:29.078904544+00:00'),
+      '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}',
+    );
+    expect(describeTime(''), '');
+    expect(describeTime('yesterday'), 'yesterday');
+  });
 }

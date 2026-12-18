@@ -219,7 +219,7 @@ fn export_format_dto(f: ExportFormat) -> ExportFormatDto {
     }
 }
 
-fn export_format(f: ExportFormatDto) -> ExportFormat {
+pub(crate) fn export_format(f: ExportFormatDto) -> ExportFormat {
     match f {
         ExportFormatDto::Csv => ExportFormat::Csv,
         ExportFormatDto::Parquet => ExportFormat::Parquet,
@@ -227,7 +227,7 @@ fn export_format(f: ExportFormatDto) -> ExportFormat {
     }
 }
 
-fn export_result(o: ExportOutcome) -> ExportResultDto {
+pub(crate) fn export_result(o: ExportOutcome) -> ExportResultDto {
     ExportResultDto {
         path: o.path,
         written: o.written,

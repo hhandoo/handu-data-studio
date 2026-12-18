@@ -256,3 +256,72 @@ Three new tests in `modeler_test.dart`:
 `modeler_ui_test` now also checks, in the real app after Auto layout, that no line passes through a card. The screenshot shows the `products` → `order_items` line in the gap between `orders` and `reviews`.
 
 No Rust code changed. Linux only; nothing was pushed.
+
+## Data Preparation (Phase 3, unreleased, 2026-12-18)
+
+This pass adds Data Preparation: the `hds-prep` crate, the bridge API (`api::prep`) and the Data Preparation workspace (ADR-0017, `docs/architecture/data-prep.md`). It ran locally on Linux x86_64 with Rust 1.97 (and 1.89 for MSRV), Flutter 3.50.3 and `flutter_rust_bridge_codegen` 2.13.0. The bindings were regenerated. Nothing was pushed and nothing ran on GitHub.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 184 passed, 3 ignored (the live-server connector tests). New: 8 in `crates/prep/tests/recipes.rs`; 2 in the bridge (`steps_are_addressed_from_minus_one`, `sql_for_the_whole_recipe_or_a_step`). |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| `dart format -l 140 --set-exit-if-changed` (app, generated bindings excluded) | pass |
+| `flutter analyze` (app) | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 9 / 9 / 21 (unchanged) |
+| `flutter test` (app) | pass, 80 tests. New: 13 in `prep_test.dart`; one in `app_test.dart` for `describeTime`; `shell_test` also lays out Data Preparation at 1280×720 and 3840×2160. |
+| `xvfb-run -a flutter test integration_test/<file> -d linux` (real Rust engine), one file at a time | pass, 6 tests: `engine_e2e_test` 4, `modeler_ui_test` 1, and the new `prep_ui_test` 1 |
+
+**Exit criterion: preview vs full-run equivalence.** `previews_match_full_runs_at_every_step` builds a six-step recipe over a generated file: filter, calculated column, sort, window, group and sort. It checks the source and every step at preview limits 1, 50, 4,500 and 10,000. At each step and limit:
+- the preview has the full run's columns and returns `min(total, limit)` rows;
+- it is marked truncated exactly when the full run has more rows;
+- Count rows equals the full run's row count;
+- after a sort, the preview rows equal the first rows of the full run; at the other steps, every preview row is a row of the full run, counted with multiplicity.
+
+`full_runs_write_every_row_and_never_replace_a_file_unasked` checks that a run writes every row to a file, and that it refuses to replace an existing file unless replacing is confirmed.
+
+The other Rust tests:
+- `every_step_kind_does_what_it_says` checks each of the 22 step kinds against expected values.
+- `sql_from_the_recipe_cannot_escape_its_place` covers expressions and custom SQL that try to end their CTE, add a statement, use `$` or `E''` strings, or `INSTALL` an extension; all are refused.
+- `analyze_reports_columns_per_step_and_the_first_failure` checks the per-step check: the first failing step is reported and later steps are blocked.
+- `recipe_files_are_kept_in_the_project` covers the recipe files: atomic save, delete to history, import with an id clash, export that refuses to overwrite, and refusal of a newer format.
+
+**Widget tests** (`prep_test.dart`, fake engine) cover:
+- creating a recipe from the UI, adding a step from the menu, undo and redo, autosave, and the session closing with the recipe;
+- a failing step blocking later steps, and disabling it to clear the error;
+- moving, duplicating and deleting steps;
+- the editor of every step kind laid out at 1280×720, with Python and Spark disabled as planned;
+- joins adding a source, and an unused source dropped when its step is deleted;
+- running with replace confirmation;
+- counting, the preview limit, and opening the query in SQL Studio;
+- a stale preview result being discarded;
+- a save before the project closes;
+- delete confirmation.
+
+**End-to-end test** (`prep_ui_test.dart`, real engine, driven through the screens). It uses `orders.csv` (2,550 rows with 50 duplicates, missing amounts and messy status text) and `customers.csv`:
+1. It opens the workspace from the navigation and creates a recipe. The source preview shows "first 1,000 rows · 4 columns", and **Count rows** gives 2,550.
+2. Through the step forms it adds:
+   - trim and upper-case text steps;
+   - a filter `amount > 100` and **Remove duplicates**, each with a count equal to a hand-written DuckDB query;
+   - a left join to customers with prefix `c_`;
+   - grouping by `c_region` with a count and a sum;
+   - a sort by total.
+
+   The final preview equals the hand-written query.
+3. A broken calculated column (`nope + 1`) is reported on its step, and the 5 steps after it are marked as not checked. Two Undos restore the recipe.
+4. **Show the query** → **Open in SQL Studio**: running the query there gives the same rows.
+5. **Run to CSV file…** writes the expected file. A second run to the same file, cancelled at the Replace question, leaves the file unchanged.
+6. The recipe list shows "7 steps". The recipe file exists in the project's `recipes/` folder, and reopening the recipe gives the same result.
+
+Screenshots of each step were saved with `--dart-define=HDS_SHOTS=<folder>` and reviewed.
+
+**Problems found by the screenshots and fixed before this run:**
+- the toolbar and preview header controls stopped short of the right edge;
+- "1000" was shown without a thousands separator;
+- a "0 columns" summary was shown next to an error;
+- raw timestamps appeared in the recipe and model lists (HDS-037).
+
+The overflow tests also caught the add-step menu and the preview header overflowing at 1280×720.
+
+**Not run here:** Windows and macOS. Recipes over database tables or Excel sheets are not possible yet.
