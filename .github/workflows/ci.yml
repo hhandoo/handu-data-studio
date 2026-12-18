@@ -1,13 +1,19 @@
 name: CI
 
-# Branch model: work lands on `dev`; `dev` is merged into `main` by pull
-# request; every push to `main` runs release.yml, which calls this workflow
-# first, so nothing is released without the full suite passing.
+# Branch model: work lands on `dev` (this workflow runs on every push);
+# `dev` is merged into `main` by pull request; every push to `main` runs
+# release.yml, which calls this workflow first, so nothing is released
+# without the full suite passing. Pull requests into `main` do not run it
+# separately: the release run is that check, so the suite runs once per
+# merge instead of twice.
+#
+# Jobs run one at a time, in the order below (each `needs` the previous
+# one, and matrices use max-parallel: 1). A failure stops the jobs after it.
 on:
   push:
     branches: [dev]
   pull_request:
-    branches: [dev, main]
+    branches: [dev]
   workflow_call:
   workflow_dispatch:
 
@@ -15,10 +21,12 @@ permissions:
   contents: read
 
 concurrency:
-  # Called from release.yml the group gets its own name, so a release never
-  # cancels (or is cancelled by) a CI run on the same ref.
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+  # One CI run at a time; a newer push waits for the running one to finish
+  # (GitHub keeps only the newest waiting run). When release.yml calls this
+  # workflow, the run already holds the release group, so it gets a group of
+  # its own here instead of waiting on itself.
+  group: ${{ github.workflow == 'CI' && 'ci' || format('ci-called-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: "3.50.3"
@@ -27,6 +35,7 @@ env:
 jobs:
   rust-lint:
     name: Rust format & clippy
+    needs: version
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +50,10 @@ jobs:
 
   rust-test:
     name: Rust tests (${{ matrix.os }})
+    needs: rust-msrv
     strategy:
-      fail-fast: false
+      fail-fast: true
+      max-parallel: 1
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -57,6 +68,7 @@ jobs:
 
   connectors-servers:
     name: Database connectors against real servers
+    needs: rust-test
     runs-on: ubuntu-24.04
     services:
       mysql:
@@ -106,6 +118,7 @@ jobs:
 
   rust-msrv:
     name: Rust MSRV (1.89)
+    needs: rust-lint
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -116,6 +129,7 @@ jobs:
 
   flutter:
     name: Flutter analyze & test
+    needs: connectors-servers
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -141,23 +155,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/check_version.sh
-      - name: Will merging into main release a new version?
-        if: github.event_name == 'pull_request' && github.base_ref == 'main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version *=/{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)"
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --silent 2>/dev/null; then
-            echo "::warning::v$version is already released. Merging this pull request will not publish a new release; bump the version on dev first if one is intended."
-          else
-            echo "Merging this pull request will publish v$version."
-          fi
 
   build:
     name: Build desktop (${{ matrix.os }})
-    needs: [flutter]
+    needs: flutter
     strategy:
-      fail-fast: false
+      fail-fast: true
+      max-parallel: 1
       matrix:
         include:
           - os: ubuntu-24.04

@@ -20,6 +20,9 @@ on:
 permissions:
   contents: read
 
+# One release at a time, never cancelled. Jobs run one after another:
+# prepare -> ci (the whole CI workflow, itself sequential) -> build (one
+# platform at a time) -> sign-and-publish.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -70,6 +73,7 @@ jobs:
     needs: [prepare, ci]
     strategy:
       fail-fast: true
+      max-parallel: 1
       matrix:
         include:
           - os: ubuntu-24.04
