@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] - 2026-12-18
+
+The rest of Phase 3: SQL Studio, the Data Modeler and Data Preparation, plus the scheduler core library (not yet used by the app). Before release, the whole suite was run locally on Linux (TEST_REPORT.md); Windows and macOS are checked by the release's CI run.
+
+### Testing this release
+
+- **SQL Studio** (Ctrl+4): open a project, run `CREATE TABLE t AS SELECT 1 AS x; SELECT * FROM t` with Ctrl+Shift+Enter. Each statement gets its own result tab. Ctrl+E on a `SELECT` shows its plan without running it.
+- **Data Modeler:** import a schema from a connected database, add a table and a relationship, then **Generate DDL**. Undo once reverts a renamed column.
+- **Data Preparation** (Ctrl+5): create a recipe from a CSV file. Add a filter and **Group and aggregate**; the preview updates at each step and **Count rows** counts the whole result. Type an unknown column into a calculated column: that step turns red and **Run** is disabled. **Run → Run to CSV file…** on an existing file asks before replacing it.
+
 ### Added
 
 - **Data Modeler** (Data Modeler in the navigation; it needs an open project). Models are stored in the project as `models/<id>.hdm.json`.

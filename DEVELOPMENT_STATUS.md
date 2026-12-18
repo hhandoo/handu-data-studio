@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: 2026-12-18 · version 0.1.0-alpha.3_
+_Last updated: 2026-12-18 · version 0.1.0-alpha.4_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
-The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Current work: **Phase 2, shell and design system** (IMPLEMENTATION_PLAN numbering). Release 0.1.0-alpha.3 completes the Phase 1 defect fixes in code: every audited defect is now fixed or reclassified. It also delivers the first Phase 2 pass. The whole suite was run on Linux on 2026-12-18 and passes (TEST_REPORT.md); Windows and macOS are checked by CI, which every release now requires.
+The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Release 0.1.0-alpha.4 completes Phase 3 (IMPLEMENTATION_PLAN numbering): SQL Studio, the Data Modeler and Data Preparation. Release 0.1.0-alpha.3 completed the Phase 1 defect fixes and the first Phase 2 pass. The whole suite was run on Linux on 2026-12-18 and passes (TEST_REPORT.md); Windows and macOS are checked by CI, which every release now requires.
 
 ### Phase 2 progress (IMPLEMENTATION_PLAN numbering)
 
@@ -111,7 +111,7 @@ No platform beyond Linux is claimed as supported until built and tested.
 
 ## Next milestones
 
-1. Run CI on GitHub for 0.1.0-alpha.3; fix anything it finds, including any binding mismatch from the hand-edited bridge files.
+1. Release 0.1.0-alpha.4 through the `dev` → `main` pull request; fix anything its CI run finds on Windows and macOS.
 2. Phase 2 pass 2: shared tab strip, inspector panel, open-tab persistence, golden tests.
 3. IMPLEMENTATION_PLAN Phase 3: Data Modeler, SQL Studio and Data Preparation built (see above); remaining: diff-to-ALTER and alignment guides in the Data Modeler. The scheduler core (Phase 7 foundation) is being built alongside.
 4. Data Explorer: Avro/ORC/Arrow IPC readers. Connection Manager: SSH tunnels (password/key), proxies, data editing with transactions, SQL Server driver.
