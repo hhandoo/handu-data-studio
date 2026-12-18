@@ -1761,12 +1761,14 @@ dependencies = [
  "hds-credentials",
  "hds-file-engine",
  "hds-metadata",
+ "hds-modeler",
  "hds-project",
  "hds-updater",
  "parking_lot",
  "serde_json",
  "tempfile",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

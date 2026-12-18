@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Data Modeler** (Data Modeler in the navigation; it needs an open project). Models are stored in the project as `models/<id>.hdm.json`.
+  - Design tables with columns, primary keys, NOT NULL, UNIQUE, defaults and calculated columns. Tables can be marked as fact, dimension or bridge.
+  - Relationships are one-to-one, one-to-many or many-to-many, with ON DELETE rules. Adding one creates the foreign key column. A many-to-many relationship resolves into a bridge table with one click.
+  - Canvas: pan, zoom, fit to screen, minimap, find. Tables are dragged with grid snapping, several at a time with Shift-click. Lines use crow's-foot notation.
+  - Undo and redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y). Changes are saved automatically, and always before the project is closed or switched.
+  - The engine checks the model as you edit. Issues are listed with the table or relationship they concern.
+  - DDL preview for SQLite, PostgreSQL, MySQL/MariaDB and DuckDB, with Copy. "Apply to connection…" runs it only on an open, writable connection after a confirmation naming the target.
+  - Import a schema from a connected database (tables, keys, foreign keys and SQLite/PostgreSQL ON DELETE rules), with automatic layout.
+  - Relationship suggestions from column names and types. Each is added only when you tick it.
+  - Named versions with restore. Import and export of model files; an export never replaces an existing file. Deleting a model moves it to the project's history folder.
+- The SQLite connector reports foreign key ON UPDATE and ON DELETE rules in table details.
+
 ### Changed
 
 - CI and release jobs on GitHub Actions run one at a time instead of in parallel, and pull requests into `main` no longer run CI a second time (the release run checks the merged commit).

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:handu_data_studio/src/engine/engine.dart';
 
@@ -87,7 +88,11 @@ class FakeEngine implements Engine {
   @override
   Future<ProjectSummary> openProject(String path) async => project = _summary(path, 'Opened');
   @override
-  Future<void> closeProject() async => project = null;
+  Future<void> closeProject() async {
+    calls.add('closeProject');
+    project = null;
+  }
+
   @override
   Future<ProjectSummary> renameProject(String name) async => project = _summary(project!.path, name);
   @override
@@ -613,12 +618,18 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) async => QueryResultDto(
-    result: await previewDbObject(id, database ?? 'app', null, 'q', maxRows),
-    truncated: false,
-    statementsExecuted: 1,
-    elapsedMs: 1,
-  );
+  Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) async {
+    executed.add((id, database, sql));
+    return QueryResultDto(
+      result: await previewDbObject(id, database ?? 'app', null, 'q', maxRows),
+      truncated: false,
+      statementsExecuted: 1,
+      elapsedMs: 1,
+    );
+  }
+
+  /// Scripts run through [executeOnConnection]: (connection, database, sql).
+  final List<(String, String?, String)> executed = <(String, String?, String)>[];
   @override
   Future<void> cancelConnectionWork(String id) async => calls.add('cancelConnectionWork:$id');
 
@@ -645,4 +656,174 @@ class FakeEngine implements Engine {
   @override
   Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) async =>
       const ImportReportDto(connections: 1, folders: 0, passwords: 0);
+
+  // ---- Data Modeler -------------------------------------------------------------
+  // Models are kept as JSON by id. Analysis results are configurable so tests
+  // can drive the UI; the real checks are tested in the hds-modeler crate.
+
+  final Map<String, String> modelFiles = <String, String>{};
+  final Map<String, List<(String, String)>> modelVersions = <String, List<(String, String)>>{};
+  List<ModelIssueDto> modelIssues = const <ModelIssueDto>[];
+  List<RelationshipSuggestionDto> modelSuggestions = const <RelationshipSuggestionDto>[];
+  int _modelSeq = 0;
+
+  void _needProject() {
+    if (project == null) {
+      throw Exception('open or create a project to keep data models');
+    }
+  }
+
+  static Map<String, Object?> _decodeModel(String json) => jsonDecode(json) as Map<String, Object?>;
+
+  @override
+  Future<List<ModelSummaryDto>> listModels() async {
+    _needProject();
+    return <ModelSummaryDto>[
+      for (final json in modelFiles.values)
+        () {
+          final m = _decodeModel(json);
+          return ModelSummaryDto(
+            id: m['id']! as String,
+            name: m['name']! as String,
+            entities: (m['entities']! as List<Object?>).length,
+            relationships: (m['relationships']! as List<Object?>).length,
+            modified: '2026-12-18 10:00',
+          );
+        }(),
+    ];
+  }
+
+  @override
+  Future<String> createModel(String name, String dialect) async {
+    _needProject();
+    calls.add('createModel:$name:$dialect');
+    final id = 'm${++_modelSeq}';
+    final json = jsonEncode(<String, Object?>{
+      'format_version': 1,
+      'id': id,
+      'name': name,
+      'description': '',
+      'kind': 'physical',
+      'dialect': dialect,
+      'entities': <Object?>[],
+      'relationships': <Object?>[],
+    });
+    modelFiles[id] = json;
+    return json;
+  }
+
+  @override
+  Future<String> loadModel(String id) async {
+    _needProject();
+    final json = modelFiles[id];
+    if (json == null) {
+      throw Exception('no data model "$id"');
+    }
+    return json;
+  }
+
+  @override
+  Future<void> saveModel(String modelJson) async {
+    _needProject();
+    calls.add('saveModel');
+    modelFiles[_decodeModel(modelJson)['id']! as String] = modelJson;
+  }
+
+  @override
+  Future<void> deleteModel(String id) async {
+    _needProject();
+    calls.add('deleteModel:$id');
+    modelFiles.remove(id);
+  }
+
+  @override
+  Future<void> saveModelVersion(String modelJson, String label) async {
+    final id = _decodeModel(modelJson)['id']! as String;
+    (modelVersions[id] ??= <(String, String)>[]).add((label, modelJson));
+  }
+
+  @override
+  Future<List<ModelVersionDto>> listModelVersions(String id) async => <ModelVersionDto>[
+    for (final (i, v) in (modelVersions[id] ?? const <(String, String)>[]).indexed)
+      ModelVersionDto(path: '$id#$i', label: v.$1, savedAt: '2026-12-18 10:0$i'),
+  ];
+
+  @override
+  Future<String> loadModelVersion(String path) async {
+    final [id, i] = path.split('#');
+    return modelVersions[id]![int.parse(i)].$2;
+  }
+
+  @override
+  Future<String> importModelFile(String path) async {
+    calls.add('importModelFile:$path');
+    final json = await createModel('Imported', 'sqlite');
+    return _decodeModel(json)['id']! as String;
+  }
+
+  @override
+  Future<void> exportModelFile(String modelJson, String path) async {
+    if (existingFiles.contains(path)) {
+      throw Exception('$path already exists');
+    }
+    calls.add('exportModelFile:$path');
+    existingFiles.add(path);
+  }
+
+  @override
+  Future<List<ModelIssueDto>> validateModel(String modelJson) async => modelIssues;
+
+  @override
+  Future<DdlResultDto> generateModelDdl(String modelJson) async {
+    final errors = modelIssues.where((ModelIssueDto i) => i.severity == 'error').toList();
+    if (errors.isNotEmpty) {
+      return DdlResultDto(issues: errors);
+    }
+    final m = _decodeModel(modelJson);
+    final tables = <String>[
+      for (final e in m['entities']! as List<Object?>) 'CREATE TABLE "${(e! as Map<String, Object?>)['name']}" (...);',
+    ];
+    return DdlResultDto(ddl: tables.join('\n'), issues: modelIssues);
+  }
+
+  @override
+  Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson) async => modelSuggestions;
+
+  @override
+  Future<String> autoLayoutModel(String modelJson) async {
+    calls.add('autoLayoutModel');
+    final m = _decodeModel(modelJson);
+    var x = 0.0;
+    for (final e in m['entities']! as List<Object?>) {
+      (e! as Map<String, Object?>)['position'] = <String, Object?>{'x': x, 'y': 0.0};
+      x += 368;
+    }
+    return jsonEncode(m);
+  }
+
+  @override
+  Future<String> resolveModelManyToMany(String modelJson, String relationshipId) async {
+    calls.add('resolveModelManyToMany:$relationshipId');
+    final m = _decodeModel(modelJson);
+    (m['relationships']! as List<Object?>).removeWhere((Object? r) => (r! as Map<String, Object?>)['id'] == relationshipId);
+    return jsonEncode(m);
+  }
+
+  @override
+  Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name) async {
+    calls.add('reverseEngineerModel:$connectionId:$database:${schema ?? ''}');
+    final json = await createModel(name, 'postgres');
+    final m = _decodeModel(json);
+    (m['entities']! as List<Object?>).add(<String, Object?>{
+      'id': 'e1',
+      'name': 'customers',
+      'columns': <Object?>[
+        <String, Object?>{'id': 'e1c1', 'name': 'id', 'data_type': 'integer', 'nullable': false, 'primary_key': true},
+      ],
+      'position': <String, Object?>{'x': 0.0, 'y': 0.0},
+    });
+    final out = jsonEncode(m);
+    modelFiles[m['id']! as String] = out;
+    return ReverseResultDto(modelJson: out, truncated: 0, unresolvedForeignKeys: const <String>[]);
+  }
 }

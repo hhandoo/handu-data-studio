@@ -12,6 +12,7 @@ import '../connections/connections_page.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
+import '../modeler/modeler_page.dart';
 import '../settings/settings_page.dart';
 import '../updates/update_controller.dart';
 import '../updates/update_dialog.dart';
@@ -37,13 +38,14 @@ class _WorkspaceInfo {
 }
 
 /// Navigation groups. Only implemented workspaces are listed; planned ones
-/// (Data Modeler, SQL Studio) are left out until they work.
+/// (SQL Studio) are left out until they work.
 const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_WorkspaceInfo>)>[
   (
     'Work',
     <_WorkspaceInfo>[
       _WorkspaceInfo(Workspace.home, 'Project', Icons.home_outlined),
       _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
+      _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.schema_outlined),
     ],
   ),
   ('Sources', <_WorkspaceInfo>[_WorkspaceInfo(Workspace.connections, 'Connections', Icons.storage_outlined)]),
@@ -306,8 +308,9 @@ class _ShellState extends State<Shell> {
     Workspace.explorer => const ExplorerPage(),
     Workspace.connections => const ConnectionsPage(),
     Workspace.settings => const SettingsPage(),
-    // Disabled in navigation; never selected.
-    Workspace.modeler || Workspace.sqlStudio => const HomePage(),
+    Workspace.modeler => const ModelerPage(),
+    // Not in navigation yet; never selected.
+    Workspace.sqlStudio => const HomePage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {

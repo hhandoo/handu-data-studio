@@ -4,6 +4,8 @@ import '../rust/api/connections.dart';
 import '../rust/api/connections.dart' as rust;
 import '../rust/api/explorer.dart';
 import '../rust/api/explorer.dart' as rust;
+import '../rust/api/modeler.dart';
+import '../rust/api/modeler.dart' as rust;
 import '../rust/api/projects.dart';
 import '../rust/api/projects.dart' as rust;
 import '../rust/api/updates.dart';
@@ -12,6 +14,7 @@ import '../rust/api/updates.dart' as rust;
 export '../rust/api/app.dart';
 export '../rust/api/connections.dart';
 export '../rust/api/explorer.dart';
+export '../rust/api/modeler.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/updates.dart';
 
@@ -114,6 +117,24 @@ abstract interface class Engine {
   Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite});
   Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path);
   Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore});
+
+  // Data Modeler: models cross the boundary as JSON documents.
+  Future<List<ModelSummaryDto>> listModels();
+  Future<String> createModel(String name, String dialect);
+  Future<String> loadModel(String id);
+  Future<void> saveModel(String modelJson);
+  Future<void> deleteModel(String id);
+  Future<void> saveModelVersion(String modelJson, String label);
+  Future<List<ModelVersionDto>> listModelVersions(String id);
+  Future<String> loadModelVersion(String path);
+  Future<String> importModelFile(String path);
+  Future<void> exportModelFile(String modelJson, String path);
+  Future<List<ModelIssueDto>> validateModel(String modelJson);
+  Future<DdlResultDto> generateModelDdl(String modelJson);
+  Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson);
+  Future<String> autoLayoutModel(String modelJson);
+  Future<String> resolveModelManyToMany(String modelJson, String relationshipId);
+  Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name);
 
   // Updates
   UpdateSourceInfo updateSourceInfo();
@@ -317,6 +338,42 @@ class BridgeEngine implements Engine {
   @override
   Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) =>
       rust.importConnectionsFile(path: path, passphrase: passphrase, passwordStore: passwordStore);
+
+  @override
+  Future<List<ModelSummaryDto>> listModels() => rust.listModels();
+  @override
+  Future<String> createModel(String name, String dialect) => rust.createModel(name: name, dialect: dialect);
+  @override
+  Future<String> loadModel(String id) => rust.loadModel(id: id);
+  @override
+  Future<void> saveModel(String modelJson) => rust.saveModel(modelJson: modelJson);
+  @override
+  Future<void> deleteModel(String id) => rust.deleteModel(id: id);
+  @override
+  Future<void> saveModelVersion(String modelJson, String label) => rust.saveModelVersion(modelJson: modelJson, label: label);
+  @override
+  Future<List<ModelVersionDto>> listModelVersions(String id) => rust.listModelVersions(id: id);
+  @override
+  Future<String> loadModelVersion(String path) => rust.loadModelVersion(path: path);
+  @override
+  Future<String> importModelFile(String path) => rust.importModelFile(path: path);
+  @override
+  Future<void> exportModelFile(String modelJson, String path) => rust.exportModelFile(modelJson: modelJson, path: path);
+  @override
+  Future<List<ModelIssueDto>> validateModel(String modelJson) => rust.validateModel(modelJson: modelJson);
+  @override
+  Future<DdlResultDto> generateModelDdl(String modelJson) => rust.generateModelDdl(modelJson: modelJson);
+  @override
+  Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson) =>
+      rust.suggestModelRelationships(modelJson: modelJson);
+  @override
+  Future<String> autoLayoutModel(String modelJson) => rust.autoLayoutModel(modelJson: modelJson);
+  @override
+  Future<String> resolveModelManyToMany(String modelJson, String relationshipId) =>
+      rust.resolveModelManyToMany(modelJson: modelJson, relationshipId: relationshipId);
+  @override
+  Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name) =>
+      rust.reverseEngineerModel(connectionId: connectionId, database: database, schema: schema, name: name);
 
   @override
   UpdateSourceInfo updateSourceInfo() => rust.updateSourceInfo();

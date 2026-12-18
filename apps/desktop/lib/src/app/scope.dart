@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../connections/connections_controller.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
+import '../modeler/modeler_controller.dart';
 import '../platform/file_dialogs.dart';
 import '../updates/update_controller.dart';
 import 'app_controller.dart';
@@ -16,6 +17,7 @@ class AppScope extends InheritedWidget {
     required this.updates,
     required this.explorer,
     required this.connections,
+    required this.modeler,
     this.dialogs = const FileDialogs(),
     required super.child,
   });
@@ -25,6 +27,7 @@ class AppScope extends InheritedWidget {
   final UpdateController updates;
   final ExplorerController explorer;
   final ConnectionsController connections;
+  final ModelerController modeler;
   final FileDialogs dialogs;
 
   static AppScope of(BuildContext context) {
@@ -40,5 +43,6 @@ class AppScope extends InheritedWidget {
       updates != oldWidget.updates ||
       explorer != oldWidget.explorer ||
       connections != oldWidget.connections ||
+      modeler != oldWidget.modeler ||
       dialogs != oldWidget.dialogs;
 }

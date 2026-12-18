@@ -9,6 +9,7 @@ import 'package:handu_data_studio/src/app/app_controller.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
+import 'package:handu_data_studio/src/modeler/model_doc.dart';
 import 'package:handu_data_studio/src/rust/frb_generated.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:integration_test/integration_test.dart';
@@ -280,5 +281,145 @@ void main() {
 
     await engine.deleteConnection(saved.id);
     expect((await engine.connectionTree()).connections, hasLength(1));
+  });
+
+  testWidgets('real engine: Data Modeler reverse engineers, edits, generates and applies DDL', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-modeler',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final engine = scope.engine;
+    final conns = scope.connections;
+    final modeler = scope.modeler;
+
+    // Without a project, models cannot be kept.
+    await expectLater(engine.listModels(), throwsA(anything));
+    expect(await scope.app.createProject(tmp.path, 'Models'), isTrue);
+    scope.app.setWorkspace(Workspace.modeler);
+    await tester.pumpAndSettle();
+    expect(modeler.models, isEmpty);
+
+    Future<String> sqliteProfile(String name, String path) async {
+      await File(path).writeAsBytes(<int>[]);
+      final saved = await engine.saveConnection(
+        SaveConnectionRequest(
+          name: name,
+          settings: ConnectionSettingsDto(
+            driver: 'sqlite',
+            host: '',
+            port: 0,
+            database: '',
+            username: '',
+            filePath: path,
+            tlsMode: TlsModeDto.disable,
+            caCertPath: '',
+            clientCertPath: '',
+            clientKeyPath: '',
+            readOnly: false,
+            connectTimeoutSecs: 15,
+            queryTimeoutSecs: 0,
+          ),
+          favorite: false,
+          tags: const <String>[],
+          description: '',
+          passwordAction: PasswordAction.keep,
+          passwordStore: 'os',
+        ),
+      );
+      await conns.load();
+      expect((await conns.connect(saved.id)).status, ConnectStatus.connected);
+      return saved.id;
+    }
+
+    final source = await sqliteProfile('Source', '${tmp.path}/source.sqlite');
+    await engine.executeOnConnection(
+      source,
+      null,
+      'CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL); '
+      'CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL '
+      'REFERENCES customers(id) ON DELETE CASCADE, total NUMERIC)',
+      10,
+    );
+
+    // Reverse engineer into a saved model.
+    final imported = await modeler.reverseEngineer(source, 'main', null, 'Shop');
+    await tester.pumpAndSettle();
+    expect(imported, isNotNull);
+    expect(imported!.truncated, 0);
+    final m = modeler.model!;
+    expect(m.dialect, 'sqlite');
+    expect(m.entities.map((EntityDoc e) => e.name).toSet(), <String>{'customers', 'orders'});
+    final rel = m.relationships.single;
+    expect((m.entity(rel.parent)!.name, m.entity(rel.child)!.name, rel.onDelete), ('customers', 'orders', 'cascade'));
+    expect(modeler.models.map((ModelSummaryDto s) => s.name), contains('Shop'));
+    final file = File('${tmp.path}/Models.hdw/models/${m.id}.hdm.json');
+    expect(file.existsSync(), isTrue);
+
+    // Edit: a reviews table that references customers; the engine checks it.
+    final customers = m.entities.singleWhere((EntityDoc e) => e.name == 'customers').id;
+    final reviews = modeler.addEntity(const Offset(600, 300))!;
+    modeler.edit((ModelDoc d) {
+      d.entity(reviews)!
+        ..name = 'reviews'
+        ..columns.add(ColumnDoc(id: d.freshId('${reviews}c'), name: 'stars', dataType: 'smallint', nullable: false));
+    });
+    modeler.addRelationship(customers, reviews, 'one_to_many');
+    await modeler.flush();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(modeler.errorCount, 0, reason: modeler.issues.map((ModelIssueDto i) => i.message).join('; '));
+    final onDisk = ModelDoc.fromJson(file.readAsStringSync());
+    expect(onDisk.entities.map((EntityDoc e) => e.name), contains('reviews'));
+
+    // Invalid types are reported by the engine and block DDL.
+    modeler.edit((ModelDoc d) => d.entity(reviews)!.columns.last.dataType = 'int; DROP TABLE x');
+    final blocked = await modeler.generateDdl();
+    expect(blocked!.ddl, isNull);
+    expect(blocked.issues.map((ModelIssueDto i) => i.code), contains('invalid_type'));
+    modeler.undo();
+
+    // Generate and apply to an empty database, then read it back.
+    final ddl = (await modeler.generateDdl())!;
+    expect(ddl.ddl, contains('CREATE TABLE "reviews"'));
+    final target = await sqliteProfile('Target', '${tmp.path}/target.sqlite');
+    final applied = await engine.executeOnConnection(target, null, ddl.ddl!, 1);
+    expect(applied.statementsExecuted, 3);
+    final roundTrip = await engine.reverseEngineerModel(target, 'main', null, 'Target');
+    final back = ModelDoc.fromJson(roundTrip.modelJson);
+    expect(back.entities.map((EntityDoc e) => e.name).toSet(), <String>{'customers', 'orders', 'reviews'});
+    expect(back.relationships, hasLength(2));
+    await modeler.open(m.id);
+
+    // Many-to-many resolves into a bridge table with two relationships.
+    final orders = modeler.model!.entities.singleWhere((EntityDoc e) => e.name == 'orders').id;
+    final m2m = modeler.addRelationship(orders, reviews, 'many_to_many')!;
+    expect(modeler.model!.relationships.length, 3);
+    expect(await modeler.resolveManyToMany(m2m), isTrue);
+    expect(modeler.model!.entities.where((EntityDoc e) => e.role == 'bridge'), hasLength(1));
+    expect(modeler.model!.relationships.length, 4);
+
+    // Auto layout, versions, export (never overwrites), delete.
+    expect(await modeler.autoLayout(), isTrue);
+    expect(await modeler.saveVersion('checkpoint'), isTrue);
+    final versions = await modeler.versions();
+    expect(versions.map((ModelVersionDto v) => v.label), contains('checkpoint'));
+    final exportPath = '${tmp.path}/shop.hdm.json';
+    expect(await modeler.exportFile(exportPath), isTrue);
+    expect(await modeler.exportFile(exportPath), isFalse, reason: 'an existing file is not replaced');
+    final modelId = modeler.model!.id;
+    expect(await modeler.delete(modelId), isTrue);
+    expect(modeler.models.where((ModelSummaryDto s) => s.id == modelId), isEmpty);
+    expect(File(exportPath).existsSync(), isTrue);
+
+    await conns.disconnect(source);
+    await conns.disconnect(target);
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
   });
 }

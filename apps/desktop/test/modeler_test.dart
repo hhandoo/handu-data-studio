@@ -1,0 +1,457 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:handu_data_studio/src/app/app.dart';
+import 'package:handu_data_studio/src/app/app_controller.dart';
+import 'package:handu_data_studio/src/app/scope.dart';
+import 'package:handu_data_studio/src/engine/engine.dart';
+import 'package:handu_data_studio/src/modeler/model_canvas.dart';
+import 'package:handu_data_studio/src/modeler/model_doc.dart';
+import 'package:handu_data_studio/src/modeler/modeler_controller.dart';
+import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'connections_test.dart' show request;
+import 'fake_engine.dart';
+
+Future<AppScope> pumpModeler(WidgetTester tester, FakeEngine engine, {bool project = true, Size size = const Size(1600, 1000)}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
+  await tester.pumpAndSettle();
+  final scope = AppScope.of(tester.element(find.byType(Shell)));
+  if (project) {
+    await scope.app.createProject('/home/projects', 'Demo');
+  }
+  scope.app.setWorkspace(Workspace.modeler);
+  await tester.pumpAndSettle();
+  return scope;
+}
+
+/// A model with customers (id) and orders (id, customer_id) and no
+/// relationship yet.
+String shopJson({String id = 'm1'}) => jsonEncode(<String, Object?>{
+  'format_version': 1,
+  'id': id,
+  'name': 'Shop',
+  'description': '',
+  'kind': 'physical',
+  'dialect': 'sqlite',
+  'entities': <Object?>[
+    <String, Object?>{
+      'id': 'e1',
+      'name': 'customers',
+      'columns': <Object?>[
+        <String, Object?>{'id': 'e1c1', 'name': 'id', 'data_type': 'integer', 'nullable': false, 'primary_key': true},
+        <String, Object?>{'id': 'e1c2', 'name': 'name', 'data_type': 'text'},
+      ],
+      'position': <String, Object?>{'x': 32.0, 'y': 32.0},
+    },
+    <String, Object?>{
+      'id': 'e2',
+      'name': 'orders',
+      'columns': <Object?>[
+        <String, Object?>{'id': 'e2c1', 'name': 'id', 'data_type': 'integer', 'nullable': false, 'primary_key': true},
+        <String, Object?>{'id': 'e2c2', 'name': 'total', 'data_type': 'decimal(18,2)'},
+      ],
+      'position': <String, Object?>{'x': 400.0, 'y': 32.0},
+    },
+  ],
+  'relationships': <Object?>[],
+});
+
+/// Let pending saves and checks run.
+Future<void> settleTimers(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('ModelDoc', () {
+    test('round-trips the engine format and keeps every field', () {
+      final doc = ModelDoc.fromJson(shopJson());
+      doc.entities[0].columns[1]
+        ..defaultValue = "'anonymous'"
+        ..expression = null
+        ..unique = true;
+      doc.relationships.add(
+        RelationshipDoc(
+          id: 'r1',
+          parent: 'e1',
+          child: 'e2',
+          onDelete: 'cascade',
+          columns: <ColumnPairDoc>[ColumnPairDoc(parent: 'e1c1', child: 'e2c2')],
+        ),
+      );
+      final again = ModelDoc.fromJson(doc.toJson());
+      expect(again.toJson(), doc.toJson());
+      final map = jsonDecode(doc.toJson()) as Map<String, Object?>;
+      final rel = (map['relationships']! as List<Object?>).first! as Map<String, Object?>;
+      expect(rel['on_delete'], 'cascade');
+      expect(rel['cardinality'], 'one_to_many');
+      final col = ((map['entities']! as List<Object?>).first! as Map<String, Object?>)['columns']! as List<Object?>;
+      expect((col[1]! as Map<String, Object?>)['default_value'], "'anonymous'");
+    });
+
+    test('missing optional fields take the engine defaults', () {
+      final doc = ModelDoc.fromJson(
+        '{"format_version":1,"id":"m","name":"n","entities":[{"id":"e1","name":"t","columns":[{"id":"c","name":"a","data_type":"int"}]}]}',
+      );
+      expect(doc.dialect, 'sqlite');
+      expect(doc.kind, 'physical');
+      expect(doc.entities.single.columns.single.nullable, isTrue);
+      expect(doc.entities.single.role, 'table');
+      expect(() => ModelDoc.fromJson('[]'), throwsFormatException);
+    });
+
+    test('removing an entity removes its relationships; ids stay unique', () {
+      final doc = ModelDoc.fromJson(shopJson())..relationships.add(RelationshipDoc(id: 'r9', parent: 'e1', child: 'e2'));
+      expect(doc.freshId('e'), isNot(anyOf('e1', 'e2')));
+      expect(doc.freshEntityName('customers'), 'customers_2');
+      doc.removeEntity('e1');
+      expect(doc.relationships, isEmpty);
+    });
+
+    test('relationship lines are found near their route', () {
+      final doc = ModelDoc.fromJson(shopJson())
+        ..relationships.add(
+          RelationshipDoc(
+            id: 'r1',
+            parent: 'e1',
+            child: 'e2',
+            columns: <ColumnPairDoc>[ColumnPairDoc(parent: 'e1c1', child: 'e2c2')],
+          ),
+        );
+      final route = relationshipRoute(doc, doc.relationships.single);
+      expect(route.first.dx, 32 + CardMetrics.width, reason: 'leaves the parent on its right edge');
+      expect(route.last.dx, 400, reason: 'enters the child on its left edge');
+      final mid = Offset((route[1].dx + route[2].dx) / 2, (route[1].dy + route[2].dy) / 2);
+      expect(relationshipAt(doc, mid), 'r1');
+      expect(relationshipAt(doc, const Offset(5, 5)), isNull);
+    });
+  });
+
+  group('ModelerController', () {
+    test('singular names for foreign keys', () {
+      expect(ModelerController.singular('customers'), 'customer');
+      expect(ModelerController.singular('categories'), 'category');
+      expect(ModelerController.singular('addresses'), 'address');
+      expect(ModelerController.singular('status'), 'status');
+      expect(ModelerController.singular('person'), 'person');
+    });
+  });
+
+  testWidgets('without a project the modeler asks for one', (WidgetTester tester) async {
+    await pumpModeler(tester, FakeEngine(), project: false);
+    expect(find.text('Data models are kept in a project'), findsOneWidget);
+    expect(find.text('New Project'), findsWidgets);
+  });
+
+  testWidgets('create a model, add tables and a relationship; undo, redo and autosave', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    expect(find.text('No data models yet'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('new-model')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey<String>('new-model-name')), 'Shop');
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('createModel:Shop:sqlite'));
+    final ctl = scope.modeler;
+    expect(ctl.model?.name, 'Shop');
+
+    await tester.tap(find.byTooltip('Add table'));
+    await tester.pumpAndSettle();
+    final first = ctl.model!.entities.single;
+    expect(first.primaryKey.single.name, 'id');
+    expect(ctl.selectedEntity?.id, first.id, reason: 'a new table is selected for editing');
+
+    // Rename in the inspector: applied on Enter, as one undo step.
+    await tester.enterText(find.byKey(ValueKey<String>('entity-name-${first.id}')), 'customers');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(ctl.model!.entities.single.name, 'customers');
+    expect(find.text('customers'), findsWidgets);
+
+    final second = ctl.addEntity(const Offset(480, 64))!;
+    ctl.edit((ModelDoc m) => m.entity(second)!.name = 'orders');
+    final rel = ctl.addRelationship(first.id, second, 'one_to_many', onDelete: 'cascade')!;
+    await tester.pumpAndSettle();
+    final orders = ctl.model!.entity(second)!;
+    final fk = orders.columns.singleWhere((ColumnDoc c) => c.name == 'customer_id');
+    expect(fk.dataType, 'integer');
+    expect(ctl.model!.relationship(rel)!.columns.single.child, fk.id);
+    expect(find.text('RELATIONSHIP'), findsOneWidget, reason: 'the new relationship is shown in the inspector');
+
+    ctl.undo();
+    await tester.pumpAndSettle();
+    expect(ctl.model!.relationships, isEmpty);
+    expect(ctl.model!.entity(second)!.columns.where((ColumnDoc c) => c.name == 'customer_id'), isEmpty);
+    ctl.redo();
+    await tester.pumpAndSettle();
+    expect(ctl.model!.relationships, hasLength(1));
+
+    await settleTimers(tester);
+    expect(engine.calls, contains('saveModel'));
+    final saved = ModelDoc.fromJson(engine.modelFiles[ctl.model!.id]!);
+    expect(saved.entities.map((EntityDoc e) => e.name), <String>['customers', 'orders']);
+    expect(saved.relationships.single.onDelete, 'cascade');
+    expect(find.textContaining('Saved'), findsOneWidget);
+  });
+
+  testWidgets('dragging a table is one undo step and snaps to the grid', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    await tester.pumpAndSettle();
+    final ctl = scope.modeler;
+    final before = ctl.model!.entity('e1')!;
+    final (x0, y0) = (before.x, before.y);
+
+    await tester.drag(find.text('customers'), const Offset(70, 45));
+    await tester.pumpAndSettle();
+    final after = ctl.model!.entity('e1')!;
+    expect(after.x, isNot(x0));
+    expect(after.x % ModelerController.grid, 0);
+    expect(after.y % ModelerController.grid, 0);
+    expect(ctl.canUndo, isTrue);
+
+    ctl.undo();
+    await tester.pumpAndSettle();
+    expect((ctl.model!.entity('e1')!.x, ctl.model!.entity('e1')!.y), (x0, y0));
+    expect(ctl.canUndo, isFalse, reason: 'the whole drag was a single step');
+  });
+
+  testWidgets('shift-click selects several tables and Delete removes them', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    await tester.pumpAndSettle();
+    final ctl = scope.modeler;
+
+    await tester.tap(find.text('customers'));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(find.text('orders'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(ctl.selectedEntities, <String>{'e1', 'e2'});
+    expect(find.text('2 TABLES'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(ctl.model!.entities, isEmpty);
+    ctl.undo();
+    await tester.pumpAndSettle();
+    expect(ctl.model!.entities, hasLength(2));
+  });
+
+  testWidgets('issues are listed, block DDL, and DDL is shown when they are fixed', (WidgetTester tester) async {
+    final engine = FakeEngine()
+      ..modelIssues = const <ModelIssueDto>[
+        ModelIssueDto(
+          severity: 'error',
+          code: 'invalid_type',
+          message: 'orders.total has an invalid type',
+          entityId: 'e2',
+          columnId: 'e2c2',
+        ),
+        ModelIssueDto(severity: 'warning', code: 'no_primary_key', message: 'customers has no primary key', entityId: 'e1'),
+      ];
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    await tester.pumpAndSettle();
+    expect(find.text('1 errors, 1 warnings'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('issues-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('orders.total has an invalid type'));
+    await tester.pumpAndSettle();
+    expect(scope.modeler.selectedEntities, <String>{'e2'}, reason: 'an issue selects what it is about');
+
+    await tester.tap(find.byTooltip('Generate DDL'));
+    await tester.pumpAndSettle();
+    expect(find.text('DDL cannot be generated yet'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('ddl-text')), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    engine.modelIssues = const <ModelIssueDto>[];
+    await tester.tap(find.byTooltip('Generate DDL'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('CREATE TABLE "customers"'), findsOneWidget);
+  });
+
+  testWidgets('applying DDL needs a writable connection and confirmation', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Generate DDL'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('apply-ddl')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('target-connection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warehouse').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Run DDL on Warehouse?'), findsOneWidget);
+    expect(engine.executed, isEmpty, reason: 'nothing runs before confirmation');
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.executed, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey<String>('apply-ddl')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('target-connection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warehouse').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run DDL'));
+    await tester.pumpAndSettle();
+    expect(engine.executed.single.$1, profile.id);
+    expect(engine.executed.single.$2, 'app');
+    expect(engine.executed.single.$3, contains('CREATE TABLE "orders"'));
+  });
+
+  testWidgets('suggested relationships are only added when accepted', (WidgetTester tester) async {
+    final engine = FakeEngine()
+      ..modelSuggestions = const <RelationshipSuggestionDto>[
+        RelationshipSuggestionDto(
+          parentId: 'e1',
+          childId: 'e2',
+          parentColumnId: 'e1c1',
+          childColumnId: 'e2c2',
+          cardinality: 'one_to_many',
+          reason: 'test suggestion',
+        ),
+      ];
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Suggest relationships'));
+    await tester.pumpAndSettle();
+    expect(find.text('test suggestion'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(scope.modeler.model!.relationships, isEmpty);
+
+    await tester.tap(find.byTooltip('Suggest relationships'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('suggestion-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add 1'));
+    await tester.pumpAndSettle();
+    final rel = scope.modeler.model!.relationships.single;
+    expect((rel.parent, rel.child, rel.columns.single.child), ('e1', 'e2', 'e2c2'));
+  });
+
+  testWidgets('unsaved edits are saved before the project closes', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    scope.modeler.edit((ModelDoc m) => m.name = 'Renamed');
+    engine.calls.clear();
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
+    expect(engine.calls, <String>['saveModel', 'closeProject']);
+    expect(ModelDoc.fromJson(engine.modelFiles['m1']!).name, 'Renamed');
+    expect(scope.modeler.model, isNull);
+    expect(find.text('Data models are kept in a project'), findsOneWidget);
+  });
+
+  testWidgets('versions restore as an undoable edit; delete asks first', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    final ctl = scope.modeler;
+    await ctl.open('m1');
+    await ctl.saveVersion('before cleanup');
+    ctl.edit((ModelDoc m) => m.removeEntity('e2'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Versions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restore'));
+    await tester.pumpAndSettle();
+    expect(ctl.model!.entities, hasLength(2));
+    ctl.undo();
+    expect(ctl.model!.entities, hasLength(1));
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete model…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.calls.where((String c) => c.startsWith('deleteModel')), isEmpty);
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete model…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('deleteModel:m1'));
+    expect(ctl.model, isNull);
+    expect(find.text('No data models yet'), findsOneWidget);
+  });
+
+  testWidgets('import from a connected database opens the new model', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Import from Database'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('target-connection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warehouse').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Schema'), findsOneWidget, reason: 'PostgreSQL has schemas');
+    await tester.tap(find.text('Import'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('reverseEngineerModel:${profile.id}:app:public'));
+    expect(scope.modeler.model?.entities.single.name, 'customers');
+  });
+
+  for (final size in const <Size>[Size(1280, 720), Size(3840, 2160)]) {
+    testWidgets('the editor lays out without overflow at ${size.width.toInt()}x${size.height.toInt()}', (WidgetTester tester) async {
+      final engine = FakeEngine();
+      final scope = await pumpModeler(tester, engine, size: size);
+      expect(tester.takeException(), isNull, reason: 'model list');
+      engine.modelFiles['m1'] = shopJson();
+      await scope.modeler.open('m1');
+      await tester.pumpAndSettle();
+      for (final select in <void Function()>[
+        () => scope.modeler.clearSelection(),
+        () => scope.modeler.selectEntity('e1'),
+        () => scope.modeler.selectAll(),
+        () => scope.modeler.selectRelationship(scope.modeler.addRelationship('e1', 'e2', 'many_to_many')!),
+      ]) {
+        select();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'selection ${scope.modeler.selectedEntities} at $size');
+      }
+    });
+  }
+}

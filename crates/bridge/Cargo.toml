@@ -18,6 +18,7 @@ anyhow.workspace = true
 parking_lot.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
+uuid.workspace = true
 tracing.workspace = true
 hds-core.workspace = true
 hds-metadata.workspace = true
@@ -26,6 +27,7 @@ hds-credentials.workspace = true
 hds-updater.workspace = true
 hds-file-engine.workspace = true
 hds-connectors.workspace = true
+hds-modeler.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

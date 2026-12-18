@@ -163,7 +163,7 @@ void main() {
         if (scope.app.layout.navCollapsed != collapsed) {
           scope.app.toggleNavCollapsed();
         }
-        for (final w in <Workspace>[Workspace.home, Workspace.explorer, Workspace.connections, Workspace.settings]) {
+        for (final w in <Workspace>[Workspace.home, Workspace.explorer, Workspace.modeler, Workspace.connections, Workspace.settings]) {
           scope.app.setWorkspace(w);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '$w at $size, sidebar collapsed: $collapsed');

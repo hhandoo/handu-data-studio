@@ -15,3 +15,4 @@
 | [0011](0011-database-connectors.md) | Database connectors behind a capability-describing abstraction | Accepted |
 | [0012](0012-encrypted-credential-file.md) | Encrypted credential file as the vault fallback | Accepted |
 | [0013](0013-per-console-sessions-and-persisted-layout.md) | Per-console SQL sessions and a persisted workbench layout | Accepted |
+| [0014](0014-data-modeler.md) | Data Modeler: JSON model documents checked by a Rust engine | Accepted |

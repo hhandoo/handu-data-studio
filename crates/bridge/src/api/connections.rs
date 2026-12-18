@@ -962,7 +962,7 @@ pub fn open_sessions() -> Result<Vec<SessionStatusDto>> {
 }
 
 /// Run `f` on the session's connector, recording failures in its health.
-fn with_conn<T>(
+pub(crate) fn with_conn<T>(
     id: &str,
     f: impl FnOnce(&mut dyn hds_connectors::Connector, &ConnectionConfig) -> Result<T, ConnectorError>,
 ) -> Result<T> {

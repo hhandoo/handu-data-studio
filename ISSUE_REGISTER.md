@@ -14,7 +14,7 @@ Status values: **Open** · **Fixed (unverified)**: code changed, tests written, 
 
 | ID | Gap | Finding |
 | --- | --- | --- |
-| G-01 | Data Modeler | **No modelling code exists in the repository.** Since 0.1.0-alpha.3 the workspace is not listed in the navigation at all (before, it was a disabled rail item), and `Workspace.modeler` routes to `HomePage` (`shell.dart`). It is unbuilt, not broken. See IMPLEMENTATION_PLAN.md, Phase 3. |
+| G-01 | Data Modeler | **Mostly closed (unreleased, 2026-12-18).** `hds-modeler` and the Data Modeler workspace are built and tested (TEST_REPORT.md, "Data Modeler"). Still missing from the Phase 3 scope: diff-to-ALTER against a live database and alignment guides. MySQL `ON DELETE` rules are not imported, because the connector does not report them. |
 | G-02 | SQL Studio | Not built. The DuckDB console in the Data Explorer is the only SQL editor. It has highlighting, but no completion, formatting or connected-database execution UI (`executeOnConnection` exists in the engine and is never called). |
 | G-03 | Notebooks, Python, Spark, pipelines, scheduler, background runtime, triggers, warehouse, Git, governance | Not started. No code, dependencies or packaging exist for any of them. |
 | G-04 | Query history UI | The engine records history and exposes `queryHistory`/`deleteSavedQuery`, but no UI uses them. The README claims "query history per project". |

@@ -117,3 +117,27 @@ Fixed before this run: bridge bindings regenerated (the hand-edited ones had the
 
 Every test listed in the alpha.3 table above ran in this pass. **Not run here:** Windows and macOS builds and tests, and connector tests against live servers; they run in CI, and the release workflow now requires the whole CI workflow to pass before it builds. Still without a test: HDS-002, 006, 008, 010, 011, 013, 015, 016, 017, 018, 020, 021, 022, 024, and golden tests.
 
+
+## Data Modeler (Phase 3, unreleased, 2026-12-18)
+
+Local run on Linux x86_64 (Rust 1.97 and 1.89 for MSRV, Flutter 3.50.3, `flutter_rust_bridge_codegen` 2.13.0). The work is committed locally on `dev` and not pushed, so CI has not run it yet.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 147 passed, 3 ignored (the live-server connector tests). New: `hds-modeler` has 22 unit tests plus `tests/round_trip.rs`, and `hds_bridge` has 2 modeler tests. |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| `dart format -l 140 --set-exit-if-changed` (app and three packages, generated bindings excluded as in CI) | pass |
+| `flutter analyze`: app, `design_system`, `data_grid`, `sql_editor` | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 9 / 9 / 3 |
+| `flutter test`: app | pass, 47 tests. New: 17 in `modeler_test.dart`, and `shell_test` now also lays out the modeler at 1280×720 and 3840×2160. |
+| `xvfb-run -a flutter test integration_test -d linux` (real Rust engine) | pass, 3 tests. New: "Data Modeler reverse engineers, edits, generates and applies DDL". |
+
+The Phase 3 exit criterion "modeler round trip" is met by two tests:
+- `crates/modeler/tests/round_trip.rs` reverse-engineers a SQLite schema (with a 1:1 relationship, ON DELETE CASCADE and a composite key), edits it, generates DDL, applies it to a new database, reverse-engineers that again and compares.
+- The end-to-end test does the same through the app's controller and the bridge. It also checks that an injected type is refused and blocks DDL, that M:N resolves into a bridge table, that versions are saved, that an export never overwrites, and that a deleted model leaves the list.
+
+A failure found and fixed in this pass: the round-trip test first came back with `on_delete` = no action, because the SQLite connector did not report foreign key actions. It now does (`fk_actions`, from `pragma_foreign_key_list`).
+
+**Not run here:** Windows and macOS, and connector tests against live PostgreSQL/MySQL servers (CI covers both once pushed). Reverse engineering from PostgreSQL and MySQL is covered only by the connector metadata tests, not by a modeler test against a live server.

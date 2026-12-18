@@ -143,8 +143,29 @@ class AppController extends ChangeNotifier {
 
   // ---- projects --------------------------------------------------------
 
+  final List<Future<void> Function()> _beforeProjectChange = <Future<void> Function()>[];
+
+  /// Register work that must finish before the open project is closed,
+  /// replaced or copied, such as saving unsaved edits into it.
+  void addBeforeProjectChange(Future<void> Function() handler) => _beforeProjectChange.add(handler);
+
+  void removeBeforeProjectChange(Future<void> Function() handler) => _beforeProjectChange.remove(handler);
+
+  /// Failures are reported by the handlers themselves; they never block
+  /// the project change.
+  Future<void> _flushProject() async {
+    for (final h in List<Future<void> Function()>.of(_beforeProjectChange)) {
+      try {
+        await h();
+      } catch (e) {
+        notify(describeError(e), isError: true);
+      }
+    }
+  }
+
   Future<bool> createProject(String parentDir, String name) async {
     return _guard(() async {
+      await _flushProject();
       project = await engine.createProject(parentDir, name);
       notify('Created project "${project!.name}"');
       await _refreshRecent();
@@ -153,6 +174,7 @@ class AppController extends ChangeNotifier {
 
   Future<bool> openProject(String path) async {
     return _guard(() async {
+      await _flushProject();
       project = await engine.openProject(path);
       if (project!.migrationNote.isNotEmpty) {
         notify(project!.migrationNote);
@@ -163,6 +185,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> closeProject() async {
     await _guard(() async {
+      await _flushProject();
       await engine.closeProject();
       project = null;
     });
@@ -197,6 +220,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> saveProjectAs(String dest) async {
     await _guard(() async {
+      await _flushProject();
       project = await engine.saveProjectAs(dest);
       notify('Project saved as ${project!.path}');
       await _refreshRecent();
