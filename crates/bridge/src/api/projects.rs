@@ -191,6 +191,9 @@ pub fn save_project_as(dest_path: String) -> Result<ProjectSummary> {
 
 // ---- saved queries & history ---------------------------------------------
 
+/// History/saved-query target of the DuckDB console sessions.
+pub(crate) const LOCAL_DUCKDB_TARGET: &str = "local-duckdb";
+
 pub fn list_saved_queries() -> Result<Vec<SavedQueryDto>> {
     with_project(|p| {
         Ok(p.saved_queries()?
@@ -206,9 +209,15 @@ pub fn list_saved_queries() -> Result<Vec<SavedQueryDto>> {
     })
 }
 
-pub fn save_query(name: String, sql: String) -> Result<SavedQueryDto> {
+/// Save a query. `target` is `local-duckdb` or a connection id.
+pub fn save_query(name: String, sql: String, target: String) -> Result<SavedQueryDto> {
     with_project(|p| {
-        let q = p.save_query(&name, &sql, "local-duckdb")?;
+        let target = if target.trim().is_empty() {
+            LOCAL_DUCKDB_TARGET
+        } else {
+            target.trim()
+        };
+        let q = p.save_query(&name, &sql, target)?;
         Ok(SavedQueryDto {
             id: q.id,
             name: q.name,
@@ -245,6 +254,12 @@ pub fn query_history(limit: u32) -> Result<Vec<HistoryEntryDto>> {
     })
 }
 
+/// Delete all query history of the open project (saved queries are kept).
+/// Returns how many entries were removed.
+pub fn clear_query_history() -> Result<u32> {
+    with_project(|p| Ok(p.clear_history()? as u32))
+}
+
 pub fn list_project_datasets() -> Result<Vec<DatasetRefDto>> {
     with_project(|p| {
         Ok(p.datasets()?
@@ -268,6 +283,7 @@ pub fn remove_project_dataset(id: String) -> Result<()> {
 /// history write failure never masks the query's own result.
 pub(crate) fn record_history_if_open(
     sql: &str,
+    target: &str,
     started_at: &str,
     duration_ms: i64,
     row_count: Option<i64>,
@@ -278,7 +294,7 @@ pub(crate) fn record_history_if_open(
     if let Some(p) = st.project.lock().as_ref() {
         if let Err(e) = p.record_history(
             sql,
-            "local-duckdb",
+            target,
             started_at,
             duration_ms,
             row_count,

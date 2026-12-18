@@ -3,7 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../connections/connections_controller.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
+import '../modeler/modeler_controller.dart';
 import '../platform/file_dialogs.dart';
+import '../prep/prep_controller.dart';
+import '../sql_studio/sql_studio_controller.dart';
 import '../updates/update_controller.dart';
 import 'app_controller.dart';
 
@@ -16,6 +19,9 @@ class AppScope extends InheritedWidget {
     required this.updates,
     required this.explorer,
     required this.connections,
+    required this.modeler,
+    required this.sqlStudio,
+    required this.prep,
     this.dialogs = const FileDialogs(),
     required super.child,
   });
@@ -25,6 +31,9 @@ class AppScope extends InheritedWidget {
   final UpdateController updates;
   final ExplorerController explorer;
   final ConnectionsController connections;
+  final ModelerController modeler;
+  final SqlStudioController sqlStudio;
+  final PrepController prep;
   final FileDialogs dialogs;
 
   static AppScope of(BuildContext context) {
@@ -40,5 +49,8 @@ class AppScope extends InheritedWidget {
       updates != oldWidget.updates ||
       explorer != oldWidget.explorer ||
       connections != oldWidget.connections ||
+      modeler != oldWidget.modeler ||
+      sqlStudio != oldWidget.sqlStudio ||
+      prep != oldWidget.prep ||
       dialogs != oldWidget.dialogs;
 }

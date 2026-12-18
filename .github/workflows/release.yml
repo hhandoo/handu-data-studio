@@ -2,7 +2,7 @@ name: Release
 
 # Publishes a GitHub Release for every new version that reaches `main`.
 #
-# Branch model: fixes are pushed to `dev` (CI runs there), then `dev` is
+# Branch model: fixes are pushed to `dev` (no workflow runs there), then `dev` is
 # merged into `main` by pull request. Each push to `main` runs the full CI
 # suite (ci.yml) and, when it passes and `v<version>` is not yet released,
 # builds all desktop packages, writes SHA256SUMS, signs it when the signing
@@ -20,6 +20,9 @@ on:
 permissions:
   contents: read
 
+# One release at a time, never cancelled. Jobs run one after another:
+# prepare -> ci (the whole CI workflow, itself sequential) -> build (one
+# platform at a time) -> sign-and-publish.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -70,6 +73,7 @@ jobs:
     needs: [prepare, ci]
     strategy:
       fail-fast: true
+      max-parallel: 1
       matrix:
         include:
           - os: ubuntu-24.04

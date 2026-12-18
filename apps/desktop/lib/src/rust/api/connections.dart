@@ -191,6 +191,7 @@ Future<RowSetDto> previewDbObject({
 );
 
 /// Run SQL on a session, honouring its read-only flag and query timeout.
+/// Recorded in the open project's history under the connection id.
 Future<QueryResultDto> executeOnConnection({
   required String id,
   String? database,
@@ -202,6 +203,15 @@ Future<QueryResultDto> executeOnConnection({
   sql: sql,
   maxRows: maxRows,
 );
+
+/// The statement that shows the plan of `statement` on `driver` (a driver
+/// token; the DuckDB console uses `duckdb`) without running it, or `None`
+/// when that kind of statement has no plan there.
+String? explainSql({required String driver, required String statement}) =>
+    RustLib.instance.api.crateApiConnectionsExplainSql(
+      driver: driver,
+      statement: statement,
+    );
 
 /// Cancel whatever the session is running.
 Future<void> cancelConnectionWork({required String id}) =>

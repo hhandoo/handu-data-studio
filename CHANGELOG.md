@@ -4,6 +4,62 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] - 2026-12-18
+
+The rest of Phase 3: SQL Studio, the Data Modeler and Data Preparation, plus the scheduler core library (not yet used by the app). Before release, the whole suite was run locally on Linux (TEST_REPORT.md); Windows and macOS are checked by the release's CI run.
+
+### Testing this release
+
+- **SQL Studio** (Ctrl+4): open a project, run `CREATE TABLE t AS SELECT 1 AS x; SELECT * FROM t` with Ctrl+Shift+Enter. Each statement gets its own result tab. Ctrl+E on a `SELECT` shows its plan without running it.
+- **Data Modeler:** import a schema from a connected database, add a table and a relationship, then **Generate DDL**. Undo once reverts a renamed column.
+- **Data Preparation** (Ctrl+5): create a recipe from a CSV file. Add a filter and **Group and aggregate**; the preview updates at each step and **Count rows** counts the whole result. Type an unknown column into a calculated column: that step turns red and **Run** is disabled. **Run → Run to CSV file…** on an existing file asks before replacing it.
+
+### Added
+
+- **Data Modeler** (Data Modeler in the navigation; it needs an open project). Models are stored in the project as `models/<id>.hdm.json`.
+  - Design tables with columns, primary keys, NOT NULL, UNIQUE, defaults and calculated columns. Tables can be marked as fact, dimension or bridge.
+  - Relationships are one-to-one, one-to-many or many-to-many, with ON DELETE rules. Adding one creates the foreign key column. A many-to-many relationship resolves into a bridge table with one click.
+  - Canvas: pan, zoom, fit to screen, minimap, find. Tables are dragged with grid snapping, several at a time with Shift-click. Lines use crow's-foot notation.
+  - Undo and redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y). Changes are saved automatically, and always before the project is closed or switched.
+  - The engine checks the model as you edit. Issues are listed with the table or relationship they concern.
+  - DDL preview for SQLite, PostgreSQL, MySQL/MariaDB and DuckDB, with Copy. "Apply to connection…" runs it only on an open, writable connection after a confirmation naming the target.
+  - Import a schema from a connected database (tables, keys, foreign keys and SQLite/PostgreSQL ON DELETE rules), with automatic layout.
+  - Relationship suggestions from column names and types. Each is added only when you tick it.
+  - Named versions with restore. Import and export of model files; an export never replaces an existing file. Deleting a model moves it to the project's history folder.
+- **SQL Studio** (SQL Studio in the navigation, Ctrl+4; new query Ctrl+Shift+T):
+  - Query tabs run against Local DuckDB (files on this computer) or any open connection. Read-only connections stay read-only.
+  - Run the statement at the cursor or the selection (Ctrl+Enter), or the whole script (Ctrl+Shift+Enter). Statements run one by one, each with its own result tab: rows, rows affected, or the error. The first error stops the run. Esc cancels.
+  - EXPLAIN (Ctrl+E) shows the plan of the current statement without running it (PostgreSQL, MySQL/MariaDB, SQLite, DuckDB).
+  - Completion of tables, views, schemas, columns (including after `alias.`) and keywords, from the target's catalog. Names that need quoting are inserted quoted.
+  - Formatter (Ctrl+Shift+F) that changes only layout and keyword case.
+  - Project query history with target, duration, rows and status; open an entry in a new tab; clear it after confirmation.
+  - Saved queries remember their target. Ctrl+S saves changes; rename and delete them from the library. Tabs with unsaved text ask before closing.
+  - Full-result export for Local DuckDB queries.
+- **Data Preparation** (Data Preparation in the navigation, Ctrl+5; it needs an open project). Recipes are stored in the project as `recipes/<id>.hdr.json` and never change the files they read.
+  - A recipe starts from a CSV, TSV, Parquet, JSON or JSON Lines file and applies steps in order. Steps: keep, remove and rename columns; change type; calculated and conditional columns; filter (all or any of several conditions); sort; remove duplicates; remove rows with missing values; fill missing values (a value, mean, median or mode); text transforms (trim, case, spaces, replace, regex, substring, split, pad, length); date and time parts and formats; replace values; group and aggregate; pivot; unpivot; window functions and ranking; join another file (inner, left, right, full, cross, semi, anti); append rows from other files; custom SQL over the previous step. Python and Spark steps are listed as planned.
+  - Each step is edited in a form with column pickers that know the columns at that point. The engine checks every step as you edit; a failing step is marked, the steps after it are marked as not checked, and Run is disabled until it is fixed.
+  - Preview of any step (first 100, 1,000 or 10,000 rows, or its columns and types), using the same query as the full run with a row limit. Count rows counts the whole result. Stop cancels a preview, count or run.
+  - Undo and redo (Ctrl+Z, Ctrl+Y), disable, duplicate, move and delete steps. Changes are saved automatically, and always before the project is closed or switched.
+  - Show the query of any step, copy it, or open it in SQL Studio.
+  - Run the recipe to a CSV, Parquet or JSON Lines file; an existing file is replaced only after confirmation.
+  - Import and export recipe files; an export never replaces a file. Deleting a recipe moves it to the project's history folder.
+- Queries run on connections are recorded in the project's query history.
+- The SQLite connector reports foreign key ON UPDATE and ON DELETE rules in table details.
+- Scheduler core library (`hds-scheduler`) for the planned background runtime: cron schedules in any IANA time zone with explicit daylight-saving rules, intervals, tumbling windows, missed-run policies (skip, run latest, catch up), and a crash-safe run ledger that never queues the same run twice. Not yet used by the app.
+
+### Changed
+
+- Error messages no longer end with a Rust stack backtrace.
+- Data Modeler: **Add table** in the toolbar puts the new table in free space near the centre of the view instead of on top of another table.
+- CI and release jobs on GitHub Actions run one at a time instead of in parallel. CI now runs only as part of a release (or when started by hand): pushes to `dev` and pull requests no longer start it, and the release run checks the merged commit.
+
+### Fixed
+
+- Data Modeler: a change typed in the inspector and confirmed with Enter took two Undo steps to revert.
+- Data Modeler: relationship lines could run behind other tables. They are now routed around them.
+- Data Modeler: the model list showed the raw saved timestamp (with nanoseconds and time zone). It now shows local date and time, as the recipe list does.
+- Data Modeler: the column editor's move and remove buttons no longer wrap onto a line of their own for key columns, and the issue count reads "1 error" rather than "1 errors".
+
 ## [0.1.0-alpha.3] - 2026-12-18
 
 The rest of the Phase 1 stabilisation fixes, and the first pass of Phase 2 (the workbench shell and design system). It also contains everything listed under 0.1.0-alpha.2, which was never published. Before release, the whole test suite was run (see TEST_REPORT.md); the problems that run found are fixed below.

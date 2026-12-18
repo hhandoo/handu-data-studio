@@ -12,12 +12,14 @@
 
 There are two long-lived branches:
 
-- **`dev`**: all work lands here (pushes and Dependabot updates). CI (`.github/workflows/ci.yml`) runs on every push.
-- **`main`**: the release branch. It only changes by merging a pull request from `dev`. CI runs on the pull request, and the "Version consistency" job says whether the merge will publish a new release.
+- **`dev`**: all work lands here (pushes and Dependabot updates). No workflow runs on `dev`: work is tested locally before it is pushed (CONTRIBUTING.md). CI (`.github/workflows/ci.yml`) can be started by hand from the Actions tab (CI → Run workflow) when a check on Windows or macOS is wanted before a release.
+- **`main`**: the release branch, and the repository's default branch. It only changes by merging a pull request from `dev`. The pull request does not run CI; the release run checks the merged commit.
 
-Every push to `main` runs `.github/workflows/release.yml`. When the version in `Cargo.toml` / `pubspec.yaml` has no GitHub Release yet, it first runs the whole CI workflow, then builds Linux, Windows and macOS packages and publishes release `v<version>` on the merged commit. Versions with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. If the version is unchanged, nothing is released. Without the signing key the release is still published, but without `SHA256SUMS.sig`, and the in-app updater will not install it.
+GitHub Actions jobs run one at a time, never in parallel: each job waits for the previous one, matrix entries (operating systems) run one after another, only one CI run and one release run are active at once, and a failure stops the jobs after it. This is slower end to end than running jobs side by side. CI runs automatically only inside the release run, once per release. If it fails there, `main` holds the merged commit but nothing is published: fix on `dev`, open a new pull request and merge again.
 
-To release: bump the version on `dev` (both files, plus CHANGELOG), wait for CI, open a pull request `dev` → `main`, and merge it.
+Every push to `main` runs `.github/workflows/release.yml`. When the version in `Cargo.toml` / `pubspec.yaml` has no GitHub Release yet, it first runs the whole CI workflow, then builds the Linux, Windows, macOS arm64 and macOS x64 packages one after another, and publishes release `v<version>` on the merged commit. Versions with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. If the version is unchanged, nothing is released. Without the signing key the release is still published, but without `SHA256SUMS.sig`, and the in-app updater will not install it.
+
+To release: run the checks locally, bump the version on `dev` (both files, plus CHANGELOG), push, open a pull request `dev` → `main`, and merge it.
 
 ## Per release
 
@@ -26,7 +28,7 @@ To release: bump the version on `dev` (both files, plus CHANGELOG), wait for CI,
 - [ ] `CHANGELOG.md`: move "Unreleased" to the new version with date.
 - [ ] `DEVELOPMENT_STATUS.md` updated.
 - [ ] Migration tests cover any schema change; upgrade tested from the previous release with real data.
-- [ ] Open a pull request `dev` → `main`, wait for CI, merge it; the workflow tags and publishes.
+- [ ] Open a pull request `dev` → `main` and merge it; the release workflow runs CI, then tags and publishes.
 - [ ] Release workflow: builds, names artifacts `handu-data-studio-<ver>-<os>-<arch>[-setup].<ext>`, generates `SHA256SUMS`, signs `SHA256SUMS.sig` when configured, verifies the signature, publishes the release.
 - [ ] Smoke-test downloads on each platform; confirm the in-app updater on the previous version detects and verifies the draft (use a pre-release channel build to test before publishing).
 - [ ] Smoke-test the published downloads; if broken, mark the release as a pre-release and fix forward with a new version.

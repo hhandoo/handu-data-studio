@@ -20,7 +20,14 @@ class LayoutPrefs {
   static const double defaultExplorerFilesWidth = 240;
 
   /// Workspaces that can be restored on launch.
-  static const Set<Workspace> restorable = <Workspace>{Workspace.home, Workspace.explorer, Workspace.connections};
+  static const Set<Workspace> restorable = <Workspace>{
+    Workspace.home,
+    Workspace.explorer,
+    Workspace.sqlStudio,
+    Workspace.modeler,
+    Workspace.prep,
+    Workspace.connections,
+  };
 
   final bool navCollapsed;
   final bool messagesOpen;

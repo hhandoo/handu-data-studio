@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:handu_data_studio/src/engine/engine.dart';
 
@@ -87,7 +88,11 @@ class FakeEngine implements Engine {
   @override
   Future<ProjectSummary> openProject(String path) async => project = _summary(path, 'Opened');
   @override
-  Future<void> closeProject() async => project = null;
+  Future<void> closeProject() async {
+    calls.add('closeProject');
+    project = null;
+  }
+
   @override
   Future<ProjectSummary> renameProject(String name) async => project = _summary(project!.path, name);
   @override
@@ -103,16 +108,51 @@ class FakeEngine implements Engine {
   @override
   Future<List<SavedQueryDto>> savedQueries() async => saved;
   @override
-  Future<SavedQueryDto> saveQuery(String name, String sql) async {
-    final q = SavedQueryDto(id: 'q${saved.length}', name: name, sql: sql, target: 'duckdb', updatedAt: '');
+  Future<SavedQueryDto> saveQuery(String name, String sql, {String target = localDuckDbTarget}) async {
+    final q = SavedQueryDto(id: 'q${saved.length}', name: name, sql: sql, target: target, updatedAt: '');
     saved.add(q);
     return q;
   }
 
   @override
-  Future<void> deleteSavedQuery(String id) async => saved.removeWhere((SavedQueryDto q) => q.id == id);
+  Future<void> updateSavedQuery(String id, String name, String sql) async {
+    final i = saved.indexWhere((SavedQueryDto q) => q.id == id);
+    if (i < 0) {
+      throw Exception('query $id not found');
+    }
+    final old = saved[i];
+    saved[i] = SavedQueryDto(id: id, name: name, sql: sql, target: old.target, updatedAt: 'now');
+  }
+
   @override
-  Future<List<HistoryEntryDto>> queryHistory(int limit) async => const <HistoryEntryDto>[];
+  Future<void> deleteSavedQuery(String id) async => saved.removeWhere((SavedQueryDto q) => q.id == id);
+
+  /// Newest first, as the engine returns it.
+  final List<HistoryEntryDto> history = <HistoryEntryDto>[];
+  void _record(String sql, String target, String status, {int? rows, String? error}) => history.insert(
+    0,
+    HistoryEntryDto(
+      id: history.length + 1,
+      sql: sql,
+      target: target,
+      startedAt: '2026-01-01T00:00:0${history.length % 10}Z',
+      durationMs: 1,
+      rowCount: rows,
+      status: status,
+      error: error,
+    ),
+  );
+
+  @override
+  Future<List<HistoryEntryDto>> queryHistory(int limit) async => history.take(limit).toList();
+  @override
+  Future<int> clearQueryHistory() async {
+    calls.add('clearQueryHistory');
+    final n = history.length;
+    history.clear();
+    return n;
+  }
+
   @override
   Future<List<DatasetRefDto>> projectDatasets() async => const <DatasetRefDto>[];
 
@@ -265,8 +305,10 @@ class FakeEngine implements Engine {
     sqlSessions.add(session);
     await sqlGate?.future;
     if (sql.contains('boom')) {
+      _record(sql, localDuckDbTarget, 'error', error: 'syntax error');
       throw Exception('Parser Error: syntax error at or near "boom"');
     }
+    _record(sql, localDuckDbTarget, 'ok', rows: 1);
     return const SqlResultDto(
       result: RowSetDto(
         columns: <ColumnDto>[ColumnDto(name: 'answer', dataType: 'INTEGER')],
@@ -291,6 +333,33 @@ class FakeEngine implements Engine {
 
   @override
   Future<String> readerSqlFor(String path) async => "read_csv_auto('$path')";
+
+  @override
+  Future<List<CatalogColumnDto>> sqlSessionCatalog(int session) async {
+    calls.add('catalog:$session');
+    await catalogGate?.future;
+    return <CatalogColumnDto>[
+      ...extraCatalog,
+      const CatalogColumnDto(schema: 'main', table: 'trips', column: 'id', dataType: 'BIGINT'),
+      const CatalogColumnDto(schema: 'main', table: 'trips', column: 'fare', dataType: 'DOUBLE'),
+    ];
+  }
+
+  /// When set, [sqlSessionCatalog] waits for it.
+  Completer<void>? catalogGate;
+
+  /// Columns added to every console catalog (tables "created" by a test).
+  final List<CatalogColumnDto> extraCatalog = <CatalogColumnDto>[];
+
+  @override
+  String? explainSql(String driver, String statement) {
+    final s = statement.trim();
+    final kw = s.split(RegExp(r'\s+')).first.toLowerCase();
+    if (!<String>{'select', 'with', 'insert', 'update', 'delete', 'values'}.contains(kw)) {
+      return null;
+    }
+    return driver == 'sqlite' ? 'EXPLAIN QUERY PLAN $s' : 'EXPLAIN $s';
+  }
 
   @override
   UpdateSourceInfo updateSourceInfo() => const UpdateSourceInfo(
@@ -613,12 +682,38 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) async => QueryResultDto(
-    result: await previewDbObject(id, database ?? 'app', null, 'q', maxRows),
-    truncated: false,
-    statementsExecuted: 1,
-    elapsedMs: 1,
-  );
+  Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) async {
+    executed.add((id, database, sql));
+    await connectionGate?.future;
+    if (sql.contains('boom')) {
+      _record(sql, id, 'error', error: 'syntax error');
+      throw Exception('ERROR: syntax error at or near "boom"');
+    }
+    final lower = sql.trimLeft().toLowerCase();
+    if (lower.startsWith('update') || lower.startsWith('insert') || lower.startsWith('delete') || lower.startsWith('create')) {
+      _record(sql, id, 'ok', rows: 2);
+      return const QueryResultDto(
+        result: RowSetDto(columns: <ColumnDto>[], rows: <List<String?>>[]),
+        truncated: false,
+        statementsExecuted: 1,
+        rowsAffected: 2,
+        elapsedMs: 1,
+      );
+    }
+    _record(sql, id, 'ok', rows: 3);
+    return QueryResultDto(
+      result: await previewDbObject(id, database ?? 'app', null, 'q', maxRows),
+      truncated: false,
+      statementsExecuted: 1,
+      elapsedMs: 1,
+    );
+  }
+
+  /// When set, [executeOnConnection] waits for it (a long-running query).
+  Completer<void>? connectionGate;
+
+  /// Scripts run through [executeOnConnection]: (connection, database, sql).
+  final List<(String, String?, String)> executed = <(String, String?, String)>[];
   @override
   Future<void> cancelConnectionWork(String id) async => calls.add('cancelConnectionWork:$id');
 
@@ -645,4 +740,397 @@ class FakeEngine implements Engine {
   @override
   Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) async =>
       const ImportReportDto(connections: 1, folders: 0, passwords: 0);
+
+  // ---- Data Modeler -------------------------------------------------------------
+  // Models are kept as JSON by id. Analysis results are configurable so tests
+  // can drive the UI; the real checks are tested in the hds-modeler crate.
+
+  final Map<String, String> modelFiles = <String, String>{};
+  final Map<String, List<(String, String)>> modelVersions = <String, List<(String, String)>>{};
+  List<ModelIssueDto> modelIssues = const <ModelIssueDto>[];
+  List<RelationshipSuggestionDto> modelSuggestions = const <RelationshipSuggestionDto>[];
+  int _modelSeq = 0;
+
+  void _needProject() {
+    if (project == null) {
+      throw Exception('open or create a project to keep data models');
+    }
+  }
+
+  static Map<String, Object?> _decodeModel(String json) => jsonDecode(json) as Map<String, Object?>;
+
+  @override
+  Future<List<ModelSummaryDto>> listModels() async {
+    _needProject();
+    return <ModelSummaryDto>[
+      for (final json in modelFiles.values)
+        () {
+          final m = _decodeModel(json);
+          return ModelSummaryDto(
+            id: m['id']! as String,
+            name: m['name']! as String,
+            entities: (m['entities']! as List<Object?>).length,
+            relationships: (m['relationships']! as List<Object?>).length,
+            modified: '2026-12-18 10:00',
+          );
+        }(),
+    ];
+  }
+
+  @override
+  Future<String> createModel(String name, String dialect) async {
+    _needProject();
+    calls.add('createModel:$name:$dialect');
+    final id = 'm${++_modelSeq}';
+    final json = jsonEncode(<String, Object?>{
+      'format_version': 1,
+      'id': id,
+      'name': name,
+      'description': '',
+      'kind': 'physical',
+      'dialect': dialect,
+      'entities': <Object?>[],
+      'relationships': <Object?>[],
+    });
+    modelFiles[id] = json;
+    return json;
+  }
+
+  @override
+  Future<String> loadModel(String id) async {
+    _needProject();
+    final json = modelFiles[id];
+    if (json == null) {
+      throw Exception('no data model "$id"');
+    }
+    return json;
+  }
+
+  @override
+  Future<void> saveModel(String modelJson) async {
+    _needProject();
+    calls.add('saveModel');
+    modelFiles[_decodeModel(modelJson)['id']! as String] = modelJson;
+  }
+
+  @override
+  Future<void> deleteModel(String id) async {
+    _needProject();
+    calls.add('deleteModel:$id');
+    modelFiles.remove(id);
+  }
+
+  @override
+  Future<void> saveModelVersion(String modelJson, String label) async {
+    final id = _decodeModel(modelJson)['id']! as String;
+    (modelVersions[id] ??= <(String, String)>[]).add((label, modelJson));
+  }
+
+  @override
+  Future<List<ModelVersionDto>> listModelVersions(String id) async => <ModelVersionDto>[
+    for (final (i, v) in (modelVersions[id] ?? const <(String, String)>[]).indexed)
+      ModelVersionDto(path: '$id#$i', label: v.$1, savedAt: '2026-12-18 10:0$i'),
+  ];
+
+  @override
+  Future<String> loadModelVersion(String path) async {
+    final [id, i] = path.split('#');
+    return modelVersions[id]![int.parse(i)].$2;
+  }
+
+  @override
+  Future<String> importModelFile(String path) async {
+    calls.add('importModelFile:$path');
+    final json = await createModel('Imported', 'sqlite');
+    return _decodeModel(json)['id']! as String;
+  }
+
+  @override
+  Future<void> exportModelFile(String modelJson, String path) async {
+    if (existingFiles.contains(path)) {
+      throw Exception('$path already exists');
+    }
+    calls.add('exportModelFile:$path');
+    existingFiles.add(path);
+  }
+
+  @override
+  Future<List<ModelIssueDto>> validateModel(String modelJson) async => modelIssues;
+
+  @override
+  Future<DdlResultDto> generateModelDdl(String modelJson) async {
+    final errors = modelIssues.where((ModelIssueDto i) => i.severity == 'error').toList();
+    if (errors.isNotEmpty) {
+      return DdlResultDto(issues: errors);
+    }
+    final m = _decodeModel(modelJson);
+    final tables = <String>[
+      for (final e in m['entities']! as List<Object?>) 'CREATE TABLE "${(e! as Map<String, Object?>)['name']}" (...);',
+    ];
+    return DdlResultDto(ddl: tables.join('\n'), issues: modelIssues);
+  }
+
+  @override
+  Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson) async => modelSuggestions;
+
+  @override
+  Future<String> autoLayoutModel(String modelJson) async {
+    calls.add('autoLayoutModel');
+    final m = _decodeModel(modelJson);
+    var x = 0.0;
+    for (final e in m['entities']! as List<Object?>) {
+      (e! as Map<String, Object?>)['position'] = <String, Object?>{'x': x, 'y': 0.0};
+      x += 368;
+    }
+    return jsonEncode(m);
+  }
+
+  @override
+  Future<String> resolveModelManyToMany(String modelJson, String relationshipId) async {
+    calls.add('resolveModelManyToMany:$relationshipId');
+    final m = _decodeModel(modelJson);
+    (m['relationships']! as List<Object?>).removeWhere((Object? r) => (r! as Map<String, Object?>)['id'] == relationshipId);
+    return jsonEncode(m);
+  }
+
+  @override
+  Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name) async {
+    calls.add('reverseEngineerModel:$connectionId:$database:${schema ?? ''}');
+    final json = await createModel(name, 'postgres');
+    final m = _decodeModel(json);
+    (m['entities']! as List<Object?>).add(<String, Object?>{
+      'id': 'e1',
+      'name': 'customers',
+      'columns': <Object?>[
+        <String, Object?>{'id': 'e1c1', 'name': 'id', 'data_type': 'integer', 'nullable': false, 'primary_key': true},
+      ],
+      'position': <String, Object?>{'x': 0.0, 'y': 0.0},
+    });
+    final out = jsonEncode(m);
+    modelFiles[m['id']! as String] = out;
+    return ReverseResultDto(modelJson: out, truncated: 0, unresolvedForeignKeys: const <String>[]);
+  }
+
+  // ---- Data Preparation -------------------------------------------------------------
+  // Recipes are kept as JSON by id. The column check follows a few step kinds
+  // so the UI can be driven; the real compiler is tested in the hds-prep crate
+  // and through the app in the integration tests.
+
+  final Map<String, String> recipeFiles = <String, String>{};
+  int _recipeSeq = 0;
+
+  /// Columns of every source file.
+  List<PrepColumnDto> prepSourceColumns = const <PrepColumnDto>[
+    PrepColumnDto(name: 'id', dataType: 'BIGINT'),
+    PrepColumnDto(name: 'name', dataType: 'VARCHAR'),
+    PrepColumnDto(name: 'amount', dataType: 'DOUBLE'),
+  ];
+
+  /// Rows every preview returns at most.
+  int prepRows = 3;
+
+  /// When set, [prepPreview] waits for it.
+  Completer<void>? prepGate;
+
+  /// Step ids the fake engine refuses, with the message.
+  final Map<String, String> prepFailures = <String, String>{};
+
+  Map<String, Object?> _decodeRecipe(String json) => jsonDecode(json) as Map<String, Object?>;
+
+  void _needRecipeProject() {
+    if (project == null) {
+      throw Exception('open or create a project to keep data preparation recipes');
+    }
+  }
+
+  @override
+  Future<List<RecipeSummaryDto>> listRecipes() async {
+    _needRecipeProject();
+    return <RecipeSummaryDto>[
+      for (final json in recipeFiles.values)
+        () {
+          final r = _decodeRecipe(json);
+          return RecipeSummaryDto(
+            id: r['id']! as String,
+            name: r['name']! as String,
+            input: (r['input']! as Map<String, Object?>)['name']! as String,
+            steps: (r['steps']! as List<Object?>).length,
+            modified: '2026-12-18 10:00',
+          );
+        }(),
+    ];
+  }
+
+  @override
+  Future<String> createRecipe(String name, String path) async {
+    _needRecipeProject();
+    calls.add('createRecipe:$name:$path');
+    final id = 'r${++_recipeSeq}';
+    final json = jsonEncode(<String, Object?>{
+      'format': 1,
+      'id': id,
+      'name': name,
+      'description': '',
+      'input': <String, Object?>{'id': 'input', 'name': path.split('/').last.split('.').first, 'path': path, 'format': ''},
+      'sources': <Object?>[],
+      'steps': <Object?>[],
+    });
+    recipeFiles[id] = json;
+    return json;
+  }
+
+  @override
+  Future<String> newRecipeSource(String path) async {
+    calls.add('newRecipeSource:$path');
+    return jsonEncode(<String, Object?>{
+      'id': 's${++_recipeSeq}',
+      'name': path.split('/').last.split('.').first,
+      'path': path,
+      'format': '',
+    });
+  }
+
+  @override
+  Future<String> loadRecipe(String id) async {
+    _needRecipeProject();
+    final json = recipeFiles[id];
+    if (json == null) {
+      throw Exception('no recipe "$id"');
+    }
+    return json;
+  }
+
+  @override
+  Future<void> saveRecipe(String recipeJson) async {
+    _needRecipeProject();
+    calls.add('saveRecipe');
+    recipeFiles[_decodeRecipe(recipeJson)['id']! as String] = recipeJson;
+  }
+
+  @override
+  Future<void> deleteRecipe(String id) async {
+    _needRecipeProject();
+    calls.add('deleteRecipe:$id');
+    recipeFiles.remove(id);
+  }
+
+  @override
+  Future<String> importRecipeFile(String path) async {
+    calls.add('importRecipeFile:$path');
+    return createRecipe('Imported', '/data/imported.csv');
+  }
+
+  @override
+  Future<void> exportRecipeFile(String recipeJson, String path) async {
+    if (existingFiles.contains(path)) {
+      throw Exception('$path already exists');
+    }
+    calls.add('exportRecipeFile:$path');
+    existingFiles.add(path);
+  }
+
+  static List<String> _strs(Object? v) => <String>[for (final x in v as List<Object?>? ?? const <Object?>[]) '$x'];
+
+  @override
+  Future<List<PrepStepStateDto>> prepAnalyze(int session, String recipeJson) async {
+    calls.add('prepAnalyze:$session');
+    sqlSessions.add(session);
+    final r = _decodeRecipe(recipeJson);
+    var cols = List<PrepColumnDto>.of(prepSourceColumns);
+    final out = <PrepStepStateDto>[PrepStepStateDto(columns: cols, blocked: false)];
+    var failed = false;
+    for (final raw in r['steps']! as List<Object?>) {
+      final s = raw! as Map<String, Object?>;
+      if (failed) {
+        out.add(const PrepStepStateDto(columns: <PrepColumnDto>[], blocked: true));
+        continue;
+      }
+      if (s['enabled'] == false) {
+        out.add(PrepStepStateDto(columns: cols, blocked: false));
+        continue;
+      }
+      final names = <String>{for (final c in cols) c.name};
+      final used = <String>[
+        if ((s['column'] as String? ?? '').isNotEmpty && s['op'] != 'window') s['column']! as String,
+        if (s['op'] != 'unpivot') ..._strs(s['columns']),
+      ];
+      final missing = used.where((String c) => !names.contains(c)).toList();
+      final error = prepFailures[s['id']] ?? (missing.isEmpty ? null : 'Step ${out.length}: there is no column "${missing.first}"');
+      if (error != null) {
+        failed = true;
+        out.add(PrepStepStateDto(columns: const <PrepColumnDto>[], error: error, blocked: false));
+        continue;
+      }
+      PrepColumnDto col(String n) => PrepColumnDto(name: n, dataType: 'VARCHAR');
+      cols = switch (s['op']) {
+        'select' => <PrepColumnDto>[for (final n in _strs(s['columns'])) cols.firstWhere((PrepColumnDto c) => c.name == n)],
+        'remove' => cols.where((PrepColumnDto c) => !_strs(s['columns']).contains(c.name)).toList(),
+        'rename' => <PrepColumnDto>[
+          for (final c in cols)
+            () {
+              final to = (s['renames']! as List<Object?>)
+                  .cast<Map<String, Object?>>()
+                  .where((Map<String, Object?> m) => m['from'] == c.name)
+                  .map((Map<String, Object?> m) => m['to']! as String)
+                  .firstOrNull;
+              return to == null ? c : PrepColumnDto(name: to, dataType: c.dataType);
+            }(),
+        ],
+        'calculated' || 'conditional' || 'window' => <PrepColumnDto>[...cols, col(s['name']! as String)],
+        _ => cols,
+      };
+      out.add(PrepStepStateDto(columns: cols, blocked: false));
+    }
+    return out;
+  }
+
+  @override
+  Future<SqlResultDto> prepPreview(int session, String recipeJson, int step, int limit) async {
+    calls.add('prepPreview:$step:$limit');
+    sqlSessions.add(session);
+    await prepGate?.future;
+    final states = await prepAnalyze(session, recipeJson);
+    calls.removeLast();
+    final state = states[step + 1];
+    if (state.error != null) {
+      throw Exception(state.error);
+    }
+    final n = prepRows < limit ? prepRows : limit;
+    return SqlResultDto(
+      result: RowSetDto(
+        columns: <ColumnDto>[for (final c in state.columns) ColumnDto(name: c.name, dataType: c.dataType)],
+        rows: <List<String?>>[
+          for (var i = 0; i < n; i++) <String?>[for (final c in state.columns) '${c.name}$i'],
+        ],
+      ),
+      truncated: prepRows > limit,
+      statementsExecuted: 1,
+      elapsedMs: 1,
+      cancelled: false,
+    );
+  }
+
+  @override
+  Future<int> prepCount(int session, String recipeJson, int step) async {
+    calls.add('prepCount:$step');
+    return 1234;
+  }
+
+  @override
+  Future<String> prepSql(String recipeJson, int step) async {
+    calls.add('prepSql:$step');
+    return 'WITH "src_0" AS (SELECT 1)\nSELECT * FROM "src_0" -- step $step';
+  }
+
+  @override
+  Future<ExportResultDto> prepRunToFile(
+    int session,
+    String recipeJson, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) async {
+    calls.add('prepRunToFile:$dest:${format.name}:$overwrite');
+    return _export(dest, overwrite, 1234);
+  }
 }

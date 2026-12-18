@@ -4,6 +4,10 @@ import '../rust/api/connections.dart';
 import '../rust/api/connections.dart' as rust;
 import '../rust/api/explorer.dart';
 import '../rust/api/explorer.dart' as rust;
+import '../rust/api/modeler.dart';
+import '../rust/api/modeler.dart' as rust;
+import '../rust/api/prep.dart';
+import '../rust/api/prep.dart' as rust;
 import '../rust/api/projects.dart';
 import '../rust/api/projects.dart' as rust;
 import '../rust/api/updates.dart';
@@ -12,8 +16,13 @@ import '../rust/api/updates.dart' as rust;
 export '../rust/api/app.dart';
 export '../rust/api/connections.dart';
 export '../rust/api/explorer.dart';
+export '../rust/api/modeler.dart';
+export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/updates.dart';
+
+/// History and saved-query target of the local DuckDB console.
+const String localDuckDbTarget = 'local-duckdb';
 
 /// The UI's only gateway to the native engine.
 ///
@@ -41,9 +50,16 @@ abstract interface class Engine {
   Future<String> backupProject();
   Future<ProjectSummary> saveProjectAs(String destPath);
   Future<List<SavedQueryDto>> savedQueries();
-  Future<SavedQueryDto> saveQuery(String name, String sql);
+
+  /// Save a query for [target]: `local-duckdb` or a connection id.
+  Future<SavedQueryDto> saveQuery(String name, String sql, {String target = localDuckDbTarget});
+  Future<void> updateSavedQuery(String id, String name, String sql);
   Future<void> deleteSavedQuery(String id);
   Future<List<HistoryEntryDto>> queryHistory(int limit);
+
+  /// Deletes all query history of the open project; returns how many
+  /// entries were removed. Saved queries are kept.
+  Future<int> clearQueryHistory();
   Future<List<DatasetRefDto>> projectDatasets();
 
   // Explorer
@@ -62,6 +78,13 @@ abstract interface class Engine {
   Future<void> cancelSql(int session);
   Future<void> closeSqlSession(int session);
   Future<String> readerSqlFor(String path);
+
+  /// Relations and columns visible in a console's DuckDB session.
+  Future<List<CatalogColumnDto>> sqlSessionCatalog(int session);
+
+  /// The plan-only statement for [statement] on [driver] (`duckdb` for the
+  /// local console), or null when it has no plan there. Cheap and synchronous.
+  String? explainSql(String driver, String statement);
   Future<List<DbObjectDto>> listDatabaseObjects(String path);
   Future<DatasetOpened> openDatabaseTable(String path, String schema, String name);
   Future<ExportResultDto> exportDataset(
@@ -114,6 +137,49 @@ abstract interface class Engine {
   Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite});
   Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path);
   Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore});
+
+  // Data Modeler: models cross the boundary as JSON documents.
+  Future<List<ModelSummaryDto>> listModels();
+  Future<String> createModel(String name, String dialect);
+  Future<String> loadModel(String id);
+  Future<void> saveModel(String modelJson);
+  Future<void> deleteModel(String id);
+  Future<void> saveModelVersion(String modelJson, String label);
+  Future<List<ModelVersionDto>> listModelVersions(String id);
+  Future<String> loadModelVersion(String path);
+  Future<String> importModelFile(String path);
+  Future<void> exportModelFile(String modelJson, String path);
+  Future<List<ModelIssueDto>> validateModel(String modelJson);
+  Future<DdlResultDto> generateModelDdl(String modelJson);
+  Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson);
+  Future<String> autoLayoutModel(String modelJson);
+  Future<String> resolveModelManyToMany(String modelJson, String relationshipId);
+  Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name);
+
+  // Data Preparation: recipes cross the boundary as JSON documents. Previews,
+  // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
+  // `step` -1 is the source, 0.. are steps.
+  Future<List<RecipeSummaryDto>> listRecipes();
+  Future<String> createRecipe(String name, String path);
+  Future<String> newRecipeSource(String path);
+  Future<String> loadRecipe(String id);
+  Future<void> saveRecipe(String recipeJson);
+  Future<void> deleteRecipe(String id);
+  Future<String> importRecipeFile(String path);
+  Future<void> exportRecipeFile(String recipeJson, String path);
+  Future<List<PrepStepStateDto>> prepAnalyze(int session, String recipeJson);
+  Future<SqlResultDto> prepPreview(int session, String recipeJson, int step, int limit);
+  Future<int> prepCount(int session, String recipeJson, int step);
+
+  /// The recipe's query up to [step]; any step past the end means the whole recipe.
+  Future<String> prepSql(String recipeJson, int step);
+  Future<ExportResultDto> prepRunToFile(
+    int session,
+    String recipeJson, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  });
 
   // Updates
   UpdateSourceInfo updateSourceInfo();
@@ -172,11 +238,16 @@ class BridgeEngine implements Engine {
   @override
   Future<List<SavedQueryDto>> savedQueries() => rust.listSavedQueries();
   @override
-  Future<SavedQueryDto> saveQuery(String name, String sql) => rust.saveQuery(name: name, sql: sql);
+  Future<SavedQueryDto> saveQuery(String name, String sql, {String target = localDuckDbTarget}) =>
+      rust.saveQuery(name: name, sql: sql, target: target);
+  @override
+  Future<void> updateSavedQuery(String id, String name, String sql) => rust.updateSavedQuery(id: id, name: name, sql: sql);
   @override
   Future<void> deleteSavedQuery(String id) => rust.deleteSavedQuery(id: id);
   @override
   Future<List<HistoryEntryDto>> queryHistory(int limit) => rust.queryHistory(limit: limit);
+  @override
+  Future<int> clearQueryHistory() => rust.clearQueryHistory();
   @override
   Future<List<DatasetRefDto>> projectDatasets() => rust.listProjectDatasets();
 
@@ -211,6 +282,10 @@ class BridgeEngine implements Engine {
   Future<void> closeSqlSession(int session) => rust.closeSqlSession(session: session);
   @override
   Future<String> readerSqlFor(String path) => rust.readerSqlFor(path: path);
+  @override
+  Future<List<CatalogColumnDto>> sqlSessionCatalog(int session) => rust.sqlSessionCatalog(session: session);
+  @override
+  String? explainSql(String driver, String statement) => rust.explainSql(driver: driver, statement: statement);
   @override
   Future<List<DbObjectDto>> listDatabaseObjects(String path) => rust.listDatabaseObjects(path: path);
   @override
@@ -317,6 +392,77 @@ class BridgeEngine implements Engine {
   @override
   Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) =>
       rust.importConnectionsFile(path: path, passphrase: passphrase, passwordStore: passwordStore);
+
+  @override
+  Future<List<ModelSummaryDto>> listModels() => rust.listModels();
+  @override
+  Future<String> createModel(String name, String dialect) => rust.createModel(name: name, dialect: dialect);
+  @override
+  Future<String> loadModel(String id) => rust.loadModel(id: id);
+  @override
+  Future<void> saveModel(String modelJson) => rust.saveModel(modelJson: modelJson);
+  @override
+  Future<void> deleteModel(String id) => rust.deleteModel(id: id);
+  @override
+  Future<void> saveModelVersion(String modelJson, String label) => rust.saveModelVersion(modelJson: modelJson, label: label);
+  @override
+  Future<List<ModelVersionDto>> listModelVersions(String id) => rust.listModelVersions(id: id);
+  @override
+  Future<String> loadModelVersion(String path) => rust.loadModelVersion(path: path);
+  @override
+  Future<String> importModelFile(String path) => rust.importModelFile(path: path);
+  @override
+  Future<void> exportModelFile(String modelJson, String path) => rust.exportModelFile(modelJson: modelJson, path: path);
+  @override
+  Future<List<ModelIssueDto>> validateModel(String modelJson) => rust.validateModel(modelJson: modelJson);
+  @override
+  Future<DdlResultDto> generateModelDdl(String modelJson) => rust.generateModelDdl(modelJson: modelJson);
+  @override
+  Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson) =>
+      rust.suggestModelRelationships(modelJson: modelJson);
+  @override
+  Future<String> autoLayoutModel(String modelJson) => rust.autoLayoutModel(modelJson: modelJson);
+  @override
+  Future<String> resolveModelManyToMany(String modelJson, String relationshipId) =>
+      rust.resolveModelManyToMany(modelJson: modelJson, relationshipId: relationshipId);
+  @override
+  Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name) =>
+      rust.reverseEngineerModel(connectionId: connectionId, database: database, schema: schema, name: name);
+
+  @override
+  Future<List<RecipeSummaryDto>> listRecipes() => rust.listRecipes();
+  @override
+  Future<String> createRecipe(String name, String path) => rust.createRecipe(name: name, path: path);
+  @override
+  Future<String> newRecipeSource(String path) => rust.newRecipeSource(path: path);
+  @override
+  Future<String> loadRecipe(String id) => rust.loadRecipe(id: id);
+  @override
+  Future<void> saveRecipe(String recipeJson) => rust.saveRecipe(recipeJson: recipeJson);
+  @override
+  Future<void> deleteRecipe(String id) => rust.deleteRecipe(id: id);
+  @override
+  Future<String> importRecipeFile(String path) => rust.importRecipeFile(path: path);
+  @override
+  Future<void> exportRecipeFile(String recipeJson, String path) => rust.exportRecipeFile(recipeJson: recipeJson, path: path);
+  @override
+  Future<List<PrepStepStateDto>> prepAnalyze(int session, String recipeJson) =>
+      rust.prepAnalyze(sessionId: session, recipeJson: recipeJson);
+  @override
+  Future<SqlResultDto> prepPreview(int session, String recipeJson, int step, int limit) =>
+      rust.prepPreview(sessionId: session, recipeJson: recipeJson, step: step, limit: limit);
+  @override
+  Future<int> prepCount(int session, String recipeJson, int step) => rust.prepCount(sessionId: session, recipeJson: recipeJson, step: step);
+  @override
+  Future<String> prepSql(String recipeJson, int step) => rust.prepSql(recipeJson: recipeJson, step: step);
+  @override
+  Future<ExportResultDto> prepRunToFile(
+    int session,
+    String recipeJson, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) => rust.prepRunToFile(sessionId: session, recipeJson: recipeJson, dest: dest, format: format, overwrite: overwrite);
 
   @override
   UpdateSourceInfo updateSourceInfo() => rust.updateSourceInfo();

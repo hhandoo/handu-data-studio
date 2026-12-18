@@ -1,10 +1,10 @@
 # Development status
 
-_Last updated: 2026-12-18 · version 0.1.0-alpha.3_
+_Last updated: 2026-12-18 · version 0.1.0-alpha.4_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
-The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Current work: **Phase 2, shell and design system** (IMPLEMENTATION_PLAN numbering). Release 0.1.0-alpha.3 completes the Phase 1 defect fixes in code: every audited defect is now fixed or reclassified. It also delivers the first Phase 2 pass. The whole suite was run on Linux on 2026-12-18 and passes (TEST_REPORT.md); Windows and macOS are checked by CI, which every release now requires.
+The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Release 0.1.0-alpha.4 completes Phase 3 (IMPLEMENTATION_PLAN numbering): SQL Studio, the Data Modeler and Data Preparation. Release 0.1.0-alpha.3 completed the Phase 1 defect fixes and the first Phase 2 pass. The whole suite was run on Linux on 2026-12-18 and passes (TEST_REPORT.md); Windows and macOS are checked by CI, which every release now requires.
 
 ### Phase 2 progress (IMPLEMENTATION_PLAN numbering)
 
@@ -19,6 +19,32 @@ The roadmap to the full local data platform (notebooks, pipelines, background ru
 | Multi-document tab strip shared by all workspaces; resizable inspector; open-tab persistence | ⏳ |
 | Golden tests (light and dark) | ⏳ needs a working Flutter toolchain to generate reference images |
 
+### Phase 3 progress (IMPLEMENTATION_PLAN numbering)
+
+Unreleased; developed and tested locally. See [docs/architecture/data-modeler.md](docs/architecture/data-modeler.md) (ADR-0014) [docs/architecture/sql-studio.md](docs/architecture/sql-studio.md) (ADR-0016) and [docs/architecture/data-prep.md](docs/architecture/data-prep.md) (ADR-0017).
+
+| Item | Status |
+| --- | --- |
+| Data Modeler engine (`hds-modeler`): model format, validation, DDL for SQLite/PostgreSQL/MySQL/DuckDB, reverse engineering, suggestions, M:N bridge resolution, auto layout, model files with history | ✅ tests pass (Linux, 2026-12-18), including the round-trip exit test |
+| Data Modeler workspace: canvas (pan/zoom, drag with grid snap, multi-select, crow's foot, minimap, fit, find), inspector, undo/redo, autosave, issues panel, DDL preview and confirmed apply, import from database, versions, import/export, delete to history | ✅ widget tests and an end-to-end test pass (Linux, 2026-12-18) |
+| Data Modeler: diff-to-ALTER against a live database, alignment guides | ⏳ |
+| SQL Studio engine: per-driver plan-only `EXPLAIN`, DuckDB session catalog, history for connection queries, saved-query targets, clear history | ✅ Rust tests pass (Linux, 2026-12-18) |
+| `sql_editor`: statement ranges and statement-at-cursor, layout-only formatter, catalog completion with aliases and quoting, dollar-quote tokenizing | ✅ 21 package tests pass (Linux, 2026-12-18) |
+| SQL Studio workspace: tabs on Local DuckDB or open connections, run statement/selection/script with one result per statement, stop on first error, cancel, EXPLAIN, completion popup, formatter, row limit, Local DuckDB export, history and saved-query library with confirmations | ✅ 15 widget tests and an end-to-end test pass (Linux, 2026-12-18) |
+| SQL Studio: export of connection results, open-tab restore, function signature help | ⏳ |
+| Data Preparation engine (`hds-prep`): recipe format, 22 step kinds compiled to one DuckDB query, per-step check, bounded preview, count, run to file, recipe files with history | ✅ 8 Rust tests pass (Linux, 2026-12-18), including preview vs full-run equivalence at every step |
+| Data Preparation workspace: recipe list, step list with undo/redo, disable, move, duplicate, step forms with column pickers, preview of any step with limit, count, schema view, stop, show query / open in SQL Studio, run to CSV/Parquet/JSON Lines with replace confirmation, import/export, autosave | ✅ 13 widget tests and an end-to-end test pass (Linux, 2026-12-18) |
+| Data Preparation: Excel sheets and database tables as sources, Python and Spark steps, sampled (rather than first-N) previews | ⏳ |
+
+### Phase 6 groundwork (IMPLEMENTATION_PLAN numbering)
+
+Unreleased; committed locally. A library only: nothing in the app uses it yet. See [docs/architecture/scheduler.md](docs/architecture/scheduler.md) and ADR-0015.
+
+| Item | Status |
+| --- | --- |
+| Scheduler core (`hds-scheduler`): injectable clock; one-time, cron (time zones, DST gap/fold policy), interval and tumbling-window schedules; missed-run policies with grace and backfill; `runtime.sqlite` ledger with lease, `UNIQUE(trigger_id, occurrence_key)`, atomic occurrence and request writes, diagnostics | ✅ 26 deterministic tests pass (Linux, 2026-12-18) |
+| Runtime process, IPC, OS services, event triggers, concurrency limits, maintenance windows, Scheduler Studio UI | ⏳ |
+
 ## Phases
 
 | Phase | Scope | Status |
@@ -27,8 +53,8 @@ The roadmap to the full local data platform (notebooks, pipelines, background ru
 | 1 | Shell, design system, project manager, metadata store, updater foundation | ✅ (desktop Linux verified; Windows/macOS via CI) |
 | 2 | Data Explorer | 🟡 CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export (CSV/Parquet/JSONL) with overwrite confirmation; Avro, ORC, Arrow IPC, PDF, ZIP pending |
 | 3 | Connection Manager | 🟡 PostgreSQL, MySQL, MariaDB, SQLite, DuckDB; profiles, nested folders, favorites, tags, colours; test/connect/disconnect/reconnect, health; navigator, structure, DDL, data preview; TLS incl. client certs; read-only; timeouts; OS vault + encrypted file fallback; import/export with sealed passwords. **Pending:** SSH tunnels, proxies, data editing/import, PostgreSQL DDL, P1/P2 drivers |
-| 4 | SQL Studio (connected databases, schema browser, completion) | ⏳ (DuckDB console over local files exists) |
-| 5 | Data Modeler (logical/physical models, diagrams, DDL, reverse engineering) | ⏳ |
+| 4 | SQL Studio (connected databases, schema browser, completion) | 🟡 tabs on Local DuckDB or connections, per-statement results, EXPLAIN, completion, formatter, history and saved queries. **Pending:** connection-result export, open-tab restore, signature help |
+| 5 | Data Modeler (logical/physical models, diagrams, DDL, reverse engineering) | 🟡 models, canvas, validation, DDL for four dialects, reverse engineering, suggestions, versions. **Pending:** diff-to-ALTER, alignment guides |
 | 6 | Cross-workspace integration, search (Tantivy) | ⏳ |
 | 7 | Hardening, accessibility audit, performance benchmarks, 1.0 release | ⏳ |
 | 8 | Mobile (Android/iOS) | ⏳ (runners scaffolded, never built) |
@@ -41,14 +67,17 @@ The roadmap to the full local data platform (notebooks, pipelines, background ru
 | hds-metadata (store, migrations, connection profiles) | ✅ | 7 |
 | hds-project (.hdw) | ✅ | ✓ |
 | hds-credentials | ✅ OS vault, session vault, encrypted credential file, sealed exports | 11 |
-| hds-connectors | ✅ P0 drivers; 🟡 no SSH/proxy | 19 (3 need servers; run in CI) |
+| hds-connectors | ✅ P0 drivers; 🟡 no SSH/proxy | 20 (3 need servers; run in CI) |
 | hds-file-engine | ✅ for listed formats, database files, export | 38 |
+| hds-modeler | ✅ | 22 unit + 1 round-trip |
+| hds-prep | ✅ | 8 (step kinds, SQL confinement, check, preview vs full-run equivalence, files) |
+| hds-scheduler (library; not yet hosted) | ✅ core; ⏳ runtime, event triggers | 17 unit + 9 scenarios |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |
-| hds_bridge (FRB API; bindings for alpha.3 hand-edited, see TEST_REPORT.md) | ✅ | 4 unit + via app |
+| hds_bridge (FRB API; bindings generated by `flutter_rust_bridge_codegen` 2.13.0) | ✅ | 8 unit + via app |
 | design_system (tokens v2, loading kit) | ✅ | 9 |
 | data_grid | ✅ | 7 |
-| sql_editor (highlighting; no completion yet) | 🟡 | 3 |
-| Desktop app (Shell, Home, Explorer, Connections, Settings, Update dialog) | ✅ | 30 widget tests (including `shell_test.dart` and per-console sessions), plus 2 end-to-end tests through the real engine |
+| sql_editor (highlighting, statement ranges, formatter, completion) | ✅ | 21 |
+| Desktop app (Shell, Home, Explorer, SQL Studio, Data Modeler, Data Preparation, Connections, Settings, Update dialog) | ✅ | 80 widget and unit tests (including `shell_test.dart`, `modeler_test.dart`, `sql_studio_test.dart`, `prep_test.dart` and per-console sessions), plus 6 end-to-end tests through the real engine; two drive the Data Modeler and Data Preparation through their screens |
 
 ## Platforms
 
@@ -67,7 +96,8 @@ No platform beyond Linux is claimed as supported until built and tested.
 - Spreadsheets show cached formula values; workbooks are read-only.
 - Column profiles are not available for SQLite tables; SQLite tables export as CSV only.
 - Database tables cannot be opened in the SQL console (the console does not attach database files automatically).
-- SQL editor has highlighting but no autocomplete. `SET` statements are unavailable because the DuckDB configuration is locked (network-safety measure).
+- The Data Explorer's SQL console has highlighting but no completion (SQL Studio has both). `SET` statements are unavailable in DuckDB sessions because the DuckDB configuration is locked (network-safety measure).
+- SQL Studio: results of connection queries can't be exported yet (Local DuckDB results can). Statements of a script run as separate calls in one session, so they share session state but not a transaction unless the script opens one. Completion knows names only, not types or function signatures.
 - Connections: no SSH tunnelling or proxy support yet. Table data is preview-only (first 200 rows, no editing). PostgreSQL has no native DDL text. System schemas are hidden.
 - MySQL verify-full without a CA file uses the bundled Mozilla roots (webpki), not the OS store.
 - MySQL scripts are split on `;` outside quotes and comments; backslash escapes inside strings are not interpreted by the splitter.
@@ -76,11 +106,13 @@ No platform beyond Linux is claimed as supported until built and tested.
 - `.rpm`, `.msix` and `.apk` packaging are supported by the updater but not produced by the release workflow yet. On Android, in-app update checks are turned off and point to the releases page.
 - The Messages panel keeps notices for the current session only; they are not saved.
 - Open tabs are not restored on launch (only the layout is).
+- Data Preparation: previews show the first rows of a step, not a random sample; after unordered steps (remove duplicates, group, join) those rows can differ between runs, though counts and full runs agree. Sources are files only. A custom SQL step can read any local file the user can read, so treat custom SQL in a recipe from someone else like a query from them.
+- Data Modeler: DDL only creates tables; there is no diff-to-ALTER against an existing database yet, and applying a script to a database where a table already exists stops with that database's error. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
 
 ## Next milestones
 
-1. Run CI on GitHub for 0.1.0-alpha.3; fix anything it finds, including any binding mismatch from the hand-edited bridge files.
+1. Release 0.1.0-alpha.4 through the `dev` → `main` pull request; fix anything its CI run finds on Windows and macOS.
 2. Phase 2 pass 2: shared tab strip, inspector panel, open-tab persistence, golden tests.
-3. Then IMPLEMENTATION_PLAN Phase 3 (SQL Studio, Data Modeler, Data Preparation), one release per phase.
+3. IMPLEMENTATION_PLAN Phase 3: Data Modeler, SQL Studio and Data Preparation built (see above); remaining: diff-to-ALTER and alignment guides in the Data Modeler. The scheduler core (Phase 7 foundation) is being built alongside.
 4. Data Explorer: Avro/ORC/Arrow IPC readers. Connection Manager: SSH tunnels (password/key), proxies, data editing with transactions, SQL Server driver.
 5. Performance suite in `tests/performance` with recorded baselines.

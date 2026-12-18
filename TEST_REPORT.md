@@ -117,3 +117,211 @@ Fixed before this run: bridge bindings regenerated (the hand-edited ones had the
 
 Every test listed in the alpha.3 table above ran in this pass. **Not run here:** Windows and macOS builds and tests, and connector tests against live servers; they run in CI, and the release workflow now requires the whole CI workflow to pass before it builds. Still without a test: HDS-002, 006, 008, 010, 011, 013, 015, 016, 017, 018, 020, 021, 022, 024, and golden tests.
 
+
+## Data Modeler (Phase 3, unreleased, 2026-12-18)
+
+Local run on Linux x86_64 (Rust 1.97 and 1.89 for MSRV, Flutter 3.50.3, `flutter_rust_bridge_codegen` 2.13.0). The work is committed locally on `dev` and not pushed, so CI has not run it yet.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 147 passed, 3 ignored (the live-server connector tests). New: `hds-modeler` has 22 unit tests plus `tests/round_trip.rs`, and `hds_bridge` has 2 modeler tests. |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| `dart format -l 140 --set-exit-if-changed` (app and three packages, generated bindings excluded as in CI) | pass |
+| `flutter analyze`: app, `design_system`, `data_grid`, `sql_editor` | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 9 / 9 / 3 |
+| `flutter test`: app | pass, 47 tests. New: 17 in `modeler_test.dart`, and `shell_test` now also lays out the modeler at 1280×720 and 3840×2160. |
+| `xvfb-run -a flutter test integration_test -d linux` (real Rust engine) | pass, 3 tests. New: "Data Modeler reverse engineers, edits, generates and applies DDL". |
+
+The Phase 3 exit criterion "modeler round trip" is met by two tests:
+- `crates/modeler/tests/round_trip.rs` reverse-engineers a SQLite schema (with a 1:1 relationship, ON DELETE CASCADE and a composite key), edits it, generates DDL, applies it to a new database, reverse-engineers that again and compares.
+- The end-to-end test does the same through the app's controller and the bridge. It also checks that an injected type is refused and blocks DDL, that M:N resolves into a bridge table, that versions are saved, that an export never overwrites, and that a deleted model leaves the list.
+
+A failure found and fixed in this pass: the round-trip test first came back with `on_delete` = no action, because the SQLite connector did not report foreign key actions. It now does (`fk_actions`, from `pragma_foreign_key_list`).
+
+**Not run here:** Windows and macOS, and connector tests against live PostgreSQL/MySQL servers (CI covers both once pushed). Reverse engineering from PostgreSQL and MySQL is covered only by the connector metadata tests, not by a modeler test against a live server.
+
+## Scheduler core (Phase 6 groundwork, unreleased, 2026-12-18)
+
+Local run on Linux x86_64, same toolchains. Committed locally on `dev`, not pushed.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 173 passed, 3 ignored (live-server connector tests). New: `hds-scheduler` 17 unit tests + 9 scenarios in `tests/scenarios.rs` |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+
+What the scenarios check:
+- Each occurrence runs once as time passes.
+- Downtime under `skip`, `run_latest` and `run_all`, with recorded reasons and a skipped-run summary.
+- A crash between plan and commit loses nothing, and a replayed commit adds nothing.
+- Two schedulers compete for the lease: takeover after expiry, fencing of the old holder, release on shutdown.
+- The clock goes back an hour (nothing reruns; an event is recorded) and jumps forward a day (treated as missed).
+- The Berlin fall-back fold with the `both` policy, through the ledger.
+- A tumbling-window backfill of 24 windows in order, while a skipped backlog spans three ticks.
+- Disabled and invalid triggers, and compare-and-set request states.
+- Reopening the ledger, and refusing a newer schema.
+
+Unit tests cover the spring-forward gap (`skip` and `run_after`), the fold (`first` and `both`, interleaved in instant order), New York wall time across the US change, interval and window arithmetic, and the scan limit. The Flutter app is unchanged in this slice. Its last run is in the Data Modeler section above.
+
+## SQL Studio (Phase 3, unreleased, 2026-12-18)
+
+Local run on Linux x86_64 (Rust 1.97 and 1.89 for MSRV, Flutter 3.50.3, `flutter_rust_bridge_codegen` 2.13.0, bindings regenerated). Developed and tested locally; nothing was pushed and nothing ran on GitHub.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass (after applying `cargo fmt` to two files) |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 174 passed, 3 ignored (the live-server connector tests). New: `explain_wraps_one_plannable_statement` (hds-connectors), and clear-history and saved-query targets in `queries_history_and_datasets` (hds-project). |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| `dart format -l 140 --set-exit-if-changed` (app and three packages, generated bindings excluded as in CI) | pass |
+| `flutter analyze`: app, `design_system`, `data_grid`, `sql_editor` | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 9 / 9 / 21. New in `sql_editor`: statement ranges (5), formatter (6: exact layouts, meaning-preservation over a corpus, idempotence), completion (7). |
+| `flutter test`: app | pass, 62 tests. New: 15 in `sql_studio_test.dart`; `shell_test` also lays out SQL Studio, with results, at 1280×720 and 3840×2160, and checks that exit releases SQL Studio sessions. |
+| `xvfb-run -a flutter test integration_test -d linux` (real Rust engine) | pass, 4 tests. New: "SQL Studio runs scripts, plans, completes, history and saved queries". |
+
+The end-to-end test runs against real DuckDB and SQLite:
+- A three-statement DuckDB script gives one result per statement, and completion then knows the new table and its columns.
+- A failing statement stops the script, and the statement after it is not executed (the row count proves it).
+- `EXPLAIN` of a `DELETE` returns a plan and deletes nothing.
+- On a SQLite connection it checks rows affected by an `UPDATE`, the result rows, `EXPLAIN QUERY PLAN`, and lazy column completion with a quoted `"Full Name"` column.
+- History records both targets, including the error. A saved query keeps its connection target, and clearing history keeps saved queries.
+
+A defect found and fixed in this pass:
+- **Symptom:** the first end-to-end run failed, because completion did not know a table created by the script.
+- **Cause:** a catalog reload requested while the tab's first catalog load was still running was dropped.
+- **Fix:** a request during a load now queues one more load.
+- **Test:** `a catalog reload asked for during a load is not lost` in `sql_studio_test.dart`.
+
+Follow-up found while running the real app under Xvfb to capture screenshots of SQL Studio:
+- **Symptom:** error text from the engine ended with a long Rust stack backtrace.
+- **Cause:** the bridge turns on backtraces, and anyhow attaches one to every error message.
+- **Fix:** `describeError` drops everything from `Stack backtrace:` onward.
+- **Test:** `describeError strips bridge wrappers` in `app_test.dart`. Re-run: `flutter analyze` no issues, app tests 62 pass, integration tests 4 pass.
+
+**Not run here:** Windows and macOS. `EXPLAIN` and per-statement runs on PostgreSQL and MySQL are covered only by the unit test of the statement builder and the fake-engine widget tests, not against live servers.
+
+## Data Modeler through the UI (unreleased, 2026-12-18)
+
+The earlier Data Modeler tests drove the controller, not the screens. This pass adds `integration_test/modeler_ui_test.dart`. It runs the real app with the real Rust engine and uses the Data Modeler as a person would: taps, typing and dialogs. It works on a SQLite database with four tables (one foreign key left undeclared) and an empty target database. It checks each step:
+
+1. The workspace opens from the navigation.
+2. **Import from Database** (pick the connection, Import) gives 4 tables and 2 relationships.
+3. Clicking a table selects it and shows it in the inspector.
+4. **Suggest relationships** offers `products.id → order_items.product_id`; ticking it and pressing **Add 1** adds it.
+5. **Add table** places a new table that covers no other table. Its name, a column, the type and NOT NULL are typed and set in the inspector.
+6. **Add relationship** (customers → reviews) adds the `customer_id` column, and validation reports no errors.
+7. An unsafe type (`int; DROP TABLE x`) is reported in the Issues panel. **Generate DDL** then shows "DDL cannot be generated yet" with no Apply button, and one **Undo** restores the type.
+8. **Generate DDL** → **Apply to connection…** → pick the target → confirm **Run DDL** runs 5 statements. Reading the target back gives 5 tables and 4 relationships.
+9. **Auto layout** works; **Versions** → **Save version…** saves "first draft", and it is listed.
+10. **All models** returns to the list, and the model file in the project contains the new table.
+
+Screenshots of each step were saved with `--dart-define=HDS_SHOTS=<folder>` and reviewed.
+
+Defects found and fixed in this pass (ISSUE_REGISTER.md):
+- HDS-033: an inspector edit confirmed with Enter took two Undo steps. The new Undo check in `modeler_test.dart` fails without the fix and passes with it.
+- HDS-034: **Add table** placed new tables on top of existing ones.
+- HDS-035: the remove button of key columns wrapped onto its own line.
+- The issue count now reads "1 error, 1 warning".
+
+Found here and fixed in the next pass: HDS-036, relationship lines could run behind other tables.
+
+| Check | Result |
+| --- | --- |
+| `dart format -l 140 --set-exit-if-changed` (app, generated bindings excluded) | pass |
+| `flutter analyze` (app) | pass, no issues |
+| `flutter test` (app) | pass, 63 tests |
+| `xvfb-run -a flutter test integration_test -d linux` | pass, 5 tests |
+
+No Rust code changed in this pass, so the Rust checks from the SQL Studio run still apply. Linux only; nothing was pushed and nothing ran on GitHub.
+
+## Relationship line routing (unreleased, 2026-12-18)
+
+This pass fixes HDS-036. A line between tables in non-adjacent columns ran behind the tables between them. `relationshipRoute` now searches orthogonal routes around nearby cards (docs/architecture/data-modeler.md, "Canvas").
+
+| Check | Result |
+| --- | --- |
+| `dart format -l 140 --set-exit-if-changed` (app, generated bindings excluded) | pass |
+| `flutter analyze` (app) | pass, no issues |
+| `flutter test` (app) | pass, 66 tests |
+| `xvfb-run -a flutter test integration_test -d linux` | pass, 5 tests |
+
+Three new tests in `modeler_test.dart`:
+- **"relationship lines run around cards in the way"** checks a card on the straight path and the Auto layout arrangement where the defect was seen. It fails with the previous router: the line crossed the blocking card.
+- **"routes leave and enter cards horizontally on random layouts"** covers 40 seeded layouts with 8 lines each. Every segment is horizontal or vertical, and every end is on a card edge.
+- **"routing 500 tables and 500 relationships stays fast"** measured 90 ms in a debug build for random pairs. Its 5 s limit guards against runaway cost and is not a benchmark.
+
+`modeler_ui_test` now also checks, in the real app after Auto layout, that no line passes through a card. The screenshot shows the `products` → `order_items` line in the gap between `orders` and `reviews`.
+
+No Rust code changed. Linux only; nothing was pushed.
+
+## Data Preparation (Phase 3, unreleased, 2026-12-18)
+
+This pass adds Data Preparation: the `hds-prep` crate, the bridge API (`api::prep`) and the Data Preparation workspace (ADR-0017, `docs/architecture/data-prep.md`). It ran locally on Linux x86_64 with Rust 1.97 (and 1.89 for MSRV), Flutter 3.50.3 and `flutter_rust_bridge_codegen` 2.13.0. The bindings were regenerated. Nothing was pushed and nothing ran on GitHub.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 184 passed, 3 ignored (the live-server connector tests). New: 8 in `crates/prep/tests/recipes.rs`; 2 in the bridge (`steps_are_addressed_from_minus_one`, `sql_for_the_whole_recipe_or_a_step`). |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| `dart format -l 140 --set-exit-if-changed` (app, generated bindings excluded) | pass |
+| `flutter analyze` (app) | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 9 / 9 / 21 (unchanged) |
+| `flutter test` (app) | pass, 80 tests. New: 13 in `prep_test.dart`; one in `app_test.dart` for `describeTime`; `shell_test` also lays out Data Preparation at 1280×720 and 3840×2160. |
+| `xvfb-run -a flutter test integration_test/<file> -d linux` (real Rust engine), one file at a time | pass, 6 tests: `engine_e2e_test` 4, `modeler_ui_test` 1, and the new `prep_ui_test` 1 |
+
+**Exit criterion: preview vs full-run equivalence.** `previews_match_full_runs_at_every_step` builds a six-step recipe over a generated file: filter, calculated column, sort, window, group and sort. It checks the source and every step at preview limits 1, 50, 4,500 and 10,000. At each step and limit:
+- the preview has the full run's columns and returns `min(total, limit)` rows;
+- it is marked truncated exactly when the full run has more rows;
+- Count rows equals the full run's row count;
+- after a sort, the preview rows equal the first rows of the full run; at the other steps, every preview row is a row of the full run, counted with multiplicity.
+
+`full_runs_write_every_row_and_never_replace_a_file_unasked` checks that a run writes every row to a file, and that it refuses to replace an existing file unless replacing is confirmed.
+
+The other Rust tests:
+- `every_step_kind_does_what_it_says` checks each of the 22 step kinds against expected values.
+- `sql_from_the_recipe_cannot_escape_its_place` covers expressions and custom SQL that try to end their CTE, add a statement, use `$` or `E''` strings, or `INSTALL` an extension; all are refused.
+- `analyze_reports_columns_per_step_and_the_first_failure` checks the per-step check: the first failing step is reported and later steps are blocked.
+- `recipe_files_are_kept_in_the_project` covers the recipe files: atomic save, delete to history, import with an id clash, export that refuses to overwrite, and refusal of a newer format.
+
+**Widget tests** (`prep_test.dart`, fake engine) cover:
+- creating a recipe from the UI, adding a step from the menu, undo and redo, autosave, and the session closing with the recipe;
+- a failing step blocking later steps, and disabling it to clear the error;
+- moving, duplicating and deleting steps;
+- the editor of every step kind laid out at 1280×720, with Python and Spark disabled as planned;
+- joins adding a source, and an unused source dropped when its step is deleted;
+- running with replace confirmation;
+- counting, the preview limit, and opening the query in SQL Studio;
+- a stale preview result being discarded;
+- a save before the project closes;
+- delete confirmation.
+
+**End-to-end test** (`prep_ui_test.dart`, real engine, driven through the screens). It uses `orders.csv` (2,550 rows with 50 duplicates, missing amounts and messy status text) and `customers.csv`:
+1. It opens the workspace from the navigation and creates a recipe. The source preview shows "first 1,000 rows · 4 columns", and **Count rows** gives 2,550.
+2. Through the step forms it adds:
+   - trim and upper-case text steps;
+   - a filter `amount > 100` and **Remove duplicates**, each with a count equal to a hand-written DuckDB query;
+   - a left join to customers with prefix `c_`;
+   - grouping by `c_region` with a count and a sum;
+   - a sort by total.
+
+   The final preview equals the hand-written query.
+3. A broken calculated column (`nope + 1`) is reported on its step, and the 5 steps after it are marked as not checked. Two Undos restore the recipe.
+4. **Show the query** → **Open in SQL Studio**: running the query there gives the same rows.
+5. **Run to CSV file…** writes the expected file. A second run to the same file, cancelled at the Replace question, leaves the file unchanged.
+6. The recipe list shows "7 steps". The recipe file exists in the project's `recipes/` folder, and reopening the recipe gives the same result.
+
+Screenshots of each step were saved with `--dart-define=HDS_SHOTS=<folder>` and reviewed.
+
+**Problems found by the screenshots and fixed before this run:**
+- the toolbar and preview header controls stopped short of the right edge;
+- "1000" was shown without a thousands separator;
+- a "0 columns" summary was shown next to an error;
+- raw timestamps appeared in the recipe and model lists (HDS-037).
+
+The overflow tests also caught the add-step menu and the preview header overflowing at 1280×720.
+
+**Not run here:** Windows and macOS. Recipes over database tables or Excel sheets are not possible yet.

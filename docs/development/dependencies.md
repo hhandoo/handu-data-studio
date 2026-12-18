@@ -21,7 +21,9 @@ All dependencies are compatible with Apache-2.0. Versions reflect `Cargo.lock` /
 | serde, serde_json, thiserror, anyhow, uuid, chrono, directories, base64, hex, parking_lot | latest | MIT / Apache-2.0 | utilities |
 | tokio | 1.x (transitive via flutter_rust_bridge) | MIT | async runtime |
 | rust_xlsxwriter (dev only) | 0.106 | MIT OR Apache-2.0 | test fixtures |
-| tempfile (dev) | 3 | MIT OR Apache-2.0 | tests |
+| croner | 5.1 | MIT | cron expressions (scheduler core) |
+| chrono-tz | 0.10 | MIT OR Apache-2.0 | IANA time zones (scheduler core) |
+| tempfile | 3 | MIT OR Apache-2.0 | atomic file writes (recipes), tests |
 
 Planned, not yet added: `petgraph` (MIT/Apache-2.0, model graphs, Phase 5), `tantivy` (MIT, metadata search, Phase 4+), database drivers for Phase 3 (to be selected with an ADR each).
 

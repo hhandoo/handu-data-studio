@@ -300,7 +300,7 @@ impl Connector for SqliteConnector {
         }
         let mut fk_id: Option<String> = None;
         for r in self.strings(
-            "SELECT id, \"table\", \"from\", \"to\" FROM pragma_foreign_key_list(?1, ?2) ORDER BY id, seq",
+            "SELECT id, \"table\", \"from\", \"to\", on_update, on_delete FROM pragma_foreign_key_list(?1, ?2) ORDER BY id, seq",
             &[&t, &db],
         )? {
             let id = r[0].clone().unwrap_or_default();
@@ -318,7 +318,7 @@ impl Connector for SqliteConnector {
                     columns: vec![from],
                     referenced_table: r[1].clone(),
                     referenced_columns: to.into_iter().collect(),
-                    definition: String::new(),
+                    definition: fk_actions(r[4].as_deref(), r[5].as_deref()),
                 });
                 fk_id = Some(id);
             }
@@ -385,6 +385,18 @@ impl Connector for SqliteConnector {
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
+}
+
+/// `ON UPDATE …/ON DELETE …` for actions other than the default.
+fn fk_actions(on_update: Option<&str>, on_delete: Option<&str>) -> String {
+    let mut parts = Vec::new();
+    if let Some(a) = on_update.filter(|a| !a.eq_ignore_ascii_case("NO ACTION")) {
+        parts.push(format!("ON UPDATE {a}"));
+    }
+    if let Some(a) = on_delete.filter(|a| !a.eq_ignore_ascii_case("NO ACTION")) {
+        parts.push(format!("ON DELETE {a}"));
+    }
+    parts.join(" ")
 }
 
 #[cfg(test)]

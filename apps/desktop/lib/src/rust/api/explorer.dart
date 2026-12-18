@@ -146,9 +146,45 @@ Future<void> cancelSql({required PlatformInt64 session}) =>
 Future<void> closeSqlSession({required PlatformInt64 session}) =>
     RustLib.instance.api.crateApiExplorerCloseSqlSession(session: session);
 
+/// Tables, views and their columns visible in a console's DuckDB session
+/// (including tables the console created), for completion. Not recorded in
+/// query history: the user did not run it.
+Future<List<CatalogColumnDto>> sqlSessionCatalog({
+  required PlatformInt64 session,
+}) => RustLib.instance.api.crateApiExplorerSqlSessionCatalog(session: session);
+
 /// SQL snippet that reads a file, for "Query this file".
 Future<String> readerSqlFor({required String path}) =>
     RustLib.instance.api.crateApiExplorerReaderSqlFor(path: path);
+
+/// One column of a relation visible to a SQL console, for completion.
+class CatalogColumnDto {
+  final String schema;
+  final String table;
+  final String column;
+  final String dataType;
+
+  const CatalogColumnDto({
+    required this.schema,
+    required this.table,
+    required this.column,
+    required this.dataType,
+  });
+
+  @override
+  int get hashCode =>
+      schema.hashCode ^ table.hashCode ^ column.hashCode ^ dataType.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CatalogColumnDto &&
+          runtimeType == other.runtimeType &&
+          schema == other.schema &&
+          table == other.table &&
+          column == other.column &&
+          dataType == other.dataType;
+}
 
 class ColumnDto {
   final String name;

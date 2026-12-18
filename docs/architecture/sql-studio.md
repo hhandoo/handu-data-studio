@@ -1,0 +1,66 @@
+# SQL Studio
+
+SQL Studio is a multi-tab SQL editor. Each tab runs against one target:
+
+- **Local DuckDB:** the tab's own in-memory DuckDB session, for local files. Its tables are private to the tab.
+- **An open connection** from the Connection Manager, in the session's current database.
+
+Decision record: [ADR-0016](../adr/0016-sql-studio.md).
+
+## Pieces
+
+| Piece | Where | Role |
+| --- | --- | --- |
+| Statement ranges, formatter, completion | `packages/sql_editor` (`statements.dart`, `formatter.dart`, `completion.dart`) | Pure Dart, run per keystroke, unit-tested in the package |
+| `Driver::explain_sql` | `crates/connectors` | Plan-only statement per engine, or none |
+| `explain_sql`, `sql_session_catalog`, `clear_query_history`, `save_query(target)` | `crates/bridge/src/api` | FFI surface |
+| History for connection queries | `execute_on_connection` | Records `ok` / `error` / `cancelled` under the connection id when a project is open |
+| `SqlStudioController`, `SqlStudioTab`, `StatementRun` | `apps/desktop/lib/src/sql_studio/sql_studio_controller.dart` | Tabs, targets, runs, catalogs, library |
+| `SqlCodeEditor` | `sql_code_editor.dart` | `TextField` with highlighting and the completion list |
+| `SqlStudioPage` | `sql_studio_page.dart` | Library panel, tab strip, toolbar, results |
+
+## Running
+
+| Action | Keys | What runs |
+| --- | --- | --- |
+| Run | Ctrl/⌘+Enter | The selected statements, else the statement at the cursor |
+| Run all | Ctrl/⌘+Shift+Enter | Every statement (or the selected ones) |
+| Explain | Ctrl/⌘+E | The plan of the current statement; nothing is executed |
+| Cancel | Esc | Interrupts the running statement; the rest are skipped |
+| Format | Ctrl/⌘+Shift+F | Re-lays out the selection or the whole text |
+| Save | Ctrl/⌘+S | Saves to the project: a new saved query, or changes to the open one |
+
+The statement at the cursor is the last statement that starts at or before it. A cursor just after a `;`, or on the blank line below a statement, therefore means that statement.
+
+Statements run in order, each with its own result tab:
+
+- rows, in the virtualised grid;
+- "N rows affected";
+- a plan, as text;
+- an error.
+
+The first error stops the run, and later statements show "Not run". After a run that changed the schema (a statement that returned no rows), the tab reloads its completion catalog.
+
+## Completion
+
+The list opens while typing a name or after `.`, and on Ctrl+Space. Up and Down choose, Enter or Tab insert, and Esc closes it.
+
+- After `FROM`, `JOIN`, `INTO`, `UPDATE` or `TABLE` it offers relations and schemas.
+- After `alias.` or `table.` it offers that relation's columns; after `schema.`, that schema's relations.
+- Otherwise it offers columns of the relations the statement names, then relations, then keywords.
+
+There is no completion inside strings, comments or quoted identifiers. Names that need quoting are inserted quoted.
+
+## History and saved queries
+
+Both are project features. Without a project, queries still run but nothing is kept.
+
+- **History** lists the latest 500 entries with their target, time, duration, row count and status. Opening one puts its SQL in a new tab on the same target. "Clear history…" asks before deleting.
+- **Saved queries** remember their target. Opening one focuses its tab if it is already open. Tabs show a dot when they have unsaved changes, and closing such a tab asks first.
+
+## Limits
+
+- Results are bounded by the row limit (100 to 100,000 rows) and kept in memory.
+- Full-result export is available for Local DuckDB only.
+- Open tabs are not restored on launch.
+- Completion knows names, not types or function signatures.

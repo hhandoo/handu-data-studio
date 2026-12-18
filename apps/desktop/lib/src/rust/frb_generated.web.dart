@@ -9,6 +9,8 @@
 import 'api/app.dart';
 import 'api/connections.dart';
 import 'api/explorer.dart';
+import 'api/modeler.dart';
+import 'api/prep.dart';
 import 'api/projects.dart';
 import 'api/updates.dart';
 
@@ -70,6 +72,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CapabilitiesDto dco_decode_capabilities_dto(dynamic raw);
 
   @protected
+  CatalogColumnDto dco_decode_catalog_column_dto(dynamic raw);
+
+  @protected
   ColumnDto dco_decode_column_dto(dynamic raw);
 
   @protected
@@ -125,6 +130,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DbObjectInfoDto dco_decode_db_object_info_dto(dynamic raw);
 
   @protected
+  DdlResultDto dco_decode_ddl_result_dto(dynamic raw);
+
+  @protected
   DownloadProgress dco_decode_download_progress(dynamic raw);
 
   @protected
@@ -168,6 +176,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<CatalogColumnDto> dco_decode_list_catalog_column_dto(dynamic raw);
 
   @protected
   List<ColumnDto> dco_decode_list_column_dto(dynamic raw);
@@ -217,7 +228,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<List<String?>> dco_decode_list_list_opt_String(dynamic raw);
 
   @protected
+  List<ModelIssueDto> dco_decode_list_model_issue_dto(dynamic raw);
+
+  @protected
+  List<ModelSummaryDto> dco_decode_list_model_summary_dto(dynamic raw);
+
+  @protected
+  List<ModelVersionDto> dco_decode_list_model_version_dto(dynamic raw);
+
+  @protected
   List<String?> dco_decode_list_opt_String(dynamic raw);
+
+  @protected
+  List<PrepColumnDto> dco_decode_list_prep_column_dto(dynamic raw);
+
+  @protected
+  List<PrepStepStateDto> dco_decode_list_prep_step_state_dto(dynamic raw);
 
   @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
@@ -227,6 +253,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<RecentProjectDto> dco_decode_list_recent_project_dto(dynamic raw);
+
+  @protected
+  List<RecipeSummaryDto> dco_decode_list_recipe_summary_dto(dynamic raw);
+
+  @protected
+  List<RelationshipSuggestionDto> dco_decode_list_relationship_suggestion_dto(
+    dynamic raw,
+  );
 
   @protected
   List<ReleaseHistoryEntry> dco_decode_list_release_history_entry(dynamic raw);
@@ -239,6 +273,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SortDto> dco_decode_list_sort_dto(dynamic raw);
+
+  @protected
+  ModelIssueDto dco_decode_model_issue_dto(dynamic raw);
+
+  @protected
+  ModelSummaryDto dco_decode_model_summary_dto(dynamic raw);
+
+  @protected
+  ModelVersionDto dco_decode_model_version_dto(dynamic raw);
 
   @protected
   NetworkSettingsDto dco_decode_network_settings_dto(dynamic raw);
@@ -267,6 +310,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PasswordAction dco_decode_password_action(dynamic raw);
 
   @protected
+  PrepColumnDto dco_decode_prep_column_dto(dynamic raw);
+
+  @protected
+  PrepStepStateDto dco_decode_prep_step_state_dto(dynamic raw);
+
+  @protected
   ProjectSummary dco_decode_project_summary(dynamic raw);
 
   @protected
@@ -276,7 +325,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecentProjectDto dco_decode_recent_project_dto(dynamic raw);
 
   @protected
+  RecipeSummaryDto dco_decode_recipe_summary_dto(dynamic raw);
+
+  @protected
+  RelationshipSuggestionDto dco_decode_relationship_suggestion_dto(dynamic raw);
+
+  @protected
   ReleaseHistoryEntry dco_decode_release_history_entry(dynamic raw);
+
+  @protected
+  ReverseResultDto dco_decode_reverse_result_dto(dynamic raw);
 
   @protected
   RowSetDto dco_decode_row_set_dto(dynamic raw);
@@ -393,6 +451,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CapabilitiesDto sse_decode_capabilities_dto(SseDeserializer deserializer);
 
   @protected
+  CatalogColumnDto sse_decode_catalog_column_dto(SseDeserializer deserializer);
+
+  @protected
   ColumnDto sse_decode_column_dto(SseDeserializer deserializer);
 
   @protected
@@ -460,6 +521,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DbObjectInfoDto sse_decode_db_object_info_dto(SseDeserializer deserializer);
 
   @protected
+  DdlResultDto sse_decode_ddl_result_dto(SseDeserializer deserializer);
+
+  @protected
   DownloadProgress sse_decode_download_progress(SseDeserializer deserializer);
 
   @protected
@@ -503,6 +567,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<CatalogColumnDto> sse_decode_list_catalog_column_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<ColumnDto> sse_decode_list_column_dto(SseDeserializer deserializer);
@@ -574,7 +643,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ModelIssueDto> sse_decode_list_model_issue_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ModelSummaryDto> sse_decode_list_model_summary_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ModelVersionDto> sse_decode_list_model_version_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<String?> sse_decode_list_opt_String(SseDeserializer deserializer);
+
+  @protected
+  List<PrepColumnDto> sse_decode_list_prep_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PrepStepStateDto> sse_decode_list_prep_step_state_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
@@ -584,6 +678,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<RecentProjectDto> sse_decode_list_recent_project_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<RecipeSummaryDto> sse_decode_list_recipe_summary_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<RelationshipSuggestionDto> sse_decode_list_relationship_suggestion_dto(
     SseDeserializer deserializer,
   );
 
@@ -604,6 +708,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SortDto> sse_decode_list_sort_dto(SseDeserializer deserializer);
+
+  @protected
+  ModelIssueDto sse_decode_model_issue_dto(SseDeserializer deserializer);
+
+  @protected
+  ModelSummaryDto sse_decode_model_summary_dto(SseDeserializer deserializer);
+
+  @protected
+  ModelVersionDto sse_decode_model_version_dto(SseDeserializer deserializer);
 
   @protected
   NetworkSettingsDto sse_decode_network_settings_dto(
@@ -638,6 +751,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PasswordAction sse_decode_password_action(SseDeserializer deserializer);
 
   @protected
+  PrepColumnDto sse_decode_prep_column_dto(SseDeserializer deserializer);
+
+  @protected
+  PrepStepStateDto sse_decode_prep_step_state_dto(SseDeserializer deserializer);
+
+  @protected
   ProjectSummary sse_decode_project_summary(SseDeserializer deserializer);
 
   @protected
@@ -647,9 +766,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecentProjectDto sse_decode_recent_project_dto(SseDeserializer deserializer);
 
   @protected
+  RecipeSummaryDto sse_decode_recipe_summary_dto(SseDeserializer deserializer);
+
+  @protected
+  RelationshipSuggestionDto sse_decode_relationship_suggestion_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReleaseHistoryEntry sse_decode_release_history_entry(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ReverseResultDto sse_decode_reverse_result_dto(SseDeserializer deserializer);
 
   @protected
   RowSetDto sse_decode_row_set_dto(SseDeserializer deserializer);
@@ -785,6 +915,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_catalog_column_dto(
+    CatalogColumnDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_column_dto(ColumnDto self, SseSerializer serializer);
 
   @protected
@@ -869,6 +1005,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_ddl_result_dto(DdlResultDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_download_progress(
     DownloadProgress self,
     SseSerializer serializer,
@@ -930,6 +1069,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_catalog_column_dto(
+    List<CatalogColumnDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_column_dto(
@@ -1022,7 +1167,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_model_issue_dto(
+    List<ModelIssueDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_model_summary_dto(
+    List<ModelSummaryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_model_version_dto(
+    List<ModelVersionDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_opt_String(List<String?> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prep_column_dto(
+    List<PrepColumnDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prep_step_state_dto(
+    List<PrepStepStateDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prim_u_32_strict(
@@ -1039,6 +1214,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_recent_project_dto(
     List<RecentProjectDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_recipe_summary_dto(
+    List<RecipeSummaryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_relationship_suggestion_dto(
+    List<RelationshipSuggestionDto> self,
     SseSerializer serializer,
   );
 
@@ -1062,6 +1249,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_sort_dto(List<SortDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_model_issue_dto(ModelIssueDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_model_summary_dto(
+    ModelSummaryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_model_version_dto(
+    ModelVersionDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_network_settings_dto(
@@ -1106,6 +1308,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_prep_column_dto(PrepColumnDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_prep_step_state_dto(
+    PrepStepStateDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_project_summary(
     ProjectSummary self,
     SseSerializer serializer,
@@ -1124,8 +1335,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_recipe_summary_dto(
+    RecipeSummaryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_relationship_suggestion_dto(
+    RelationshipSuggestionDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_release_history_entry(
     ReleaseHistoryEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_reverse_result_dto(
+    ReverseResultDto self,
     SseSerializer serializer,
   );
 

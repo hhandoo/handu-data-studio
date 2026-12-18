@@ -8,11 +8,14 @@ members = [
     "crates/updater",
     "crates/file_engine",
     "crates/connectors",
+    "crates/modeler",
+    "crates/scheduler",
+    "crates/prep",
     "crates/bridge",
 ]
 
 [workspace.package]
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -28,6 +31,9 @@ hds-credentials = { path = "crates/credentials" }
 hds-updater = { path = "crates/updater" }
 hds-file-engine = { path = "crates/file_engine" }
 hds-connectors = { path = "crates/connectors" }
+hds-modeler = { path = "crates/modeler" }
+hds-scheduler = { path = "crates/scheduler" }
+hds-prep = { path = "crates/prep" }
 
 anyhow = "1"
 thiserror = "2"
@@ -39,6 +45,8 @@ tracing-appender = "0.2"
 directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+croner = { version = "5", default-features = false, features = ["std", "chrono"] }
+chrono-tz = "0.10"
 rusqlite = { version = "0.44", features = ["bundled", "backup", "column_decltype"] }
 duckdb = { version = "1", default-features = false, features = ["bundled", "parquet", "json"] }
 calamine = { version = "0.40", features = ["dates"] }

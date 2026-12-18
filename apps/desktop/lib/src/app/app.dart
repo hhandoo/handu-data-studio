@@ -6,7 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../connections/connections_controller.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
+import '../modeler/modeler_controller.dart';
+import '../sql_studio/sql_studio_controller.dart';
 import '../platform/file_dialogs.dart';
+import '../prep/prep_controller.dart';
 import '../shell/shell.dart';
 import '../updates/update_controller.dart';
 import 'app_controller.dart';
@@ -39,6 +42,9 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
   late final UpdateController _updates = UpdateController(widget.engine);
   late final ExplorerController _explorer = ExplorerController(widget.engine, _app);
   late final ConnectionsController _connections = ConnectionsController(widget.engine, _app, healthInterval: widget.healthCheckInterval);
+  late final ModelerController _modeler = ModelerController(widget.engine, _app);
+  late final SqlStudioController _sqlStudio = SqlStudioController(widget.engine, _app, _connections);
+  late final PrepController _prep = PrepController(widget.engine, _app);
 
   @override
   void initState() {
@@ -56,7 +62,10 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
 
   @override
   void dispose() {
+    _prep.dispose();
+    _sqlStudio.dispose();
     _connections.dispose();
+    _modeler.dispose();
     _explorer.dispose();
     _updates.dispose();
     _app.dispose();
@@ -71,6 +80,9 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       updates: _updates,
       explorer: _explorer,
       connections: _connections,
+      modeler: _modeler,
+      sqlStudio: _sqlStudio,
+      prep: _prep,
       dialogs: widget.dialogs,
       child: ListenableBuilder(
         listenable: _app,

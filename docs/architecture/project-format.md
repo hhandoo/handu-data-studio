@@ -6,7 +6,7 @@ A project is a **folder** whose name ends in `.hdw`. Folders are diff-friendly, 
 Sales Analytics.hdw/
 ├── project.json        manifest (format tag, format version, id, name, timestamps, app version)
 ├── metadata.sqlite     datasets, saved queries, query history (versioned migrations)
-├── models/             logical/physical models            (Phase 5)
+├── models/             data models (<id>.hdm.json; .history/ holds versions and deleted models), see data-modeler.md
 ├── diagrams/           diagram layouts, separate from models (Phase 5)
 ├── queries/            exported .sql files                 (Phase 4)
 ├── documentation/      generated documentation

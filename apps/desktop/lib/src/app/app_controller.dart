@@ -6,7 +6,7 @@ import '../engine/engine.dart';
 import 'layout_prefs.dart';
 import 'notifications.dart';
 
-enum Workspace { home, explorer, modeler, connections, sqlStudio, settings }
+enum Workspace { home, explorer, modeler, prep, connections, sqlStudio, settings }
 
 /// A message for the user: shown briefly as a snackbar and kept in the
 /// Messages panel for the rest of the session.
@@ -143,8 +143,29 @@ class AppController extends ChangeNotifier {
 
   // ---- projects --------------------------------------------------------
 
+  final List<Future<void> Function()> _beforeProjectChange = <Future<void> Function()>[];
+
+  /// Register work that must finish before the open project is closed,
+  /// replaced or copied, such as saving unsaved edits into it.
+  void addBeforeProjectChange(Future<void> Function() handler) => _beforeProjectChange.add(handler);
+
+  void removeBeforeProjectChange(Future<void> Function() handler) => _beforeProjectChange.remove(handler);
+
+  /// Failures are reported by the handlers themselves; they never block
+  /// the project change.
+  Future<void> _flushProject() async {
+    for (final h in List<Future<void> Function()>.of(_beforeProjectChange)) {
+      try {
+        await h();
+      } catch (e) {
+        notify(describeError(e), isError: true);
+      }
+    }
+  }
+
   Future<bool> createProject(String parentDir, String name) async {
     return _guard(() async {
+      await _flushProject();
       project = await engine.createProject(parentDir, name);
       notify('Created project "${project!.name}"');
       await _refreshRecent();
@@ -153,6 +174,7 @@ class AppController extends ChangeNotifier {
 
   Future<bool> openProject(String path) async {
     return _guard(() async {
+      await _flushProject();
       project = await engine.openProject(path);
       if (project!.migrationNote.isNotEmpty) {
         notify(project!.migrationNote);
@@ -163,6 +185,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> closeProject() async {
     await _guard(() async {
+      await _flushProject();
       await engine.closeProject();
       project = null;
     });
@@ -197,6 +220,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> saveProjectAs(String dest) async {
     await _guard(() async {
+      await _flushProject();
       project = await engine.saveProjectAs(dest);
       notify('Project saved as ${project!.path}');
       await _refreshRecent();
@@ -231,15 +255,30 @@ class AppController extends ChangeNotifier {
   }
 }
 
+/// An engine timestamp (RFC 3339, UTC) as local `yyyy-MM-dd HH:mm`; text
+/// that is not a timestamp is returned as it is.
+String describeTime(String stamp) {
+  final t = DateTime.tryParse(stamp)?.toLocal();
+  if (t == null) {
+    return stamp;
+  }
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+}
+
 /// Turn bridge exceptions into readable text.
 String describeError(Object e) {
-  final s = e.toString();
+  var s = e.toString();
   const prefixes = <String>['AnyhowException(', 'Exception: '];
   for (final p in prefixes) {
     if (s.startsWith(p)) {
       final inner = s.substring(p.length);
-      return inner.endsWith(')') && p.endsWith('(') ? inner.substring(0, inner.length - 1) : inner;
+      s = inner.endsWith(')') && p.endsWith('(') ? inner.substring(0, inner.length - 1) : inner;
+      break;
     }
   }
-  return s;
+  // anyhow appends a captured stack trace when backtraces are enabled (the
+  // bridge turns them on for panics); it is noise for the user.
+  final trace = s.indexOf(RegExp(r'\n\s*Stack backtrace:'));
+  return trace < 0 ? s : s.substring(0, trace).trimRight();
 }

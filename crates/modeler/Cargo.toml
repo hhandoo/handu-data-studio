@@ -1,0 +1,26 @@
+[package]
+name = "hds-modeler"
+description = "Data models: entities, relationships, validation, dialect DDL, reverse engineering and layout."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+hds-connectors.workspace = true
+hds-file-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true
+hds-core.workspace = true
+
+[lints]
+workspace = true

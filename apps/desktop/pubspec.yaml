@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # Keep in sync with the Cargo workspace version; the release workflow
 # verifies that the tag, Cargo.toml and this file agree.
-version: 0.1.0-alpha.3+3
+version: 0.1.0-alpha.4+4
 
 environment:
   sdk: ^3.14.3
