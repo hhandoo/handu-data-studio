@@ -257,13 +257,17 @@ class AppController extends ChangeNotifier {
 
 /// Turn bridge exceptions into readable text.
 String describeError(Object e) {
-  final s = e.toString();
+  var s = e.toString();
   const prefixes = <String>['AnyhowException(', 'Exception: '];
   for (final p in prefixes) {
     if (s.startsWith(p)) {
       final inner = s.substring(p.length);
-      return inner.endsWith(')') && p.endsWith('(') ? inner.substring(0, inner.length - 1) : inner;
+      s = inner.endsWith(')') && p.endsWith('(') ? inner.substring(0, inner.length - 1) : inner;
+      break;
     }
   }
-  return s;
+  // anyhow appends a captured stack trace when backtraces are enabled (the
+  // bridge turns them on for panics); it is noise for the user.
+  final trace = s.indexOf(RegExp(r'\n\s*Stack backtrace:'));
+  return trace < 0 ? s : s.substring(0, trace).trimRight();
 }

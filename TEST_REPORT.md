@@ -195,4 +195,10 @@ A defect found and fixed in this pass:
 - **Fix:** a request during a load now queues one more load.
 - **Test:** `a catalog reload asked for during a load is not lost` in `sql_studio_test.dart`.
 
+Follow-up found while running the real app under Xvfb to capture screenshots of SQL Studio:
+- **Symptom:** error text from the engine ended with a long Rust stack backtrace.
+- **Cause:** the bridge turns on backtraces, and anyhow attaches one to every error message.
+- **Fix:** `describeError` drops everything from `Stack backtrace:` onward.
+- **Test:** `describeError strips bridge wrappers` in `app_test.dart`. Re-run: `flutter analyze` no issues, app tests 62 pass, integration tests 4 pass.
+
 **Not run here:** Windows and macOS. `EXPLAIN` and per-statement runs on PostgreSQL and MySQL are covered only by the unit test of the statement builder and the fake-engine widget tests, not against live servers.

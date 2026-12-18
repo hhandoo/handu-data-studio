@@ -344,5 +344,9 @@ void main() {
 
   test('describeError strips bridge wrappers', () {
     expect(describeError(Exception('nope')), 'nope');
+    expect(
+      describeError(Exception('Binder Error: no column "x"\n\nStack backtrace:\n   0: anyhow::error\n   1: main')),
+      'Binder Error: no column "x"',
+    );
   });
 }
