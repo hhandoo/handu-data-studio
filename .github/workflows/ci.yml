@@ -1,19 +1,15 @@
 name: CI
 
-# Branch model: work lands on `dev` (this workflow runs on every push);
-# `dev` is merged into `main` by pull request; every push to `main` runs
-# release.yml, which calls this workflow first, so nothing is released
-# without the full suite passing. Pull requests into `main` do not run it
-# separately: the release run is that check, so the suite runs once per
-# merge instead of twice.
+# Branch model: work lands on `dev`, which runs no workflow (development is
+# tested locally); `dev` is merged into `main` by pull request; every push to
+# `main` runs release.yml, which calls this workflow first, so nothing is
+# released without the full suite passing. That is the only automatic run:
+# pushes to `dev` and pull requests do not start it, so the suite runs once
+# per release. It can also be started by hand (Actions -> CI -> Run workflow).
 #
 # Jobs run one at a time, in the order below (each `needs` the previous
 # one, and matrices use max-parallel: 1). A failure stops the jobs after it.
 on:
-  push:
-    branches: [dev]
-  pull_request:
-    branches: [dev]
   workflow_call:
   workflow_dispatch:
 
@@ -21,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  # One CI run at a time; a newer push waits for the running one to finish
+  # One CI run at a time; a newer manual run waits for the running one to finish
   # (GitHub keeps only the newest waiting run). When release.yml calls this
   # workflow, the run already holds the release group, so it gets a group of
   # its own here instead of waiting on itself.

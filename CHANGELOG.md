@@ -51,7 +51,7 @@ The rest of Phase 3: SQL Studio, the Data Modeler and Data Preparation, plus the
 
 - Error messages no longer end with a Rust stack backtrace.
 - Data Modeler: **Add table** in the toolbar puts the new table in free space near the centre of the view instead of on top of another table.
-- CI and release jobs on GitHub Actions run one at a time instead of in parallel, and pull requests into `main` no longer run CI a second time (the release run checks the merged commit).
+- CI and release jobs on GitHub Actions run one at a time instead of in parallel. CI now runs only as part of a release (or when started by hand): pushes to `dev` and pull requests no longer start it, and the release run checks the merged commit.
 
 ### Fixed
 
