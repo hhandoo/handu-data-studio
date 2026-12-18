@@ -141,3 +141,27 @@ The Phase 3 exit criterion "modeler round trip" is met by two tests:
 A failure found and fixed in this pass: the round-trip test first came back with `on_delete` = no action, because the SQLite connector did not report foreign key actions. It now does (`fk_actions`, from `pragma_foreign_key_list`).
 
 **Not run here:** Windows and macOS, and connector tests against live PostgreSQL/MySQL servers (CI covers both once pushed). Reverse engineering from PostgreSQL and MySQL is covered only by the connector metadata tests, not by a modeler test against a live server.
+
+## Scheduler core (Phase 6 groundwork, unreleased, 2026-12-18)
+
+Local run on Linux x86_64, same toolchains. Committed locally on `dev`, not pushed.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 173 passed, 3 ignored (live-server connector tests). New: `hds-scheduler` 17 unit tests + 9 scenarios in `tests/scenarios.rs` |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+
+What the scenarios check:
+- Each occurrence runs once as time passes.
+- Downtime under `skip`, `run_latest` and `run_all`, with recorded reasons and a skipped-run summary.
+- A crash between plan and commit loses nothing, and a replayed commit adds nothing.
+- Two schedulers compete for the lease: takeover after expiry, fencing of the old holder, release on shutdown.
+- The clock goes back an hour (nothing reruns; an event is recorded) and jumps forward a day (treated as missed).
+- The Berlin fall-back fold with the `both` policy, through the ledger.
+- A tumbling-window backfill of 24 windows in order, while a skipped backlog spans three ticks.
+- Disabled and invalid triggers, and compare-and-set request states.
+- Reopening the ledger, and refusing a newer schema.
+
+Unit tests cover the spring-forward gap (`skip` and `run_after`), the fold (`first` and `both`, interleaved in instant order), New York wall time across the US change, interval and window arithmetic, and the scan limit. The Flutter app is unchanged in this slice. Its last run is in the Data Modeler section above.

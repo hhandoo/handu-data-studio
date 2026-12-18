@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
   - Relationship suggestions from column names and types. Each is added only when you tick it.
   - Named versions with restore. Import and export of model files; an export never replaces an existing file. Deleting a model moves it to the project's history folder.
 - The SQLite connector reports foreign key ON UPDATE and ON DELETE rules in table details.
+- Scheduler core library (`hds-scheduler`) for the planned background runtime: cron schedules in any IANA time zone with explicit daylight-saving rules, intervals, tumbling windows, missed-run policies (skip, run latest, catch up), and a crash-safe run ledger that never queues the same run twice. Not yet used by the app.
 
 ### Changed
 
