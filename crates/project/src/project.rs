@@ -217,6 +217,13 @@ impl Project {
                 path: dest.display().to_string(),
             });
         }
+        // copy_tree creates `dest` before walking the source, so a destination
+        // inside the project would be copied into itself without end.
+        if resolve_new_path(dest)?.starts_with(canonical(&self.root)?) {
+            return Err(ProjectError::DestinationInsideProject {
+                path: dest.display().to_string(),
+            });
+        }
         copy_tree(
             &self.root,
             dest,
@@ -236,6 +243,30 @@ impl Project {
             .unwrap_or("project");
         self.copy_to(&backup_root.join(format!("{stem}-{stamp}.{PROJECT_EXTENSION}")))
     }
+}
+
+/// Canonical form of a path that may not exist yet: the deepest existing
+/// ancestor is canonicalized and the remaining components are appended.
+fn resolve_new_path(path: &Path) -> ProjectResult<PathBuf> {
+    let absolute = std::path::absolute(path).map_err(|e| ProjectError::io(path, e))?;
+    let mut existing = absolute.as_path();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_owned());
+                existing = parent;
+            }
+            _ => break,
+        }
+    }
+    let mut resolved = canonical(existing)?;
+    resolved.extend(rest.iter().rev());
+    Ok(resolved)
+}
+
+fn canonical(path: &Path) -> ProjectResult<PathBuf> {
+    std::fs::canonicalize(path).map_err(|e| ProjectError::io(path, e))
 }
 
 fn copy_tree(src: &Path, dst: &Path, skip_root_files: &[&str]) -> ProjectResult<()> {
@@ -319,5 +350,24 @@ mod tests {
         let copy = Project::open(&backup).expect("open backup");
         assert_eq!(copy.saved_queries().expect("list").len(), 1);
         assert_eq!(copy.manifest().id, p.manifest().id);
+    }
+
+    #[test]
+    fn copy_into_own_folder_is_rejected() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let p = Project::create(&dir.path().join("c"), "C").expect("create");
+        for dest in [
+            p.root().join("copy.hdw"),
+            p.root().join("nested").join("deeper").join("copy.hdw"),
+        ] {
+            assert!(matches!(
+                p.copy_to(&dest),
+                Err(ProjectError::DestinationInsideProject { .. })
+            ));
+            assert!(!dest.exists());
+        }
+        let sibling = dir.path().join("c-copy.hdw");
+        p.copy_to(&sibling).expect("copy next to the project");
+        Project::open(&sibling).expect("open copy");
     }
 }

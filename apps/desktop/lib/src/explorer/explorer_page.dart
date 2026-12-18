@@ -24,11 +24,14 @@ class ExplorerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final explorer = AppScope.of(context).explorer;
+    final scope = AppScope.of(context);
+    final explorer = scope.explorer;
+    final app = scope.app;
     return ListenableBuilder(
       listenable: explorer,
       builder: (BuildContext context, _) => ResizableSplit(
-        initialFirstExtent: 240,
+        initialFirstExtent: app.layout.explorerFilesWidth,
+        onExtentChanged: (double w) => app.updateLayout(app.layout.copyWith(explorerFilesWidth: w)),
         first: _FilesPanel(explorer: explorer),
         second: _TabsArea(explorer: explorer),
       ),
@@ -330,6 +333,7 @@ class _DatasetViewState extends State<_DatasetView> {
             ExportMenuButton(
               formats: o.exportFormats,
               busy: t.exporting,
+              onCancel: t.cancelExport,
               tooltip: t.isNarrowed ? 'Export matching rows' : 'Export rows',
               onSelected: (ExportFormatDto f) => runExport(context, baseName: _exportBase(t.title), format: f, attempt: t.export),
             ),
@@ -497,15 +501,11 @@ class _ProfilePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.hds;
     if (tab.profiling) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            CircularProgressIndicator(),
-            SizedBox(height: HdsSpace.md),
-            Text('Profiling columns…'),
-          ],
-        ),
+      return LongOperationPanel(
+        title: 'Profiling columns',
+        stage: 'Computing counts, nulls, distinct values and ranges',
+        startedAt: tab.profileStartedAt ?? DateTime.now(),
+        onCancel: tab.cancel,
       );
     }
     if (tab.profileError != null) {
@@ -762,13 +762,28 @@ class _UnsupportedView extends StatelessWidget {
 
 // ---- database file -----------------------------------------------------------
 
-class _DatabaseView extends StatelessWidget {
+class _DatabaseView extends StatefulWidget {
   const _DatabaseView({required this.tab});
 
   final DatabaseTab tab;
 
   @override
+  State<_DatabaseView> createState() => _DatabaseViewState();
+}
+
+class _DatabaseViewState extends State<_DatabaseView> {
+  /// Seeded from the tab, so the box still shows the filter after switching tabs.
+  late final TextEditingController _filter = TextEditingController(text: widget.tab.filter);
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tab = widget.tab;
     final c = context.hds;
     final explorer = AppScope.of(context).explorer;
     final Widget body;
@@ -815,6 +830,8 @@ class _DatabaseView extends StatelessWidget {
               width: 280,
               height: 26,
               child: TextField(
+                key: const ValueKey<String>('database-filter'),
+                controller: _filter,
                 onChanged: tab.setFilter,
                 style: const TextStyle(fontSize: 13),
                 decoration: const InputDecoration(
@@ -873,16 +890,11 @@ class _SqlView extends StatelessWidget {
     final r = tab.result;
     final Widget results;
     if (tab.running) {
-      results = Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const CircularProgressIndicator(),
-            const SizedBox(height: HdsSpace.md),
-            const Text('Running…'),
-            TextButton(onPressed: tab.cancel, child: const Text('Cancel')),
-          ],
-        ),
+      results = LongOperationPanel(
+        title: 'Running query',
+        stage: 'Executing in this console session',
+        startedAt: tab.runStartedAt ?? DateTime.now(),
+        onCancel: tab.cancel,
       );
     } else if (tab.error != null) {
       results = SingleChildScrollView(
@@ -955,6 +967,7 @@ class _SqlView extends StatelessWidget {
               formats: const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines],
               enabled: tab.exportableSql != null,
               busy: tab.exporting,
+              onCancel: tab.cancelExport,
               tooltip: tab.exportableSql != null
                   ? 'Export the full result (ignores the row limit)'
                   : 'Run a single query that returns rows to export',

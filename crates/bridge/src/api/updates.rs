@@ -4,7 +4,7 @@ use crate::frb_generated::StreamSink;
 use crate::state::{self, PREF_UPDATES, STATE_LAST_CHECK};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use hds_updater::artifact::InstallTarget;
+use hds_updater::artifact::{InstallTarget, PackageKind};
 use hds_updater::check::{
     check_for_updates, fetch_release_history, CheckOutcome, CheckRequest, UpdateOffer,
 };
@@ -186,6 +186,14 @@ pub fn check_updates(manual: bool) -> Result<UpdateStatus> {
             "Updates for this platform are delivered by the platform's app store.",
         ));
     };
+    if target.kind == PackageKind::Apk {
+        // The APK handoff to Android's package installer is not implemented, so
+        // an offer could be downloaded but never installed.
+        return Ok(status(
+            UpdateState::NotConfigured,
+            "In-app updates are not available on Android yet. Download new versions from the releases page.",
+        ));
+    }
     let p = prefs()?;
     let now = Utc::now();
     if !manual && !p.automatic_check_due(now, last_check()?) {

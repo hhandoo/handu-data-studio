@@ -30,6 +30,13 @@ Future<String> getThemeMode() => RustLib.instance.api.crateApiAppGetThemeMode();
 Future<void> setThemeMode({required String mode}) =>
     RustLib.instance.api.crateApiAppSetThemeMode(mode: mode);
 
+/// The workbench layout (panel sizes, collapsed panels, last workspace) as a
+/// JSON object owned by the UI; `{}` when nothing was saved yet.
+Future<String> getUiLayout() => RustLib.instance.api.crateApiAppGetUiLayout();
+
+Future<void> setUiLayout({required String json}) =>
+    RustLib.instance.api.crateApiAppSetUiLayout(json: json);
+
 class AppInfo {
   final String name;
   final String company;

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/scope.dart';
+import '../app/shutdown.dart';
 import '../engine/engine.dart';
 import 'update_controller.dart';
 
@@ -95,8 +96,10 @@ class _UpdateDialog extends StatelessWidget {
                   if (d.platformInstallerPath == null)
                     FilledButton(
                       onPressed: () async {
+                        final scope = AppScope.of(context);
                         final ok = await updates.install();
                         if (ok && d.requiresExit) {
+                          await prepareForExit(scope);
                           exit(0); // the installer upgrades in place; user data lives elsewhere
                         }
                         if (ok && context.mounted) {

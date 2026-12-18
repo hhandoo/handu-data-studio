@@ -11,27 +11,47 @@ import '../updates/update_dialog.dart';
 
 bool get _isDesktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
+/// Extensions the engine opens in a viewer. Must match `VIEWABLE_EXTENSIONS`
+/// in `crates/file_engine/src/format.rs`; a bridge test compares the two.
+const List<String> dataFileExtensions = <String>[
+  'csv',
+  'tsv',
+  'tab',
+  'parquet',
+  'pq',
+  'json',
+  'jsonl',
+  'ndjson',
+  'xlsx',
+  'xlsm',
+  'xlsb',
+  'xls',
+  'ods',
+  'xml',
+  'yaml',
+  'yml',
+  'txt',
+  'md',
+  'ini',
+  'cfg',
+  'toml',
+  'sql',
+  'log',
+  'sqlite',
+  'sqlite3',
+  'db',
+  'duckdb',
+  'ddb',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+];
+
 const List<XTypeGroup> _dataFileTypes = <XTypeGroup>[
-  XTypeGroup(
-    label: 'Data files',
-    extensions: <String>[
-      'csv',
-      'tsv',
-      'parquet',
-      'json',
-      'jsonl',
-      'ndjson',
-      'xlsx',
-      'xlsm',
-      'xls',
-      'ods',
-      'txt',
-      'log',
-      'xml',
-      'yaml',
-      'yml',
-    ],
-  ),
+  XTypeGroup(label: 'Data files', extensions: dataFileExtensions),
   XTypeGroup(label: 'All files'),
 ];
 
@@ -44,12 +64,13 @@ class AppActions {
   AppScope get _scope => AppScope.of(context);
 
   Future<void> openDataFile() async {
+    final scope = _scope;
     final file = await openFile(acceptedTypeGroups: _dataFileTypes);
     if (file == null) {
       return;
     }
-    _scope.app.setWorkspace(Workspace.explorer);
-    await _scope.explorer.openFile(file.path);
+    scope.app.setWorkspace(Workspace.explorer);
+    await scope.explorer.openFile(file.path);
   }
 
   void newSqlConsole() {
@@ -71,9 +92,10 @@ class AppActions {
   }
 
   Future<void> openProject() async {
+    final app = _scope.app;
     final dir = await getDirectoryPath(confirmButtonText: 'Open project');
     if (dir != null) {
-      await _scope.app.openProject(dir);
+      await app.openProject(dir);
     }
   }
 
@@ -220,7 +242,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
                   OutlinedButton(
                     onPressed: () async {
                       final d = await getDirectoryPath(initialDirectory: _dir.text);
-                      if (d != null) {
+                      if (d != null && mounted) {
                         setState(() => _dir.text = d);
                       }
                     },

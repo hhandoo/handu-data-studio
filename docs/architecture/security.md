@@ -6,7 +6,7 @@
 | --- | --- |
 | Malicious update (compromised CDN, MITM, tampered asset) | HTTPS-only to GitHub hosts; Ed25519-signed `SHA256SUMS`; size + SHA-256 check; re-verify before install; installers additionally carry OS code signatures. |
 | Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only. |
-| Credential disclosure | OS vault storage; `CredentialRef` in projects; `Secret` redacts `Debug` and zeroes memory on drop; `Redacted<T>` for logging; never written to logs or exports. |
+| Credential disclosure | OS vault storage; `CredentialRef` in projects; `Secret` (credentials crate) and the connectors' `Password` redact `Debug` and zero their buffers on drop (copies made by the UI layer, in Dart strings, are not zeroed); `Redacted<T>` for logging; never written to logs or exports. |
 | SQL injection via UI controls (sort/filter/search) | Column names validated against the schema and quoted; values bound as parameters or quoted with `quote_literal`; operators are enums. The SQL console intentionally runs user SQL — against local DuckDB only. |
 | Network exfiltration through SQL | DuckDB extension auto-install/auto-load disabled; `httpfs` not bundled. |
 | Data loss on upgrade | Backup-first transactional migrations, newer-schema refusal, data outside the install directory, AppImage `.previous` rollback. |

@@ -27,6 +27,8 @@ abstract interface class Engine {
   Future<void> setNetworkSettings(NetworkSettingsDto settings);
   Future<String> themeMode();
   Future<void> setThemeMode(String mode);
+  Future<String> uiLayout();
+  Future<void> setUiLayout(String json);
 
   // Projects
   Future<ProjectSummary> createProject(String parentDir, String name);
@@ -55,8 +57,10 @@ abstract interface class Engine {
   Future<SheetPageDto> workbookPage(int handle, String sheet, int offset, int limit, bool firstRowIsHeader);
   Future<void> closeWorkbook(int handle);
   Future<TextPageDto> textPage(String path, int startOffset, int maxLines);
-  Future<SqlResultDto> runSql(String sql, int maxRows);
-  Future<void> cancelSql();
+  // SQL consoles: each [session] is a private DuckDB session, created on first use.
+  Future<SqlResultDto> runSql(int session, String sql, int maxRows);
+  Future<void> cancelSql(int session);
+  Future<void> closeSqlSession(int session);
   Future<String> readerSqlFor(String path);
   Future<List<DbObjectDto>> listDatabaseObjects(String path);
   Future<DatasetOpened> openDatabaseTable(String path, String schema, String name);
@@ -70,7 +74,13 @@ abstract interface class Engine {
     required ExportFormatDto format,
     required bool overwrite,
   });
-  Future<ExportResultDto> exportSql(String sql, {required String dest, required ExportFormatDto format, required bool overwrite});
+  Future<ExportResultDto> exportSql(
+    int session,
+    String sql, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  });
 
   // Connection Manager
   Future<List<DriverInfoDto>> listDrivers();
@@ -136,6 +146,10 @@ class BridgeEngine implements Engine {
   Future<String> themeMode() => rust.getThemeMode();
   @override
   Future<void> setThemeMode(String mode) => rust.setThemeMode(mode: mode);
+  @override
+  Future<String> uiLayout() => rust.getUiLayout();
+  @override
+  Future<void> setUiLayout(String json) => rust.setUiLayout(json: json);
 
   @override
   Future<ProjectSummary> createProject(String parentDir, String name) => rust.createProject(parentDir: parentDir, name: name);
@@ -190,9 +204,11 @@ class BridgeEngine implements Engine {
   Future<TextPageDto> textPage(String path, int startOffset, int maxLines) =>
       rust.textPage(path: path, startOffset: startOffset, maxLines: maxLines);
   @override
-  Future<SqlResultDto> runSql(String sql, int maxRows) => rust.runSql(sql: sql, maxRows: maxRows);
+  Future<SqlResultDto> runSql(int session, String sql, int maxRows) => rust.runSql(session: session, sql: sql, maxRows: maxRows);
   @override
-  Future<void> cancelSql() => rust.cancelSql();
+  Future<void> cancelSql(int session) => rust.cancelSql(session: session);
+  @override
+  Future<void> closeSqlSession(int session) => rust.closeSqlSession(session: session);
   @override
   Future<String> readerSqlFor(String path) => rust.readerSqlFor(path: path);
   @override
@@ -221,8 +237,13 @@ class BridgeEngine implements Engine {
     overwrite: overwrite,
   );
   @override
-  Future<ExportResultDto> exportSql(String sql, {required String dest, required ExportFormatDto format, required bool overwrite}) =>
-      rust.exportSql(sql: sql, dest: dest, format: format, overwrite: overwrite);
+  Future<ExportResultDto> exportSql(
+    int session,
+    String sql, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) => rust.exportSql(session: session, sql: sql, dest: dest, format: format, overwrite: overwrite);
 
   @override
   Future<List<DriverInfoDto>> listDrivers() => rust.listDrivers();

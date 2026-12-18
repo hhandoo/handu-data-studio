@@ -1607,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "hds-connectors"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1635,7 +1635,7 @@ dependencies = [
 
 [[package]]
 name = "hds-core"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 dependencies = [
  "directories",
  "parking_lot",
@@ -1650,7 +1650,7 @@ dependencies = [
 
 [[package]]
 name = "hds-credentials"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -1669,7 +1669,7 @@ dependencies = [
 
 [[package]]
 name = "hds-file-engine"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 dependencies = [
  "calamine",
  "duckdb",
@@ -1685,7 +1685,7 @@ dependencies = [
 
 [[package]]
 name = "hds-metadata"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 dependencies = [
  "chrono",
  "hds-core",
@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "hds-project"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 dependencies = [
  "chrono",
  "hds-core",
@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "hds-updater"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1735,7 +1735,7 @@ dependencies = [
 
 [[package]]
 name = "hds_bridge"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 dependencies = [
  "anyhow",
  "chrono",

@@ -10,6 +10,9 @@ import 'model.dart';
 /// and schedules the page load; listeners are notified when it arrives.
 /// [reset] invalidates everything (after a sort/filter change); responses from
 /// earlier generations are discarded so stale pages never appear.
+///
+/// A page whose load fails is not requested again until [retry] or [reset];
+/// otherwise every rebuild would re-request it and fail in a loop.
 class PagedGridSource extends ChangeNotifier {
   PagedGridSource({required this.columns, required int rowCount, required this.loader, this.pageSize = 200, this.maxCachedPages = 50})
     : assert(pageSize > 0),
@@ -29,6 +32,7 @@ class PagedGridSource extends ChangeNotifier {
   Object? _error;
   final LinkedHashMap<int, List<List<String?>>> _pages = LinkedHashMap<int, List<List<String?>>>();
   final Set<int> _inFlight = <int>{};
+  final Set<int> _failed = <int>{};
 
   int get rowCount => _rowCount;
   Object? get error => _error;
@@ -65,7 +69,7 @@ class PagedGridSource extends ChangeNotifier {
   }
 
   void _request(int page) {
-    if (_inFlight.contains(page)) {
+    if (_inFlight.contains(page) || _failed.contains(page)) {
       return;
     }
     _inFlight.add(page);
@@ -89,10 +93,21 @@ class PagedGridSource extends ChangeNotifier {
           return;
         }
         _inFlight.remove(page);
+        _failed.add(page);
         _error = e;
         notifyListeners();
       },
     );
+  }
+
+  /// Request the pages that failed to load again.
+  void retry() {
+    if (_failed.isEmpty && _error == null) {
+      return;
+    }
+    _failed.clear();
+    _error = null;
+    notifyListeners();
   }
 
   /// Drop all cached pages, e.g. after sort or filter changes.
@@ -100,6 +115,7 @@ class PagedGridSource extends ChangeNotifier {
     _generation++;
     _pages.clear();
     _inFlight.clear();
+    _failed.clear();
     _error = null;
     if (rowCount != null) {
       _rowCount = rowCount;

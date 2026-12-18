@@ -43,15 +43,16 @@ ThemeData buildHdsTheme(Brightness brightness) {
 
   return base.copyWith(
     textTheme: text.copyWith(
-      titleLarge: size(text.titleLarge, 18, FontWeight.w600),
-      titleMedium: size(text.titleMedium, 14, FontWeight.w600),
-      titleSmall: size(text.titleSmall, 13, FontWeight.w600),
-      bodyLarge: size(text.bodyLarge, 14),
-      bodyMedium: size(text.bodyMedium, 13),
-      bodySmall: size(text.bodySmall, 12),
-      labelLarge: size(text.labelLarge, 13, FontWeight.w500),
-      labelMedium: size(text.labelMedium, 12, FontWeight.w500),
-      labelSmall: size(text.labelSmall, 11, FontWeight.w500),
+      headlineSmall: size(text.headlineSmall, HdsType.display, FontWeight.w600),
+      titleLarge: size(text.titleLarge, HdsType.headline, FontWeight.w600),
+      titleMedium: size(text.titleMedium, HdsType.title, FontWeight.w600),
+      titleSmall: size(text.titleSmall, HdsType.body, FontWeight.w600),
+      bodyLarge: size(text.bodyLarge, HdsType.bodyLarge),
+      bodyMedium: size(text.bodyMedium, HdsType.body),
+      bodySmall: size(text.bodySmall, HdsType.small),
+      labelLarge: size(text.labelLarge, HdsType.body, FontWeight.w500),
+      labelMedium: size(text.labelMedium, HdsType.small, FontWeight.w500),
+      labelSmall: size(text.labelSmall, HdsType.caption, FontWeight.w500),
     ),
     dividerTheme: DividerThemeData(color: c.border, thickness: 1, space: 1),
     tooltipTheme: TooltipThemeData(
@@ -109,7 +110,7 @@ ThemeData buildHdsTheme(Brightness brightness) {
     dialogTheme: DialogThemeData(
       backgroundColor: c.panel,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(HdsRadius.md),
         side: BorderSide(color: c.border),
       ),
     ),

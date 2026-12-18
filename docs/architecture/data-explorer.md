@@ -22,7 +22,7 @@ Opening a file creates an in-memory DuckDB database with a `dataset` view over t
 - **Paging**: `SELECT … FROM dataset [WHERE …] [ORDER BY …] LIMIT n OFFSET m`. Pages are 200 rows; the UI keeps an LRU of pages (`PagedGridSource`).
 - **Trade-off**: deep `OFFSET`s on CSV rescan from the start. This keeps memory flat regardless of file size at the cost of latency on very deep jumps. Parquet benefits from row-group pruning. A future optimization is materializing to a temporary DuckDB table on demand (explicit user action, with disk-usage shown).
 - **Sort**: column names are validated against the schema and quoted; direction is an enum. Never string-interpolated from user input.
-- **Search**: `concat_ws(' ', cols…) ILIKE ?` with a bound parameter. Filters use `TRY_CAST` for comparisons, so mixed-type data doesn't error.
+- **Search**: `concat_ws(chr(31), COALESCE(CAST(col AS VARCHAR), '') …) ILIKE '%' || 'term' || '%'`. The term is embedded as an escaped SQL string literal (`sql_text::quote_literal`), not a bound parameter. The unit-separator character stops a match spanning two adjacent columns. `%` and `_` in the term act as `ILIKE` wildcards.
 - **Profile**: DuckDB `SUMMARIZE` (min, max, approx distinct, mean, std, quartiles, count, null %).
 - **Cell values** are formatted with Arrow's `ArrayFormatter` and truncated at 4,096 characters for display; "view full value" shows the complete text of what was fetched.
 - **Cancellation**: `InterruptHandle::interrupt()`; interrupted queries surface as `Cancelled`, not as errors.
@@ -42,7 +42,7 @@ In addition, `INSTALL`, `FORCE INSTALL`, `LOAD` and `UPDATE EXTENSIONS` statemen
 
 ## Column filters
 
-Filters (`contains`, `=`, `≠`, `>`, `<`, `is empty`, `is not empty`) combine with AND and with global search. Column names are validated against the dataset schema and values are bound as literals, never spliced as SQL. `>`/`<` compare numerically when the value parses as a number. The UI shows active filters as removable chips and reports "N of M rows match".
+Filters (`contains`, `=`, `≠`, `>`, `<`, `is empty`, `is not empty`) combine with AND and with global search. Column names are validated against the dataset schema and quoted; values are escaped as SQL string literals (`sql_text::quote_literal`), never spliced raw. `contains`, `=` and `≠` compare the column's text form. `>`/`<` use `TRY_CAST(value AS <column type>)`, so numbers compare numerically and dates chronologically; a value that cannot be cast matches no rows instead of raising an error. The UI shows active filters as removable chips and reports "N of M rows match".
 
 ## Database files (read-only)
 
@@ -68,13 +68,15 @@ Safety rules (`hds_file_engine::export`):
 2. Data is written to a hidden `.<name>.hds-partial` file in the destination folder and renamed into place only after the export succeeded, so a failed or cancelled export never damages an existing file and leaves no partial output.
 3. Directories are never targets; the destination's parent must exist.
 
+While an export runs, its toolbar button shows a spinner and a **Cancel export** button. Cancel interrupts the dataset's (or console's) DuckDB connection; the partial file is removed and the user is told that nothing was written.
+
 ## SQL console
 
-Scripts are split client-side into statements (respecting quotes, comments and dollar-quoting). All statements run in a session DuckDB connection; the last row-returning statement's result is streamed with `stream_arrow` and capped at the row limit (`truncated` flag reported). History is recorded to the open project with status `ok / error / cancelled`.
+Scripts are split client-side into statements (respecting quotes, comments and dollar-quoting). All statements run in the console's own in-memory DuckDB session (one per console, created on first use and dropped when the console closes), so tables, views and macros created in one console are invisible to the others and Cancel only interrupts that console. The last row-returning statement's result is streamed with `stream_arrow` and capped at the row limit (`truncated` flag reported). History is recorded to the open project with status `ok / error / cancelled`.
 
 ## Spreadsheets
 
-`calamine::open_workbook_auto`, one sheet cached at a time. Header mode, type inference per column (from the first 1,000 non-empty cells), formula text for the visible page, and error-cell counts. Spreadsheets are read-only; values shown are cached results, which the UI states.
+`calamine::open_workbook_auto`, one sheet cached at a time. Header mode, type inference per column (from the first 1,000 data rows below the header; empty cells don't affect the type), formula text for the visible page, and error-cell counts. Spreadsheets are read-only; values shown are cached results, which the UI states.
 
 ## Text
 

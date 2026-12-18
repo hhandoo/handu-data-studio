@@ -6,18 +6,21 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
+import '../app/notifications.dart';
 import '../app/scope.dart';
 import '../connections/connections_page.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
 import '../settings/settings_page.dart';
+import '../updates/update_controller.dart';
 import '../updates/update_dialog.dart';
 import 'actions.dart';
 import 'commands.dart';
 
-/// Main window: menu bar, activity rail, active workspace, status bar.
-/// On narrow (mobile) layouts the rail becomes a bottom navigation bar.
+/// Main window: menu bar, navigation sidebar, active workspace, Messages
+/// panel and status bar. On narrow (mobile) layouts the sidebar becomes a
+/// bottom navigation bar.
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
@@ -26,35 +29,44 @@ class Shell extends StatefulWidget {
 }
 
 class _WorkspaceInfo {
-  const _WorkspaceInfo(this.workspace, this.label, this.icon, {this.plannedPhase});
+  const _WorkspaceInfo(this.workspace, this.label, this.icon);
 
   final Workspace workspace;
   final String label;
   final IconData icon;
-
-  /// Set for workspaces not implemented yet; they are shown disabled.
-  final String? plannedPhase;
 }
 
-const List<_WorkspaceInfo> _workspaces = <_WorkspaceInfo>[
-  _WorkspaceInfo(Workspace.home, 'Project', Icons.home_outlined),
-  _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
-  _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.account_tree_outlined, plannedPhase: 'Phase 5'),
-  _WorkspaceInfo(Workspace.connections, 'Connection Manager', Icons.storage_outlined),
-  _WorkspaceInfo(Workspace.sqlStudio, 'SQL Studio', Icons.code, plannedPhase: 'Phase 4'),
+/// Navigation groups. Only implemented workspaces are listed; planned ones
+/// (Data Modeler, SQL Studio) are left out until they work.
+const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_WorkspaceInfo>)>[
+  (
+    'Work',
+    <_WorkspaceInfo>[
+      _WorkspaceInfo(Workspace.home, 'Project', Icons.home_outlined),
+      _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
+    ],
+  ),
+  ('Sources', <_WorkspaceInfo>[_WorkspaceInfo(Workspace.connections, 'Connections', Icons.storage_outlined)]),
 ];
 
 class _ShellState extends State<Shell> {
   StreamSubscription<Notice>? _notices;
+  UpdateController? _updates;
   bool _updatePrompted = false;
+
+  /// Keeps the workspace's state when the Messages panel opens or closes
+  /// and the surrounding layout changes.
+  final GlobalKey _workspaceKey = GlobalKey(debugLabel: 'workspace');
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = AppScope.of(context);
     _notices ??= scope.app.notices.listen(_showNotice);
-    scope.updates.removeListener(_maybePromptUpdate);
-    scope.updates.addListener(_maybePromptUpdate);
+    if (!identical(_updates, scope.updates)) {
+      _updates?.removeListener(_maybePromptUpdate);
+      _updates = scope.updates..addListener(_maybePromptUpdate);
+    }
     // The launch check may have finished before the shell was mounted.
     _maybePromptUpdate();
   }
@@ -62,6 +74,7 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     _notices?.cancel();
+    _updates?.removeListener(_maybePromptUpdate);
     super.dispose();
   }
 
@@ -87,9 +100,12 @@ class _ShellState extends State<Shell> {
   /// Show the update notification once per launch when the automatic check
   /// finds an update (and the user has not asked to be reminded later).
   void _maybePromptUpdate() {
-    final updates = AppScope.of(context).updates;
+    final updates = _updates;
+    if (!mounted || updates == null) {
+      return;
+    }
     final s = updates.status;
-    if (!_updatePrompted && s != null && updates.updateAvailable && s.shouldNotify && mounted) {
+    if (!_updatePrompted && s != null && updates.updateAvailable && s.shouldNotify) {
       _updatePrompted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -104,7 +120,7 @@ class _ShellState extends State<Shell> {
     final app = scope.app;
     final a = AppActions(context);
     final hasProject = app.project != null;
-    return <AppCommand>[
+    final commands = <AppCommand>[
       AppCommand(
         id: 'file.open',
         category: 'File',
@@ -142,7 +158,7 @@ class _ShellState extends State<Shell> {
         category: 'View',
         label: 'Close Tab',
         shortcut: primary(LogicalKeyboardKey.keyW),
-        enabled: scope.explorer.activeTab != null,
+        enabled: app.workspace == Workspace.explorer && scope.explorer.activeTab != null,
         run: scope.explorer.closeActive,
       ),
       AppCommand(
@@ -165,6 +181,20 @@ class _ShellState extends State<Shell> {
         label: 'Go to Connection Manager',
         shortcut: primary(LogicalKeyboardKey.digit3),
         run: () => app.setWorkspace(Workspace.connections),
+      ),
+      AppCommand(
+        id: 'view.messages',
+        category: 'View',
+        label: app.layout.messagesOpen ? 'Hide Messages' : 'Show Messages',
+        shortcut: primary(LogicalKeyboardKey.keyJ),
+        run: app.toggleMessages,
+      ),
+      AppCommand(
+        id: 'view.sidebar',
+        category: 'View',
+        label: app.layout.navCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar',
+        shortcut: primary(LogicalKeyboardKey.keyB),
+        run: app.toggleNavCollapsed,
       ),
       AppCommand(
         id: 'conn.new',
@@ -200,6 +230,7 @@ class _ShellState extends State<Shell> {
       ),
       AppCommand(id: 'help.about', category: 'Help', label: 'About handu Data Studio', run: a.showAbout),
     ];
+    return <AppCommand>[for (final c in commands) c.guarded((Object e) => app.notify(describeError(e), isError: true))];
   }
 
   Map<ShortcutActivator, VoidCallback> _bindings(List<AppCommand> commands) => <ShortcutActivator, VoidCallback>{
@@ -213,7 +244,7 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[scope.app, scope.updates, scope.explorer, scope.connections]),
+      listenable: Listenable.merge(<Listenable>[scope.app, scope.app.notifications, scope.updates, scope.explorer, scope.connections]),
       builder: (BuildContext context, _) {
         final commands = _commands(context);
         return LayoutBuilder(
@@ -231,8 +262,8 @@ class _ShellState extends State<Shell> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            if (!narrow) const _ActivityRail(),
-                            Expanded(child: _workspaceBody(scope.app.workspace)),
+                            if (!narrow) const _NavSidebar(),
+                            Expanded(child: _workArea(scope.app)),
                           ],
                         ),
                       ),
@@ -250,6 +281,23 @@ class _ShellState extends State<Shell> {
           },
         );
       },
+    );
+  }
+
+  Widget _workArea(AppController app) {
+    final body = KeyedSubtree(key: _workspaceKey, child: _workspaceBody(app.workspace));
+    if (!app.layout.messagesOpen) {
+      return body;
+    }
+    return ResizableSplit(
+      axis: Axis.vertical,
+      sizedPane: SplitPane.second,
+      initialExtent: app.layout.messagesHeight,
+      minFirst: 160,
+      minSecond: 80,
+      onExtentChanged: (double h) => app.updateLayout(app.layout.copyWith(messagesHeight: h)),
+      first: body,
+      second: const _MessagesPanel(),
     );
   }
 
@@ -278,6 +326,7 @@ class _ShellState extends State<Shell> {
       menu('File', 'File'),
       menu('Project', 'Project'),
       menu('View', 'View'),
+      menu('Network', 'Network'),
       menu('Help', 'Help'),
     ];
   }
@@ -328,64 +377,276 @@ class _MenuBar extends StatelessWidget {
   }
 }
 
-class _ActivityRail extends StatelessWidget {
-  const _ActivityRail();
+/// Everything the shell chrome renders. Chrome widgets are const children of
+/// the shell, so they listen for changes themselves.
+Listenable _shellState(AppScope scope) =>
+    Listenable.merge(<Listenable>[scope.app, scope.app.notifications, scope.updates, scope.explorer, scope.connections]);
+
+/// Grouped navigation with labels; collapses to an icon strip.
+class _NavSidebar extends StatelessWidget {
+  const _NavSidebar();
 
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
+    return ListenableBuilder(listenable: _shellState(scope), builder: (BuildContext context, _) => _build(context, scope));
+  }
+
+  Widget _build(BuildContext context, AppScope scope) {
+    final app = scope.app;
+    final notes = app.notifications;
     final c = context.hds;
-    Widget item(IconData icon, String label, bool selected, VoidCallback? onTap, {bool badge = false}) => Tooltip(
-      message: label,
-      preferBelow: false,
-      child: Semantics(
-        button: true,
-        selected: selected,
-        enabled: onTap != null,
-        label: label,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            height: 44,
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: selected ? c.accent : Colors.transparent, width: 2)),
-            ),
-            child: Badge(
-              isLabelVisible: badge,
-              smallSize: 7,
-              backgroundColor: c.accent,
-              alignment: const AlignmentDirectional(0.45, -0.45),
-              child: Icon(icon, size: 21, color: onTap == null ? c.textMuted.withValues(alpha: 0.35) : (selected ? c.accent : c.textMuted)),
-            ),
+    final collapsed = app.layout.navCollapsed;
+    final mod = Theme.of(context).platform == TargetPlatform.macOS ? '⌘' : 'Ctrl+';
+    return AnimatedContainer(
+      key: const ValueKey<String>('nav-sidebar'),
+      duration: HdsMotion.of(context, HdsMotion.medium),
+      curve: HdsMotion.standard,
+      width: collapsed ? HdsSize.navWidthCollapsed : HdsSize.navWidthExpanded,
+      decoration: BoxDecoration(
+        border: Border(right: BorderSide(color: c.border)),
+      ),
+      child: Material(
+        color: c.panelAlt,
+        child: ClipRect(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: HdsSpace.xs),
+                  children: <Widget>[
+                    for (final (title, items) in _navGroups) ...<Widget>[
+                      _NavGroupHeader(title: title, collapsed: collapsed),
+                      for (final w in items)
+                        _NavButton(
+                          icon: w.icon,
+                          label: w.label,
+                          collapsed: collapsed,
+                          selected: app.workspace == w.workspace,
+                          onTap: () => app.setWorkspace(w.workspace),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              const SizedBox(height: HdsSpace.xs),
+              _NavButton(
+                icon: Icons.notifications_none,
+                label: 'Messages',
+                tooltip: 'Messages (${mod}J)',
+                collapsed: collapsed,
+                selected: app.layout.messagesOpen,
+                count: notes.unread,
+                badgeColor: notes.hasUnreadErrors ? c.danger : c.accent,
+                onTap: app.toggleMessages,
+              ),
+              _NavButton(
+                icon: Icons.settings_outlined,
+                label: 'Settings',
+                collapsed: collapsed,
+                selected: app.workspace == Workspace.settings,
+                dot: scope.updates.updateAvailable,
+                onTap: () => app.setWorkspace(Workspace.settings),
+              ),
+              _NavButton(
+                icon: collapsed ? Icons.keyboard_double_arrow_right : Icons.keyboard_double_arrow_left,
+                label: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+                tooltip: collapsed ? 'Expand sidebar (${mod}B)' : 'Collapse sidebar (${mod}B)',
+                collapsed: collapsed,
+                onTap: app.toggleNavCollapsed,
+              ),
+              const SizedBox(height: HdsSpace.xs),
+            ],
           ),
         ),
       ),
     );
-    return Container(
-      width: HdsSize.activityRailWidth,
-      decoration: BoxDecoration(
-        color: c.panelAlt,
-        border: Border(right: BorderSide(color: c.border)),
+  }
+}
+
+class _NavGroupHeader extends StatelessWidget {
+  const _NavGroupHeader({required this.title, required this.collapsed});
+
+  final String title;
+  final bool collapsed;
+
+  @override
+  Widget build(BuildContext context) {
+    if (collapsed) {
+      return const SizedBox(height: HdsSpace.md);
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(HdsSpace.lg, HdsSpace.md, HdsSpace.lg, HdsSpace.xs),
+      child: Text(
+        title.toUpperCase(),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.fade,
+        style: context.text.labelSmall?.copyWith(color: context.hds.textMuted, letterSpacing: 0.6),
       ),
-      child: Column(
-        children: <Widget>[
-          const SizedBox(height: HdsSpace.xs),
-          for (final w in _workspaces)
-            item(
-              w.icon,
-              w.plannedPhase == null ? w.label : '${w.label} — planned for ${w.plannedPhase}',
-              scope.app.workspace == w.workspace,
-              w.plannedPhase == null ? () => scope.app.setWorkspace(w.workspace) : null,
-            ),
-          const Spacer(),
-          item(
-            Icons.settings_outlined,
-            'Settings',
-            scope.app.workspace == Workspace.settings,
-            () => scope.app.setWorkspace(Workspace.settings),
-            badge: scope.updates.updateAvailable,
+    );
+  }
+}
+
+class _NavButton extends StatelessWidget {
+  const _NavButton({
+    required this.icon,
+    required this.label,
+    required this.collapsed,
+    required this.onTap,
+    this.selected = false,
+    this.tooltip,
+    this.count = 0,
+    this.badgeColor,
+    this.dot = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool collapsed;
+  final VoidCallback onTap;
+  final bool selected;
+
+  /// Shown on hover; when collapsed the label is used if this is null.
+  final String? tooltip;
+
+  /// Unread count shown as a badge when positive.
+  final int count;
+  final Color? badgeColor;
+
+  /// Small attention dot (for example, an available update).
+  final bool dot;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    Widget glyph = Icon(icon, size: HdsSize.iconMd, color: selected ? c.accent : c.textMuted);
+    if (count > 0 || dot) {
+      glyph = Badge(
+        label: count > 0 ? Text(count > 99 ? '99+' : '$count') : null,
+        smallSize: 7,
+        backgroundColor: badgeColor ?? c.accent,
+        child: glyph,
+      );
+    }
+    final style = context.text.bodyMedium;
+    Widget tile = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.xs, vertical: 1),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(HdsRadius.md),
+        hoverColor: c.hover,
+        child: Container(
+          height: 34,
+          decoration: BoxDecoration(color: selected ? c.selection : null, borderRadius: BorderRadius.circular(HdsRadius.md)),
+          // The sidebar animates its width and its right border takes a pixel,
+          // so the label is laid out only when there is room for it.
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) {
+              const glyphWidth = HdsSize.navWidthCollapsed - 2 * HdsSpace.xs;
+              if (collapsed || box.maxWidth < glyphWidth + HdsSpace.lg) {
+                return Center(child: glyph);
+              }
+              return Row(
+                children: <Widget>[
+                  SizedBox(
+                    width: glyphWidth,
+                    child: Center(child: glyph),
+                  ),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
+                      style: selected ? style?.copyWith(fontWeight: FontWeight.w600) : style,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: HdsSpace.xs),
+        ),
+      ),
+    );
+    final message = tooltip ?? (collapsed ? label : null);
+    if (message != null) {
+      tile = Tooltip(message: message, preferBelow: false, child: tile);
+    }
+    return Semantics(button: true, selected: selected, child: tile);
+  }
+}
+
+/// Session history of notices: results, warnings and errors.
+class _MessagesPanel extends StatelessWidget {
+  const _MessagesPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    return ListenableBuilder(listenable: _shellState(scope), builder: (BuildContext context, _) => _build(context, scope.app));
+  }
+
+  Widget _build(BuildContext context, AppController app) {
+    final notes = app.notifications;
+    final c = context.hds;
+    final records = notes.records;
+    return HdsPanel(
+      key: const ValueKey<String>('messages-panel'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          PanelHeader(
+            title: 'Messages',
+            actions: <Widget>[
+              ToolbarIconButton(icon: Icons.clear_all, tooltip: 'Clear messages', onPressed: records.isEmpty ? null : notes.clear),
+              ToolbarIconButton(icon: Icons.close, tooltip: 'Hide messages', onPressed: app.toggleMessages),
+            ],
+          ),
+          Expanded(
+            child: records.isEmpty
+                ? Center(
+                    child: Text('No messages in this session.', style: context.text.bodySmall?.copyWith(color: c.textMuted)),
+                  )
+                : ListView.builder(
+                    itemCount: records.length,
+                    itemBuilder: (BuildContext context, int i) => _MessageRow(record: records[i]),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageRow extends StatelessWidget {
+  const _MessageRow({required this.record});
+
+  final NoticeRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    final n = record.notice;
+    final t = record.at;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: HdsSpace.xs),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.border)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(n.isError ? Icons.error_outline : Icons.info_outline, size: HdsSize.iconSm, color: n.isError ? c.danger : c.textMuted),
+          const SizedBox(width: HdsSpace.sm),
+          Text('${two(t.hour)}:${two(t.minute)}:${two(t.second)}', style: context.mono.copyWith(color: c.textMuted)),
+          const SizedBox(width: HdsSpace.md),
+          Expanded(
+            child: SelectableText(n.message, style: n.isError ? TextStyle(color: c.danger) : null),
+          ),
         ],
       ),
     );
@@ -404,12 +665,17 @@ class _BottomNav extends StatelessWidget {
       (Workspace.connections, 'Connections', Icons.storage_outlined),
       (Workspace.settings, 'Settings', Icons.settings_outlined),
     ];
-    final index = items.indexWhere(((Workspace, String, IconData) i) => i.$1 == app.workspace);
-    return NavigationBar(
-      height: 60,
-      selectedIndex: index < 0 ? 0 : index,
-      onDestinationSelected: (int i) => app.setWorkspace(items[i].$1),
-      destinations: <Widget>[for (final i in items) NavigationDestination(icon: Icon(i.$3), label: i.$2)],
+    return ListenableBuilder(
+      listenable: app,
+      builder: (BuildContext context, _) {
+        final index = items.indexWhere(((Workspace, String, IconData) i) => i.$1 == app.workspace);
+        return NavigationBar(
+          height: 60,
+          selectedIndex: index < 0 ? 0 : index,
+          onDestinationSelected: (int i) => app.setWorkspace(items[i].$1),
+          destinations: <Widget>[for (final i in items) NavigationDestination(icon: Icon(i.$3), label: i.$2)],
+        );
+      },
     );
   }
 }
@@ -420,49 +686,59 @@ class _StatusBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
+    final info = scope.engine.appInfo();
+    return ListenableBuilder(listenable: _shellState(scope), builder: (BuildContext context, _) => _bar(context, scope, info));
+  }
+
+  Widget _bar(BuildContext context, AppScope scope, AppInfo info) {
     final app = scope.app;
     final c = context.hds;
-    final info = scope.engine.appInfo();
-    return ListenableBuilder(
-      listenable: scope.connections,
-      builder: (BuildContext context, _) => HdsStatusBar(
-        leading: <Widget>[
+    final unread = app.notifications.unread;
+    return HdsStatusBar(
+      leading: <Widget>[
+        StatusItem(
+          icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_outlined,
+          text: app.project?.name ?? 'No project',
+          tooltip: app.project?.path,
+        ),
+        if (app.busy) const SizedBox(width: 60, child: LinearProgressIndicator(minHeight: 2)),
+        if (scope.explorer.opening) const StatusItem(icon: Icons.hourglass_top, text: 'Opening…'),
+        if (scope.connections.sessions.isNotEmpty)
           StatusItem(
-            icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_outlined,
-            text: app.project?.name ?? 'No project',
-            tooltip: app.project?.path,
+            icon: Icons.storage_outlined,
+            text: '${scope.connections.sessions.length} connection(s) open',
+            color: scope.connections.health.values.any((SessionStatusDto h) => !h.healthy) ? c.danger : null,
+            onTap: () => app.setWorkspace(Workspace.connections),
           ),
-          if (app.busy) const SizedBox(width: 60, child: LinearProgressIndicator(minHeight: 2)),
-          if (scope.explorer.opening) const StatusItem(icon: Icons.hourglass_top, text: 'Opening…'),
-          if (scope.connections.sessions.isNotEmpty)
-            StatusItem(
-              icon: Icons.storage_outlined,
-              text: '${scope.connections.sessions.length} connection(s) open',
-              color: scope.connections.health.values.any((SessionStatusDto h) => !h.healthy) ? c.danger : null,
-              onTap: () => app.setWorkspace(Workspace.connections),
-            ),
-        ],
-        trailing: <Widget>[
-          if (scope.updates.updateAvailable)
-            StatusItem(
-              icon: Icons.system_update_alt,
-              text: 'Update ${scope.updates.status?.latestVersion ?? ''} available',
-              color: c.accent,
-              onTap: () => showUpdateDialog(context),
-            ),
+      ],
+      trailing: <Widget>[
+        StatusItem(
+          key: const ValueKey<String>('status-messages'),
+          icon: unread > 0 ? Icons.notifications_active_outlined : Icons.notifications_none,
+          text: unread > 0 ? '$unread unread' : 'No new messages',
+          color: app.notifications.hasUnreadErrors ? c.danger : null,
+          tooltip: 'Show or hide the Messages panel',
+          onTap: app.toggleMessages,
+        ),
+        if (scope.updates.updateAvailable)
           StatusItem(
-            icon: app.network.offlineMode ? Icons.cloud_off : Icons.lan_outlined,
-            text: app.network.offlineMode ? 'Offline mode' : 'Local',
-            color: app.network.offlineMode ? c.warning : null,
-            tooltip: app.network.offlineMode
-                ? 'Offline mode: no application-initiated network traffic.'
-                : 'No telemetry. Network is used only for your database connections and update checks.',
-            onTap: () => app.setWorkspace(Workspace.settings),
+            icon: Icons.system_update_alt,
+            text: 'Update ${scope.updates.status?.latestVersion ?? ''} available',
+            color: c.accent,
+            onTap: () => showUpdateDialog(context),
           ),
-          StatusItem(text: 'DuckDB ${info.duckdbVersion}'),
-          StatusItem(text: 'v${info.version}'),
-        ],
-      ),
+        StatusItem(
+          icon: app.network.offlineMode ? Icons.cloud_off : Icons.lan_outlined,
+          text: app.network.offlineMode ? 'Offline mode' : 'Local',
+          color: app.network.offlineMode ? c.warning : null,
+          tooltip: app.network.offlineMode
+              ? 'Offline mode: no application-initiated network traffic.'
+              : 'No telemetry. Network is used only for your database connections and update checks.',
+          onTap: () => app.setWorkspace(Workspace.settings),
+        ),
+        StatusItem(text: 'DuckDB ${info.duckdbVersion}'),
+        StatusItem(text: 'v${info.version}'),
+      ],
     );
   }
 }

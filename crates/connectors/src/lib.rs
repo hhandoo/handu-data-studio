@@ -322,16 +322,22 @@ impl ConnectionConfig {
 }
 
 /// A password held in memory for the duration of a connection attempt.
-/// `Debug` is redacted.
-#[derive(Clone, Default)]
-pub struct Password(String);
+/// `Debug` is redacted, and the buffer (of every clone) is zeroed on drop.
+#[derive(Clone)]
+pub struct Password(zeroize::Zeroizing<String>);
+
+impl Default for Password {
+    fn default() -> Self {
+        Self::none()
+    }
+}
 
 impl Password {
     pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        Self(zeroize::Zeroizing::new(value.into()))
     }
     pub fn none() -> Self {
-        Self(String::new())
+        Self::new(String::new())
     }
     pub fn expose(&self) -> &str {
         &self.0

@@ -10,7 +10,14 @@
 
 ## How releases are cut
 
-`main` is the release branch. Every push to `main` runs `.github/workflows/release.yml`: when the version in `Cargo.toml` / `pubspec.yaml` has no GitHub Release yet, it builds Linux, Windows and macOS packages and publishes release `v<version>` on that commit. Versions with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. If the version is unchanged, nothing is released. Without the signing key the release is still published, but without `SHA256SUMS.sig`, and the in-app updater will not install it.
+There are two long-lived branches:
+
+- **`dev`**: all work lands here (pushes and Dependabot updates). CI (`.github/workflows/ci.yml`) runs on every push.
+- **`main`**: the release branch. It only changes by merging a pull request from `dev`. CI runs on the pull request, and the "Version consistency" job says whether the merge will publish a new release.
+
+Every push to `main` runs `.github/workflows/release.yml`. When the version in `Cargo.toml` / `pubspec.yaml` has no GitHub Release yet, it first runs the whole CI workflow, then builds Linux, Windows and macOS packages and publishes release `v<version>` on the merged commit. Versions with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. If the version is unchanged, nothing is released. Without the signing key the release is still published, but without `SHA256SUMS.sig`, and the in-app updater will not install it.
+
+To release: bump the version on `dev` (both files, plus CHANGELOG), wait for CI, open a pull request `dev` → `main`, and merge it.
 
 ## Per release
 
@@ -19,7 +26,7 @@
 - [ ] `CHANGELOG.md`: move "Unreleased" to the new version with date.
 - [ ] `DEVELOPMENT_STATUS.md` updated.
 - [ ] Migration tests cover any schema change; upgrade tested from the previous release with real data.
-- [ ] Merge to `main` (or push tag `vX.Y.Z`); the workflow tags and publishes.
+- [ ] Open a pull request `dev` → `main`, wait for CI, merge it; the workflow tags and publishes.
 - [ ] Release workflow: builds, names artifacts `handu-data-studio-<ver>-<os>-<arch>[-setup].<ext>`, generates `SHA256SUMS`, signs `SHA256SUMS.sig` when configured, verifies the signature, publishes the release.
 - [ ] Smoke-test downloads on each platform; confirm the in-app updater on the previous version detects and verifies the draft (use a pre-release channel build to test before publishing).
 - [ ] Smoke-test the published downloads; if broken, mark the release as a pre-release and fix forward with a new version.

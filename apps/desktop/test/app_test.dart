@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:data_grid/data_grid.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
@@ -6,6 +8,7 @@ import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
 import 'package:handu_data_studio/src/platform/file_dialogs.dart';
+import 'package:handu_data_studio/src/shell/commands.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -199,7 +202,61 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Export as Parquet…'));
     await tester.pumpAndSettle();
-    expect(engine.calls.last, 'exportSql:SELECT 42 AS answer:/out/result.parquet:parquet:false');
+    expect(engine.calls.last, 'exportSql:${tab.session}:SELECT 42 AS answer:/out/result.parquet:parquet:false');
+  });
+
+  testWidgets('each SQL console has its own engine session', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpApp(tester, engine);
+    scope.app.setWorkspace(Workspace.explorer);
+    final first = scope.explorer.openSqlConsole(initialSql: 'SELECT 1');
+    final second = scope.explorer.openSqlConsole(initialSql: 'SELECT 2');
+    await tester.pumpAndSettle();
+    expect(first.session, isNot(second.session));
+
+    await first.run();
+    await second.run();
+    expect(engine.sqlSessions, <int>{first.session, second.session});
+
+    await second.cancel();
+    expect(engine.calls.where((String c) => c.startsWith('cancelSql')), <String>['cancelSql:${second.session}']);
+
+    await scope.explorer.closeTab(scope.explorer.tabs.indexOf(second));
+    await tester.pumpAndSettle();
+    expect(engine.sqlSessions, <int>{first.session});
+  });
+
+  testWidgets('closing a SQL console while its query runs is safe', (WidgetTester tester) async {
+    final engine = FakeEngine()..sqlGate = Completer<void>();
+    final scope = await pumpApp(tester, engine);
+    scope.app.setWorkspace(Workspace.explorer);
+    final tab = scope.explorer.openSqlConsole(initialSql: 'SELECT 42 AS answer');
+    await tester.pumpAndSettle();
+    final running = tab.run();
+    await tester.pump();
+    expect(tab.running, isTrue);
+    expect(find.text('Running query'), findsOneWidget);
+    expect(find.text('0:00'), findsOneWidget);
+
+    await scope.explorer.closeActive();
+    expect(engine.calls, contains('closeSqlSession:${tab.session}'));
+    engine.sqlGate!.complete();
+    await running;
+    await tester.pumpAndSettle();
+    expect(tab.isClosed, isTrue);
+    expect(tab.resultSource, isNull, reason: 'no grid source is created for a closed tab');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opening the same file twice concurrently creates one tab', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpApp(tester, engine);
+    scope.app.setWorkspace(Workspace.explorer);
+    await Future.wait(<Future<void>>[scope.explorer.openFile('/data/people.csv'), scope.explorer.openFile('/data/people.csv')]);
+    await tester.pumpAndSettle();
+    expect(scope.explorer.tabs.length, 1);
+    expect(engine.calls.where((String c) => c == 'open:/data/people.csv').length, 1);
+    expect(scope.explorer.opening, isFalse);
   });
 
   testWidgets('unsupported files explain why instead of failing', (WidgetTester tester) async {
@@ -270,6 +327,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.calls, contains('skip:0.2.0'));
     expect(engine.calls.where((String c) => c.startsWith('install')), isEmpty);
+  });
+
+  test('guarded commands report sync and async failures instead of throwing', () async {
+    final errors = <Object>[];
+    final failing = <VoidCallback>[
+      AppCommand(id: 'a', label: 'Async', run: () async => throw StateError('async')).guarded(errors.add).run,
+      AppCommand(id: 's', label: 'Sync', run: () => throw StateError('sync')).guarded(errors.add).run,
+    ];
+    for (final run in failing) {
+      run();
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(errors.map((Object e) => (e as StateError).message), unorderedEquals(<String>['async', 'sync']));
   });
 
   test('describeError strips bridge wrappers', () {

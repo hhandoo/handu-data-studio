@@ -4,6 +4,88 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0-alpha.3] - 2026-12-18
+
+The rest of the Phase 1 stabilisation fixes, and the first pass of Phase 2 (the workbench shell and design system). It also contains everything listed under 0.1.0-alpha.2, which was never published. Before release, the whole test suite was run (see TEST_REPORT.md); the problems that run found are fixed below.
+
+### Testing this release
+
+- **SQL console isolation:** open two SQL consoles. In the first, run `CREATE TABLE t AS SELECT 1 AS x; SELECT * FROM t`. In the second, `SELECT * FROM t` fails because the table doesn't exist there. Start a slow query in the second (for example `SELECT count(*) FROM range(10000000000)`) and press Cancel in the first: the second keeps running until you cancel it there.
+- **Running panel:** while a query runs, the results area shows "Running query", an elapsed-time counter and a Cancel button.
+- **Export cancel:** export a large file to Parquet. While it runs, the export button shows a spinner and a stop button. Press it: you're told nothing was written, and no file appears.
+- **Open dialog:** File → Open Data File… now lists `.xlsb`, `.sqlite`, `.db`, `.duckdb`, `.md` and image files.
+- **Sidebar:** the left navigation shows labelled groups. Collapse it with the button at the bottom or Ctrl+B. Quit and reopen: it stays collapsed, and the app opens on the workspace you last used.
+- **Messages:** trigger a notice (for example Project → Back Up Project). The status bar shows "1 unread" and the sidebar bell shows a badge. Press Ctrl+J: the Messages panel lists the notice with its time. Resize the panel, quit and reopen: it comes back open at the same height.
+- **Database filter:** open a SQLite file, type in the table filter, switch to another tab and back. The filter text is still shown.
+- **New connection:** create a connection. It is selected and its details show immediately.
+- **Update install (Windows/macOS/Linux):** when installing an update from the dialog, the app closes its tabs, connections and project before exiting.
+
+### Added
+
+- Workbench shell: grouped, collapsible navigation with labels (Ctrl+B). Only working workspaces are listed; the planned SQL Studio and Data Modeler items are hidden until they exist.
+- Messages panel (Ctrl+J, or the status bar indicator): this session's notices with timestamps, an unread badge that turns red for errors, and Clear. Notices are not saved to disk.
+- The window layout is remembered between launches: sidebar collapsed or expanded, Messages panel open state and height, Data Explorer file panel width, and the last workspace.
+- Long-running SQL queries and column profiles show a status panel with the stage, elapsed time and Cancel.
+- Design system: type scale, radii, motion durations that are skipped when the OS asks for reduced motion, elevation tokens, and loading widgets (skeleton, busy button, labelled progress, long-operation panel).
+
+### Changed
+
+- "Connection Manager" is labelled "Connections" in the navigation.
+- On Android, update checks are turned off and point to the releases page; no APK is offered (HDS-022).
+
+### Fixed
+
+- Sidebar items no longer overflow by a pixel while the sidebar animates or is collapsed (HDS-031).
+- Release pipeline: bridge bindings are generated rather than hand-edited, Dart sources pass the formatter, and a release now requires the full CI workflow (Dart and Flutter checks included) to pass (HDS-030).
+- Branch model: changes land on `dev`, and `dev` is merged into `main` by pull request; every merge to `main` with a new version publishes a release. Dependabot targets `dev`.
+- Each SQL console now has its own DuckDB session. Cancelling or closing one console no longer stops a query in another, and tables created in one console are not visible in others (HDS-005).
+- Exports can be cancelled; a cancelled export leaves no file behind (HDS-020).
+- The "N of M rows match" count can no longer show the count for an earlier filter or search (HDS-015).
+- The database table filter keeps its text when you switch tabs (HDS-017).
+- A newly created connection is selected and shown immediately (HDS-018).
+- The Open Data File dialog lists every format the app can open, and a test keeps it in step with the engine (HDS-019).
+- Connection passwords are zeroed in memory when dropped (HDS-021).
+- Installing an update closes tabs, database sessions and the project before the app exits (HDS-023).
+- Double-clicking Connect no longer opens two sessions, and connection health checks no longer overlap (HDS-024).
+- Theme colour transitions interpolate smoothly instead of snapping half-way (HDS-026).
+- The navigation, status bar and mobile bottom bar now refresh when the workspace, project, busy state or update availability changes; before, they could show stale state (HDS-029).
+- Documentation corrected: README, architecture overview, project file name (`metadata.sqlite`), and the search, filter and spreadsheet type-inference descriptions (HDS-028).
+
+### Known issues
+
+- Not yet verified by CI or on any machine; see TEST_REPORT.md for which fixes have tests.
+- Open tabs are not restored on launch. The shared tab strip and the inspector panel planned for Phase 2 are not built yet.
+- No golden (screenshot) tests yet.
+
+## [0.1.0-alpha.2] - 2026-12-16
+
+Stabilisation release (Phase 1 of IMPLEMENTATION_PLAN.md). No new features. This build was not run on any machine before publishing; please smoke-test it (see "Testing this release" below).
+
+### Testing this release
+
+- **Save As guard:** Project → Save Project As… and choose a folder inside the open project. It is refused with a message, and nothing is copied.
+- **Grid error:** open a CSV, delete or rename the file on disk, then sort a column. An error banner with **Retry** appears instead of grey cells.
+- **Tab closing:** start a long query in a SQL console (for example a `CROSS JOIN` of a large file with itself) and close the tab while it runs. Nothing errors.
+- **Duplicate open:** open the same file twice in quick succession; one tab opens.
+- **Passphrase change:** Connections → credential menu → Change passphrase…. You are asked twice, and a mismatch is refused.
+- **Ctrl+W:** with an Explorer tab open, switch to Connections and press Ctrl+W. The Explorer tab stays open.
+
+### Fixed
+
+- Save Project As or backup into a folder inside the project no longer copies the project into itself without end; it is refused with an explanation (HDS-001).
+- The status bar no longer opens a DuckDB instance on the UI thread on every rebuild (HDS-002).
+- Data grid: a page that fails to load is no longer re-requested in a loop; the error is shown with a Retry button (HDS-003).
+- Data Explorer: closing a tab while its query, profile or sheet load is running no longer raises errors or leaks a grid source; quickly opening the same file twice opens one tab; quickly switching sheets cannot show the wrong sheet's rows (HDS-004, HDS-007, HDS-008, HDS-016).
+- Changing the credential file passphrase now asks for it twice, so a typo can't lock you out of saved passwords (HDS-006).
+- Ctrl+W only closes Data Explorer tabs while the Data Explorer is visible (HDS-010).
+- Leaked text controllers in connection dialogs and unsafe state updates after dialogs close (HDS-009, HDS-011–013).
+- macOS: the Network menu (offline mode) is present in the menu bar (HDS-025).
+- Menu, shortcut and command-palette actions that fail now show an error notice instead of failing silently (HDS-014).
+
+### Known issues
+
+- All SQL consoles share one DuckDB session: cancelling or closing one console also cancels a query running in another (HDS-005). Remaining open defects are listed in ISSUE_REGISTER.md.
+
 ## [0.1.0-alpha.1] - 2026-12-15
 
 First preview release: Phases 0–2 and the Phase 3 Connection Manager (see DEVELOPMENT_STATUS.md for what is complete, partial and pending). Linux is verified; Windows and macOS packages are built by CI and not yet verified on hardware.

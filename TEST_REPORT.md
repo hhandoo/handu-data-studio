@@ -1,0 +1,119 @@
+# Test report
+
+Only results that were actually observed are recorded here. A change is not "verified" until a row below names the run that passed.
+
+## Baseline: commit `91e1387` (2026-12-15)
+
+Source: GitHub Actions CI run [49471361204](https://github.com/hhandoo/handu-data-studio/actions/runs/49471361204) on branch `claude/serene-mendel-u9h5ba` (the same commit also passed on `main`, run 49471364496, and the Release workflow passed, run 49471364531).
+
+| Job | Result | Duration |
+| --- | --- | --- |
+| Rust format & clippy (`-D warnings`) | pass | 13 min |
+| Rust tests, ubuntu-24.04 | pass | 15 min |
+| Rust tests, windows-latest | pass | 20 min |
+| Rust tests, macos-latest | pass | 16 min |
+| Rust MSRV 1.89 (`cargo check`) | pass | 14 min |
+| Database connectors against real servers (PostgreSQL 16 TLS, MySQL 8.4, MariaDB 11.4) | pass | 17 min |
+| Flutter analyze & test (3 packages + app) | pass | 3 min |
+| Version consistency | pass | <1 min |
+| Build desktop, ubuntu-24.04 (+ end-to-end tests under Xvfb) | pass | 42 min |
+| Build desktop, windows-latest | pass | 30 min |
+| Build desktop, macos-latest | pass | 42 min |
+
+The previous commit (`f1394aa`) failed CI and Release on macOS linking; `91e1387` fixed it. Two Dependabot branches (`actions/checkout-7`, `dtolnay/rust-toolchain-1.120`) currently fail CI and are not merged.
+
+**Not covered by the baseline:** running the built apps on Windows or macOS hardware; installers; any feature that doesn't exist yet (see ISSUE_REGISTER.md, product gaps).
+
+## Local environment (2026-12-16)
+
+The Windows 11 development machine now has Rust 1.100.1 (MSVC, with rustfmt and clippy) and Visual Studio Build Tools 2022.
+
+- **Flutter:** the installed SDK at `C:\Flutter` is 3.29.2 (Dart 3.7). It can't build this project, which needs Flutter ≥ 3.50 and Dart ≥ 3.14, and its startup script currently fails. Dart formatting, analysis and tests can't run locally.
+- **Rust builds:** these could not run from the agent's sandboxed shell, because build-script executables are blocked with os error 6. Rust compilation and tests are left to CI.
+- **Pushing:** pushes from this machine are blocked by a system Git hook (`C:\ProgramData\GitGuard`) for public repositories. Commits are carried to another machine as a git bundle and pushed from there.
+
+Observed locally:
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` (after pass 1 + pass 2 edits, release 0.1.0-alpha.2) | pass |
+
+## Phase 1, passes 1 and 2: release 0.1.0-alpha.2 (2026-12-16)
+
+Changes for HDS-001…004, 006…014, 016, 025. **Status: not yet run in CI.** Verification happens through the CI and Release workflows when the commits reach GitHub, plus a manual smoke test of the published installers (see CHANGELOG 0.1.0-alpha.2, "Testing this release").
+
+New or changed tests that must pass:
+
+| Test | Covers |
+| --- | --- |
+| `crates/project`: `project::tests::copy_into_own_folder_is_rejected` | HDS-001 |
+| `packages/data_grid`: "a failed page is not re-requested until retry" | HDS-003 |
+| `packages/data_grid`: "load errors are shown with a working Retry" | HDS-003 |
+| `apps/desktop`: "closing a SQL console while its query runs is safe" | HDS-004 |
+| `apps/desktop`: "opening the same file twice concurrently creates one tab" | HDS-007 |
+| `apps/desktop`: "guarded commands report sync and async failures instead of throwing" | HDS-014 |
+| All existing tests (regressions) | — |
+
+Rust formatting is confirmed locally. Dart formatting was written by hand to match `dart format -l 140`; CI's format check will confirm it. Note that the Release workflow gates only on `cargo test` and a successful `flutter build`. The Dart tests and format checks run in the CI workflow, so a release can publish while CI is red. Check both.
+
+## Phase 1 pass 2 and Phase 2 pass 1: release 0.1.0-alpha.3 (2026-12-16)
+
+Changes for HDS-005, 015, 017…024, 026, 028, 029, and the Phase 2 shell and design-system work. **Status: not yet run in CI.** Nothing in this release has been compiled or executed. The Rust code wasn't compiled, the Flutter app wasn't built, and no Dart or Rust test was run.
+
+Observed locally:
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| Every changed or new Dart file parses (Dart 3.7 `dart format --output=none`, used only as a syntax check because its tall-style rules differ from the CI formatter) | pass |
+| No changed Dart line exceeds 140 columns, apart from one string literal in `connections_page.dart` that existed before this release | pass |
+
+**Hand-edited bridge bindings.** `flutter_rust_bridge_codegen` isn't installed, and installing software on this machine isn't permitted. So the generated files (`crates/bridge/src/frb_generated.rs` and `apps/desktop/lib/src/rust/frb_generated.dart`, plus `rust/api/explorer.dart` and `rust/api/app.dart`) were edited by hand. The edits change the signatures of `run_sql`, `export_sql` and `cancel_sql` (new leading `session: i64`) and add `close_sql_session` (funcId 85), `get_ui_layout` (86) and `set_ui_layout` (87). The content hash is unchanged on both sides. Running the codegen on a machine that has it should give an equivalent result; if CI or the app reports a binding mismatch, regenerate first.
+
+New or changed tests that must pass:
+
+| Test | Covers |
+| --- | --- |
+| `crates/bridge` `state::tests::sql_sessions_are_isolated` | HDS-005 |
+| `crates/bridge` `state::tests::cancelling_one_console_leaves_the_others_running` | HDS-005 |
+| `crates/bridge` `state::tests::closing_a_console_drops_its_session` | HDS-005 |
+| `apps/desktop` "each SQL console has its own engine session" | HDS-005 |
+| `crates/bridge` `api::explorer::tests::open_dialog_filter_matches_the_engine` | HDS-019 |
+| `crates/file_engine` `format::tests::viewable_extensions_open_in_a_viewer` | HDS-019 |
+| `packages/design_system` "HdsColors copyWith and lerp interpolate every field" | HDS-026 |
+| `packages/design_system` "HdsMotion drops durations when animations are disabled" | Phase 2 tokens |
+| `packages/design_system` "ResizableSplit can size the second pane" | Phase 2 Messages panel |
+| `packages/design_system` "BusyButton…", "HdsProgress…", "LongOperationPanel shows elapsed time and cancels" | Phase 2 loading kit |
+| `apps/desktop` `shell_test.dart`: LayoutPrefs round trip and malformed input, NotificationCentre | Phase 2 layout, notifications |
+| `apps/desktop` "notices are kept in the Messages panel" | Phase 2 notification centre, Ctrl+J |
+| `apps/desktop` "the sidebar collapses, and the layout is restored on the next launch" | Phase 2 navigation and persisted layout; HDS-029 |
+| `apps/desktop` "keyboard shortcuts switch workspaces and toggle the sidebar" | Phase 2 keyboard navigation |
+| `apps/desktop` "every workspace lays out without overflow at 1280x720" and "…3840x2160" | Phase 2 exit criterion |
+| `apps/desktop` "prepareForExit releases tabs, sessions and the project" | HDS-023 |
+| `apps/desktop` "closing a SQL console while its query runs is safe" (now also checks the running panel) | HDS-004, loading kit |
+| All existing tests (regressions), including the SQL export test that now records the session id | — |
+
+**Not covered by any test in this release:** HDS-015 (stale row count), 017 (database filter box), 018 (new connection selection), 020 (export cancel), 021 (password zeroing), 022 (Android update offers), 024 (connect and health-check guards). Golden tests for light and dark themes (Phase 2 exit criterion) weren't written, because reference images can't be generated without a working Flutter toolchain.
+
+## Verification run before releasing 0.1.0-alpha.3 (2026-12-18)
+
+The alpha.3 work above, run for the first time, on Linux x86_64 with Rust 1.97 (and 1.89 for MSRV), Flutter 3.50.3 and `flutter_rust_bridge_codegen` 2.13.0. CI on the earlier push of this code failed at the `dart format` step (run 49757423659).
+
+Fixed before this run: bridge bindings regenerated (the hand-edited ones had the same API but different function ids and ordering; the generated ones replace them), five Dart files formatted, HDS-031 (sidebar overflow) and HDS-032 (fake engine startup notice), see ISSUE_REGISTER.md.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass: 122 passed, 3 ignored (the connector tests that need live PostgreSQL/MySQL/MariaDB servers; they run in the CI `connectors-servers` job) |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| `dart format -l 140 --set-exit-if-changed` (app and three packages, generated bindings excluded as in CI) | pass |
+| `flutter analyze`: app, `design_system`, `data_grid`, `sql_editor` | pass, no issues |
+| `flutter test`: `design_system` | pass, 9 tests |
+| `flutter test`: `data_grid` | pass, 9 tests |
+| `flutter test`: `sql_editor` | pass, 3 tests |
+| `flutter test`: app | pass, 30 tests. Before the HDS-031/032 fixes, 5 `shell_test` tests failed. |
+| `xvfb-run -a flutter test integration_test -d linux` (real Rust engine) | pass, 2 tests |
+
+Every test listed in the alpha.3 table above ran in this pass. **Not run here:** Windows and macOS builds and tests, and connector tests against live servers; they run in CI, and the release workflow now requires the whole CI workflow to pass before it builds. Still without a test: HDS-002, 006, 008, 010, 011, 013, 015, 016, 017, 018, 020, 021, 022, 024, and golden tests.
+

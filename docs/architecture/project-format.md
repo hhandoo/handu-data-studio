@@ -5,13 +5,13 @@ A project is a **folder** whose name ends in `.hdw`. Folders are diff-friendly, 
 ```
 Sales Analytics.hdw/
 ├── project.json        manifest (format tag, format version, id, name, timestamps, app version)
-├── project.sqlite      datasets, saved queries, query history (versioned migrations)
+├── metadata.sqlite     datasets, saved queries, query history (versioned migrations)
 ├── models/             logical/physical models            (Phase 5)
 ├── diagrams/           diagram layouts, separate from models (Phase 5)
 ├── queries/            exported .sql files                 (Phase 4)
 ├── documentation/      generated documentation
 ├── history/
-│   └── backups/        automatic pre-migration backups of project.sqlite
+│   └── backups/        automatic pre-migration backups of metadata.sqlite
 └── assets/
 ```
 
@@ -42,7 +42,7 @@ Projects never contain passwords. Connection profiles live in the application da
 | Operation | Behaviour |
 | --- | --- |
 | Create | Refuses to overwrite an existing path. |
-| Open | Recreates missing standard folders; migrates `project.sqlite` with a backup first. |
+| Open | Recreates missing standard folders; migrates `metadata.sqlite` with a backup first. |
 | Save As | Copies the folder; the database is copied with SQLite's online backup API (WAL-safe). |
 | Backup | Same as Save As into `<data dir>/backups/projects/<name>-<timestamp>.hdw`. |
 | Integrity check | Missing folders, `PRAGMA integrity_check`, `foreign_key_check`, missing dataset source files. Reports only; never auto-repairs or deletes. |

@@ -363,7 +363,7 @@ class DataGridState extends State<DataGrid> {
         child: Text('No columns', style: TextStyle(color: c.textMuted)),
       );
     }
-    return Focus(
+    final grid = Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
       child: Semantics(
@@ -416,6 +416,45 @@ class DataGridState extends State<DataGrid> {
             ),
           ),
         ),
+      ),
+    );
+    final error = src.error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (error != null) _LoadErrorBanner(error: error, onRetry: src.retry),
+        Expanded(child: grid),
+      ],
+    );
+  }
+}
+
+class _LoadErrorBanner extends StatelessWidget {
+  const _LoadErrorBanner({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    return Container(
+      color: c.danger.withValues(alpha: 0.12),
+      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.sm, vertical: HdsSpace.xs),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.error_outline, size: 16, color: c.danger),
+          const SizedBox(width: HdsSpace.sm),
+          Expanded(
+            child: Text(
+              'Could not load rows: $error',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: c.danger, fontSize: 12),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
       ),
     );
   }

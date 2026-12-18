@@ -18,9 +18,63 @@ abstract final class HdsSize {
   static const double toolbarHeight = 34;
   static const double statusBarHeight = 24;
   static const double activityRailWidth = 44;
+  static const double navWidthCollapsed = 48;
+  static const double navWidthExpanded = 208;
   static const double iconSm = 16;
   static const double iconMd = 18;
-  static const double radius = 4;
+  static const double radius = HdsRadius.sm;
+}
+
+/// Corner radii.
+abstract final class HdsRadius {
+  static const double sm = 4;
+  static const double md = 6;
+  static const double lg = 10;
+}
+
+/// Type scale (logical pixels). The theme maps Material text styles onto it.
+abstract final class HdsType {
+  static const double caption = 11;
+  static const double small = 12;
+  static const double body = 13;
+  static const double bodyLarge = 14;
+  static const double title = 14;
+  static const double headline = 18;
+  static const double display = 24;
+}
+
+/// Motion durations and curves. Use [HdsMotion.of] so animations are skipped
+/// when the platform asks for reduced motion.
+abstract final class HdsMotion {
+  static const Duration fast = Duration(milliseconds: 120);
+  static const Duration medium = Duration(milliseconds: 200);
+  static const Duration slow = Duration(milliseconds: 320);
+  static const Curve standard = Curves.easeOutCubic;
+
+  /// [duration], or zero when animations are disabled (reduced motion).
+  static Duration of(BuildContext context, Duration duration) =>
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ? Duration.zero : duration;
+}
+
+/// Shadows for surfaces that float above the workbench.
+abstract final class HdsElevation {
+  /// Popovers, menus and the notification list.
+  static List<BoxShadow> overlay(Brightness brightness) => <BoxShadow>[
+    BoxShadow(
+      color: Colors.black.withValues(alpha: brightness == Brightness.dark ? 0.45 : 0.14),
+      blurRadius: 16,
+      offset: const Offset(0, 6),
+    ),
+  ];
+
+  /// Panels raised slightly above the canvas.
+  static List<BoxShadow> raised(Brightness brightness) => <BoxShadow>[
+    BoxShadow(
+      color: Colors.black.withValues(alpha: brightness == Brightness.dark ? 0.3 : 0.08),
+      blurRadius: 4,
+      offset: const Offset(0, 1),
+    ),
+  ];
 }
 
 /// Monospace stack used for code, SQL and data cells.
@@ -121,29 +175,118 @@ class HdsColors extends ThemeExtension<HdsColors> {
   );
 
   @override
-  HdsColors copyWith({Color? accent}) => HdsColors(
-    canvas: canvas,
-    panel: panel,
-    panelAlt: panelAlt,
-    border: border,
-    textMuted: textMuted,
+  HdsColors copyWith({
+    Color? canvas,
+    Color? panel,
+    Color? panelAlt,
+    Color? border,
+    Color? textMuted,
+    Color? accent,
+    Color? selection,
+    Color? hover,
+    Color? success,
+    Color? warning,
+    Color? danger,
+    Color? nullValue,
+    Color? gridStripe,
+    Color? sqlKeyword,
+    Color? sqlString,
+    Color? sqlNumber,
+    Color? sqlComment,
+    Color? sqlFunction,
+  }) => HdsColors(
+    canvas: canvas ?? this.canvas,
+    panel: panel ?? this.panel,
+    panelAlt: panelAlt ?? this.panelAlt,
+    border: border ?? this.border,
+    textMuted: textMuted ?? this.textMuted,
     accent: accent ?? this.accent,
-    selection: selection,
-    hover: hover,
-    success: success,
-    warning: warning,
-    danger: danger,
-    nullValue: nullValue,
-    gridStripe: gridStripe,
-    sqlKeyword: sqlKeyword,
-    sqlString: sqlString,
-    sqlNumber: sqlNumber,
-    sqlComment: sqlComment,
-    sqlFunction: sqlFunction,
+    selection: selection ?? this.selection,
+    hover: hover ?? this.hover,
+    success: success ?? this.success,
+    warning: warning ?? this.warning,
+    danger: danger ?? this.danger,
+    nullValue: nullValue ?? this.nullValue,
+    gridStripe: gridStripe ?? this.gridStripe,
+    sqlKeyword: sqlKeyword ?? this.sqlKeyword,
+    sqlString: sqlString ?? this.sqlString,
+    sqlNumber: sqlNumber ?? this.sqlNumber,
+    sqlComment: sqlComment ?? this.sqlComment,
+    sqlFunction: sqlFunction ?? this.sqlFunction,
   );
 
+  /// Interpolates every colour, so theme changes animate smoothly.
   @override
-  HdsColors lerp(HdsColors? other, double t) => t < 0.5 || other == null ? this : other;
+  HdsColors lerp(HdsColors? other, double t) {
+    if (other == null) {
+      return this;
+    }
+    Color mix(Color a, Color b) => Color.lerp(a, b, t)!;
+    return HdsColors(
+      canvas: mix(canvas, other.canvas),
+      panel: mix(panel, other.panel),
+      panelAlt: mix(panelAlt, other.panelAlt),
+      border: mix(border, other.border),
+      textMuted: mix(textMuted, other.textMuted),
+      accent: mix(accent, other.accent),
+      selection: mix(selection, other.selection),
+      hover: mix(hover, other.hover),
+      success: mix(success, other.success),
+      warning: mix(warning, other.warning),
+      danger: mix(danger, other.danger),
+      nullValue: mix(nullValue, other.nullValue),
+      gridStripe: mix(gridStripe, other.gridStripe),
+      sqlKeyword: mix(sqlKeyword, other.sqlKeyword),
+      sqlString: mix(sqlString, other.sqlString),
+      sqlNumber: mix(sqlNumber, other.sqlNumber),
+      sqlComment: mix(sqlComment, other.sqlComment),
+      sqlFunction: mix(sqlFunction, other.sqlFunction),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is HdsColors &&
+      canvas == other.canvas &&
+      panel == other.panel &&
+      panelAlt == other.panelAlt &&
+      border == other.border &&
+      textMuted == other.textMuted &&
+      accent == other.accent &&
+      selection == other.selection &&
+      hover == other.hover &&
+      success == other.success &&
+      warning == other.warning &&
+      danger == other.danger &&
+      nullValue == other.nullValue &&
+      gridStripe == other.gridStripe &&
+      sqlKeyword == other.sqlKeyword &&
+      sqlString == other.sqlString &&
+      sqlNumber == other.sqlNumber &&
+      sqlComment == other.sqlComment &&
+      sqlFunction == other.sqlFunction;
+
+  @override
+  int get hashCode => Object.hashAll(<Object>[
+    canvas,
+    panel,
+    panelAlt,
+    border,
+    textMuted,
+    accent,
+    selection,
+    hover,
+    success,
+    warning,
+    danger,
+    nullValue,
+    gridStripe,
+    sqlKeyword,
+    sqlString,
+    sqlNumber,
+    sqlComment,
+    sqlFunction,
+  ]);
 }
 
 extension HdsThemeContext on BuildContext {

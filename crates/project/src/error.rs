@@ -8,6 +8,9 @@ pub enum ProjectError {
     #[error("a file or folder already exists at {path}; choose another location")]
     AlreadyExists { path: String },
 
+    #[error("cannot copy the project into its own folder ({path}); choose another location")]
+    DestinationInsideProject { path: String },
+
     #[error("project manifest at {path} is invalid: {reason}")]
     InvalidManifest { path: String, reason: String },
 

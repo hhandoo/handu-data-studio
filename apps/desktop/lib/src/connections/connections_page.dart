@@ -71,7 +71,7 @@ Future<void> newConnection(BuildContext context, ConnectionsController ctl, {Str
   }
   final saved = await ConnectionEditorDialog.show(context, ctl, folderId: folderId);
   if (saved != null) {
-    ctl.selectedKey = 'c:${saved.id}';
+    ctl.selectKey('c:${saved.id}');
   }
 }
 
@@ -371,7 +371,7 @@ class _CredentialFooter extends StatelessWidget {
                 case 'lock':
                   await ctl.lockCredentialFile();
                 case 'change':
-                  final p = await askText(context, title: 'New master passphrase', label: 'Passphrase', obscure: true, confirm: 'Change');
+                  final p = await askNewPassphrase(context, ctl, 'New master passphrase', 'Change');
                   if (p != null) {
                     await ctl.changeCredentialPassphrase(p);
                   }

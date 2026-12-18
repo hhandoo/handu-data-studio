@@ -1,8 +1,23 @@
 # Development status
 
-_Last updated: 2026-12-15 · version 0.1.0 (unreleased)_
+_Last updated: 2026-12-18 · version 0.1.0-alpha.3_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
+
+The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Current work: **Phase 2, shell and design system** (IMPLEMENTATION_PLAN numbering). Release 0.1.0-alpha.3 completes the Phase 1 defect fixes in code: every audited defect is now fixed or reclassified. It also delivers the first Phase 2 pass. The whole suite was run on Linux on 2026-12-18 and passes (TEST_REPORT.md); Windows and macOS are checked by CI, which every release now requires.
+
+### Phase 2 progress (IMPLEMENTATION_PLAN numbering)
+
+| Item | Status |
+| --- | --- |
+| Tokens v2: type scale, radii, motion with reduced-motion support, elevation; full `HdsColors.lerp`/`copyWith` | ✅ tests pass (Linux, 2026-12-18) |
+| Grouped, collapsible navigation showing only working workspaces | ✅ tests pass (Linux, 2026-12-18) |
+| Notification centre (Messages panel, unread badge, status bar indicator, Ctrl+J) | ✅ tests pass (Linux, 2026-12-18) |
+| Persisted layout: sidebar, Messages panel open state and height, Explorer file panel width, last workspace | ✅ tests pass (Linux, 2026-12-18) |
+| Loading kit: skeleton, busy button, progress, long-operation panel (used by SQL runs and profiling) | ✅ tests pass (Linux, 2026-12-18) |
+| Overflow checks at 1280×720 and 3840×2160; keyboard shortcut test | ✅ tests pass (Linux, 2026-12-18) |
+| Multi-document tab strip shared by all workspaces; resizable inspector; open-tab persistence | ⏳ |
+| Golden tests (light and dark) | ⏳ needs a working Flutter toolchain to generate reference images |
 
 ## Phases
 
@@ -27,13 +42,13 @@ Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 | hds-project (.hdw) | ✅ | ✓ |
 | hds-credentials | ✅ OS vault, session vault, encrypted credential file, sealed exports | 11 |
 | hds-connectors | ✅ P0 drivers; 🟡 no SSH/proxy | 19 (3 need servers; run in CI) |
-| hds-file-engine | ✅ for listed formats, database files, export | 37 |
+| hds-file-engine | ✅ for listed formats, database files, export | 38 |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |
-| hds_bridge (FRB API) | ✅ | via app |
-| design_system | ✅ | 3 |
+| hds_bridge (FRB API; bindings for alpha.3 hand-edited, see TEST_REPORT.md) | ✅ | 4 unit + via app |
+| design_system (tokens v2, loading kit) | ✅ | 9 |
 | data_grid | ✅ | 7 |
 | sql_editor (highlighting; no completion yet) | 🟡 | 3 |
-| Desktop app (Shell, Home, Explorer, Connections, Settings, Update dialog) | ✅ | 17 widget tests + 2 end-to-end tests through the real engine |
+| Desktop app (Shell, Home, Explorer, Connections, Settings, Update dialog) | ✅ | 30 widget tests (including `shell_test.dart` and per-console sessions), plus 2 end-to-end tests through the real engine |
 
 ## Platforms
 
@@ -58,11 +73,14 @@ No platform beyond Linux is claimed as supported until built and tested.
 - MySQL scripts are split on `;` outside quotes and comments; backslash escapes inside strings are not interpreted by the splitter.
 - MySQL 8 is tested only in CI (locally verified against MariaDB 10.11).
 - Update source is unconfigured until `HDS_GITHUB_OWNER`, `HDS_GITHUB_REPOSITORY` and `HDS_UPDATE_PUBLIC_KEY` are set at build time.
-- `.rpm`, `.msix` and `.apk` packaging are supported by the updater but not produced by the release workflow yet.
+- `.rpm`, `.msix` and `.apk` packaging are supported by the updater but not produced by the release workflow yet. On Android, in-app update checks are turned off and point to the releases page.
+- The Messages panel keeps notices for the current session only; they are not saved.
+- Open tabs are not restored on launch (only the layout is).
 
 ## Next milestones
 
-1. Run CI on GitHub for all three desktop OSes; fix platform-specific issues.
-2. Phase 2 completion: Avro/ORC/Arrow IPC readers.
-3. Phase 3 completion: SSH tunnels (password/key), proxies, data editing with transactions, SQL Server driver.
-4. Performance suite in `tests/performance` with recorded baselines.
+1. Run CI on GitHub for 0.1.0-alpha.3; fix anything it finds, including any binding mismatch from the hand-edited bridge files.
+2. Phase 2 pass 2: shared tab strip, inspector panel, open-tab persistence, golden tests.
+3. Then IMPLEMENTATION_PLAN Phase 3 (SQL Studio, Data Modeler, Data Preparation), one release per phase.
+4. Data Explorer: Avro/ORC/Arrow IPC readers. Connection Manager: SSH tunnels (password/key), proxies, data editing with transactions, SQL Server driver.
+5. Performance suite in `tests/performance` with recorded baselines.

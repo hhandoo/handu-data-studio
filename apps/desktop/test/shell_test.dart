@@ -1,0 +1,192 @@
+import 'package:design_system/design_system.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:handu_data_studio/src/app/app.dart';
+import 'package:handu_data_studio/src/app/app_controller.dart';
+import 'package:handu_data_studio/src/app/layout_prefs.dart';
+import 'package:handu_data_studio/src/app/notifications.dart';
+import 'package:handu_data_studio/src/app/scope.dart';
+import 'package:handu_data_studio/src/app/shutdown.dart';
+import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_engine.dart';
+
+Future<AppScope> pumpShell(WidgetTester tester, FakeEngine engine, {Size size = const Size(1600, 1000)}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false));
+  await tester.pumpAndSettle();
+  return AppScope.of(tester.element(find.byType(Shell)));
+}
+
+Future<void> pressPrimary(WidgetTester tester, LogicalKeyboardKey key) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendKeyEvent(key);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await tester.pumpAndSettle();
+}
+
+const ValueKey<String> _panelKey = ValueKey<String>('messages-panel');
+const ValueKey<String> _sidebarKey = ValueKey<String>('nav-sidebar');
+
+void main() {
+  group('LayoutPrefs', () {
+    test('round-trips through JSON', () {
+      const prefs = LayoutPrefs(
+        navCollapsed: true,
+        messagesOpen: true,
+        messagesHeight: 240,
+        explorerFilesWidth: 300,
+        workspace: Workspace.explorer,
+      );
+      expect(LayoutPrefs.fromJson(prefs.toJson()), prefs);
+    });
+
+    test('falls back to defaults for malformed or out-of-range values', () {
+      expect(LayoutPrefs.fromJson('not json'), const LayoutPrefs());
+      expect(LayoutPrefs.fromJson('[1, 2]'), const LayoutPrefs());
+      const json = '{"navCollapsed": "yes", "messagesHeight": 5, "explorerFilesWidth": "wide", "workspace": "settings"}';
+      final odd = LayoutPrefs.fromJson(json);
+      expect(odd.navCollapsed, isFalse);
+      expect(odd.messagesHeight, 80);
+      expect(odd.explorerFilesWidth, LayoutPrefs.defaultExplorerFilesWidth);
+      expect(odd.workspace, Workspace.home, reason: 'only main workspaces are restored');
+    });
+  });
+
+  group('NotificationCentre', () {
+    test('keeps newest first, counts unread and is bounded', () {
+      final centre = NotificationCentre(capacity: 3);
+      addTearDown(centre.dispose);
+      for (var i = 0; i < 5; i++) {
+        centre.add(Notice('n$i', isError: i == 4));
+      }
+      expect(centre.records.map((NoticeRecord r) => r.notice.message), <String>['n4', 'n3', 'n2']);
+      expect(centre.unread, 3);
+      expect(centre.hasUnreadErrors, isTrue);
+      centre.markAllRead();
+      expect(centre.unread, 0);
+      expect(centre.hasUnreadErrors, isFalse);
+      centre.add(const Notice('seen'), read: true);
+      expect(centre.unread, 0);
+      centre.clear();
+      expect(centre.records, isEmpty);
+    });
+  });
+
+  testWidgets('notices are kept in the Messages panel', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpShell(tester, engine);
+    scope.app.notify('Backup saved to /backups/p.hdw');
+    scope.app.notify('Could not open /data/x.csv', isError: true);
+    await tester.pump();
+    expect(find.text('2 unread'), findsOneWidget);
+    expect(find.byKey(_panelKey), findsNothing);
+
+    await pressPrimary(tester, LogicalKeyboardKey.keyJ);
+    final panel = find.byKey(_panelKey);
+    expect(panel, findsOneWidget);
+    expect(find.descendant(of: panel, matching: find.text('Backup saved to /backups/p.hdw')), findsOneWidget);
+    expect(find.descendant(of: panel, matching: find.text('Could not open /data/x.csv')), findsOneWidget);
+    expect(scope.app.notifications.unread, 0);
+    expect(find.text('No new messages'), findsOneWidget);
+    expect(LayoutPrefs.fromJson(engine.layout).messagesOpen, isTrue);
+
+    // Notices raised while the panel is open count as read.
+    scope.app.notify('Saved query');
+    await tester.pump();
+    expect(scope.app.notifications.unread, 0);
+
+    await tester.tap(find.byTooltip('Clear messages'));
+    await tester.pumpAndSettle();
+    expect(find.text('No messages in this session.'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Hide messages'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_panelKey), findsNothing);
+    expect(LayoutPrefs.fromJson(engine.layout).messagesOpen, isFalse);
+  });
+
+  testWidgets('the sidebar collapses, and the layout is restored on the next launch', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpShell(tester, engine);
+    final sidebar = find.byKey(_sidebarKey);
+    expect(tester.getSize(sidebar).width, HdsSize.navWidthExpanded);
+    expect(find.descendant(of: sidebar, matching: find.text('Data Explorer')), findsOneWidget);
+
+    await tester.tap(find.text('Collapse sidebar'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sidebar).width, HdsSize.navWidthCollapsed);
+    expect(find.descendant(of: sidebar, matching: find.text('Data Explorer')), findsNothing);
+    expect(LayoutPrefs.fromJson(engine.layout).navCollapsed, isTrue);
+
+    // Collapsed items still work and explain themselves on hover.
+    await tester.tap(find.byTooltip('Data Explorer'));
+    await tester.pumpAndSettle();
+    expect(scope.app.workspace, Workspace.explorer);
+    expect(LayoutPrefs.fromJson(engine.layout).workspace, Workspace.explorer);
+
+    // A new window starts from the saved layout.
+    await tester.pumpWidget(const SizedBox());
+    const saved = LayoutPrefs(navCollapsed: true, messagesOpen: true, messagesHeight: 220, workspace: Workspace.explorer);
+    final restored = await pumpShell(tester, FakeEngine()..layout = saved.toJson());
+    expect(restored.app.workspace, Workspace.explorer);
+    expect(tester.getSize(find.byKey(_sidebarKey)).width, HdsSize.navWidthCollapsed);
+    expect(tester.getSize(find.byKey(_panelKey)).height, 220);
+  });
+
+  testWidgets('keyboard shortcuts switch workspaces and toggle the sidebar', (WidgetTester tester) async {
+    final scope = await pumpShell(tester, FakeEngine());
+    await pressPrimary(tester, LogicalKeyboardKey.digit2);
+    expect(scope.app.workspace, Workspace.explorer);
+    await pressPrimary(tester, LogicalKeyboardKey.digit3);
+    expect(scope.app.workspace, Workspace.connections);
+    await pressPrimary(tester, LogicalKeyboardKey.digit1);
+    expect(scope.app.workspace, Workspace.home);
+    await pressPrimary(tester, LogicalKeyboardKey.keyB);
+    expect(scope.app.layout.navCollapsed, isTrue);
+    await pressPrimary(tester, LogicalKeyboardKey.keyB);
+    expect(scope.app.layout.navCollapsed, isFalse);
+  });
+
+  for (final size in const <Size>[Size(1280, 720), Size(3840, 2160)]) {
+    testWidgets('every workspace lays out without overflow at ${size.width.toInt()}x${size.height.toInt()}', (WidgetTester tester) async {
+      final scope = await pumpShell(tester, FakeEngine(rowCount: 200), size: size);
+      scope.app.toggleMessages();
+      await tester.pumpAndSettle();
+      await scope.explorer.openFile('/data/people.csv');
+      final console = scope.explorer.openSqlConsole(initialSql: 'SELECT 42 AS answer');
+      await console.run();
+      for (final collapsed in <bool>[false, true]) {
+        if (scope.app.layout.navCollapsed != collapsed) {
+          scope.app.toggleNavCollapsed();
+        }
+        for (final w in <Workspace>[Workspace.home, Workspace.explorer, Workspace.connections, Workspace.settings]) {
+          scope.app.setWorkspace(w);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$w at $size, sidebar collapsed: $collapsed');
+        }
+      }
+    });
+  }
+
+  testWidgets('prepareForExit releases tabs, sessions and the project', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpShell(tester, engine);
+    await scope.app.createProject('/home/projects', 'Demo');
+    await scope.explorer.openFile('/data/people.csv');
+    final console = scope.explorer.openSqlConsole(initialSql: 'SELECT 1');
+    await console.run();
+    await tester.pumpAndSettle();
+
+    await prepareForExit(scope);
+    await tester.pumpAndSettle();
+    expect(scope.explorer.tabs, isEmpty);
+    expect(engine.calls, contains('closeDataset:1'));
+    expect(engine.calls, contains('closeSqlSession:${console.session}'));
+    expect(engine.sqlSessions, isEmpty);
+    expect(scope.app.project, isNull);
+  });
+}

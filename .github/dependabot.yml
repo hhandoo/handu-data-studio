@@ -1,8 +1,16 @@
 version: 2
+# Updates go to `dev`, like every other change; they reach `main` (and a
+# release) only through the dev -> main pull request.
 updates:
   - package-ecosystem: cargo
     directory: /
+    target-branch: dev
     schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule: { interval: weekly }
+    ignore:
+      # The workflows pin this action to toolchain names (@stable, @1.89),
+      # not to release versions, so its version bumps do not apply.
+      - dependency-name: dtolnay/rust-toolchain

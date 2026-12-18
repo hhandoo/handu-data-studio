@@ -26,27 +26,71 @@ Future<String?> askText(
   bool obscure = false,
   String confirm = 'OK',
 }) {
-  final ctl = TextEditingController(text: initial);
-  return showDialog<String>(
-    context: context,
-    builder: (BuildContext context) => AlertDialog(
-      title: Text(title),
+  return showDialog<String>(context: context, builder: (_) => _TextPromptDialog(title, label, initial, obscure, confirm));
+}
+
+/// Ask for a new passphrase twice. Returns null when cancelled or when the
+/// two entries differ, in which case the user is told.
+Future<String?> askNewPassphrase(BuildContext context, ConnectionsController ctl, String title, String confirm) async {
+  final pass = await askText(context, title: title, label: 'Passphrase (at least 8 characters)', obscure: true, confirm: confirm);
+  if (pass == null || !context.mounted) {
+    return null;
+  }
+  final again = await askText(context, title: 'Repeat the passphrase', label: 'Passphrase', obscure: true, confirm: confirm);
+  if (again == null) {
+    return null;
+  }
+  if (again != pass) {
+    ctl.app.notify('The passphrases do not match.', isError: true);
+    return null;
+  }
+  return pass;
+}
+
+/// Owns the text controller so it is disposed after the closing animation,
+/// not while the field is still on screen.
+class _TextPromptDialog extends StatefulWidget {
+  const _TextPromptDialog(this.title, this.label, this.initial, this.obscure, this.confirm);
+
+  final String title;
+  final String label;
+  final String initial;
+  final bool obscure;
+  final String confirm;
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  late final TextEditingController _ctl = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
       content: SizedBox(
         width: 360,
         child: TextField(
-          controller: ctl,
+          controller: _ctl,
           autofocus: true,
-          obscureText: obscure,
-          decoration: InputDecoration(labelText: label),
+          obscureText: widget.obscure,
+          decoration: InputDecoration(labelText: widget.label),
           onSubmitted: (String v) => Navigator.of(context).pop(v),
         ),
       ),
       actions: <Widget>[
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.of(context).pop(ctl.text), child: Text(confirm)),
+        FilledButton(onPressed: () => Navigator.of(context).pop(_ctl.text), child: Text(widget.confirm)),
       ],
-    ),
-  );
+    );
+  }
 }
 
 /// Destructive-action confirmation.
@@ -197,6 +241,31 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
     }
   }
 
+  @override
+  void dispose() {
+    for (final c in _fields) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  List<TextEditingController> get _fields => <TextEditingController>[
+    name,
+    host,
+    port,
+    database,
+    username,
+    password,
+    filePath,
+    caPath,
+    certPath,
+    keyPath,
+    connectTimeout,
+    queryTimeout,
+    tags,
+    description,
+  ];
+
   void _applyDriverDefaults() {
     final d = driverInfo;
     if (d == null) {
@@ -310,7 +379,7 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
 
   Future<void> _browse(TextEditingController target, String label, List<String> ext) async {
     final p = await AppScope.of(context).dialogs.openLocation(label: label, extensions: ext);
-    if (p != null) {
+    if (p != null && mounted) {
       setState(() => target.text = p);
     }
   }
@@ -433,7 +502,9 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
                         TextButton(
                           onPressed: () async {
                             await credentialFileFlow(context, ctl);
-                            setState(() {});
+                            if (mounted) {
+                              setState(() {});
+                            }
                           },
                           child: Text((cred?.fileVaultExists ?? false) ? 'Unlock…' : 'Create…'),
                         ),
@@ -604,23 +675,8 @@ Future<void> credentialFileFlow(BuildContext context, ConnectionsController ctl)
     }
     return;
   }
-  final pass = await askText(
-    context,
-    title: 'Create encrypted credential file',
-    label: 'Master passphrase (at least 8 characters)',
-    obscure: true,
-    confirm: 'Create',
-  );
-  if (pass == null || !context.mounted) {
-    return;
+  final pass = await askNewPassphrase(context, ctl, 'Create encrypted credential file', 'Create');
+  if (pass != null) {
+    await ctl.createCredentialFile(pass);
   }
-  final again = await askText(context, title: 'Repeat the passphrase', label: 'Master passphrase', obscure: true, confirm: 'Create');
-  if (again == null) {
-    return;
-  }
-  if (again != pass) {
-    ctl.app.notify('The passphrases do not match.', isError: true);
-    return;
-  }
-  await ctl.createCredentialFile(pass);
 }

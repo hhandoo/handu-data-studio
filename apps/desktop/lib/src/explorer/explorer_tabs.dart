@@ -9,19 +9,53 @@ import '../engine/engine.dart';
 
 /// Base class for Data Explorer tabs. Each tab owns its native resources and
 /// releases them in [close].
+///
+/// Engine calls can complete after the tab was closed. Work resumed after an
+/// `await` must check [isClosed] before touching resources, and notifications
+/// after [dispose] are dropped.
 sealed class ExplorerTab extends ChangeNotifier {
   ExplorerTab({required this.id, required this.title});
 
   final String id;
   final String title;
+  bool _closed = false;
+  bool _disposed = false;
 
   IconData get icon;
   String? get path => null;
 
-  Future<void> close() async {}
+  bool get isClosed => _closed;
+
+  /// Overrides must call `super.close()` first.
+  @mustCallSuper
+  Future<void> close() async {
+    _closed = true;
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) {
+      super.notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _disposed = true;
+    super.dispose();
+  }
 }
 
 GridColumn _col(ColumnDto c) => GridColumn(name: c.name, dataType: c.dataType);
+
+/// Thrown by a tab's `export` when the user cancelled it.
+class ExportCancelled implements Exception {
+  const ExportCancelled();
+
+  @override
+  String toString() => 'The export was cancelled.';
+}
 
 // ---- tabular dataset --------------------------------------------------------
 
@@ -47,10 +81,15 @@ class DatasetTab extends ExplorerTab {
   bool exporting = false;
   List<ColumnProfileDto>? profile;
   bool profiling = false;
+  DateTime? profileStartedAt;
   bool showProfile = false;
   String? profileError;
   int matchingRows = -1;
   Timer? _debounce;
+
+  /// Bumped whenever sort, filters or search change, so a page answered for an
+  /// earlier query cannot overwrite [matchingRows].
+  int _generation = 0;
 
   @override
   IconData get icon => Icons.table_chart_outlined;
@@ -58,12 +97,19 @@ class DatasetTab extends ExplorerTab {
   String get path => opened.path;
 
   Future<GridPage> _load(int offset, int limit) async {
+    final generation = _generation;
     final page = await engine.datasetPage(opened.handle, offset, limit, _sortDtos, List<FilterDto>.of(filters), _searchTerm);
-    if (matchingRows != page.matchingRows) {
+    if (generation == _generation && !isClosed && matchingRows != page.matchingRows) {
       matchingRows = page.matchingRows;
       scheduleMicrotask(notifyListeners);
     }
     return GridPage(offset: page.offset, rows: page.rows.rows, totalRows: page.matchingRows);
+  }
+
+  void _requery() {
+    _generation++;
+    matchingRows = -1;
+    source.reset();
   }
 
   String? get _searchTerm => search.trim().isEmpty ? null : search.trim();
@@ -80,13 +126,13 @@ class DatasetTab extends ExplorerTab {
 
   void addFilter(FilterDto filter) {
     filters.add(filter);
-    source.reset();
+    _requery();
     notifyListeners();
   }
 
   void removeFilterAt(int index) {
     filters.removeAt(index);
-    source.reset();
+    _requery();
     notifyListeners();
   }
 
@@ -95,7 +141,7 @@ class DatasetTab extends ExplorerTab {
       return;
     }
     filters.clear();
-    source.reset();
+    _requery();
     notifyListeners();
   }
 
@@ -104,6 +150,7 @@ class DatasetTab extends ExplorerTab {
   /// exists and [overwrite] is false nothing is written.
   Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
     exporting = true;
+    _exportCancelled = false;
     notifyListeners();
     try {
       return await engine.exportDataset(
@@ -119,10 +166,27 @@ class DatasetTab extends ExplorerTab {
         format: format,
         overwrite: overwrite,
       );
+    } catch (_) {
+      if (_exportCancelled) {
+        throw const ExportCancelled();
+      }
+      rethrow;
     } finally {
       exporting = false;
       notifyListeners();
     }
+  }
+
+  bool _exportCancelled = false;
+
+  /// Stops a running export. The engine writes to a temporary file, so a
+  /// cancelled export leaves the destination untouched.
+  Future<void> cancelExport() async {
+    if (!exporting) {
+      return;
+    }
+    _exportCancelled = true;
+    await engine.cancelDatasetWork(opened.handle);
   }
 
   /// Cycles a column through ascending → descending → unsorted.
@@ -137,7 +201,7 @@ class DatasetTab extends ExplorerTab {
     } else {
       sort.removeAt(i);
     }
-    source.reset();
+    _requery();
     notifyListeners();
   }
 
@@ -145,7 +209,7 @@ class DatasetTab extends ExplorerTab {
     search = text;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {
-      source.reset();
+      _requery();
       notifyListeners();
     });
   }
@@ -165,6 +229,7 @@ class DatasetTab extends ExplorerTab {
       return;
     }
     profiling = true;
+    profileStartedAt = DateTime.now();
     profileError = null;
     notifyListeners();
     try {
@@ -173,6 +238,7 @@ class DatasetTab extends ExplorerTab {
       profileError = describeError(e);
     } finally {
       profiling = false;
+      profileStartedAt = null;
       notifyListeners();
     }
   }
@@ -186,6 +252,7 @@ class DatasetTab extends ExplorerTab {
 
   @override
   Future<void> close() async {
+    await super.close();
     _debounce?.cancel();
     source.dispose();
     await engine.closeDataset(opened.handle);
@@ -206,19 +273,26 @@ class SheetTab extends ExplorerTab {
   SheetPageDto? firstPage;
   String? error;
   bool loading = false;
+  int _selection = 0;
 
   @override
   IconData get icon => Icons.grid_on_outlined;
   @override
   String get path => filePath;
 
+  /// Only the most recent selection is applied; a slower response for a
+  /// sheet the user already switched away from is discarded.
   Future<void> selectSheet(String sheet) async {
+    final ticket = ++_selection;
     activeSheet = sheet;
     loading = true;
     error = null;
     notifyListeners();
     try {
       final first = await engine.workbookPage(workbook.handle, sheet, 0, 200, firstRowIsHeader);
+      if (isClosed || ticket != _selection) {
+        return;
+      }
       firstPage = first;
       source?.dispose();
       source = PagedGridSource(
@@ -232,10 +306,14 @@ class SheetTab extends ExplorerTab {
         },
       );
     } catch (e) {
-      error = describeError(e);
+      if (ticket == _selection) {
+        error = describeError(e);
+      }
     } finally {
-      loading = false;
-      notifyListeners();
+      if (ticket == _selection) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -248,6 +326,7 @@ class SheetTab extends ExplorerTab {
 
   @override
   Future<void> close() async {
+    await super.close();
     source?.dispose();
     await engine.closeWorkbook(workbook.handle);
   }
@@ -369,14 +448,20 @@ class DatabaseTab extends ExplorerTab {
 
 // ---- SQL console ------------------------------------------------------------
 
+/// A DuckDB SQL console. Each console has its own engine session ([session]):
+/// tables it creates are private to it, and Cancel stops only its own query.
 class SqlTab extends ExplorerTab {
-  SqlTab({required super.id, required super.title, required this.engine, String initialSql = ''})
+  SqlTab({required super.id, required super.title, required this.engine, required this.session, String initialSql = ''})
     : editor = SqlEditingController(text: initialSql);
 
   final Engine engine;
+  final int session;
   final SqlEditingController editor;
   int maxRows = 10000;
   bool running = false;
+
+  /// When the current run started; null while idle.
+  DateTime? runStartedAt;
   bool exporting = false;
   SqlResultDto? result;
   PagedGridSource? resultSource;
@@ -393,11 +478,15 @@ class SqlTab extends ExplorerTab {
       return;
     }
     running = true;
+    runStartedAt = DateTime.now();
     error = null;
     lastSql = sql;
     notifyListeners();
     try {
-      final r = await engine.runSql(sql, maxRows);
+      final r = await engine.runSql(session, sql, maxRows);
+      if (isClosed) {
+        return;
+      }
       result = r;
       resultSource?.dispose();
       final rows = r.result.rows;
@@ -416,11 +505,13 @@ class SqlTab extends ExplorerTab {
       result = null;
     } finally {
       running = false;
+      runStartedAt = null;
       notifyListeners();
     }
   }
 
-  Future<void> cancel() => engine.cancelSql();
+  /// Stops the running query or export of this console.
+  Future<void> cancel() => engine.cancelSql(session);
 
   /// The query whose full result can be exported: the last successful run
   /// that returned rows. Export re-runs it without the row limit.
@@ -438,13 +529,30 @@ class SqlTab extends ExplorerTab {
       throw StateError('Run a single query that returns rows before exporting.');
     }
     exporting = true;
+    _exportCancelled = false;
     notifyListeners();
     try {
-      return await engine.exportSql(sql, dest: dest, format: format, overwrite: overwrite);
+      return await engine.exportSql(session, sql, dest: dest, format: format, overwrite: overwrite);
+    } catch (_) {
+      if (_exportCancelled) {
+        throw const ExportCancelled();
+      }
+      rethrow;
     } finally {
       exporting = false;
       notifyListeners();
     }
+  }
+
+  bool _exportCancelled = false;
+
+  /// Stops a running export; the destination is left untouched.
+  Future<void> cancelExport() async {
+    if (!exporting) {
+      return;
+    }
+    _exportCancelled = true;
+    await engine.cancelSql(session);
   }
 
   void setMaxRows(int v) {
@@ -454,10 +562,9 @@ class SqlTab extends ExplorerTab {
 
   @override
   Future<void> close() async {
-    if (running) {
-      await engine.cancelSql();
-    }
+    await super.close();
     resultSource?.dispose();
     editor.dispose();
+    await engine.closeSqlSession(session);
   }
 }

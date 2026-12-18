@@ -1,10 +1,11 @@
 //! Application lifecycle, identity and settings.
 
-use crate::state::{self, PREF_NETWORK, PREF_THEME};
+use crate::state::{self, PREF_LAYOUT, PREF_NETWORK, PREF_THEME};
 use anyhow::Result;
 use flutter_rust_bridge::frb;
 use hds_core::network::NetworkSettings;
 use hds_core::AppPaths;
+use std::sync::OnceLock;
 
 #[frb(init)]
 pub fn init_app() {
@@ -50,14 +51,21 @@ pub fn app_info() -> AppInfo {
     }
 }
 
+/// `app_info` is a sync call made from widget builds, so the DuckDB instance
+/// needed to read the version must be opened at most once per process.
 fn duckdb_version() -> String {
-    hds_file_engine::analytics::open_engine()
-        .ok()
-        .and_then(|c| {
-            c.query_row("SELECT version()", [], |r| r.get::<_, String>(0))
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            hds_file_engine::analytics::open_engine()
                 .ok()
+                .and_then(|c| {
+                    c.query_row("SELECT version()", [], |r| r.get::<_, String>(0))
+                        .ok()
+                })
+                .unwrap_or_else(|| "unknown".into())
         })
-        .unwrap_or_else(|| "unknown".into())
+        .clone()
 }
 
 /// Initialise the engine. `data_dir_override` supports portable mode and the
@@ -122,5 +130,25 @@ pub fn set_theme_mode(mode: String) -> Result<()> {
         "unknown theme mode {mode}"
     );
     state::get()?.store.lock().set_pref(PREF_THEME, &mode)?;
+    Ok(())
+}
+
+/// Largest workbench layout document accepted from the UI.
+const MAX_LAYOUT_BYTES: usize = 64 * 1024;
+
+/// The workbench layout (panel sizes, collapsed panels, last workspace) as a
+/// JSON object owned by the UI; `{}` when nothing was saved yet.
+pub fn get_ui_layout() -> Result<String> {
+    let layout: Option<serde_json::Value> = state::get()?.store.lock().get_pref(PREF_LAYOUT)?;
+    Ok(layout
+        .filter(serde_json::Value::is_object)
+        .map_or_else(|| "{}".into(), |v| v.to_string()))
+}
+
+pub fn set_ui_layout(json: String) -> Result<()> {
+    anyhow::ensure!(json.len() <= MAX_LAYOUT_BYTES, "the layout is too large");
+    let layout: serde_json::Value = serde_json::from_str(&json)?;
+    anyhow::ensure!(layout.is_object(), "the layout must be a JSON object");
+    state::get()?.store.lock().set_pref(PREF_LAYOUT, &layout)?;
     Ok(())
 }
