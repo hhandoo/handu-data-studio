@@ -21,3 +21,4 @@
 | [0017](0017-data-preparation.md) | Data Preparation: JSON recipes compiled to one DuckDB query | Accepted |
 | [0018](0018-enterprise-design-system.md) | Enterprise visual design: bundled fonts, dark chrome, shared surfaces | Accepted |
 | [0019](0019-workbench-documents.md) | Workbench documents: shared tab strip, open-tab persistence, panel widths, golden images | Accepted |
+| [0020](0020-prep-spreadsheet-and-table-sources.md) | Data Preparation reads spreadsheet sheets and database tables through session copies | Accepted |

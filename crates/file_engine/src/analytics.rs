@@ -103,6 +103,17 @@ impl AnalyticsSession {
         })
     }
 
+    /// Start loading rows into the temporary table for `key`
+    /// ([`crate::stage::table_name`]); see [`crate::stage`].
+    pub fn stage(&self, key: &str) -> crate::stage::Stager<'_> {
+        crate::stage::Stager::new(&self.conn, key)
+    }
+
+    /// Whether the table for `key` was loaded with this `fingerprint`.
+    pub fn is_staged(&self, key: &str, fingerprint: &str) -> FileEngineResult<bool> {
+        crate::stage::is_staged(&self.conn, key, fingerprint)
+    }
+
     pub fn interrupt_handle(&self) -> Arc<InterruptHandle> {
         self.conn.interrupt_handle()
     }

@@ -185,8 +185,21 @@ abstract interface class Engine {
   // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
   // `step` -1 is the source, 0.. are steps.
   Future<List<RecipeSummaryDto>> listRecipes();
-  Future<String> createRecipe(String name, String path);
-  Future<String> newRecipeSource(String path);
+
+  /// A new recipe reading [sourceJson] (from [newRecipeSource] or [newRecipeTableSource]).
+  Future<String> createRecipe(String name, String sourceJson);
+
+  /// The sheets of a spreadsheet file, in workbook order; empty for other files.
+  Future<List<String>> recipeSourceSheets(String path);
+
+  /// A source entry for a file; [sheet] picks a spreadsheet's sheet.
+  Future<String> newRecipeSource(String path, {String? sheet});
+
+  /// A source entry for a table or view of a connection profile.
+  Future<String> newRecipeTableSource(String connectionId, String database, String? schema, String table);
+
+  /// Reads the recipe's database tables again (and sheets whose file changed).
+  Future<List<StagedSourceDto>> prepReloadSources(int session, String recipeJson);
   Future<String> loadRecipe(String id);
   Future<void> saveRecipe(String recipeJson);
   Future<void> deleteRecipe(String id);
@@ -486,9 +499,20 @@ class BridgeEngine implements Engine {
   @override
   Future<List<RecipeSummaryDto>> listRecipes() => rust.listRecipes();
   @override
-  Future<String> createRecipe(String name, String path) => rust.createRecipe(name: name, path: path);
+  Future<String> createRecipe(String name, String sourceJson) => rust.createRecipe(name: name, sourceJson: sourceJson);
+
   @override
-  Future<String> newRecipeSource(String path) => rust.newRecipeSource(path: path);
+  Future<List<String>> recipeSourceSheets(String path) => rust.recipeSourceSheets(path: path);
+  @override
+  Future<String> newRecipeSource(String path, {String? sheet}) => rust.newRecipeSource(path: path, sheet: sheet);
+
+  @override
+  Future<String> newRecipeTableSource(String connectionId, String database, String? schema, String table) =>
+      rust.newRecipeTableSource(connectionId: connectionId, database: database, schema: schema, table: table);
+
+  @override
+  Future<List<StagedSourceDto>> prepReloadSources(int session, String recipeJson) =>
+      rust.prepReloadSources(sessionId: session, recipeJson: recipeJson);
   @override
   Future<String> loadRecipe(String id) => rust.loadRecipe(id: id);
   @override

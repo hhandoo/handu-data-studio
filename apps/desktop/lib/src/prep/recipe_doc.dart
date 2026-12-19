@@ -74,6 +74,30 @@ class RecipeDoc {
   RecipeDoc copy() => RecipeDoc.fromJson(toJson());
 }
 
+/// What a source reads, so two entries for the same data can be told apart
+/// from two different ones.
+String sourceKey(Map<String, Object?> source) {
+  if (source['table'] case final Map<String, Object?> t) {
+    return 'table\u001f${t['connection_id']}\u001f${t['database']}\u001f${t['schema'] ?? ''}\u001f${t['name']}';
+  }
+  return 'file\u001f${source['path']}\u001f${source['sheet'] ?? ''}\u001f${source['format'] ?? ''}';
+}
+
+/// Whether [source] reads a table of a database connection.
+bool isTableSource(Map<String, Object?> source) => source['table'] is Map<String, Object?>;
+
+/// Where a source's rows come from: a file (and its sheet), or a table of a
+/// connection, which [connectionName] names (the id when it returns null).
+String sourceOrigin(Map<String, Object?> source, {String? Function(String id)? connectionName}) {
+  if (source['table'] case final Map<String, Object?> t) {
+    final id = t['connection_id'] as String? ?? '';
+    final place = <Object?>[t['database'], t['schema'], t['name']].whereType<String>().where((String p) => p.isNotEmpty).join('.');
+    return '${connectionName?.call(id) ?? id}  ·  $place';
+  }
+  final sheet = source['sheet'] as String? ?? '';
+  return sheet.isEmpty ? '${source['path']}' : '${source['path']}  ·  $sheet';
+}
+
 // ---- step catalogue ---------------------------------------------------------------------
 
 enum FieldKind {

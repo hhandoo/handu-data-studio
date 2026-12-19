@@ -168,7 +168,7 @@ void main() {
     // Data Preparation: a recipe with a few steps.
     scope.app.setWorkspace(Workspace.prep);
     await scope.prep.refresh();
-    expect(await scope.prep.create('Prepare orders', orders.path), isTrue);
+    expect(await scope.prep.create('Prepare orders', await scope.engine.newRecipeSource(orders.path)), isTrue);
     await settle();
     scope.prep.addStep('filter');
     final filter = scope.prep.recipe!.steps.length - 1;

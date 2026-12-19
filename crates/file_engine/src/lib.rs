@@ -25,6 +25,7 @@ pub mod export;
 pub mod format;
 pub mod spreadsheet;
 pub mod sql_text;
+pub mod stage;
 pub mod tabular;
 pub mod text;
 

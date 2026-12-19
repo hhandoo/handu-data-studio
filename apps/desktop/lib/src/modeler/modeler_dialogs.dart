@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app/app_controller.dart';
 import '../app/scope.dart';
 import '../connections/connection_dialogs.dart';
-import '../connections/connections_controller.dart';
+import '../connections/database_location_dialog.dart';
 import '../engine/engine.dart';
 import 'model_doc.dart';
 import 'modeler_controller.dart';
@@ -341,9 +341,9 @@ class IssueTile extends StatelessWidget {
 /// Read-only connections cannot be chosen (the engine also refuses).
 Future<bool> applyDdlFlow(BuildContext context, String ddl) async {
   final scope = AppScope.of(context);
-  final target = await showDialog<(String, String?, String?)>(
+  final target = await showDialog<DatabaseLocation>(
     context: context,
-    builder: (BuildContext context) => _ConnectionTargetDialog(
+    builder: (BuildContext context) => DatabaseLocationDialog(
       connections: scope.connections,
       engine: scope.engine,
       title: 'Apply DDL to a connection',
@@ -354,12 +354,12 @@ Future<bool> applyDdlFlow(BuildContext context, String ddl) async {
   if (target == null || !context.mounted) {
     return false;
   }
-  final name = scope.connections.profile(target.$1)?.name ?? 'the connection';
+  final name = scope.connections.profile(target.connectionId)?.name ?? 'the connection';
   final ok = await confirmAction(
     context,
     title: 'Run DDL on $name?',
     message:
-        'This runs the CREATE statements on ${target.$2 ?? 'the current database'} of $name. '
+        'This runs the CREATE statements on ${target.database} of $name. '
         'Tables that already exist make the script stop with an error; nothing is dropped. '
         'Statements already run are not undone automatically.',
     confirm: 'Run DDL',
@@ -368,7 +368,7 @@ Future<bool> applyDdlFlow(BuildContext context, String ddl) async {
     return false;
   }
   try {
-    final r = await scope.engine.executeOnConnection(target.$1, target.$2, ddl, 1);
+    final r = await scope.engine.executeOnConnection(target.connectionId, target.database, ddl, 1);
     scope.app.notify('DDL applied to $name: ${r.statementsExecuted} statement${r.statementsExecuted == 1 ? '' : 's'} in ${r.elapsedMs} ms');
     return true;
   } catch (e) {
@@ -381,9 +381,9 @@ Future<bool> applyDdlFlow(BuildContext context, String ddl) async {
 /// run the statements that make the database match it.
 Future<void> compareWithDatabaseFlow(BuildContext context, ModelerController ctl) async {
   final scope = AppScope.of(context);
-  final target = await showDialog<(String, String?, String?)>(
+  final target = await showDialog<DatabaseLocation>(
     context: context,
-    builder: (BuildContext context) => _ConnectionTargetDialog(
+    builder: (BuildContext context) => DatabaseLocationDialog(
       connections: scope.connections,
       engine: scope.engine,
       title: 'Compare the model with a database',
@@ -395,15 +395,14 @@ Future<void> compareWithDatabaseFlow(BuildContext context, ModelerController ctl
   if (target == null || !context.mounted) {
     return;
   }
-  final (id, db, schema) = target;
-  final plan = await ctl.compareWithDatabase(id, db ?? '', schema);
+  final DatabaseLocation(connectionId: id, database: db, :schema) = target;
+  final plan = await ctl.compareWithDatabase(id, db, schema);
   if (plan == null || !context.mounted) {
     return;
   }
   await showDialog<void>(
     context: context,
-    builder: (BuildContext context) =>
-        MigrationDialog(controller: ctl, connectionId: id, database: db ?? '', schema: schema, initial: plan),
+    builder: (BuildContext context) => MigrationDialog(controller: ctl, connectionId: id, database: db, schema: schema, initial: plan),
   );
 }
 
@@ -579,9 +578,9 @@ class _MigrationDialogState extends State<MigrationDialog> {
 /// Pick an open connection and database, then import its schema.
 Future<void> reverseEngineerFlow(BuildContext context, ModelerController ctl) async {
   final scope = AppScope.of(context);
-  final target = await showDialog<(String, String?, String?)>(
+  final target = await showDialog<DatabaseLocation>(
     context: context,
-    builder: (BuildContext context) => _ConnectionTargetDialog(
+    builder: (BuildContext context) => DatabaseLocationDialog(
       connections: scope.connections,
       engine: scope.engine,
       title: 'Import a model from a database',
@@ -593,8 +592,8 @@ Future<void> reverseEngineerFlow(BuildContext context, ModelerController ctl) as
   if (target == null || !context.mounted) {
     return;
   }
-  final (id, db, schema) = target;
-  final database = db ?? '';
+  final DatabaseLocation(connectionId: id, database: db, :schema) = target;
+  final database = db;
   final name = scope.connections.profile(id)?.name ?? database;
   final r = await ctl.reverseEngineer(id, database, schema, schema == null ? '$name $database' : '$name $database.$schema');
   if (r == null) {
@@ -605,170 +604,6 @@ Future<void> reverseEngineerFlow(BuildContext context, ModelerController ctl) as
     if (r.unresolvedForeignKeys.isNotEmpty) '${r.unresolvedForeignKeys.length} foreign keys point outside the import',
   ];
   scope.app.notify('Imported "${ctl.model?.name}"${notes.isEmpty ? '' : '. ${notes.join('; ')}.'}');
-}
-
-/// Chooses an open connection and a database (and for imports, a schema).
-/// Returns (connection id, database, schema).
-class _ConnectionTargetDialog extends StatefulWidget {
-  const _ConnectionTargetDialog({
-    required this.connections,
-    required this.engine,
-    required this.title,
-    required this.confirm,
-    required this.writable,
-    this.askSchema = false,
-  });
-
-  final ConnectionsController connections;
-  final Engine engine;
-  final String title;
-  final String confirm;
-  final bool writable;
-  final bool askSchema;
-
-  @override
-  State<_ConnectionTargetDialog> createState() => _ConnectionTargetDialogState();
-}
-
-class _ConnectionTargetDialogState extends State<_ConnectionTargetDialog> {
-  String? _id;
-  List<String> _databases = const <String>[];
-  String? _database;
-  List<String> _schemas = const <String>[];
-  String? _schema;
-  bool _loading = false;
-  String? _error;
-
-  Future<void> _pick(String id) async {
-    setState(() {
-      _id = id;
-      _loading = true;
-      _error = null;
-      _databases = const <String>[];
-      _database = null;
-      _schemas = const <String>[];
-      _schema = null;
-    });
-    try {
-      final dbs = await widget.engine.listDatabases(id);
-      if (!mounted) {
-        return;
-      }
-      final current = widget.connections.sessions[id]?.currentDatabase;
-      setState(() {
-        _databases = dbs;
-        _database = dbs.contains(current) ? current : dbs.firstOrNull;
-      });
-      await _loadSchemas();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error = describeError(e));
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _loading = false);
-      }
-    }
-  }
-
-  Future<void> _loadSchemas() async {
-    final id = _id;
-    final db = _database;
-    if (!widget.askSchema || id == null || db == null || widget.connections.capabilitiesOf(id)?.schemas != true) {
-      return;
-    }
-    final schemas = await widget.engine.listSchemas(id, db);
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _schemas = schemas;
-      _schema = schemas.contains('public') ? 'public' : schemas.firstOrNull;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sessions = widget.connections.sessions;
-    final ready = _id != null && _database != null && !_loading;
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 440,
-        child: sessions.isEmpty
-            ? const Text('No database is connected. Connect one in Connections first.')
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey<String>('target-connection'),
-                    initialValue: _id,
-                    decoration: const InputDecoration(labelText: 'Connection'),
-                    items: <DropdownMenuItem<String>>[
-                      for (final s in sessions.values)
-                        DropdownMenuItem<String>(
-                          value: s.profileId,
-                          enabled: !(widget.writable && s.readOnly),
-                          child: Text(
-                            '${widget.connections.profile(s.profileId)?.name ?? s.profileId}'
-                            '${widget.writable && s.readOnly ? ' (read-only)' : ''}',
-                          ),
-                        ),
-                    ],
-                    onChanged: (String? v) {
-                      if (v != null) {
-                        _pick(v);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: HdsSpace.lg),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey<String>('target-database-${_id ?? ''}-${_databases.length}'),
-                    initialValue: _database,
-                    decoration: const InputDecoration(labelText: 'Database'),
-                    items: <DropdownMenuItem<String>>[for (final d in _databases) DropdownMenuItem<String>(value: d, child: Text(d))],
-                    onChanged: (String? v) {
-                      setState(() => _database = v);
-                      _loadSchemas().catchError((Object e) {
-                        if (mounted) {
-                          setState(() => _error = describeError(e));
-                        }
-                      });
-                    },
-                  ),
-                  if (_schemas.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: HdsSpace.lg),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey<String>('target-schema-${_database ?? ''}'),
-                      initialValue: _schema,
-                      decoration: const InputDecoration(labelText: 'Schema'),
-                      items: <DropdownMenuItem<String>>[for (final s in _schemas) DropdownMenuItem<String>(value: s, child: Text(s))],
-                      onChanged: (String? v) => setState(() => _schema = v),
-                    ),
-                  ],
-                  if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.only(top: HdsSpace.lg),
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: HdsSpace.lg),
-                      child: Text(_error!, style: TextStyle(color: context.hds.danger)),
-                    ),
-                ],
-              ),
-      ),
-      actions: <Widget>[
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(
-          onPressed: ready ? () => Navigator.of(context).pop((_id!, _database, widget.askSchema ? _schema : null)) : null,
-          child: Text(widget.confirm),
-        ),
-      ],
-    );
-  }
 }
 
 /// Save a named version or restore an earlier one.

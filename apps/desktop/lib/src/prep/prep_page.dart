@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:data_grid/data_grid.dart';
 import 'package:design_system/design_system.dart';
@@ -13,6 +14,7 @@ import '../explorer/export_flow.dart';
 import '../shell/actions.dart';
 import 'prep_controller.dart';
 import 'recipe_doc.dart';
+import 'source_pickers.dart';
 import 'step_editor.dart';
 
 /// Data Preparation workspace: the project's recipes, or the open recipe's
@@ -93,7 +95,8 @@ class _NewRecipeDialog extends StatefulWidget {
 
 class _NewRecipeDialogState extends State<_NewRecipeDialog> {
   final TextEditingController _name = TextEditingController();
-  String? _path;
+  Map<String, Object?>? _source;
+  String? _sourceJson;
 
   @override
   void dispose() {
@@ -101,50 +104,71 @@ class _NewRecipeDialogState extends State<_NewRecipeDialog> {
     super.dispose();
   }
 
-  Future<void> _choose() async {
-    final path = await AppScope.of(context).dialogs.openLocation(label: 'Data file', extensions: prepFileExtensions);
-    if (!mounted || path == null) {
+  Future<void> _choose(Future<String?> chosen) async {
+    final json = await chosen;
+    if (!mounted || json == null) {
       return;
     }
+    final source = jsonDecode(json) as Map<String, Object?>;
     setState(() {
-      _path = path;
+      _sourceJson = json;
+      _source = source;
       if (_name.text.trim().isEmpty) {
-        final file = path.split(RegExp(r'[\\/]')).last;
-        final dot = file.lastIndexOf('.');
-        _name.text = 'Prepare ${dot > 0 ? file.substring(0, dot) : file}';
+        _name.text = 'Prepare ${source['name']}';
       }
     });
   }
 
+  void _create() => Navigator.pop(context, (_name.text.trim(), _sourceJson!));
+
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
-    final ok = _path != null && _name.text.trim().isNotEmpty;
+    final source = _source;
+    final ok = source != null && _name.text.trim().isNotEmpty;
     return AlertDialog(
       title: const Text('New recipe'),
       content: SizedBox(
-        width: 460,
+        width: 500,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Text(
-              'A recipe reads a data file (CSV, TSV, Parquet, JSON or JSON Lines) and never changes it.',
+              'A recipe reads a data file (CSV, TSV, Parquet, JSON, JSON Lines, or a sheet of an Excel or OpenDocument workbook) '
+              'or a table of a connected database, and never changes it.',
               style: context.text.bodySmall?.copyWith(color: c.textMuted),
             ),
             const SizedBox(height: HdsSpace.md),
             Row(
               children: <Widget>[
+                if (source != null) ...<Widget>[Icon(sourceIcon(source), size: 16, color: c.textMuted), const SizedBox(width: HdsSpace.xs)],
                 Expanded(
                   child: Text(
-                    _path ?? 'No file chosen',
+                    source == null ? 'No source chosen' : describeSource(context, source),
                     key: const ValueKey<String>('new-recipe-path'),
                     overflow: TextOverflow.ellipsis,
-                    style: _path == null ? TextStyle(color: c.textMuted) : context.mono,
+                    style: source == null ? TextStyle(color: c.textMuted) : context.mono,
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: HdsSpace.sm),
+            Row(
+              children: <Widget>[
+                OutlinedButton.icon(
+                  key: const ValueKey<String>('new-recipe-choose'),
+                  onPressed: () => _choose(chooseFileSource(context)),
+                  icon: const Icon(Icons.attach_file, size: 16),
+                  label: const Text('Choose file…'),
+                ),
                 const SizedBox(width: HdsSpace.sm),
-                OutlinedButton(key: const ValueKey<String>('new-recipe-choose'), onPressed: _choose, child: const Text('Choose file…')),
+                OutlinedButton.icon(
+                  key: const ValueKey<String>('new-recipe-table'),
+                  onPressed: () => _choose(chooseTableSource(context)),
+                  icon: const Icon(Icons.table_chart_outlined, size: 16),
+                  label: const Text('Database table…'),
+                ),
               ],
             ),
             const SizedBox(height: HdsSpace.md),
@@ -155,7 +179,7 @@ class _NewRecipeDialogState extends State<_NewRecipeDialog> {
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) {
                 if (ok) {
-                  Navigator.pop(context, (_name.text.trim(), _path!));
+                  _create();
                 }
               },
             ),
@@ -164,11 +188,7 @@ class _NewRecipeDialogState extends State<_NewRecipeDialog> {
       ),
       actions: <Widget>[
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(
-          key: const ValueKey<String>('new-recipe-create'),
-          onPressed: ok ? () => Navigator.pop(context, (_name.text.trim(), _path!)) : null,
-          child: const Text('Create'),
-        ),
+        FilledButton(key: const ValueKey<String>('new-recipe-create'), onPressed: ok ? _create : null, child: const Text('Create')),
       ],
     );
   }
@@ -445,7 +465,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _toolbar(context, r),
-          if (_ctl.busy || _ctl.running) const LinearProgressIndicator(minHeight: 2),
+          if (_ctl.busy || _ctl.running || _ctl.readingSources) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: ResizableSplit(
               axis: Axis.horizontal,
@@ -530,7 +550,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
         const ToolbarSeparator(),
         AddStepButton(controller: ctl, enabled: !busy),
         const Spacer(),
-        if (ctl.previewLoading || ctl.counting || ctl.running)
+        if (ctl.previewLoading || ctl.counting || ctl.running || ctl.readingSources || (ctl.analyzing && ctl.readsTables))
           TextButton.icon(
             key: const ValueKey<String>('prep-stop'),
             onPressed: ctl.stop,
@@ -538,6 +558,13 @@ class _RecipeEditorState extends State<_RecipeEditor> {
             label: Text(ctl.running ? 'Stop run' : 'Stop'),
           ),
         ToolbarIconButton(icon: Icons.refresh, tooltip: 'Read the data again', onPressed: busy ? null : ctl.reload),
+        if (ctl.readsTables)
+          ToolbarIconButton(
+            key: const ValueKey<String>('prep-reload-sources'),
+            icon: Icons.sync,
+            tooltip: 'Read database tables again',
+            onPressed: busy || ctl.readingSources ? null : ctl.reloadSources,
+          ),
         ToolbarIconButton(icon: Icons.code, tooltip: 'Show the query', onPressed: busy ? null : _showSql),
         PopupMenuButton<ExportFormatDto>(
           key: const ValueKey<String>('prep-run'),
@@ -802,9 +829,9 @@ class _StepList extends StatelessWidget {
       children: <Widget>[
         _StepTile(
           key: const ValueKey<String>('step-source'),
-          icon: Icons.description_outlined,
+          icon: sourceIcon(r.input),
           title: r.input['name'] as String? ?? 'Source',
-          subtitle: r.input['path'] as String? ?? '',
+          subtitle: describeSource(context, r.input),
           selected: ctl.selected == -1,
           state: ctl.stateOf(-1),
           onTap: () => ctl.select(-1),

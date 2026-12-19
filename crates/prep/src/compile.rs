@@ -115,7 +115,10 @@ pub fn compile_source(recipe: &Recipe) -> Result<Plan, CompileError> {
 }
 
 fn build(recipe: &Recipe, end: usize) -> Result<Plan, CompileError> {
-    let mut ctes = vec![("src_0".to_string(), source_body(&recipe.input, None)?)];
+    let mut ctes = vec![(
+        "src_0".to_string(),
+        source_body(recipe, &recipe.input, None)?,
+    )];
     let mut prev = "src_0".to_string();
     // Extra sources are added once, the first time a step refers to them.
     let mut extra: Vec<(String, String)> = Vec::new();
@@ -134,7 +137,10 @@ fn build(recipe: &Recipe, end: usize) -> Result<Plan, CompileError> {
                 })?;
             let name = format!("src_{}", index + 1);
             if !extra.iter().any(|(n, _)| *n == name) {
-                extra.push((name.clone(), source_body(&recipe.sources[index], Some(i))?));
+                extra.push((
+                    name.clone(),
+                    source_body(recipe, &recipe.sources[index], Some(i))?,
+                ));
             }
             Ok(name)
         };
@@ -167,25 +173,56 @@ fn kind_from_token(token: &str) -> Option<FileKind> {
         "parquet" => FileKind::Parquet,
         "json" => FileKind::Json,
         "jsonl" | "ndjson" | "json_lines" => FileKind::JsonLines,
+        "xlsx" | "xlsm" | "xlsb" => FileKind::Xlsx,
+        "xls" => FileKind::Xls,
+        "ods" => FileKind::Ods,
         _ => return None,
     })
 }
 
-fn source_body(source: &Source, step: Option<usize>) -> Result<String, CompileError> {
-    let path = Path::new(&source.path);
-    let kind = if source.format.trim().is_empty() {
-        hds_file_engine::detect(path)
-            .map_err(|e| CompileError {
-                step,
-                message: format!("{}: {e}", source.name),
-            })?
-            .kind
+/// The key of a source's staged table ([`hds_file_engine::stage`]): sheets
+/// and database tables are loaded into the session before the recipe runs.
+pub fn stage_key(recipe: &Recipe, source: &Source) -> String {
+    format!("{}_{}", recipe.id, source.id)
+}
+
+/// The file kind of a file source (detected when its format is empty).
+pub fn file_kind(source: &Source) -> Result<FileKind, String> {
+    if source.format.trim().is_empty() {
+        hds_file_engine::detect(Path::new(&source.path))
+            .map(|d| d.kind)
+            .map_err(|e| format!("{}: {e}", source.name))
     } else {
-        kind_from_token(&source.format).ok_or_else(|| CompileError {
-            step,
-            message: format!("unknown file format {:?}", source.format),
-        })?
+        kind_from_token(&source.format)
+            .ok_or_else(|| format!("unknown file format {:?}", source.format))
+    }
+}
+
+pub fn is_spreadsheet(kind: FileKind) -> bool {
+    matches!(kind, FileKind::Xlsx | FileKind::Xls | FileKind::Ods)
+}
+
+fn source_body(
+    recipe: &Recipe,
+    source: &Source,
+    step: Option<usize>,
+) -> Result<String, CompileError> {
+    let staged = || {
+        format!(
+            "SELECT * FROM {}",
+            qi(&hds_file_engine::stage::table_name(&stage_key(
+                recipe, source
+            )))
+        )
     };
+    if source.table.is_some() {
+        return Ok(staged());
+    }
+    let kind = file_kind(source).map_err(|message| CompileError { step, message })?;
+    if is_spreadsheet(kind) {
+        return Ok(staged());
+    }
+    let path = Path::new(&source.path);
     let reader = hds_file_engine::tabular::reader_sql(path, kind).map_err(|e| CompileError {
         step,
         message: format!("{}: {e}", source.name),

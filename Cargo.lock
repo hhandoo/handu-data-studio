@@ -1743,6 +1743,7 @@ dependencies = [
  "chrono",
  "duckdb",
  "hds-file-engine",
+ "rust_xlsxwriter",
  "serde",
  "serde_json",
  "tempfile",

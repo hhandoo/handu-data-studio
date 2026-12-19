@@ -66,11 +66,11 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - **SQL Studio:** multi-tab editor against any open connection or local DuckDB; schema-aware completion (from connector metadata); formatter; run selection or statement; cancel; multiple result sets in the existing virtualised grid; history and saved queries UI (G-04); export; `EXPLAIN` where supported.
 - **Data Modeler (G-01):** model document stored in the project (`models/*.hdm.json`, versioned schema), with entities, attributes, keys, relationships (1:1, 1:N, M:N with bridge generation), logical and physical views, fact, dimension and bridge stereotypes, and calculated columns. Canvas with pan and zoom, minimap, multi-select, snap and alignment guides, auto-layout (layered/Sugiyama), undo and redo (command stack), and autosave. **Reverse engineering** from connector metadata (tables, PK/FK). **Forward engineering:** dialect-specific DDL preview and diff-to-ALTER, applied only after explicit confirmation on non-read-only connections. Relationship suggestions from naming and type heuristics, labelled as suggestions.
 - **Data Preparation:** a step-based recipe (JSON) compiled to DuckDB SQL; bounded previews using the same SQL with `LIMIT`; the step list with undo and redo.
-  - **Progress (unreleased, 2026-12-18):** built (ADR-0017, `docs/architecture/data-prep.md`). The exit test `previews_match_full_runs_at_every_step` passes. Not yet built: Excel and database-table sources; Python and Spark steps (Phases 4–5).
+  - **Progress (unreleased, 2026-12-18):** built (ADR-0017, `docs/architecture/data-prep.md`). The exit test `previews_match_full_runs_at_every_step` passes. Excel-sheet and database-table sources were added on 2026-12-19 (ADR-0020). Python and Spark steps come in Phases 4–5.
 - **Exit:** modeler round trip test (reverse-engineer a SQLite schema, edit, generate DDL, apply to a scratch DB, re-reverse, then compare); preview vs full-run equivalence tests for recipes.
   - **Progress (unreleased, 2026-12-19):** both exit tests pass. Diff-to-ALTER (`tests/migrate.rs`, verified on SQLite, DuckDB, PostgreSQL 16 and MariaDB) and alignment guides are built.
   - Export of connection results and signature help are built too.
-  - Still open in Phase 3: Excel and database-table sources for recipes.
+  - Excel-sheet and database-table sources for recipes are built (ADR-0020). **Phase 3 is complete** (unreleased).
 
 ### Phase 4: Python and Notebook Studio
 - Packaging spike first: build the `python-build-standalone` + wheelhouse for Windows x64 in CI and measure size. **This gates the phase.**

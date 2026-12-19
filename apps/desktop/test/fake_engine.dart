@@ -1026,17 +1026,25 @@ class FakeEngine implements Engine {
     ];
   }
 
+  /// Sheets of the workbooks [recipeSourceSheets] knows, by path.
+  final Map<String, List<String>> recipeSheets = <String, List<String>>{};
+
+  /// What [prepReloadSources] reports for each table source.
+  int stagedRows = 42;
+
   @override
-  Future<String> createRecipe(String name, String path) async {
+  Future<String> createRecipe(String name, String sourceJson) async {
     _needRecipeProject();
-    calls.add('createRecipe:$name:$path');
+    final source = _decodeRecipe(sourceJson)..['id'] = 'input';
+    final table = source['table'] as Map<String, Object?>?;
+    calls.add('createRecipe:$name:${table == null ? source['path'] : 'table ${table['name']}'}');
     final id = 'r${++_recipeSeq}';
     final json = jsonEncode(<String, Object?>{
-      'format': 1,
+      'format': table == null && (source['sheet'] as String? ?? '').isEmpty ? 1 : 2,
       'id': id,
       'name': name,
       'description': '',
-      'input': <String, Object?>{'id': 'input', 'name': path.split('/').last.split('.').first, 'path': path, 'format': ''},
+      'input': source,
       'sources': <Object?>[],
       'steps': <Object?>[],
     });
@@ -1045,14 +1053,45 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<String> newRecipeSource(String path) async {
-    calls.add('newRecipeSource:$path');
+  Future<List<String>> recipeSourceSheets(String path) async {
+    calls.add('recipeSourceSheets:$path');
+    return recipeSheets[path] ?? const <String>[];
+  }
+
+  @override
+  Future<String> newRecipeSource(String path, {String? sheet}) async {
+    calls.add('newRecipeSource:$path${sheet == null ? '' : ':$sheet'}');
+    final stem = path.split('/').last.split('.').first;
+    final sheets = recipeSheets[path] ?? const <String>[];
     return jsonEncode(<String, Object?>{
       'id': 's${++_recipeSeq}',
-      'name': path.split('/').last.split('.').first,
+      'name': sheets.length > 1 ? '$stem · $sheet' : stem,
       'path': path,
       'format': '',
+      'sheet': ?sheet,
     });
+  }
+
+  @override
+  Future<String> newRecipeTableSource(String connectionId, String database, String? schema, String table) async {
+    calls.add('newRecipeTableSource:$connectionId:$database:${schema ?? ''}:$table');
+    return jsonEncode(<String, Object?>{
+      'id': 's${++_recipeSeq}',
+      'name': table,
+      'path': '',
+      'format': '',
+      'table': <String, Object?>{'connection_id': connectionId, 'database': database, 'schema': schema, 'name': table},
+    });
+  }
+
+  @override
+  Future<List<StagedSourceDto>> prepReloadSources(int session, String recipeJson) async {
+    calls.add('prepReloadSources:$session');
+    final r = _decodeRecipe(recipeJson);
+    return <StagedSourceDto>[
+      for (final s in <Object?>[r['input'], ...(r['sources'] as List<Object?>? ?? const <Object?>[])].cast<Map<String, Object?>>())
+        if (s['table'] != null) StagedSourceDto(name: s['name']! as String, rows: stagedRows, textColumns: const <String>[]),
+    ];
   }
 
   @override
@@ -1082,7 +1121,7 @@ class FakeEngine implements Engine {
   @override
   Future<String> importRecipeFile(String path) async {
     calls.add('importRecipeFile:$path');
-    return createRecipe('Imported', '/data/imported.csv');
+    return createRecipe('Imported', await newRecipeSource('/data/imported.csv'));
   }
 
   @override

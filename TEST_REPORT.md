@@ -427,3 +427,24 @@ Ran locally on Linux x86_64 with Flutter 3.50.3. No Rust code changed. Nothing w
 | `flutter test` (app) | pass, 106 tests, including the golden images. New in `sql_studio_test`: "signature help follows the argument under the cursor and closes with Esc" (hint shown and its text, DuckDB `strftime`, Escape keeps it hidden within that call only, leaving the call hides it), and "signature help includes PostgreSQL functions from the connection" (a routine's PostgreSQL argument list becomes its parameters; PostgreSQL built-ins are offered and MySQL's are not) |
 
 **Not covered:** the hint's position on screen was checked by the widget tests only, not by eye on a desktop.
+
+## Data Preparation sheet and table sources (Phase 3, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Flutter 3.50.3, Rust stable and Rust 1.89 (MSRV), against the container's PostgreSQL 16 and MariaDB servers (`HDS_TEST_PG`, `HDS_TEST_MYSQL` as above). Nothing was pushed and nothing ran on GitHub. The bridge's prep API changed (`create_recipe` takes a source; new `recipe_source_sheets`, `new_recipe_table_source` and `prep_reload_sources`), and the bindings were regenerated. ADR-0020.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass, 211 tests, 0 failed. New: `hds-file-engine` stage tests (3). They check the driver-type mapping and typed columns. They also check that a column falls back to text when a value does not convert, and the fingerprint check. An abandoned load keeps the earlier copy and leaves no loading table, and a source without columns is refused. Also new in `hds-prep`: `spreadsheet_sheets_and_database_tables_are_sources` (a two-sheet workbook written with `rust_xlsxwriter`; a fake table reader; join and union over both; copies reused until the file changes; unused sources not read; reload; a missing sheet and a reader failure reported on the source, with later steps blocked) and `new_sources_need_format_2_and_older_recipes_stay_format_1`. In the bridge: `table_and_file_sources_and_the_notes_on_copies` |
+| `cargo test -p hds-connectors --locked -- --include-ignored` | pass, 24 tests. Each driver's export test also streams a whole table through `select_all_sql` (SQLite, DuckDB, PostgreSQL 16, MariaDB) |
+| `cargo test -p hds-modeler --locked --test migrate` | pass, 4 tests |
+| `dart format`, `flutter analyze`, `flutter test` (`design_system`, `data_grid`, `sql_editor`) | pass: 20, 10 and 28 tests |
+| `flutter analyze`, `dart format` (app, generated bindings excluded) | pass |
+| `flutter test` (app) | pass, 110 tests. New in `prep_test`: "a recipe can read one sheet of a workbook" (sheet chooser, name, label, format kept, no reload action for files), "a cancelled sheet choice creates nothing", "a recipe can read a database table, read it again, and stop reading it" (connection, schema and table picker; the reload action and its message; **Stop** cancels the connection's work) and "a join can add a database table, and the same table is added once". The modeler tests pass with the shared `DatabaseLocationDialog` |
+| `xvfb-run -a flutter test integration_test/engine_e2e_test.dart -d linux` | pass, 5 tests (23 s). New: "Data Preparation reads a database table and reads it again". Through the real bridge with a SQLite profile, it checks typed columns, that the preview keeps the copy after a remote insert, that `prep_reload_sources` reads 4 rows, that a run writes 4 rows, and that the stored recipe is format 2 with the profile id |
+| `modeler_ui_test`, `prep_ui_test`, `ui_tour_test` (integration, Linux) | pass (57 s, 2:48, 45 s). The first UI-tour run failed: the tour still passed a file path to `PrepController.create`, which now takes a source entry, and the analyzer could not catch it because both are strings. Fixed, then rerun |
+
+**Not covered:**
+- staging a large remote table, and cancelling it part-way against a real server (the cancel path is the connection's `cancel_connection_work`, which the query tests cover);
+- `.xls`, `.xlsb` and `.ods` workbooks (read by the same calamine code the Data Explorer uses; only `.xlsx` was tested here);
+- Windows and macOS.

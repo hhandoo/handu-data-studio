@@ -11,6 +11,7 @@ import 'package:handu_data_studio/src/prep/recipe_doc.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'connections_test.dart' show request;
 import 'fake_engine.dart';
 
 /// File dialogs that answer from queues instead of asking.
@@ -58,7 +59,7 @@ Future<void> settle(WidgetTester tester) async {
 
 /// A recipe reading orders.csv with the given steps.
 Future<void> openRecipe(WidgetTester tester, AppScope scope, FakeEngine engine, List<Map<String, Object?>> steps) async {
-  final json = await engine.createRecipe('Orders', '/data/orders.csv');
+  final json = await engine.createRecipe('Orders', await engine.newRecipeSource('/data/orders.csv'));
   final r = jsonDecode(json) as Map<String, Object?>;
   r['steps'] = steps;
   engine.recipeFiles[r['id']! as String] = jsonEncode(r);
@@ -259,6 +260,113 @@ void main() {
     expect(find.text('Pad with'), findsNothing);
   });
 
+  testWidgets('a recipe can read one sheet of a workbook', (WidgetTester tester) async {
+    final engine = FakeEngine()..recipeSheets['/data/book.xlsx'] = <String>['Q1', 'Q2'];
+    final dialogs = QueueDialogs()..opens.add('/data/book.xlsx');
+    final scope = await pumpPrep(tester, engine, dialogs: dialogs);
+
+    await tester.tap(find.byKey(const ValueKey<String>('new-recipe')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('new-recipe-choose')));
+    await tester.pumpAndSettle();
+    expect(find.text('Which sheet of book.xlsx?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('sheet-Q2')));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('newRecipeSource:/data/book.xlsx:Q2'));
+    expect(tester.widget<TextField>(find.byKey(const ValueKey<String>('new-recipe-name'))).controller!.text, 'Prepare book · Q2');
+    expect(find.text('/data/book.xlsx  ·  Q2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('new-recipe-create')));
+    await settle(tester);
+
+    expect(scope.prep.recipe!.input, containsPair('sheet', 'Q2'));
+    expect(scope.prep.readsTables, isFalse);
+    expect(find.byKey(const ValueKey<String>('prep-reload-sources')), findsNothing);
+    expect(find.text('/data/book.xlsx  ·  Q2'), findsWidgets);
+  });
+
+  testWidgets('a cancelled sheet choice creates nothing', (WidgetTester tester) async {
+    final engine = FakeEngine()..recipeSheets['/data/book.xlsx'] = <String>['Q1', 'Q2'];
+    final dialogs = QueueDialogs()..opens.add('/data/book.xlsx');
+    await pumpPrep(tester, engine, dialogs: dialogs);
+    await tester.tap(find.byKey(const ValueKey<String>('new-recipe')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('new-recipe-choose')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(engine.calls.where((String c) => c.startsWith('newRecipeSource')), isEmpty);
+    expect(find.text('No source chosen'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey<String>('new-recipe-create'))).onPressed, isNull);
+  });
+
+  testWidgets('a recipe can read a database table, read it again, and stop reading it', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPrep(tester, engine);
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('new-recipe')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('new-recipe-table')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('target-connection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warehouse').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Table or view'), findsOneWidget);
+    await tester.tap(find.text('Choose'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('newRecipeTableSource:${profile.id}:app:public:users'));
+    expect(find.text('Warehouse  ·  app.public.users'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey<String>('new-recipe-name'))).controller!.text, 'Prepare users');
+    await tester.tap(find.byKey(const ValueKey<String>('new-recipe-create')));
+    await settle(tester);
+
+    expect(engine.calls, contains('createRecipe:Prepare users:table users'));
+    expect(scope.prep.readsTables, isTrue);
+    expect(find.textContaining('reads a copy of this table'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('prep-reload-sources')));
+    await settle(tester);
+    expect(engine.calls, contains('prepReloadSources:${scope.prep.session}'));
+    expect(find.text('Read 1 source again (42 rows).'), findsOneWidget);
+
+    await scope.prep.stop();
+    expect(engine.calls, contains('cancelConnectionWork:${profile.id}'));
+  });
+
+  testWidgets('a join can add a database table, and the same table is added once', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPrep(tester, engine);
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    await openRecipe(tester, scope, engine, <Map<String, Object?>>[newStep('join', 's1'), newStep('union', 's2')]);
+
+    scope.prep.select(0);
+    await settle(tester);
+    Future<void> addTable(String key) async {
+      await tester.tap(find.byKey(ValueKey<String>(key)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('target-connection')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Warehouse').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose'));
+      await settle(tester);
+    }
+
+    await addTable('add-source-table');
+    final r = scope.prep.recipe!;
+    expect(r.sources.single['table'], containsPair('name', 'users'));
+    expect(r.steps.first['source'], r.sources.single['id']);
+
+    scope.prep.select(1);
+    await settle(tester);
+    await addTable('add-union-table');
+    expect(scope.prep.recipe!.sources, hasLength(1), reason: 'the same table is reused');
+    expect(scope.prep.recipe!.steps[1]['sources'], <Object?>[r.sources.single['id']]);
+  });
+
   testWidgets('joins add a source file and pick keys from its columns', (WidgetTester tester) async {
     final engine = FakeEngine();
     final dialogs = QueueDialogs()..opens.add('/data/customers.csv');
@@ -373,7 +481,7 @@ void main() {
   testWidgets('a recipe is deleted only after confirmation', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpPrep(tester, engine);
-    await engine.createRecipe('Orders', '/data/orders.csv');
+    await engine.createRecipe('Orders', await engine.newRecipeSource('/data/orders.csv'));
     await scope.prep.refresh();
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Delete recipe'));

@@ -596,6 +596,36 @@ pub(crate) fn single_query(driver: Driver, sql: &str) -> ConnectorResult<String>
     }
 }
 
+/// `SELECT * FROM` the object, qualified and quoted as its driver needs
+/// (the same form the connectors' previews use).
+pub fn select_all_sql(driver: Driver, object: &ObjectPath) -> String {
+    use hds_file_engine::sql_text::quote_ident;
+    let target = match driver {
+        Driver::Postgres => format!(
+            "{}.{}",
+            quote_ident(object.schema.as_deref().unwrap_or("public")),
+            quote_ident(&object.name)
+        ),
+        Driver::MySql | Driver::MariaDb => format!(
+            "{}.{}",
+            util::quote_mysql_ident(&object.database),
+            util::quote_mysql_ident(&object.name)
+        ),
+        Driver::Sqlite => format!(
+            "{}.{}",
+            quote_ident(&object.database),
+            quote_ident(&object.name)
+        ),
+        Driver::DuckDb => format!(
+            "{}.{}.{}",
+            quote_ident(&object.database),
+            quote_ident(object.schema.as_deref().unwrap_or("main")),
+            quote_ident(&object.name)
+        ),
+    };
+    format!("SELECT * FROM {target}")
+}
+
 /// Write the full result of one query to `dest` as CSV or JSON Lines,
 /// streaming rows from the server to the file. Nothing is written when the
 /// destination exists and `overwrite` is false; a failed or cancelled export
@@ -802,6 +832,32 @@ pub(crate) fn check_export(c: &mut dyn Connector, database: Option<&str>, table:
         Err(ConnectorError::Query(_))
     ));
     assert!(!refused.exists());
+
+    // A whole table, addressed as the navigator shows it.
+    let current = c.server_info().expect("info").current_database;
+    let object = ObjectPath {
+        database: current,
+        schema: None,
+        name: table.to_string(),
+    };
+    struct Count(u64);
+    impl RowSink for Count {
+        fn columns(&mut self, _: &[ColumnMeta]) -> ConnectorResult<()> {
+            Ok(())
+        }
+        fn row(&mut self, _: &[Option<String>]) -> ConnectorResult<()> {
+            self.0 += 1;
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    let sql = select_all_sql(c.driver(), &object);
+    assert_eq!(
+        c.stream_query(database, &sql, &mut count)
+            .expect("whole table"),
+        N
+    );
+    assert_eq!(count.0, N);
 
     // A sink that fails part-way stops the query, and the connection stays usable.
     struct Failing(u32);

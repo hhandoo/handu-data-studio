@@ -105,7 +105,7 @@ fn write_atomic(path: &Path, recipe: &Recipe) -> StoreResult<()> {
 pub fn save_recipe(dir: &Path, recipe: &Recipe) -> StoreResult<PathBuf> {
     let path = recipe_path(dir, &recipe.id)?;
     let mut recipe = recipe.clone();
-    recipe.format = RECIPE_FORMAT_VERSION;
+    recipe.format = recipe.required_format();
     write_atomic(&path, &recipe)?;
     Ok(path)
 }

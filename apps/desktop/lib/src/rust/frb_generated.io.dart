@@ -276,6 +276,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SortDto> dco_decode_list_sort_dto(dynamic raw);
 
   @protected
+  List<StagedSourceDto> dco_decode_list_staged_source_dto(dynamic raw);
+
+  @protected
   MigrationPlanDto dco_decode_migration_plan_dto(dynamic raw);
 
   @protected
@@ -366,6 +369,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SqlResultDto dco_decode_sql_result_dto(dynamic raw);
+
+  @protected
+  StagedSourceDto dco_decode_staged_source_dto(dynamic raw);
 
   @protected
   TableDetailsDto dco_decode_table_details_dto(dynamic raw);
@@ -722,6 +728,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SortDto> sse_decode_list_sort_dto(SseDeserializer deserializer);
 
   @protected
+  List<StagedSourceDto> sse_decode_list_staged_source_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MigrationPlanDto sse_decode_migration_plan_dto(SseDeserializer deserializer);
 
   @protected
@@ -824,6 +835,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SqlResultDto sse_decode_sql_result_dto(SseDeserializer deserializer);
+
+  @protected
+  StagedSourceDto sse_decode_staged_source_dto(SseDeserializer deserializer);
 
   @protected
   TableDetailsDto sse_decode_table_details_dto(SseDeserializer deserializer);
@@ -1275,6 +1289,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_sort_dto(List<SortDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_staged_source_dto(
+    List<StagedSourceDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_migration_plan_dto(
     MigrationPlanDto self,
     SseSerializer serializer,
@@ -1426,6 +1446,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sql_result_dto(SqlResultDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_staged_source_dto(
+    StagedSourceDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_table_details_dto(

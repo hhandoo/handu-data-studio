@@ -1,14 +1,13 @@
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../app/scope.dart';
 import '../engine/engine.dart';
 import '../modeler/model_inspector.dart' show CommitField;
 import 'prep_controller.dart';
 import 'recipe_doc.dart';
+import 'source_pickers.dart';
 
 /// Data files Data Preparation reads.
-const List<String> prepFileExtensions = <String>['csv', 'tsv', 'txt', 'parquet', 'json', 'jsonl', 'ndjson'];
 
 /// The parameters of step [index], as a form. Every change is one undoable
 /// edit of the recipe.
@@ -350,9 +349,6 @@ class _ColumnsField extends StatelessWidget {
   }
 }
 
-Future<String?> _pickDataFile(BuildContext context) =>
-    AppScope.of(context).dialogs.openLocation(label: 'Data file', extensions: prepFileExtensions);
-
 class _SourcePicker extends StatelessWidget {
   const _SourcePicker({super.key, required this.controller, required this.label, required this.value, required this.onChanged});
 
@@ -361,12 +357,9 @@ class _SourcePicker extends StatelessWidget {
   final String value;
   final ValueChanged<String> onChanged;
 
-  Future<void> _addFile(BuildContext context) async {
-    final path = await _pickDataFile(context);
-    if (path == null) {
-      return;
-    }
-    final id = await controller.addSource(path);
+  Future<void> _add(Future<String?> chosen) async {
+    final json = await chosen;
+    final id = json == null ? null : controller.addSource(json);
     if (id != null) {
       onChanged(id);
     }
@@ -381,16 +374,23 @@ class _SourcePicker extends StatelessWidget {
           child: _Choice(
             label: label,
             value: value,
-            options: <(String, String)>[for (final s in sources) (s['id']! as String, '${s['name']}  ·  ${s['path']}')],
+            options: <(String, String)>[for (final s in sources) (s['id']! as String, '${s['name']}  ·  ${describeSource(context, s)}')],
             onChanged: onChanged,
           ),
         ),
         const SizedBox(width: HdsSpace.sm),
         OutlinedButton.icon(
           key: const ValueKey<String>('add-source-file'),
-          onPressed: () => _addFile(context),
+          onPressed: () => _add(chooseFileSource(context)),
           icon: const Icon(Icons.attach_file, size: 16),
           label: const Text('Add file…'),
+        ),
+        const SizedBox(width: HdsSpace.xs),
+        OutlinedButton.icon(
+          key: const ValueKey<String>('add-source-table'),
+          onPressed: () => _add(chooseTableSource(context)),
+          icon: const Icon(Icons.table_chart_outlined, size: 16),
+          label: const Text('Add table…'),
         ),
       ],
     );
@@ -404,6 +404,14 @@ class _SourcesField extends StatelessWidget {
   final String label;
   final List<String> value;
   final ValueChanged<List<String>> onChanged;
+
+  Future<void> _add(Future<String?> chosen) async {
+    final json = await chosen;
+    final id = json == null ? null : controller.addSource(json);
+    if (id != null && !value.contains(id)) {
+      onChanged(<String>[...value, id]);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -419,7 +427,10 @@ class _SourcesField extends StatelessWidget {
           for (final id in value)
             InputChip(
               label: Text(r.source(id)?['name'] as String? ?? id),
-              tooltip: r.source(id)?['path'] as String?,
+              tooltip: switch (r.source(id)) {
+                final Map<String, Object?> s => describeSource(context, s),
+                null => null,
+              },
               visualDensity: VisualDensity.compact,
               onDeleted: () => onChanged(<String>[...value]..remove(id)),
             ),
@@ -432,18 +443,15 @@ class _SourcesField extends StatelessWidget {
             ),
           TextButton.icon(
             key: const ValueKey<String>('add-union-file'),
-            onPressed: () async {
-              final path = await _pickDataFile(context);
-              if (path == null) {
-                return;
-              }
-              final id = await controller.addSource(path);
-              if (id != null && !value.contains(id)) {
-                onChanged(<String>[...value, id]);
-              }
-            },
+            onPressed: () => _add(chooseFileSource(context)),
             icon: const Icon(Icons.attach_file, size: 16),
             label: const Text('Add file…'),
+          ),
+          TextButton.icon(
+            key: const ValueKey<String>('add-union-table'),
+            onPressed: () => _add(chooseTableSource(context)),
+            icon: const Icon(Icons.table_chart_outlined, size: 16),
+            label: const Text('Add table…'),
           ),
         ],
       ),
@@ -519,18 +527,22 @@ class SourcePanel extends StatelessWidget {
       children: <Widget>[
         Row(
           children: <Widget>[
-            Icon(Icons.description_outlined, size: HdsSize.iconMd, color: c.accent),
+            Icon(sourceIcon(input), size: HdsSize.iconMd, color: c.accent),
             const SizedBox(width: HdsSpace.sm),
             Text('Source: ${input['name']}', style: context.text.titleSmall),
           ],
         ),
         const SizedBox(height: HdsSpace.sm),
-        SelectableText('${input['path']}', style: context.mono.copyWith(color: c.textMuted)),
+        SelectableText(describeSource(context, input), style: context.mono.copyWith(color: c.textMuted)),
         if (state?.error != null) ...<Widget>[const SizedBox(height: HdsSpace.md), _Problem(message: state!.error!)],
         const SizedBox(height: HdsSpace.md),
         Text(
-          'The recipe reads this file and never changes it. Add steps to shape the data; '
-          'each step reads the output of the one before.',
+          isTableSource(input)
+              ? 'The recipe reads a copy of this table, taken the first time it runs while the connection is open, '
+                    'and never changes the table. "Read database tables again" refreshes the copy. Add steps to shape the data; '
+                    'each step reads the output of the one before.'
+              : 'The recipe reads this file and never changes it. Add steps to shape the data; '
+                    'each step reads the output of the one before.',
           style: context.text.bodySmall?.copyWith(color: c.textMuted),
         ),
       ],

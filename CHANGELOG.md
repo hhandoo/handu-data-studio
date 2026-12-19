@@ -32,6 +32,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Data Preparation reads a sheet of an Excel or OpenDocument workbook, or a table or view of an open connection, as a recipe's input or as a join or union source (ADR-0020):
+  - the rows are copied into the recipe's session once;
+  - a changed workbook is read again on its own, and **Read database tables again** refreshes table copies;
+  - **Stop** cancels a table read;
+  - recipes that use these sources are saved as format 2, and all other recipes stay format 1.
 - Home is an overview:
   - project statistics, quick actions and recent projects;
   - an environment card showing the engine version, network policy and credential store as reported by the engine.

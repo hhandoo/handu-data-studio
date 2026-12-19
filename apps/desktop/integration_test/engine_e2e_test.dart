@@ -451,6 +451,98 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('real engine: Data Preparation reads a database table and reads it again', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-prep-tables',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final engine = scope.engine;
+    final conns = scope.connections;
+    final prep = scope.prep;
+    expect(await scope.app.createProject(tmp.path, 'Tables'), isTrue);
+
+    final dbPath = '${tmp.path}/sales.sqlite';
+    await File(dbPath).writeAsBytes(<int>[]);
+    final saved = await engine.saveConnection(
+      SaveConnectionRequest(
+        name: 'Sales',
+        settings: ConnectionSettingsDto(
+          driver: 'sqlite',
+          host: '',
+          port: 0,
+          database: '',
+          username: '',
+          filePath: dbPath,
+          tlsMode: TlsModeDto.disable,
+          caCertPath: '',
+          clientCertPath: '',
+          clientKeyPath: '',
+          readOnly: false,
+          connectTimeoutSecs: 15,
+          queryTimeoutSecs: 0,
+        ),
+        favorite: false,
+        tags: const <String>[],
+        description: '',
+        passwordAction: PasswordAction.keep,
+        passwordStore: 'os',
+      ),
+    );
+    await conns.load();
+    expect((await conns.connect(saved.id)).status, ConnectStatus.connected);
+    await engine.executeOnConnection(
+      saved.id,
+      null,
+      'CREATE TABLE sales (id INTEGER, region TEXT, amount REAL); '
+      "INSERT INTO sales VALUES (1, 'north', 10.5), (2, 'south', 20), (3, 'north', 4.25)",
+      10,
+    );
+
+    // A recipe whose input is the table: its rows are copied when it first runs.
+    final source = await engine.newRecipeTableSource(saved.id, 'main', null, 'sales');
+    expect(await prep.create('Sales by region', source), isTrue);
+    await tester.pumpAndSettle();
+    final session = prep.session!;
+    final json = prep.recipe!.toJson();
+    final states = await engine.prepAnalyze(session, json);
+    expect(states.first.error, isNull);
+    expect(<String>[for (final c in states.first.columns) c.name], <String>['id', 'region', 'amount']);
+    expect(states.first.columns.first.dataType, 'BIGINT');
+    expect((await engine.prepPreview(session, json, -1, 100)).result.rows, hasLength(3));
+    expect(await engine.prepSql(json, -1), contains('copy of sales'));
+
+    // The copy stays as it was until the tables are read again.
+    await engine.executeOnConnection(saved.id, null, "INSERT INTO sales VALUES (4, 'east', 1)", 10);
+    expect((await engine.prepPreview(session, json, -1, 100)).result.rows, hasLength(3));
+    final staged = await engine.prepReloadSources(session, json);
+    expect(staged.single.name, 'sales');
+    expect(staged.single.rows, 4);
+    expect((await engine.prepPreview(session, json, -1, 100)).result.rows, hasLength(4));
+
+    // A run writes every row of the copy.
+    final out = await engine.prepRunToFile(session, json, dest: '${tmp.path}/sales.csv', format: ExportFormatDto.csv, overwrite: false);
+    expect(out.written, isTrue);
+    expect(out.rows, 4);
+    expect(File('${tmp.path}/sales.csv').readAsLinesSync(), hasLength(5));
+
+    // The recipe file keeps where the table is, not its rows or credentials.
+    await prep.flush();
+    final stored = await engine.loadRecipe(prep.recipe!.id);
+    expect(stored, contains('"connection_id":"${saved.id}"'));
+    expect(stored, contains('"format":2'));
+
+    await prep.close();
+    await conns.disconnect(saved.id);
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('real engine: SQL Studio runs scripts, plans, completes, history and saved queries', (WidgetTester tester) async {
     await tester.pumpWidget(
       HanduDataStudio(

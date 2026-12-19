@@ -40,7 +40,8 @@ Unreleased; developed and tested locally. See [docs/architecture/data-modeler.md
 | SQL Studio: function signature help (curated built-ins per engine, PostgreSQL's own functions) | ✅ unit and widget tests pass (Linux, 2026-12-19), unreleased |
 | Data Preparation engine (`hds-prep`): recipe format, 22 step kinds compiled to one DuckDB query, per-step check, bounded preview, count, run to file, recipe files with history | ✅ 8 Rust tests pass (Linux, 2026-12-18), including preview vs full-run equivalence at every step |
 | Data Preparation workspace: recipe list, step list with undo/redo, disable, move, duplicate, step forms with column pickers, preview of any step with limit, count, schema view, stop, show query / open in SQL Studio, run to CSV/Parquet/JSON Lines with replace confirmation, import/export, autosave | ✅ 13 widget tests and an end-to-end test pass (Linux, 2026-12-18) |
-| Data Preparation: Excel sheets and database tables as sources, Python and Spark steps, sampled (rather than first-N) previews | ⏳ |
+| Data Preparation: Excel/OpenDocument sheets and tables of open connections as sources (session copies, read again on request, cancellable; recipe format 2) | ✅ Rust tests on all four drivers, widget tests and an end-to-end test pass (Linux, 2026-12-19), unreleased |
+| Data Preparation: Python and Spark steps, sampled (rather than first-N) previews, filter push-down to remote tables | ⏳ |
 
 ### Phase 6 groundwork (IMPLEMENTATION_PLAN numbering)
 
