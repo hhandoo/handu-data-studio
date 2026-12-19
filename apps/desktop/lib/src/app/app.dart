@@ -14,6 +14,7 @@ import '../source_control/source_control_controller.dart';
 import '../prep/prep_controller.dart';
 import '../shell/shell.dart';
 import '../updates/update_controller.dart';
+import '../warehouse/warehouse_controller.dart';
 import 'app_controller.dart';
 import 'open_tabs.dart';
 import 'scope.dart';
@@ -50,6 +51,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
   late final PrepController _prep = PrepController(widget.engine, _app);
   late final PipelinesController _pipelines = PipelinesController(widget.engine, _app);
   late final SourceControlController _sourceControl = SourceControlController(widget.engine, _app);
+  late final WarehouseController _warehouse = WarehouseController(widget.engine, _app);
   late final OpenTabsKeeper _openTabs = OpenTabsKeeper(
     engine: widget.engine,
     app: _app,
@@ -82,6 +84,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
     _prep.dispose();
     _pipelines.dispose();
     _sourceControl.dispose();
+    _warehouse.dispose();
     _sqlStudio.dispose();
     _connections.dispose();
     _modeler.dispose();
@@ -104,6 +107,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       prep: _prep,
       pipelines: _pipelines,
       sourceControl: _sourceControl,
+      warehouse: _warehouse,
       openTabs: _openTabs,
       dialogs: widget.dialogs,
       child: ListenableBuilder(

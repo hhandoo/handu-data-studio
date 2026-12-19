@@ -7,3 +7,4 @@ pub mod pipelines;
 pub mod prep;
 pub mod projects;
 pub mod updates;
+pub mod warehouse;

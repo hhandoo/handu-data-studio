@@ -18,6 +18,7 @@ import 'package:handu_data_studio/src/rust/frb_generated.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:handu_data_studio/src/source_control/source_control_controller.dart';
 import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
+import 'package:handu_data_studio/src/warehouse/warehouse_controller.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -257,6 +258,56 @@ void main() {
     await shot('07f-source-control-history');
     scm.setView(ScmView.changes);
 
+    // Warehouse: orders loaded from the CSV, merged, with a dimension and an external table.
+    final wh = scope.warehouse;
+    scope.app.setWorkspace(Workspace.warehouse);
+    await shot('07g-warehouse-empty');
+    expect(await wh.create('sales'), isTrue);
+    await wh.load(
+      WarehouseLoadRequestDto(
+        schema: 'main',
+        table: 'orders',
+        sourceKind: 'file',
+        sourcePath: orders.path,
+        sourceFormat: 'auto',
+        sourceSql: '',
+        mode: 'incremental',
+        watermark: 'order_id',
+        keys: const <String>[],
+        deleteMissing: false,
+        createIfMissing: true,
+      ),
+    );
+    await wh.scd2(
+      const WarehouseScd2RequestDto(
+        schema: 'main',
+        table: 'dim_customer',
+        sourceKind: 'query',
+        sourcePath: '',
+        sourceFormat: '',
+        sourceSql: "SELECT DISTINCT customer_id, CASE WHEN customer_id % 3 = 0 THEN 'North' ELSE 'South' END AS region FROM orders",
+        keys: <String>['customer_id'],
+        tracked: <String>[],
+        closeMissing: false,
+        asOf: '2026-01-01',
+      ),
+    );
+    final pq = '${tmp.path}/web_orders.parquet';
+    await scope.engine.warehouseQuery('sales', "COPY (SELECT * FROM orders WHERE channel = 'web') TO '$pq' (FORMAT parquet)", 1);
+    await wh.registerExternal('main', 'web_orders', location: pq, format: 'parquet', hivePartitioning: false);
+    await wh.select('main', 'orders');
+    await shot('07h-warehouse-table');
+    wh.setSql('SELECT status, count(*) AS orders, sum(amount) AS revenue FROM orders GROUP BY status ORDER BY revenue DESC');
+    wh.setTab(WarehouseTab.sql);
+    await wh.runSql();
+    await shot('07i-warehouse-sql');
+    await wh.backup();
+    wh.setTab(WarehouseTab.loads);
+    await shot('07j-warehouse-loads');
+    wh.setTab(WarehouseTab.storage);
+    await shot('07k-warehouse-storage');
+    wh.setTab(WarehouseTab.data);
+
     scope.app.setWorkspace(Workspace.settings);
     await shot('08-settings');
 
@@ -271,6 +322,7 @@ void main() {
       ('16-dark-prep', Workspace.prep),
       ('17-dark-pipelines', Workspace.pipelines),
       ('18-dark-source-control', Workspace.sourceControl),
+      ('19-dark-warehouse', Workspace.warehouse),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);
@@ -285,6 +337,7 @@ void main() {
       ('23-small-prep', Workspace.prep),
       ('24-small-pipelines', Workspace.pipelines),
       ('25-small-source-control', Workspace.sourceControl),
+      ('26-small-warehouse', Workspace.warehouse),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);

@@ -151,6 +151,20 @@ pub struct SessionHealth {
     pub last_error: Option<String>,
 }
 
+/// A warehouse the app has open (it is the single writer, ADR-0024). The
+/// interrupter is kept outside the lock so a running query or load can be
+/// cancelled.
+pub struct OpenWarehouse {
+    pub warehouse: Mutex<hds_warehouse::Warehouse>,
+    pub interrupter: hds_warehouse::Interrupter,
+}
+
+/// Warehouses opened by the app, by name.
+#[derive(Default)]
+pub struct OpenWarehouses {
+    pub open: Mutex<HashMap<String, Arc<OpenWarehouse>>>,
+}
+
 pub struct AppState {
     pub paths: AppPaths,
     pub store: Mutex<AppStore>,
@@ -166,6 +180,7 @@ pub struct AppState {
     pub sessions: Mutex<HashMap<String, Arc<LiveSession>>>,
     /// Encrypted credential file (fallback vault), opened on first use.
     pub file_vault: Mutex<Option<Arc<hds_credentials::EncryptedFileVault>>>,
+    pub warehouses: OpenWarehouses,
     next_id: AtomicI64,
 }
 
@@ -205,6 +220,7 @@ pub fn init(paths: AppPaths) -> Result<&'static AppState> {
         cancel_download: std::sync::atomic::AtomicBool::new(false),
         sessions: Mutex::new(HashMap::new()),
         file_vault: Mutex::new(None),
+        warehouses: OpenWarehouses::default(),
         next_id: AtomicI64::new(1),
     };
     let _ = STATE.set(state);

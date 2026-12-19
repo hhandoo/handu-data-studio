@@ -1480,6 +1480,356 @@ class FakeEngine implements Engine {
     }
   }
 
+  // ---- warehouses ---------------------------------------------------------------------
+
+  /// In-memory warehouses by name.
+  final Map<String, FakeWarehouse> warehouses = <String, FakeWarehouse>{};
+
+  /// When set, [warehouseLoad] waits for it, simulating a long load.
+  Completer<void>? warehouseGate;
+
+  FakeWarehouse _wh(String name) {
+    final w = warehouses[name];
+    if (w == null) {
+      throw Exception('warehouse "$name" was not found');
+    }
+    return w;
+  }
+
+  @override
+  Future<List<WarehouseInfoDto>> warehouseList() async {
+    final names = warehouses.keys.toList()..sort();
+    return <WarehouseInfoDto>[
+      for (final n in names)
+        WarehouseInfoDto(name: n, path: '/data/warehouses/$n', sizeBytes: 12288 + warehouses[n]!.rowCount * 16, modifiedAt: null),
+    ];
+  }
+
+  @override
+  Future<WarehouseInfoDto> warehouseCreate(String name) async {
+    calls.add('warehouseCreate:$name');
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$').hasMatch(name)) {
+      throw Exception('"$name" is not a valid warehouse name');
+    }
+    if (warehouses.containsKey(name)) {
+      throw Exception('warehouse "$name" already exists');
+    }
+    warehouses[name] = FakeWarehouse();
+    return (await warehouseList()).firstWhere((WarehouseInfoDto w) => w.name == name);
+  }
+
+  @override
+  Future<String> warehouseRetire(String name) async {
+    calls.add('warehouseRetire:$name');
+    _wh(name);
+    warehouses.remove(name);
+    return '/data/warehouses/.deleted/$name-20261219-120000';
+  }
+
+  @override
+  Future<List<String>> warehouseSchemas(String name) async => List<String>.of(_wh(name).schemas);
+
+  @override
+  Future<List<WarehouseObjectDto>> warehouseObjects(String name) async {
+    final w = _wh(name);
+    final keys = w.objects.keys.toList()..sort();
+    return <WarehouseObjectDto>[
+      for (final k in keys)
+        WarehouseObjectDto(
+          schema: w.objects[k]!.schema,
+          name: w.objects[k]!.name,
+          kind: w.objects[k]!.kind,
+          estimatedRows: w.objects[k]!.kind == 'table' ? w.objects[k]!.rows.length : null,
+          columnCount: w.objects[k]!.columns.length,
+          location: w.objects[k]!.location,
+          format: w.objects[k]!.format,
+        ),
+    ];
+  }
+
+  FakeWarehouseObject _obj(String name, String schema, String object) {
+    final o = _wh(name).objects['$schema.$object'];
+    if (o == null) {
+      throw Exception('"$schema"."$object" was not found');
+    }
+    return o;
+  }
+
+  @override
+  Future<List<WarehouseColumnDto>> warehouseColumns(String name, String schema, String object) async => <WarehouseColumnDto>[
+    for (final c in _obj(name, schema, object).columns) WarehouseColumnDto(name: c, dataType: 'VARCHAR', nullable: true),
+  ];
+
+  @override
+  Future<WarehousePreviewDto> warehousePreview(String name, String schema, String object, int limit) async {
+    final o = _obj(name, schema, object);
+    return WarehousePreviewDto(
+      result: RowSetDto(
+        columns: <ColumnDto>[for (final c in o.columns) ColumnDto(name: c, dataType: 'VARCHAR')],
+        rows: o.rows.take(limit).toList(),
+      ),
+      truncated: o.rows.length > limit,
+    );
+  }
+
+  @override
+  Future<int> warehouseCount(String name, String schema, String object) async => _obj(name, schema, object).rows.length;
+
+  @override
+  Future<SqlResultDto> warehouseQuery(String name, String sql, int maxRows) async {
+    _wh(name);
+    calls.add('warehouseQuery:$name:$sql');
+    if (sql.toUpperCase().contains('INSTALL')) {
+      throw Exception('installing or loading DuckDB extensions is disabled');
+    }
+    if (sql.contains('boom')) {
+      throw Exception('Parser Error: syntax error at or near "boom"');
+    }
+    return const SqlResultDto(
+      result: RowSetDto(
+        columns: <ColumnDto>[ColumnDto(name: 'answer', dataType: 'INTEGER')],
+        rows: <List<String?>>[
+          <String?>['42'],
+        ],
+      ),
+      truncated: false,
+      statementsExecuted: 1,
+      elapsedMs: 3,
+      cancelled: false,
+    );
+  }
+
+  @override
+  Future<void> warehouseCancel(String name) async => calls.add('warehouseCancel:$name');
+
+  @override
+  Future<void> warehouseCreateSchema(String name, String schema) async {
+    final w = _wh(name);
+    if (w.schemas.contains(schema)) {
+      throw Exception('schema "$schema" already exists');
+    }
+    w.schemas.add(schema);
+  }
+
+  @override
+  Future<void> warehouseDropSchema(String name, String schema) async {
+    calls.add('warehouseDropSchema:$name:$schema');
+    _wh(name).schemas.remove(schema);
+  }
+
+  @override
+  Future<int> warehouseCreateTable(String name, String schema, String table, String sql) async {
+    calls.add('warehouseCreateTable:$schema.$table:$sql');
+    _wh(name).objects['$schema.$table'] = FakeWarehouseObject(
+      schema,
+      table,
+      'table',
+      <String>['x'],
+      <List<String?>>[
+        <String?>['1'],
+      ],
+    );
+    return 1;
+  }
+
+  @override
+  Future<void> warehouseCreateView(String name, String schema, String view, String sql) async {
+    calls.add('warehouseCreateView:$schema.$view:$sql');
+    _wh(name).objects['$schema.$view'] = FakeWarehouseObject(schema, view, 'view', <String>['x'], <List<String?>>[]);
+  }
+
+  @override
+  Future<String> warehouseDropObject(String name, String schema, String object) async {
+    calls.add('warehouseDropObject:$name:$schema.$object');
+    final o = _obj(name, schema, object);
+    _wh(name).objects.remove('$schema.$object');
+    return o.kind;
+  }
+
+  @override
+  Future<WarehouseObjectDto> warehouseRegisterExternal(
+    String name,
+    String schema,
+    String object, {
+    required String location,
+    required String format,
+    required bool hivePartitioning,
+  }) async {
+    calls.add('warehouseRegisterExternal:$schema.$object:$location:$format:$hivePartitioning');
+    if (location.startsWith('http')) {
+      throw Exception('only local files can be used: the warehouse never reads from the network');
+    }
+    _wh(name).objects['$schema.$object'] = FakeWarehouseObject(
+      schema,
+      object,
+      'external',
+      <String>['id'],
+      <List<String?>>[
+        <String?>['1'],
+        <String?>['2'],
+      ],
+      location: location,
+      format: format,
+    );
+    return (await warehouseObjects(name)).firstWhere((WarehouseObjectDto o) => o.schema == schema && o.name == object);
+  }
+
+  /// Rows a fake load reads: a file gives three, a query two.
+  List<List<String?>> _sourceRows(String kind) => kind == 'file'
+      ? <List<String?>>[
+          <String?>['1', '10'],
+          <String?>['2', '20'],
+          <String?>['3', '30'],
+        ]
+      : <List<String?>>[
+          <String?>['2', '22'],
+          <String?>['3', '30'],
+        ];
+
+  @override
+  Future<WarehouseLoadReportDto> warehouseLoad(String name, WarehouseLoadRequestDto req) async {
+    calls.add('warehouseLoad:$name:${req.schema}.${req.table}:${req.sourceKind}:${req.mode}:${req.keys.join(',')}:${req.watermark}');
+    await warehouseGate?.future;
+    final w = _wh(name);
+    final key = '${req.schema}.${req.table}';
+    final rows = _sourceRows(req.sourceKind);
+    var existing = w.objects[key];
+    final created = existing == null;
+    if (existing == null) {
+      if (!req.createIfMissing) {
+        throw Exception('"${req.schema}"."${req.table}" was not found');
+      }
+      existing = w.objects[key] = FakeWarehouseObject(req.schema, req.table, 'table', <String>['id', 'amount'], <List<String?>>[]);
+    }
+    var inserted = rows.length;
+    var updated = 0;
+    var deleted = 0;
+    switch (req.mode) {
+      case 'replace':
+        deleted = existing.rows.length;
+        existing.rows
+          ..clear()
+          ..addAll(rows);
+      case 'merge':
+        if (req.keys.isEmpty) {
+          throw Exception('choose at least one key column');
+        }
+        for (final r in rows) {
+          final i = existing.rows.indexWhere((List<String?> e) => e[0] == r[0]);
+          if (i >= 0) {
+            existing.rows[i] = r;
+            updated++;
+            inserted--;
+          } else {
+            existing.rows.add(r);
+          }
+        }
+      default:
+        existing.rows.addAll(rows);
+    }
+    w.record(key, req.mode, req.sourceKind, inserted, updated, deleted);
+    return WarehouseLoadReportDto(
+      created: created,
+      rowsInserted: inserted,
+      rowsUpdated: updated,
+      rowsDeleted: deleted,
+      watermarkBefore: null,
+      watermarkAfter: req.mode == 'incremental' ? '2026-12-03' : null,
+      elapsedMs: 5,
+    );
+  }
+
+  @override
+  Future<WarehouseScd2ReportDto> warehouseScd2(String name, WarehouseScd2RequestDto req) async {
+    calls.add(
+      'warehouseScd2:$name:${req.schema}.${req.table}:${req.keys.join(',')}:${req.tracked.join(',')}:${req.closeMissing}:${req.asOf}',
+    );
+    final w = _wh(name);
+    final key = '${req.schema}.${req.table}';
+    final created = !w.objects.containsKey(key);
+    final o = w.objects.putIfAbsent(
+      key,
+      () => FakeWarehouseObject(req.schema, req.table, 'table', <String>[
+        'id',
+        'city',
+        'valid_from',
+        'valid_to',
+        'is_current',
+      ], <List<String?>>[]),
+    );
+    o.rows.add(<String?>['1', 'Oslo', '2026-01-01 00:00:00', null, 'true']);
+    w.record(key, 'scd2', req.sourceKind, 1, 0, 0);
+    return WarehouseScd2ReportDto(
+      created: created,
+      inserted: 1,
+      versioned: 0,
+      closed: 0,
+      unchanged: 0,
+      asOf: req.asOf.isEmpty ? '2026-12-19 12:00:00' : '${req.asOf} 00:00:00',
+      elapsedMs: 4,
+    );
+  }
+
+  @override
+  Future<List<WarehouseLoadDto>> warehouseHistory(String name, {int limit = 100}) async => _wh(name).history.reversed.take(limit).toList();
+
+  @override
+  Future<WarehouseBackupDto> warehouseBackup(String name) async {
+    calls.add('warehouseBackup:$name');
+    return _wh(name).snapshot(name, beforeRestore: false);
+  }
+
+  @override
+  Future<List<WarehouseBackupDto>> warehouseBackups(String name) async => _wh(name).backups.reversed.toList();
+
+  @override
+  Future<WarehouseBackupDto> warehouseRestore(String name, String backupId) async {
+    calls.add('warehouseRestore:$name:$backupId');
+    final w = _wh(name);
+    final saved = w.saved[backupId];
+    if (saved == null) {
+      throw Exception('backup "$backupId" was not found');
+    }
+    final safety = w.snapshot(name, beforeRestore: true);
+    w.objects
+      ..clear()
+      ..addAll(FakeWarehouse.copy(saved));
+    return safety;
+  }
+
+  @override
+  Future<void> warehouseDeleteBackup(String name, String backupId) async {
+    calls.add('warehouseDeleteBackup:$name:$backupId');
+    final w = _wh(name);
+    w.backups.removeWhere((WarehouseBackupDto b) => b.id == backupId);
+    w.saved.remove(backupId);
+  }
+
+  @override
+  Future<WarehouseUsageDto> warehouseUsage(String name) async {
+    final w = _wh(name);
+    final tables = w.objects.values.where((FakeWarehouseObject o) => o.kind == 'table').toList()
+      ..sort((FakeWarehouseObject a, FakeWarehouseObject b) => b.rows.length.compareTo(a.rows.length));
+    return WarehouseUsageDto(
+      databaseBytes: 12288 + w.rowCount * 16,
+      walBytes: 0,
+      backupBytes: w.backups.fold<int>(0, (int sum, WarehouseBackupDto b) => sum + b.sizeBytes),
+      backupCount: w.backups.length,
+      blockSize: 262144,
+      usedBlocks: 3,
+      freeBlocks: 1,
+      tables: <WarehouseTableUsageDto>[
+        for (final t in tables)
+          WarehouseTableUsageDto(
+            schema: t.schema,
+            name: t.name,
+            estimatedRows: t.rows.length,
+            approxBytes: 262144 * (t.rows.isEmpty ? 0 : 1),
+          ),
+      ],
+    );
+  }
+
   @override
   Future<GitStatusDto> gitStatus() async {
     if (project == null) {
@@ -1860,5 +2210,78 @@ class FakeEngine implements Engine {
     _gitSync(remote);
     gitAhead = 0;
     return const GitPushResultDto(pushed: true, findings: <GitFindingDto>[]);
+  }
+}
+
+/// One object of a [FakeWarehouse].
+class FakeWarehouseObject {
+  FakeWarehouseObject(this.schema, this.name, this.kind, this.columns, this.rows, {this.location, this.format});
+
+  final String schema;
+  final String name;
+  final String kind;
+  final List<String> columns;
+  final List<List<String?>> rows;
+  final String? location;
+  final String? format;
+
+  FakeWarehouseObject clone() => FakeWarehouseObject(
+    schema,
+    name,
+    kind,
+    List<String>.of(columns),
+    <List<String?>>[for (final r in rows) List<String?>.of(r)],
+    location: location,
+    format: format,
+  );
+}
+
+/// The in-memory state of one warehouse in [FakeEngine].
+class FakeWarehouse {
+  final List<String> schemas = <String>['main'];
+  final Map<String, FakeWarehouseObject> objects = <String, FakeWarehouseObject>{};
+  final List<WarehouseLoadDto> history = <WarehouseLoadDto>[];
+  final List<WarehouseBackupDto> backups = <WarehouseBackupDto>[];
+
+  /// Backup id → the objects at the time.
+  final Map<String, Map<String, FakeWarehouseObject>> saved = <String, Map<String, FakeWarehouseObject>>{};
+  int _seq = 0;
+
+  int get rowCount => objects.values.fold<int>(0, (int sum, FakeWarehouseObject o) => sum + o.rows.length);
+
+  static Map<String, FakeWarehouseObject> copy(Map<String, FakeWarehouseObject> m) => <String, FakeWarehouseObject>{
+    for (final e in m.entries) e.key: e.value.clone(),
+  };
+
+  void record(String target, String op, String source, int ins, int upd, int del) {
+    history.add(
+      WarehouseLoadDto(
+        id: history.length + 1,
+        at: '2026-12-19 12:00:0${history.length}',
+        target: target,
+        operation: op,
+        source: source,
+        rowsInserted: ins,
+        rowsUpdated: upd,
+        rowsDeleted: del,
+        watermark: null,
+        elapsedMs: 5,
+      ),
+    );
+  }
+
+  WarehouseBackupDto snapshot(String name, {required bool beforeRestore}) {
+    _seq++;
+    final id = '$name-20261219-12000$_seq${beforeRestore ? '-before-restore' : ''}.duckdb';
+    final b = WarehouseBackupDto(
+      id: id,
+      path: '/data/warehouses/$name/backups/$id',
+      sizeBytes: 12288 + rowCount * 16,
+      createdAt: '2026-12-19 12:00:0$_seq',
+      beforeRestore: beforeRestore,
+    );
+    backups.add(b);
+    saved[id] = copy(objects);
+    return b;
   }
 }

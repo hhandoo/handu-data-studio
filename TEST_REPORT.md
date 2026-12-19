@@ -584,3 +584,47 @@ New widget tests (`test/source_control_test.dart`, fake engine):
 End-to-end (`engine_e2e_test.dart`, real engine): Start Version Control through the UI (checks `.gitignore` and that `metadata.sqlite` is not offered), commit through the UI, push to a bare repository through the review dialog (checked with `git log`), a commit made with the git command line in another clone pulled back, the history, and an HTTPS fetch refused in offline mode.
 
 Not verified: pushing to GitHub or another public host; Windows and macOS (no CI run, by instruction).
+
+## Warehouse (Phase 7, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Rust stable, Rust 1.89 (MSRV), Flutter 3.50.3 and the bundled DuckDB 2.0.1, with local PostgreSQL and MariaDB servers (`HDS_TEST_PG`, `HDS_TEST_MYSQL`). Nothing was pushed and nothing ran on GitHub. ADR-0024. Timings are in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass, 250 tests, 0 failed (7 ignored: server and HTTPS tests that need setup, and the warehouse benchmark). New: 9, listed below. A rerun after the disk filled up (build outputs were cleared) gave the same result |
+| `cargo test --release -p hds-warehouse --test bench -- --ignored --nocapture` at 1 M and 10 M rows (`HDS_BENCH_ROWS`) | pass; timings in PERFORMANCE_REPORT.md. The first run was stopped by a 590 s command timeout while DuckDB compiled in release mode; it was rerun without the timeout |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 135 tests. New: `test/warehouse_test.dart` (8). The four golden images were updated for the new sidebar entry; the diff image was checked and only the sidebar changed |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 8 tests, including the new warehouse test below |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass. The tour creates a warehouse, loads it, and shows the data, SQL, loads, backups and storage tabs, in light, dark and at 1280×720. The screenshots were looked at: nothing clipped |
+
+Found and fixed while testing: the load history column was first named `at`, which DuckDB reserves, so creating a warehouse failed; it is now `loaded_at`.
+
+New Rust tests (`crates/warehouse`, `crates/bridge`):
+
+- unit tests: warehouse names are plain folder names (no `..`, separators or leading `-`/`_`); create, list, open and retire (moved to `.deleted`, not erased); a backup's time is read from its file name;
+- `tests/scenario.rs` (Scenario A, warehouse parts):
+  - loads: a missing table is created from the source; incremental loads add only rows newer than the watermark; merge updates matching keys and inserts new ones; duplicate or NULL keys refuse the whole load and change nothing; a failure part-way through rolls back the update too; merge with delete-missing is a full sync; append refuses unknown columns; replace swaps contents and columns; a missing table without create-if-missing is an error; every successful run is in the history, newest first;
+  - SCD2: a tracked change closes the old version and opens a new one, an untracked change is updated in place, missing keys are closed, new keys are inserted; going back in time and reserved column names are refused; re-running the same snapshot changes nothing;
+  - external tables over Hive-partitioned Parquet written by DuckDB; missing files and URLs are refused at registration; managed tables and views from queries; dropping an external table keeps its files; only empty, non-`main` schemas can be dropped;
+  - backup, change, restore; the safety backup holds the state before the restore and can itself be restored; paths outside the backup folder are refused; usage reports the file, backup and per-table sizes;
+  - safety: `INSTALL`, `LOAD`, `FORCE INSTALL` and `UPDATE EXTENSIONS` are refused and the configuration is locked; odd table names are quoted as data; the internal `_hds` schema is hidden and cannot be dropped; a read-only open refuses writes;
+- bridge `tests/warehouse.rs`, with a real app state: create (path escapes and duplicates refused), CSV load then merge, preview and query (extensions refused), SCD2 and history, an external table whose files are kept, backup and restore with a safety backup, usage, and retirement.
+
+New widget tests (`test/warehouse_test.dart`, fake engine):
+
+- the first warehouse is created from the empty state, with names checked;
+- objects preview, and a merge load reports what it changed;
+- an incremental file load creates a table; SCD2 and external tables go through their dialogs;
+- dropping asks first and says external files are kept;
+- the SQL tab runs queries, shows errors and refuses extensions;
+- backups are taken, restored with a safety copy, and deleted after confirmation;
+- removing a warehouse asks first and moves it aside;
+- Ctrl+8 opens the Warehouse workspace.
+
+End-to-end (`engine_e2e_test.dart`, real engine), all through the UI: a warehouse is created; an incremental load from a CSV file creates the table and a second file adds only the newer row; a merge from a query updates one row and inserts one; SCD2 keeps the old version; the SQL tab writes a Parquet file that is registered as an external table; a backup is taken, rows are deleted and the backup is restored; removing the warehouse moves its folder aside.
+
+Not verified: Windows and macOS (no CI run, by instruction); warehouses larger than 10 M rows; Spark (D10), which is not built.

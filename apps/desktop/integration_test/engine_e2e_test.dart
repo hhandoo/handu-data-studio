@@ -778,6 +778,165 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('real engine: a warehouse is loaded, versioned with SCD2, queried, backed up and restored', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-wh',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final wh = scope.warehouse;
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    ValueKey<String> k(String s) => ValueKey<String>(s);
+    scope.app.setWorkspace(Workspace.warehouse);
+    await settle();
+    expect(find.text('No warehouses yet'), findsOneWidget);
+    await tester.tap(find.byKey(k('wh-new')));
+    await settle();
+    await tester.enterText(find.byKey(k('field-Name')), 'sales');
+    await tester.tap(find.byKey(k('fields-confirm')));
+    await settle();
+    expect(wh.current, 'sales');
+    final whDir = wh.warehouses.single.path;
+    expect(File('$whDir/warehouse.duckdb').existsSync(), isTrue);
+
+    // Incremental load from a CSV file creates the table.
+    final csv = File('${tmp.path}/orders.csv')..writeAsStringSync('id,amount,day\n1,10,2026-12-01\n2,20,2026-12-02\n');
+    await tester.tap(find.byKey(k('wh-load')));
+    await settle();
+    await tester.enterText(find.byKey(k('wh-load-table')), 'orders');
+    await tester.enterText(find.byKey(k('wh-load-path')), csv.path);
+    await tester.tap(find.byKey(k('wh-load-mode-incremental')));
+    await settle();
+    await tester.enterText(find.byKey(k('wh-load-watermark')), 'day');
+    await settle();
+    await tester.tap(find.byKey(k('wh-load-confirm')));
+    await settle();
+    expect(wh.objects.map((WarehouseObjectDto o) => o.name), <String>['orders']);
+    expect(wh.preview!.result.rows.length, 2);
+
+    // A second file: only the newer row is added.
+    csv.writeAsStringSync('id,amount,day\n2,20,2026-12-02\n3,30,2026-12-03\n');
+    await tester.tap(find.byKey(k('wh-load')));
+    await settle();
+    await tester.enterText(find.byKey(k('wh-load-path')), csv.path);
+    await tester.tap(find.byKey(k('wh-load-mode-incremental')));
+    await settle();
+    await tester.enterText(find.byKey(k('wh-load-watermark')), 'day');
+    await settle();
+    await tester.tap(find.byKey(k('wh-load-confirm')));
+    await settle();
+    expect(wh.preview!.result.rows.length, 3);
+    expect(
+      scope.app.notifications.records.any((r) => r.notice.message.contains('Loaded main.orders: 1 inserted, watermark now 2026-12-03')),
+      isTrue,
+    );
+
+    // Merge from a query updates one row and inserts one.
+    await tester.tap(find.byKey(k('wh-load')));
+    await settle();
+    await tester.tap(find.byKey(k('wh-load-source-query')));
+    await settle();
+    await tester.enterText(
+      find.byKey(k('wh-load-sql')),
+      "SELECT * FROM (VALUES (1, 15, DATE '2026-12-04'), (9, 90, DATE '2026-12-04')) v(id, amount, day)",
+    );
+    await tester.tap(find.byKey(k('wh-load-mode-merge')));
+    await settle();
+    await tester.enterText(find.byKey(k('wh-load-keys')), 'id');
+    await settle();
+    await tester.tap(find.byKey(k('wh-load-confirm')));
+    await settle();
+    expect(wh.preview!.result.rows.length, 4);
+    expect(scope.app.notifications.records.any((r) => r.notice.message.contains('1 inserted, 1 updated')), isTrue);
+
+    // SCD2 keeps the old version.
+    Future<void> scd(String sql, String asOf) async {
+      await tester.tap(find.byKey(k('wh-scd2')));
+      await settle();
+      await tester.enterText(find.byKey(k('wh-scd-table')), 'dim_customer');
+      await tester.enterText(find.byKey(k('wh-scd-sql')), sql);
+      await tester.enterText(find.byKey(k('wh-scd-keys')), 'id');
+      await tester.enterText(find.byKey(k('wh-scd-as-of')), asOf);
+      await settle();
+      await tester.tap(find.byKey(k('wh-scd-confirm')));
+      await settle();
+    }
+
+    await scd("SELECT 1 AS id, 'Oslo' AS city", '2026-01-01');
+    await scd("SELECT 1 AS id, 'Bergen' AS city", '2026-02-01');
+    final versions = await scope.engine.warehouseQuery('sales', 'SELECT city, is_current FROM dim_customer ORDER BY valid_from', 10);
+    expect(versions.result.rows, <List<String?>>[
+      <String?>['Oslo', 'false'],
+      <String?>['Bergen', 'true'],
+    ]);
+
+    // External Parquet written by the SQL tab, registered through the dialog.
+    final pq = '${tmp.path}/events.parquet';
+    await tester.tap(find.byKey(k('wh-tab-sql')));
+    await settle();
+    await tester.enterText(find.byKey(k('wh-sql')), "COPY (SELECT range AS id FROM range(5)) TO '$pq' (FORMAT parquet)");
+    await tester.tap(find.byKey(k('wh-run')));
+    await settle();
+    expect(File(pq).existsSync(), isTrue);
+    await tester.tap(find.byKey(k('wh-external')));
+    await settle();
+    await tester.enterText(find.byKey(k('wh-ext-name')), 'events');
+    await tester.enterText(find.byKey(k('wh-ext-location')), pq);
+    await settle();
+    await tester.tap(find.byKey(k('wh-ext-confirm')));
+    await settle();
+    expect(wh.selectedObject!.kind, 'external');
+    expect(wh.preview!.result.rows.length, 5);
+
+    // Back up, delete rows, restore.
+    await tester.tap(find.byKey(k('wh-tab-backups')));
+    await settle();
+    await tester.tap(find.byKey(k('wh-backup-now')));
+    await settle();
+    expect(wh.backups, hasLength(1));
+    final backupId = wh.backups.single.id;
+    await scope.engine.warehouseQuery('sales', 'DELETE FROM orders; SELECT 1', 1);
+    expect(await scope.engine.warehouseCount('sales', 'main', 'orders'), 0);
+    await tester.tap(find.byKey(k('wh-restore-$backupId')));
+    await settle();
+    await tester.tap(find.text('Restore').last);
+    await settle();
+    expect(await scope.engine.warehouseCount('sales', 'main', 'orders'), 4);
+    expect(wh.backups, hasLength(2));
+    expect(wh.backups.where((WarehouseBackupDto b) => b.beforeRestore), hasLength(1));
+
+    await tester.tap(find.byKey(k('wh-tab-storage')));
+    await settle();
+    expect(wh.usage!.databaseBytes, greaterThan(0));
+    expect(wh.usage!.backupCount, 2);
+
+    await tester.tap(find.byKey(k('wh-tab-loads')));
+    await settle();
+    expect(wh.history.map((WarehouseLoadDto h) => h.operation), <String>['scd2', 'scd2', 'merge', 'incremental', 'incremental']);
+
+    // Removing moves the folder aside.
+    await tester.tap(find.byKey(k('wh-retire')));
+    await settle();
+    await tester.tap(find.text('Remove'));
+    await settle();
+    expect(wh.warehouses, isEmpty);
+    final retired = Directory('${Directory(whDir).parent.path}/.deleted').listSync();
+    expect(retired, hasLength(1));
+    expect(File('${retired.single.path}/warehouse.duckdb').existsSync(), isTrue);
+    expect(File(pq).existsSync(), isTrue, reason: 'external files are never touched');
+  });
+
   testWidgets('real engine: SQL Studio runs scripts, plans, completes, history and saved queries', (WidgetTester tester) async {
     await tester.pumpWidget(
       HanduDataStudio(

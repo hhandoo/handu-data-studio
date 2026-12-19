@@ -32,6 +32,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Warehouse workspace (Ctrl+8, ADR-0024): local DuckDB warehouses in the app's data folder.
+  - An explorer of schemas, tables, views and external tables, with columns and the first 500 rows, and a SQL tab.
+  - Loads from a local file or a query, each in one transaction that rolls back completely on any error:
+    - replace, append, incremental by a watermark column;
+    - merge by key columns, optionally deleting rows whose key is missing from the source.
+  - An SCD2 helper keeping `valid_from`, `valid_to` and `is_current`, with tracked columns, closing of missing keys and an effective time.
+  - External tables over local Parquet, CSV or JSON files (globs and Hive partitioning). Removing one never touches the files.
+  - Backups as full copies. Restore saves the current state first, and deleting a backup asks first.
+  - A load history, and storage usage: file, write-ahead log, backups and approximate per-table size.
+  - Removing a warehouse moves its folder to `warehouses/.deleted` instead of erasing it.
+  - Extension installation stays blocked, and remote addresses are refused.
 - Source Control workspace (Ctrl+7, ADR-0023) for the open project:
   - start version control with a `.gitignore` that keeps local history, backups, the project database and secret files out;
   - stage, unstage and discard (tracked files only, after confirmation), and commit with a name and email kept in the repository;

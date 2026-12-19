@@ -34,6 +34,7 @@ class LayoutPrefs {
     Workspace.prep,
     Workspace.pipelines,
     Workspace.sourceControl,
+    Workspace.warehouse,
     Workspace.connections,
   };
 

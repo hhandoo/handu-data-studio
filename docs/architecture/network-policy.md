@@ -29,6 +29,14 @@ The updater calls `check` before every request; the HTTP client is constructed w
 
 DuckDB connections disable extension auto-install and auto-load and lock their configuration; extension-management statements (`INSTALL`, `LOAD`, …) are rejected before execution. Tests verify that neither implicit nor explicit installs can reach the network, so SQL in the console cannot open connections.
 
+## Warehouses
+
+Warehouses (ADR-0024) never use the network:
+
+- external tables and file loads accept local paths only, and addresses with a scheme (`https://`, `s3://`) are refused;
+- DuckDB's extension autoinstall and autoload are off and the configuration is locked;
+- `INSTALL` and `LOAD` are refused, and httpfs is not compiled in.
+
 ## Git
 
 libgit2 is built without TLS or SSH, so it cannot connect by itself. HTTPS remotes go through the app's own smart-HTTP transport (`hds_git::transport`), which:

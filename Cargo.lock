@@ -1850,6 +1850,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-warehouse"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "chrono",
+ "duckdb",
+ "hds-file-engine",
+ "parking_lot",
+ "serde",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "hds_bridge"
 version = "0.1.0-alpha.4"
 dependencies = [
@@ -1868,6 +1881,7 @@ dependencies = [
  "hds-runtime",
  "hds-scheduler",
  "hds-updater",
+ "hds-warehouse",
  "parking_lot",
  "serde",
  "serde_json",

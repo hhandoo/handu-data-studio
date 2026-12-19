@@ -10,6 +10,7 @@ import '../platform/file_dialogs.dart';
 import '../prep/prep_controller.dart';
 import '../sql_studio/sql_studio_controller.dart';
 import '../updates/update_controller.dart';
+import '../warehouse/warehouse_controller.dart';
 import 'app_controller.dart';
 import 'open_tabs.dart';
 
@@ -27,6 +28,7 @@ class AppScope extends InheritedWidget {
     required this.prep,
     required this.pipelines,
     required this.sourceControl,
+    required this.warehouse,
     required this.openTabs,
     this.dialogs = const FileDialogs(),
     required super.child,
@@ -42,6 +44,7 @@ class AppScope extends InheritedWidget {
   final PrepController prep;
   final PipelinesController pipelines;
   final SourceControlController sourceControl;
+  final WarehouseController warehouse;
   final OpenTabsKeeper openTabs;
   final FileDialogs dialogs;
 
@@ -63,6 +66,7 @@ class AppScope extends InheritedWidget {
       prep != oldWidget.prep ||
       pipelines != oldWidget.pipelines ||
       sourceControl != oldWidget.sourceControl ||
+      warehouse != oldWidget.warehouse ||
       openTabs != oldWidget.openTabs ||
       dialogs != oldWidget.dialogs;
 }

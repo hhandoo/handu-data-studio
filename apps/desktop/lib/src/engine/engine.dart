@@ -16,6 +16,8 @@ import '../rust/api/projects.dart';
 import '../rust/api/projects.dart' as rust;
 import '../rust/api/updates.dart';
 import '../rust/api/updates.dart' as rust;
+import '../rust/api/warehouse.dart';
+import '../rust/api/warehouse.dart' as rust;
 
 export '../rust/api/app.dart';
 export '../rust/api/connections.dart';
@@ -26,6 +28,7 @@ export '../rust/api/pipelines.dart';
 export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/updates.dart';
+export '../rust/api/warehouse.dart';
 
 /// History and saved-query target of the local DuckDB console.
 const String localDuckDbTarget = 'local-duckdb';
@@ -252,6 +255,46 @@ abstract interface class Engine {
   /// Everything a push would send, for review before [gitPush].
   Future<GitPushPreviewDto> gitPushPreview(String remote, String branch);
   Future<GitPushResultDto> gitPush(String remote, String branch, {required bool acceptWarnings});
+
+  // Warehouses (Phase 7): local DuckDB databases under the app's data folder,
+  // addressed by name. The app is their single writer.
+  Future<List<WarehouseInfoDto>> warehouseList();
+  Future<WarehouseInfoDto> warehouseCreate(String name);
+
+  /// Close the warehouse and move its folder aside (never erased); returns where it went.
+  Future<String> warehouseRetire(String name);
+  Future<List<String>> warehouseSchemas(String name);
+  Future<List<WarehouseObjectDto>> warehouseObjects(String name);
+  Future<List<WarehouseColumnDto>> warehouseColumns(String name, String schema, String object);
+  Future<WarehousePreviewDto> warehousePreview(String name, String schema, String object, int limit);
+  Future<int> warehouseCount(String name, String schema, String object);
+  Future<SqlResultDto> warehouseQuery(String name, String sql, int maxRows);
+  Future<void> warehouseCancel(String name);
+  Future<void> warehouseCreateSchema(String name, String schema);
+  Future<void> warehouseDropSchema(String name, String schema);
+  Future<int> warehouseCreateTable(String name, String schema, String table, String sql);
+  Future<void> warehouseCreateView(String name, String schema, String view, String sql);
+
+  /// Drops a table or view; an external table loses only its definition. Returns the kind.
+  Future<String> warehouseDropObject(String name, String schema, String object);
+  Future<WarehouseObjectDto> warehouseRegisterExternal(
+    String name,
+    String schema,
+    String object, {
+    required String location,
+    required String format,
+    required bool hivePartitioning,
+  });
+  Future<WarehouseLoadReportDto> warehouseLoad(String name, WarehouseLoadRequestDto req);
+  Future<WarehouseScd2ReportDto> warehouseScd2(String name, WarehouseScd2RequestDto req);
+  Future<List<WarehouseLoadDto>> warehouseHistory(String name, {int limit = 100});
+  Future<WarehouseBackupDto> warehouseBackup(String name);
+  Future<List<WarehouseBackupDto>> warehouseBackups(String name);
+
+  /// Restores [backupId]; the state before is backed up first and returned.
+  Future<WarehouseBackupDto> warehouseRestore(String name, String backupId);
+  Future<void> warehouseDeleteBackup(String name, String backupId);
+  Future<WarehouseUsageDto> warehouseUsage(String name);
 
   // Data Preparation: recipes cross the boundary as JSON documents. Previews,
   // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
@@ -677,6 +720,74 @@ class BridgeEngine implements Engine {
   @override
   Future<GitPushResultDto> gitPush(String remote, String branch, {required bool acceptWarnings}) =>
       rust.gitPush(remote: remote, branch: branch, acceptWarnings: acceptWarnings);
+
+  @override
+  Future<List<WarehouseInfoDto>> warehouseList() => rust.warehouseList();
+  @override
+  Future<WarehouseInfoDto> warehouseCreate(String name) => rust.warehouseCreate(name: name);
+  @override
+  Future<String> warehouseRetire(String name) => rust.warehouseRetire(name: name);
+  @override
+  Future<List<String>> warehouseSchemas(String name) => rust.warehouseSchemas(name: name);
+  @override
+  Future<List<WarehouseObjectDto>> warehouseObjects(String name) => rust.warehouseObjects(name: name);
+  @override
+  Future<List<WarehouseColumnDto>> warehouseColumns(String name, String schema, String object) =>
+      rust.warehouseColumns(name: name, schema: schema, object: object);
+  @override
+  Future<WarehousePreviewDto> warehousePreview(String name, String schema, String object, int limit) =>
+      rust.warehousePreview(name: name, schema: schema, object: object, limit: limit);
+  @override
+  Future<int> warehouseCount(String name, String schema, String object) => rust.warehouseCount(name: name, schema: schema, object: object);
+  @override
+  Future<SqlResultDto> warehouseQuery(String name, String sql, int maxRows) => rust.warehouseQuery(name: name, sql: sql, maxRows: maxRows);
+  @override
+  Future<void> warehouseCancel(String name) => rust.warehouseCancel(name: name);
+  @override
+  Future<void> warehouseCreateSchema(String name, String schema) => rust.warehouseCreateSchema(name: name, schema: schema);
+  @override
+  Future<void> warehouseDropSchema(String name, String schema) => rust.warehouseDropSchema(name: name, schema: schema);
+  @override
+  Future<int> warehouseCreateTable(String name, String schema, String table, String sql) =>
+      rust.warehouseCreateTable(name: name, schema: schema, table: table, sql: sql);
+  @override
+  Future<void> warehouseCreateView(String name, String schema, String view, String sql) =>
+      rust.warehouseCreateView(name: name, schema: schema, view: view, sql: sql);
+  @override
+  Future<String> warehouseDropObject(String name, String schema, String object) =>
+      rust.warehouseDropObject(name: name, schema: schema, object: object);
+  @override
+  Future<WarehouseObjectDto> warehouseRegisterExternal(
+    String name,
+    String schema,
+    String object, {
+    required String location,
+    required String format,
+    required bool hivePartitioning,
+  }) => rust.warehouseRegisterExternal(
+    name: name,
+    schema: schema,
+    object: object,
+    location: location,
+    format: format,
+    hivePartitioning: hivePartitioning,
+  );
+  @override
+  Future<WarehouseLoadReportDto> warehouseLoad(String name, WarehouseLoadRequestDto req) => rust.warehouseLoad(name: name, req: req);
+  @override
+  Future<WarehouseScd2ReportDto> warehouseScd2(String name, WarehouseScd2RequestDto req) => rust.warehouseScd2(name: name, req: req);
+  @override
+  Future<List<WarehouseLoadDto>> warehouseHistory(String name, {int limit = 100}) => rust.warehouseHistory(name: name, limit: limit);
+  @override
+  Future<WarehouseBackupDto> warehouseBackup(String name) => rust.warehouseBackup(name: name);
+  @override
+  Future<List<WarehouseBackupDto>> warehouseBackups(String name) => rust.warehouseBackups(name: name);
+  @override
+  Future<WarehouseBackupDto> warehouseRestore(String name, String backupId) => rust.warehouseRestore(name: name, backupId: backupId);
+  @override
+  Future<void> warehouseDeleteBackup(String name, String backupId) => rust.warehouseDeleteBackup(name: name, backupId: backupId);
+  @override
+  Future<WarehouseUsageDto> warehouseUsage(String name) => rust.warehouseUsage(name: name);
 
   @override
   Future<List<RecipeSummaryDto>> listRecipes() => rust.listRecipes();

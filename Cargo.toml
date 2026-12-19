@@ -13,6 +13,7 @@ members = [
     "crates/prep",
     "crates/runtime",
     "crates/git",
+    "crates/warehouse",
     "crates/bridge",
 ]
 
@@ -38,6 +39,7 @@ hds-scheduler = { path = "crates/scheduler" }
 hds-prep = { path = "crates/prep" }
 hds-runtime = { path = "crates/runtime" }
 hds-git = { path = "crates/git" }
+hds-warehouse = { path = "crates/warehouse" }
 
 anyhow = "1"
 thiserror = "2"

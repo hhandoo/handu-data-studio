@@ -99,6 +99,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Bundled JRE + Spark (D10), `hds.spark()` session manager, Spark SQL cells, Spark activity, and job monitoring via the local status REST API on 127.0.0.1.
 - Warehouse (D11): explorer, managed and external tables, incremental and merge loads, SCD2 helper, backup and restore, storage usage.
 - **Exit:** Scenario B (Spark parts) and A (warehouse parts); measured benchmarks in PERFORMANCE_REPORT.md.
+  - **Progress (unreleased, 2026-12-19):** the warehouse is built (ADR-0024, `docs/architecture/warehouse.md`), with the Scenario A warehouse parts in `crates/warehouse/tests/scenario.rs` and measured timings in PERFORMANCE_REPORT.md. Spark (D10) is not built: it needs a bundled JRE and Spark distribution, which is packaging work, plus the Python/notebook layer from Phase 4.
 
 ### Phase 8: Git and GitHub
 - Source Control panel over `git2` (D12), a notebook-aware diff, stash, branches, and merge with conflict UI.

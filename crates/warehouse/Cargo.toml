@@ -1,0 +1,23 @@
+[package]
+name = "hds-warehouse"
+description = "Local DuckDB warehouses: managed tables, views and schemas, registered external Parquet datasets, replace/append/incremental/merge loads, an SCD2 helper, backup and restore, and storage usage."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+hds-file-engine.workspace = true
+duckdb.workspace = true
+chrono.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

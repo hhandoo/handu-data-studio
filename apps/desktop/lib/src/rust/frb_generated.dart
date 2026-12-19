@@ -12,6 +12,7 @@ import 'api/pipelines.dart';
 import 'api/prep.dart';
 import 'api/projects.dart';
 import 'api/updates.dart';
+import 'api/warehouse.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -77,7 +78,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1278835028;
+  int get rustContentHash => -854891738;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -709,6 +710,125 @@ abstract class RustLibApi extends BaseApi {
 
   Future<List<PipelineIssueDto>> crateApiPipelinesValidatePipeline({
     required String pipelineJson,
+  });
+
+  Future<WarehouseBackupDto> crateApiWarehouseWarehouseBackup({
+    required String name,
+  });
+
+  Future<List<WarehouseBackupDto>> crateApiWarehouseWarehouseBackups({
+    required String name,
+  });
+
+  Future<void> crateApiWarehouseWarehouseCancel({required String name});
+
+  Future<List<WarehouseColumnDto>> crateApiWarehouseWarehouseColumns({
+    required String name,
+    required String schema,
+    required String object,
+  });
+
+  Future<PlatformInt64> crateApiWarehouseWarehouseCount({
+    required String name,
+    required String schema,
+    required String object,
+  });
+
+  Future<WarehouseInfoDto> crateApiWarehouseWarehouseCreate({
+    required String name,
+  });
+
+  Future<void> crateApiWarehouseWarehouseCreateSchema({
+    required String name,
+    required String schema,
+  });
+
+  Future<PlatformInt64> crateApiWarehouseWarehouseCreateTable({
+    required String name,
+    required String schema,
+    required String table,
+    required String sql,
+  });
+
+  Future<void> crateApiWarehouseWarehouseCreateView({
+    required String name,
+    required String schema,
+    required String view,
+    required String sql,
+  });
+
+  Future<void> crateApiWarehouseWarehouseDeleteBackup({
+    required String name,
+    required String backupId,
+  });
+
+  Future<String> crateApiWarehouseWarehouseDropObject({
+    required String name,
+    required String schema,
+    required String object,
+  });
+
+  Future<void> crateApiWarehouseWarehouseDropSchema({
+    required String name,
+    required String schema,
+  });
+
+  Future<List<WarehouseLoadDto>> crateApiWarehouseWarehouseHistory({
+    required String name,
+    required int limit,
+  });
+
+  Future<List<WarehouseInfoDto>> crateApiWarehouseWarehouseList();
+
+  Future<WarehouseLoadReportDto> crateApiWarehouseWarehouseLoad({
+    required String name,
+    required WarehouseLoadRequestDto req,
+  });
+
+  Future<List<WarehouseObjectDto>> crateApiWarehouseWarehouseObjects({
+    required String name,
+  });
+
+  Future<WarehousePreviewDto> crateApiWarehouseWarehousePreview({
+    required String name,
+    required String schema,
+    required String object,
+    required int limit,
+  });
+
+  Future<SqlResultDto> crateApiWarehouseWarehouseQuery({
+    required String name,
+    required String sql,
+    required int maxRows,
+  });
+
+  Future<WarehouseObjectDto> crateApiWarehouseWarehouseRegisterExternal({
+    required String name,
+    required String schema,
+    required String object,
+    required String location,
+    required String format,
+    required bool hivePartitioning,
+  });
+
+  Future<WarehouseBackupDto> crateApiWarehouseWarehouseRestore({
+    required String name,
+    required String backupId,
+  });
+
+  Future<String> crateApiWarehouseWarehouseRetire({required String name});
+
+  Future<WarehouseScd2ReportDto> crateApiWarehouseWarehouseScd2({
+    required String name,
+    required WarehouseScd2RequestDto req,
+  });
+
+  Future<List<String>> crateApiWarehouseWarehouseSchemas({
+    required String name,
+  });
+
+  Future<WarehouseUsageDto> crateApiWarehouseWarehouseUsage({
+    required String name,
   });
 
   Future<SheetPageDto> crateApiExplorerWorkbookPage({
@@ -6122,6 +6242,829 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<WarehouseBackupDto> crateApiWarehouseWarehouseBackup({
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 172,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_warehouse_backup_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseBackupConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseBackupConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_backup", argNames: ["name"]);
+
+  @override
+  Future<List<WarehouseBackupDto>> crateApiWarehouseWarehouseBackups({
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 173,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_warehouse_backup_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseBackupsConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseBackupsConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_backups", argNames: ["name"]);
+
+  @override
+  Future<void> crateApiWarehouseWarehouseCancel({required String name}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 174,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseCancelConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseCancelConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_cancel", argNames: ["name"]);
+
+  @override
+  Future<List<WarehouseColumnDto>> crateApiWarehouseWarehouseColumns({
+    required String name,
+    required String schema,
+    required String object,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          sse_encode_String(object, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 175,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_warehouse_column_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseColumnsConstMeta,
+        argValues: [name, schema, object],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseColumnsConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_columns",
+        argNames: ["name", "schema", "object"],
+      );
+
+  @override
+  Future<PlatformInt64> crateApiWarehouseWarehouseCount({
+    required String name,
+    required String schema,
+    required String object,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          sse_encode_String(object, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 176,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseCountConstMeta,
+        argValues: [name, schema, object],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_count",
+        argNames: ["name", "schema", "object"],
+      );
+
+  @override
+  Future<WarehouseInfoDto> crateApiWarehouseWarehouseCreate({
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 177,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_warehouse_info_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseCreateConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseCreateConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_create", argNames: ["name"]);
+
+  @override
+  Future<void> crateApiWarehouseWarehouseCreateSchema({
+    required String name,
+    required String schema,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 178,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseCreateSchemaConstMeta,
+        argValues: [name, schema],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseCreateSchemaConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_create_schema",
+        argNames: ["name", "schema"],
+      );
+
+  @override
+  Future<PlatformInt64> crateApiWarehouseWarehouseCreateTable({
+    required String name,
+    required String schema,
+    required String table,
+    required String sql,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          sse_encode_String(table, serializer);
+          sse_encode_String(sql, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 179,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseCreateTableConstMeta,
+        argValues: [name, schema, table, sql],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseCreateTableConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_create_table",
+        argNames: ["name", "schema", "table", "sql"],
+      );
+
+  @override
+  Future<void> crateApiWarehouseWarehouseCreateView({
+    required String name,
+    required String schema,
+    required String view,
+    required String sql,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          sse_encode_String(view, serializer);
+          sse_encode_String(sql, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 180,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseCreateViewConstMeta,
+        argValues: [name, schema, view, sql],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseCreateViewConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_create_view",
+        argNames: ["name", "schema", "view", "sql"],
+      );
+
+  @override
+  Future<void> crateApiWarehouseWarehouseDeleteBackup({
+    required String name,
+    required String backupId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(backupId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 181,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseDeleteBackupConstMeta,
+        argValues: [name, backupId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseDeleteBackupConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_delete_backup",
+        argNames: ["name", "backupId"],
+      );
+
+  @override
+  Future<String> crateApiWarehouseWarehouseDropObject({
+    required String name,
+    required String schema,
+    required String object,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          sse_encode_String(object, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 182,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseDropObjectConstMeta,
+        argValues: [name, schema, object],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseDropObjectConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_drop_object",
+        argNames: ["name", "schema", "object"],
+      );
+
+  @override
+  Future<void> crateApiWarehouseWarehouseDropSchema({
+    required String name,
+    required String schema,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 183,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseDropSchemaConstMeta,
+        argValues: [name, schema],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseDropSchemaConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_drop_schema",
+        argNames: ["name", "schema"],
+      );
+
+  @override
+  Future<List<WarehouseLoadDto>> crateApiWarehouseWarehouseHistory({
+    required String name,
+    required int limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 184,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_warehouse_load_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseHistoryConstMeta,
+        argValues: [name, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseHistoryConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_history",
+        argNames: ["name", "limit"],
+      );
+
+  @override
+  Future<List<WarehouseInfoDto>> crateApiWarehouseWarehouseList() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 185,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_warehouse_info_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseListConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseListConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_list", argNames: []);
+
+  @override
+  Future<WarehouseLoadReportDto> crateApiWarehouseWarehouseLoad({
+    required String name,
+    required WarehouseLoadRequestDto req,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_box_autoadd_warehouse_load_request_dto(req, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 186,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_warehouse_load_report_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseLoadConstMeta,
+        argValues: [name, req],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseLoadConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_load",
+        argNames: ["name", "req"],
+      );
+
+  @override
+  Future<List<WarehouseObjectDto>> crateApiWarehouseWarehouseObjects({
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 187,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_warehouse_object_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseObjectsConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseObjectsConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_objects", argNames: ["name"]);
+
+  @override
+  Future<WarehousePreviewDto> crateApiWarehouseWarehousePreview({
+    required String name,
+    required String schema,
+    required String object,
+    required int limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          sse_encode_String(object, serializer);
+          sse_encode_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 188,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_warehouse_preview_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehousePreviewConstMeta,
+        argValues: [name, schema, object, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehousePreviewConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_preview",
+        argNames: ["name", "schema", "object", "limit"],
+      );
+
+  @override
+  Future<SqlResultDto> crateApiWarehouseWarehouseQuery({
+    required String name,
+    required String sql,
+    required int maxRows,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(sql, serializer);
+          sse_encode_u_32(maxRows, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 189,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sql_result_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseQueryConstMeta,
+        argValues: [name, sql, maxRows],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseQueryConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_query",
+        argNames: ["name", "sql", "maxRows"],
+      );
+
+  @override
+  Future<WarehouseObjectDto> crateApiWarehouseWarehouseRegisterExternal({
+    required String name,
+    required String schema,
+    required String object,
+    required String location,
+    required String format,
+    required bool hivePartitioning,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(schema, serializer);
+          sse_encode_String(object, serializer);
+          sse_encode_String(location, serializer);
+          sse_encode_String(format, serializer);
+          sse_encode_bool(hivePartitioning, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 190,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_warehouse_object_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseRegisterExternalConstMeta,
+        argValues: [name, schema, object, location, format, hivePartitioning],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseRegisterExternalConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_register_external",
+        argNames: [
+          "name",
+          "schema",
+          "object",
+          "location",
+          "format",
+          "hivePartitioning",
+        ],
+      );
+
+  @override
+  Future<WarehouseBackupDto> crateApiWarehouseWarehouseRestore({
+    required String name,
+    required String backupId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(backupId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 191,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_warehouse_backup_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseRestoreConstMeta,
+        argValues: [name, backupId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseRestoreConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_restore",
+        argNames: ["name", "backupId"],
+      );
+
+  @override
+  Future<String> crateApiWarehouseWarehouseRetire({required String name}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 192,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseRetireConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseRetireConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_retire", argNames: ["name"]);
+
+  @override
+  Future<WarehouseScd2ReportDto> crateApiWarehouseWarehouseScd2({
+    required String name,
+    required WarehouseScd2RequestDto req,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_box_autoadd_warehouse_scd_2_request_dto(req, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 193,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_warehouse_scd_2_report_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseScd2ConstMeta,
+        argValues: [name, req],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseScd2ConstMeta =>
+      const TaskConstMeta(
+        debugName: "warehouse_scd2",
+        argNames: ["name", "req"],
+      );
+
+  @override
+  Future<List<String>> crateApiWarehouseWarehouseSchemas({
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 194,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseSchemasConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseSchemasConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_schemas", argNames: ["name"]);
+
+  @override
+  Future<WarehouseUsageDto> crateApiWarehouseWarehouseUsage({
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 195,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_warehouse_usage_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiWarehouseWarehouseUsageConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWarehouseWarehouseUsageConstMeta =>
+      const TaskConstMeta(debugName: "warehouse_usage", argNames: ["name"]);
+
+  @override
   Future<SheetPageDto> crateApiExplorerWorkbookPage({
     required PlatformInt64 handle,
     required String sheet,
@@ -6141,7 +7084,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 172,
+            funcId: 196,
             port: port_,
           );
         },
@@ -6272,6 +7215,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  WarehouseLoadRequestDto dco_decode_box_autoadd_warehouse_load_request_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_warehouse_load_request_dto(raw);
+  }
+
+  @protected
+  WarehouseScd2RequestDto dco_decode_box_autoadd_warehouse_scd_2_request_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_warehouse_scd_2_request_dto(raw);
   }
 
   @protected
@@ -7316,6 +8275,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<WarehouseBackupDto> dco_decode_list_warehouse_backup_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_warehouse_backup_dto).toList();
+  }
+
+  @protected
+  List<WarehouseColumnDto> dco_decode_list_warehouse_column_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_warehouse_column_dto).toList();
+  }
+
+  @protected
+  List<WarehouseInfoDto> dco_decode_list_warehouse_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_warehouse_info_dto).toList();
+  }
+
+  @protected
+  List<WarehouseLoadDto> dco_decode_list_warehouse_load_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_warehouse_load_dto).toList();
+  }
+
+  @protected
+  List<WarehouseObjectDto> dco_decode_list_warehouse_object_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_warehouse_object_dto).toList();
+  }
+
+  @protected
+  List<WarehouseTableUsageDto> dco_decode_list_warehouse_table_usage_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_warehouse_table_usage_dto)
+        .toList();
+  }
+
+  @protected
   MigrationPlanDto dco_decode_migration_plan_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -7936,6 +8935,204 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  WarehouseBackupDto dco_decode_warehouse_backup_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return WarehouseBackupDto(
+      id: dco_decode_String(arr[0]),
+      path: dco_decode_String(arr[1]),
+      sizeBytes: dco_decode_i_64(arr[2]),
+      createdAt: dco_decode_String(arr[3]),
+      beforeRestore: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
+  WarehouseColumnDto dco_decode_warehouse_column_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return WarehouseColumnDto(
+      name: dco_decode_String(arr[0]),
+      dataType: dco_decode_String(arr[1]),
+      nullable: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  WarehouseInfoDto dco_decode_warehouse_info_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return WarehouseInfoDto(
+      name: dco_decode_String(arr[0]),
+      path: dco_decode_String(arr[1]),
+      sizeBytes: dco_decode_i_64(arr[2]),
+      modifiedAt: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  WarehouseLoadDto dco_decode_warehouse_load_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return WarehouseLoadDto(
+      id: dco_decode_i_64(arr[0]),
+      at: dco_decode_String(arr[1]),
+      target: dco_decode_String(arr[2]),
+      operation: dco_decode_String(arr[3]),
+      source: dco_decode_String(arr[4]),
+      rowsInserted: dco_decode_i_64(arr[5]),
+      rowsUpdated: dco_decode_i_64(arr[6]),
+      rowsDeleted: dco_decode_i_64(arr[7]),
+      watermark: dco_decode_opt_String(arr[8]),
+      elapsedMs: dco_decode_i_64(arr[9]),
+    );
+  }
+
+  @protected
+  WarehouseLoadReportDto dco_decode_warehouse_load_report_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return WarehouseLoadReportDto(
+      created: dco_decode_bool(arr[0]),
+      rowsInserted: dco_decode_i_64(arr[1]),
+      rowsUpdated: dco_decode_i_64(arr[2]),
+      rowsDeleted: dco_decode_i_64(arr[3]),
+      watermarkBefore: dco_decode_opt_String(arr[4]),
+      watermarkAfter: dco_decode_opt_String(arr[5]),
+      elapsedMs: dco_decode_i_64(arr[6]),
+    );
+  }
+
+  @protected
+  WarehouseLoadRequestDto dco_decode_warehouse_load_request_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return WarehouseLoadRequestDto(
+      schema: dco_decode_String(arr[0]),
+      table: dco_decode_String(arr[1]),
+      sourceKind: dco_decode_String(arr[2]),
+      sourcePath: dco_decode_String(arr[3]),
+      sourceFormat: dco_decode_String(arr[4]),
+      sourceSql: dco_decode_String(arr[5]),
+      mode: dco_decode_String(arr[6]),
+      watermark: dco_decode_String(arr[7]),
+      keys: dco_decode_list_String(arr[8]),
+      deleteMissing: dco_decode_bool(arr[9]),
+      createIfMissing: dco_decode_bool(arr[10]),
+    );
+  }
+
+  @protected
+  WarehouseObjectDto dco_decode_warehouse_object_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return WarehouseObjectDto(
+      schema: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      kind: dco_decode_String(arr[2]),
+      estimatedRows: dco_decode_opt_box_autoadd_i_64(arr[3]),
+      columnCount: dco_decode_i_64(arr[4]),
+      location: dco_decode_opt_String(arr[5]),
+      format: dco_decode_opt_String(arr[6]),
+    );
+  }
+
+  @protected
+  WarehousePreviewDto dco_decode_warehouse_preview_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return WarehousePreviewDto(
+      result: dco_decode_row_set_dto(arr[0]),
+      truncated: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
+  WarehouseScd2ReportDto dco_decode_warehouse_scd_2_report_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return WarehouseScd2ReportDto(
+      created: dco_decode_bool(arr[0]),
+      inserted: dco_decode_i_64(arr[1]),
+      versioned: dco_decode_i_64(arr[2]),
+      closed: dco_decode_i_64(arr[3]),
+      unchanged: dco_decode_i_64(arr[4]),
+      asOf: dco_decode_String(arr[5]),
+      elapsedMs: dco_decode_i_64(arr[6]),
+    );
+  }
+
+  @protected
+  WarehouseScd2RequestDto dco_decode_warehouse_scd_2_request_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return WarehouseScd2RequestDto(
+      schema: dco_decode_String(arr[0]),
+      table: dco_decode_String(arr[1]),
+      sourceKind: dco_decode_String(arr[2]),
+      sourcePath: dco_decode_String(arr[3]),
+      sourceFormat: dco_decode_String(arr[4]),
+      sourceSql: dco_decode_String(arr[5]),
+      keys: dco_decode_list_String(arr[6]),
+      tracked: dco_decode_list_String(arr[7]),
+      closeMissing: dco_decode_bool(arr[8]),
+      asOf: dco_decode_String(arr[9]),
+    );
+  }
+
+  @protected
+  WarehouseTableUsageDto dco_decode_warehouse_table_usage_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return WarehouseTableUsageDto(
+      schema: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      estimatedRows: dco_decode_i_64(arr[2]),
+      approxBytes: dco_decode_i_64(arr[3]),
+    );
+  }
+
+  @protected
+  WarehouseUsageDto dco_decode_warehouse_usage_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return WarehouseUsageDto(
+      databaseBytes: dco_decode_i_64(arr[0]),
+      walBytes: dco_decode_i_64(arr[1]),
+      backupBytes: dco_decode_i_64(arr[2]),
+      backupCount: dco_decode_u_32(arr[3]),
+      blockSize: dco_decode_i_64(arr[4]),
+      usedBlocks: dco_decode_i_64(arr[5]),
+      freeBlocks: dco_decode_i_64(arr[6]),
+      tables: dco_decode_list_warehouse_table_usage_dto(arr[7]),
+    );
+  }
+
+  @protected
   WorkbookOpened dco_decode_workbook_opened(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -8077,6 +9274,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  WarehouseLoadRequestDto sse_decode_box_autoadd_warehouse_load_request_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_warehouse_load_request_dto(deserializer));
+  }
+
+  @protected
+  WarehouseScd2RequestDto sse_decode_box_autoadd_warehouse_scd_2_request_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_warehouse_scd_2_request_dto(deserializer));
   }
 
   @protected
@@ -9578,6 +10791,90 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<WarehouseBackupDto> sse_decode_list_warehouse_backup_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <WarehouseBackupDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_warehouse_backup_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<WarehouseColumnDto> sse_decode_list_warehouse_column_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <WarehouseColumnDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_warehouse_column_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<WarehouseInfoDto> sse_decode_list_warehouse_info_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <WarehouseInfoDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_warehouse_info_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<WarehouseLoadDto> sse_decode_list_warehouse_load_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <WarehouseLoadDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_warehouse_load_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<WarehouseObjectDto> sse_decode_list_warehouse_object_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <WarehouseObjectDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_warehouse_object_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<WarehouseTableUsageDto> sse_decode_list_warehouse_table_usage_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <WarehouseTableUsageDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_warehouse_table_usage_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   MigrationPlanDto sse_decode_migration_plan_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_steps = sse_decode_list_migration_step_dto(deserializer);
@@ -10316,6 +11613,263 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  WarehouseBackupDto sse_decode_warehouse_backup_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_path = sse_decode_String(deserializer);
+    var var_sizeBytes = sse_decode_i_64(deserializer);
+    var var_createdAt = sse_decode_String(deserializer);
+    var var_beforeRestore = sse_decode_bool(deserializer);
+    return WarehouseBackupDto(
+      id: var_id,
+      path: var_path,
+      sizeBytes: var_sizeBytes,
+      createdAt: var_createdAt,
+      beforeRestore: var_beforeRestore,
+    );
+  }
+
+  @protected
+  WarehouseColumnDto sse_decode_warehouse_column_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_dataType = sse_decode_String(deserializer);
+    var var_nullable = sse_decode_bool(deserializer);
+    return WarehouseColumnDto(
+      name: var_name,
+      dataType: var_dataType,
+      nullable: var_nullable,
+    );
+  }
+
+  @protected
+  WarehouseInfoDto sse_decode_warehouse_info_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_path = sse_decode_String(deserializer);
+    var var_sizeBytes = sse_decode_i_64(deserializer);
+    var var_modifiedAt = sse_decode_opt_String(deserializer);
+    return WarehouseInfoDto(
+      name: var_name,
+      path: var_path,
+      sizeBytes: var_sizeBytes,
+      modifiedAt: var_modifiedAt,
+    );
+  }
+
+  @protected
+  WarehouseLoadDto sse_decode_warehouse_load_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_at = sse_decode_String(deserializer);
+    var var_target = sse_decode_String(deserializer);
+    var var_operation = sse_decode_String(deserializer);
+    var var_source = sse_decode_String(deserializer);
+    var var_rowsInserted = sse_decode_i_64(deserializer);
+    var var_rowsUpdated = sse_decode_i_64(deserializer);
+    var var_rowsDeleted = sse_decode_i_64(deserializer);
+    var var_watermark = sse_decode_opt_String(deserializer);
+    var var_elapsedMs = sse_decode_i_64(deserializer);
+    return WarehouseLoadDto(
+      id: var_id,
+      at: var_at,
+      target: var_target,
+      operation: var_operation,
+      source: var_source,
+      rowsInserted: var_rowsInserted,
+      rowsUpdated: var_rowsUpdated,
+      rowsDeleted: var_rowsDeleted,
+      watermark: var_watermark,
+      elapsedMs: var_elapsedMs,
+    );
+  }
+
+  @protected
+  WarehouseLoadReportDto sse_decode_warehouse_load_report_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_created = sse_decode_bool(deserializer);
+    var var_rowsInserted = sse_decode_i_64(deserializer);
+    var var_rowsUpdated = sse_decode_i_64(deserializer);
+    var var_rowsDeleted = sse_decode_i_64(deserializer);
+    var var_watermarkBefore = sse_decode_opt_String(deserializer);
+    var var_watermarkAfter = sse_decode_opt_String(deserializer);
+    var var_elapsedMs = sse_decode_i_64(deserializer);
+    return WarehouseLoadReportDto(
+      created: var_created,
+      rowsInserted: var_rowsInserted,
+      rowsUpdated: var_rowsUpdated,
+      rowsDeleted: var_rowsDeleted,
+      watermarkBefore: var_watermarkBefore,
+      watermarkAfter: var_watermarkAfter,
+      elapsedMs: var_elapsedMs,
+    );
+  }
+
+  @protected
+  WarehouseLoadRequestDto sse_decode_warehouse_load_request_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_schema = sse_decode_String(deserializer);
+    var var_table = sse_decode_String(deserializer);
+    var var_sourceKind = sse_decode_String(deserializer);
+    var var_sourcePath = sse_decode_String(deserializer);
+    var var_sourceFormat = sse_decode_String(deserializer);
+    var var_sourceSql = sse_decode_String(deserializer);
+    var var_mode = sse_decode_String(deserializer);
+    var var_watermark = sse_decode_String(deserializer);
+    var var_keys = sse_decode_list_String(deserializer);
+    var var_deleteMissing = sse_decode_bool(deserializer);
+    var var_createIfMissing = sse_decode_bool(deserializer);
+    return WarehouseLoadRequestDto(
+      schema: var_schema,
+      table: var_table,
+      sourceKind: var_sourceKind,
+      sourcePath: var_sourcePath,
+      sourceFormat: var_sourceFormat,
+      sourceSql: var_sourceSql,
+      mode: var_mode,
+      watermark: var_watermark,
+      keys: var_keys,
+      deleteMissing: var_deleteMissing,
+      createIfMissing: var_createIfMissing,
+    );
+  }
+
+  @protected
+  WarehouseObjectDto sse_decode_warehouse_object_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_schema = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_kind = sse_decode_String(deserializer);
+    var var_estimatedRows = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_columnCount = sse_decode_i_64(deserializer);
+    var var_location = sse_decode_opt_String(deserializer);
+    var var_format = sse_decode_opt_String(deserializer);
+    return WarehouseObjectDto(
+      schema: var_schema,
+      name: var_name,
+      kind: var_kind,
+      estimatedRows: var_estimatedRows,
+      columnCount: var_columnCount,
+      location: var_location,
+      format: var_format,
+    );
+  }
+
+  @protected
+  WarehousePreviewDto sse_decode_warehouse_preview_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_result = sse_decode_row_set_dto(deserializer);
+    var var_truncated = sse_decode_bool(deserializer);
+    return WarehousePreviewDto(result: var_result, truncated: var_truncated);
+  }
+
+  @protected
+  WarehouseScd2ReportDto sse_decode_warehouse_scd_2_report_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_created = sse_decode_bool(deserializer);
+    var var_inserted = sse_decode_i_64(deserializer);
+    var var_versioned = sse_decode_i_64(deserializer);
+    var var_closed = sse_decode_i_64(deserializer);
+    var var_unchanged = sse_decode_i_64(deserializer);
+    var var_asOf = sse_decode_String(deserializer);
+    var var_elapsedMs = sse_decode_i_64(deserializer);
+    return WarehouseScd2ReportDto(
+      created: var_created,
+      inserted: var_inserted,
+      versioned: var_versioned,
+      closed: var_closed,
+      unchanged: var_unchanged,
+      asOf: var_asOf,
+      elapsedMs: var_elapsedMs,
+    );
+  }
+
+  @protected
+  WarehouseScd2RequestDto sse_decode_warehouse_scd_2_request_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_schema = sse_decode_String(deserializer);
+    var var_table = sse_decode_String(deserializer);
+    var var_sourceKind = sse_decode_String(deserializer);
+    var var_sourcePath = sse_decode_String(deserializer);
+    var var_sourceFormat = sse_decode_String(deserializer);
+    var var_sourceSql = sse_decode_String(deserializer);
+    var var_keys = sse_decode_list_String(deserializer);
+    var var_tracked = sse_decode_list_String(deserializer);
+    var var_closeMissing = sse_decode_bool(deserializer);
+    var var_asOf = sse_decode_String(deserializer);
+    return WarehouseScd2RequestDto(
+      schema: var_schema,
+      table: var_table,
+      sourceKind: var_sourceKind,
+      sourcePath: var_sourcePath,
+      sourceFormat: var_sourceFormat,
+      sourceSql: var_sourceSql,
+      keys: var_keys,
+      tracked: var_tracked,
+      closeMissing: var_closeMissing,
+      asOf: var_asOf,
+    );
+  }
+
+  @protected
+  WarehouseTableUsageDto sse_decode_warehouse_table_usage_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_schema = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_estimatedRows = sse_decode_i_64(deserializer);
+    var var_approxBytes = sse_decode_i_64(deserializer);
+    return WarehouseTableUsageDto(
+      schema: var_schema,
+      name: var_name,
+      estimatedRows: var_estimatedRows,
+      approxBytes: var_approxBytes,
+    );
+  }
+
+  @protected
+  WarehouseUsageDto sse_decode_warehouse_usage_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_databaseBytes = sse_decode_i_64(deserializer);
+    var var_walBytes = sse_decode_i_64(deserializer);
+    var var_backupBytes = sse_decode_i_64(deserializer);
+    var var_backupCount = sse_decode_u_32(deserializer);
+    var var_blockSize = sse_decode_i_64(deserializer);
+    var var_usedBlocks = sse_decode_i_64(deserializer);
+    var var_freeBlocks = sse_decode_i_64(deserializer);
+    var var_tables = sse_decode_list_warehouse_table_usage_dto(deserializer);
+    return WarehouseUsageDto(
+      databaseBytes: var_databaseBytes,
+      walBytes: var_walBytes,
+      backupBytes: var_backupBytes,
+      backupCount: var_backupCount,
+      blockSize: var_blockSize,
+      usedBlocks: var_usedBlocks,
+      freeBlocks: var_freeBlocks,
+      tables: var_tables,
+    );
+  }
+
+  @protected
   WorkbookOpened sse_decode_workbook_opened(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_handle = sse_decode_i_64(deserializer);
@@ -10455,6 +12009,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_warehouse_load_request_dto(
+    WarehouseLoadRequestDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_warehouse_load_request_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_warehouse_scd_2_request_dto(
+    WarehouseScd2RequestDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_warehouse_scd_2_request_dto(self, serializer);
   }
 
   @protected
@@ -11626,6 +13198,78 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_warehouse_backup_dto(
+    List<WarehouseBackupDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_warehouse_backup_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_warehouse_column_dto(
+    List<WarehouseColumnDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_warehouse_column_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_warehouse_info_dto(
+    List<WarehouseInfoDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_warehouse_info_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_warehouse_load_dto(
+    List<WarehouseLoadDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_warehouse_load_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_warehouse_object_dto(
+    List<WarehouseObjectDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_warehouse_object_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_warehouse_table_usage_dto(
+    List<WarehouseTableUsageDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_warehouse_table_usage_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_migration_plan_dto(
     MigrationPlanDto self,
     SseSerializer serializer,
@@ -12193,6 +13837,180 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_viewer_type(ViewerType self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_backup_dto(
+    WarehouseBackupDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.path, serializer);
+    sse_encode_i_64(self.sizeBytes, serializer);
+    sse_encode_String(self.createdAt, serializer);
+    sse_encode_bool(self.beforeRestore, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_column_dto(
+    WarehouseColumnDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.dataType, serializer);
+    sse_encode_bool(self.nullable, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_info_dto(
+    WarehouseInfoDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.path, serializer);
+    sse_encode_i_64(self.sizeBytes, serializer);
+    sse_encode_opt_String(self.modifiedAt, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_load_dto(
+    WarehouseLoadDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_String(self.at, serializer);
+    sse_encode_String(self.target, serializer);
+    sse_encode_String(self.operation, serializer);
+    sse_encode_String(self.source, serializer);
+    sse_encode_i_64(self.rowsInserted, serializer);
+    sse_encode_i_64(self.rowsUpdated, serializer);
+    sse_encode_i_64(self.rowsDeleted, serializer);
+    sse_encode_opt_String(self.watermark, serializer);
+    sse_encode_i_64(self.elapsedMs, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_load_report_dto(
+    WarehouseLoadReportDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.created, serializer);
+    sse_encode_i_64(self.rowsInserted, serializer);
+    sse_encode_i_64(self.rowsUpdated, serializer);
+    sse_encode_i_64(self.rowsDeleted, serializer);
+    sse_encode_opt_String(self.watermarkBefore, serializer);
+    sse_encode_opt_String(self.watermarkAfter, serializer);
+    sse_encode_i_64(self.elapsedMs, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_load_request_dto(
+    WarehouseLoadRequestDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.schema, serializer);
+    sse_encode_String(self.table, serializer);
+    sse_encode_String(self.sourceKind, serializer);
+    sse_encode_String(self.sourcePath, serializer);
+    sse_encode_String(self.sourceFormat, serializer);
+    sse_encode_String(self.sourceSql, serializer);
+    sse_encode_String(self.mode, serializer);
+    sse_encode_String(self.watermark, serializer);
+    sse_encode_list_String(self.keys, serializer);
+    sse_encode_bool(self.deleteMissing, serializer);
+    sse_encode_bool(self.createIfMissing, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_object_dto(
+    WarehouseObjectDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.schema, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.kind, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.estimatedRows, serializer);
+    sse_encode_i_64(self.columnCount, serializer);
+    sse_encode_opt_String(self.location, serializer);
+    sse_encode_opt_String(self.format, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_preview_dto(
+    WarehousePreviewDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_row_set_dto(self.result, serializer);
+    sse_encode_bool(self.truncated, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_scd_2_report_dto(
+    WarehouseScd2ReportDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.created, serializer);
+    sse_encode_i_64(self.inserted, serializer);
+    sse_encode_i_64(self.versioned, serializer);
+    sse_encode_i_64(self.closed, serializer);
+    sse_encode_i_64(self.unchanged, serializer);
+    sse_encode_String(self.asOf, serializer);
+    sse_encode_i_64(self.elapsedMs, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_scd_2_request_dto(
+    WarehouseScd2RequestDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.schema, serializer);
+    sse_encode_String(self.table, serializer);
+    sse_encode_String(self.sourceKind, serializer);
+    sse_encode_String(self.sourcePath, serializer);
+    sse_encode_String(self.sourceFormat, serializer);
+    sse_encode_String(self.sourceSql, serializer);
+    sse_encode_list_String(self.keys, serializer);
+    sse_encode_list_String(self.tracked, serializer);
+    sse_encode_bool(self.closeMissing, serializer);
+    sse_encode_String(self.asOf, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_table_usage_dto(
+    WarehouseTableUsageDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.schema, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_i_64(self.estimatedRows, serializer);
+    sse_encode_i_64(self.approxBytes, serializer);
+  }
+
+  @protected
+  void sse_encode_warehouse_usage_dto(
+    WarehouseUsageDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.databaseBytes, serializer);
+    sse_encode_i_64(self.walBytes, serializer);
+    sse_encode_i_64(self.backupBytes, serializer);
+    sse_encode_u_32(self.backupCount, serializer);
+    sse_encode_i_64(self.blockSize, serializer);
+    sse_encode_i_64(self.usedBlocks, serializer);
+    sse_encode_i_64(self.freeBlocks, serializer);
+    sse_encode_list_warehouse_table_usage_dto(self.tables, serializer);
   }
 
   @protected

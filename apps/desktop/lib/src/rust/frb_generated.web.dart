@@ -15,6 +15,7 @@ import 'api/pipelines.dart';
 import 'api/prep.dart';
 import 'api/projects.dart';
 import 'api/updates.dart';
+import 'api/warehouse.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -78,6 +79,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  WarehouseLoadRequestDto dco_decode_box_autoadd_warehouse_load_request_dto(
+    dynamic raw,
+  );
+
+  @protected
+  WarehouseScd2RequestDto dco_decode_box_autoadd_warehouse_scd_2_request_dto(
+    dynamic raw,
+  );
 
   @protected
   CapabilitiesDto dco_decode_capabilities_dto(dynamic raw);
@@ -385,6 +396,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StagedSourceDto> dco_decode_list_staged_source_dto(dynamic raw);
 
   @protected
+  List<WarehouseBackupDto> dco_decode_list_warehouse_backup_dto(dynamic raw);
+
+  @protected
+  List<WarehouseColumnDto> dco_decode_list_warehouse_column_dto(dynamic raw);
+
+  @protected
+  List<WarehouseInfoDto> dco_decode_list_warehouse_info_dto(dynamic raw);
+
+  @protected
+  List<WarehouseLoadDto> dco_decode_list_warehouse_load_dto(dynamic raw);
+
+  @protected
+  List<WarehouseObjectDto> dco_decode_list_warehouse_object_dto(dynamic raw);
+
+  @protected
+  List<WarehouseTableUsageDto> dco_decode_list_warehouse_table_usage_dto(
+    dynamic raw,
+  );
+
+  @protected
   MigrationPlanDto dco_decode_migration_plan_dto(dynamic raw);
 
   @protected
@@ -537,6 +568,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ViewerType dco_decode_viewer_type(dynamic raw);
 
   @protected
+  WarehouseBackupDto dco_decode_warehouse_backup_dto(dynamic raw);
+
+  @protected
+  WarehouseColumnDto dco_decode_warehouse_column_dto(dynamic raw);
+
+  @protected
+  WarehouseInfoDto dco_decode_warehouse_info_dto(dynamic raw);
+
+  @protected
+  WarehouseLoadDto dco_decode_warehouse_load_dto(dynamic raw);
+
+  @protected
+  WarehouseLoadReportDto dco_decode_warehouse_load_report_dto(dynamic raw);
+
+  @protected
+  WarehouseLoadRequestDto dco_decode_warehouse_load_request_dto(dynamic raw);
+
+  @protected
+  WarehouseObjectDto dco_decode_warehouse_object_dto(dynamic raw);
+
+  @protected
+  WarehousePreviewDto dco_decode_warehouse_preview_dto(dynamic raw);
+
+  @protected
+  WarehouseScd2ReportDto dco_decode_warehouse_scd_2_report_dto(dynamic raw);
+
+  @protected
+  WarehouseScd2RequestDto dco_decode_warehouse_scd_2_request_dto(dynamic raw);
+
+  @protected
+  WarehouseTableUsageDto dco_decode_warehouse_table_usage_dto(dynamic raw);
+
+  @protected
+  WarehouseUsageDto dco_decode_warehouse_usage_dto(dynamic raw);
+
+  @protected
   WorkbookOpened dco_decode_workbook_opened(dynamic raw);
 
   @protected
@@ -596,6 +663,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  WarehouseLoadRequestDto sse_decode_box_autoadd_warehouse_load_request_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseScd2RequestDto sse_decode_box_autoadd_warehouse_scd_2_request_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CapabilitiesDto sse_decode_capabilities_dto(SseDeserializer deserializer);
@@ -989,6 +1066,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<WarehouseBackupDto> sse_decode_list_warehouse_backup_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<WarehouseColumnDto> sse_decode_list_warehouse_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<WarehouseInfoDto> sse_decode_list_warehouse_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<WarehouseLoadDto> sse_decode_list_warehouse_load_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<WarehouseObjectDto> sse_decode_list_warehouse_object_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<WarehouseTableUsageDto> sse_decode_list_warehouse_table_usage_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MigrationPlanDto sse_decode_migration_plan_dto(SseDeserializer deserializer);
 
   @protected
@@ -1159,6 +1266,62 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ViewerType sse_decode_viewer_type(SseDeserializer deserializer);
 
   @protected
+  WarehouseBackupDto sse_decode_warehouse_backup_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseColumnDto sse_decode_warehouse_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseInfoDto sse_decode_warehouse_info_dto(SseDeserializer deserializer);
+
+  @protected
+  WarehouseLoadDto sse_decode_warehouse_load_dto(SseDeserializer deserializer);
+
+  @protected
+  WarehouseLoadReportDto sse_decode_warehouse_load_report_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseLoadRequestDto sse_decode_warehouse_load_request_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseObjectDto sse_decode_warehouse_object_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehousePreviewDto sse_decode_warehouse_preview_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseScd2ReportDto sse_decode_warehouse_scd_2_report_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseScd2RequestDto sse_decode_warehouse_scd_2_request_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseTableUsageDto sse_decode_warehouse_table_usage_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WarehouseUsageDto sse_decode_warehouse_usage_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   WorkbookOpened sse_decode_workbook_opened(SseDeserializer deserializer);
 
   @protected
@@ -1232,6 +1395,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_warehouse_load_request_dto(
+    WarehouseLoadRequestDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_warehouse_scd_2_request_dto(
+    WarehouseScd2RequestDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_capabilities_dto(
@@ -1741,6 +1916,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_warehouse_backup_dto(
+    List<WarehouseBackupDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_warehouse_column_dto(
+    List<WarehouseColumnDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_warehouse_info_dto(
+    List<WarehouseInfoDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_warehouse_load_dto(
+    List<WarehouseLoadDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_warehouse_object_dto(
+    List<WarehouseObjectDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_warehouse_table_usage_dto(
+    List<WarehouseTableUsageDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_migration_plan_dto(
     MigrationPlanDto self,
     SseSerializer serializer,
@@ -1976,6 +2187,78 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_viewer_type(ViewerType self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_warehouse_backup_dto(
+    WarehouseBackupDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_column_dto(
+    WarehouseColumnDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_info_dto(
+    WarehouseInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_load_dto(
+    WarehouseLoadDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_load_report_dto(
+    WarehouseLoadReportDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_load_request_dto(
+    WarehouseLoadRequestDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_object_dto(
+    WarehouseObjectDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_preview_dto(
+    WarehousePreviewDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_scd_2_report_dto(
+    WarehouseScd2ReportDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_scd_2_request_dto(
+    WarehouseScd2RequestDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_table_usage_dto(
+    WarehouseTableUsageDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_warehouse_usage_dto(
+    WarehouseUsageDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_workbook_opened(
