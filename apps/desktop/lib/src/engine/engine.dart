@@ -109,6 +109,17 @@ abstract interface class Engine {
     required bool overwrite,
   });
 
+  /// Stream the full result of one query on a connection to a CSV or JSON
+  /// Lines file. Cancelled with [cancelConnectionWork].
+  Future<ExportResultDto> exportFromConnection(
+    String id,
+    String? database,
+    String sql, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  });
+
   // Connection Manager
   Future<List<DriverInfoDto>> listDrivers();
   Future<CredentialStatusDto> credentialStatus();
@@ -339,6 +350,15 @@ class BridgeEngine implements Engine {
     required ExportFormatDto format,
     required bool overwrite,
   }) => rust.exportSql(session: session, sql: sql, dest: dest, format: format, overwrite: overwrite);
+  @override
+  Future<ExportResultDto> exportFromConnection(
+    String id,
+    String? database,
+    String sql, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) => rust.exportFromConnection(id: id, database: database, sql: sql, dest: dest, format: format, overwrite: overwrite);
 
   @override
   Future<List<DriverInfoDto>> listDrivers() => rust.listDrivers();

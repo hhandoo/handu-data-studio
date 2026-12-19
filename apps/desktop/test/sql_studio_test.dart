@@ -13,14 +13,23 @@ import 'package:handu_data_studio/src/sql_studio/sql_code_editor.dart';
 import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:handu_data_studio/src/explorer/explorer_tabs.dart' show ExportCancelled;
+import 'package:handu_data_studio/src/platform/file_dialogs.dart';
+
+import 'app_test.dart' show FakeDialogs;
 import 'connections_test.dart' show request;
 import 'fake_engine.dart';
 
-Future<AppScope> pumpStudio(WidgetTester tester, FakeEngine engine, {bool project = true}) async {
+Future<AppScope> pumpStudio(
+  WidgetTester tester,
+  FakeEngine engine, {
+  bool project = true,
+  FileDialogs dialogs = const FileDialogs(),
+}) async {
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
+  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: dialogs));
   await tester.pumpAndSettle();
   final scope = AppScope.of(tester.element(find.byType(Shell)));
   if (project) {
@@ -214,6 +223,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.executed, hasLength(before));
     expect(scope.app.notifications.records.first.notice.message, contains('There is no plan for this statement'));
+  });
+
+  testWidgets('exports the full result of a connection query as CSV or JSON Lines, and can cancel', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine, dialogs: FakeDialogs('/out/users.jsonl'));
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    final tab = scope.sqlStudio.newTab(target: ConnectionTarget(profile.id), sql: 'SELECT * FROM users');
+    await tester.pumpAndSettle();
+    expect(tab.exportableSql, isNull, reason: 'nothing has run yet');
+    await tab.run();
+    await tester.pumpAndSettle();
+    expect(tab.exportableSql, 'SELECT * FROM users');
+
+    await tester.tap(find.byTooltip('Export the full result: runs this query again on the connection, without the row limit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Export as CSV…'), findsOneWidget);
+    expect(find.text('Export as Parquet…'), findsNothing, reason: 'Parquet needs typed columns');
+    await tester.tap(find.text('Export as JSON Lines…'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('exportConnection:${profile.id}:app:SELECT * FROM users:/out/users.jsonl:jsonLines:false'));
+    expect(scope.app.notifications.records.first.notice.message, 'Exported 7 rows to /out/users.jsonl');
+
+    // Cancelling interrupts the connection's work, and the export reports it.
+    engine
+      ..exportGate = Completer<void>()
+      ..exportError = Exception('the query was cancelled');
+    final pending = tab.export('/out/again.csv', ExportFormatDto.csv, overwrite: false);
+    await tester.pump();
+    expect(tab.exporting, isTrue);
+    await tab.cancelExport();
+    expect(engine.calls.last, 'cancelConnectionWork:${profile.id}');
+    engine.exportGate!.complete();
+    await expectLater(pending, throwsA(isA<ExportCancelled>()));
+    await tester.pumpAndSettle();
+    expect(tab.exporting, isFalse);
+
+    // Once the connection closes there is nothing to export from.
+    await scope.connections.disconnect(profile.id);
+    await tester.pumpAndSettle();
+    expect(tab.exportableSql, isNull);
   });
 
   testWidgets('a tab on a closed connection says so and cannot run', (WidgetTester tester) async {

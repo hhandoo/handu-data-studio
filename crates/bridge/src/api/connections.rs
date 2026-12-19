@@ -4,7 +4,9 @@
 //! The UI never sees driver-specific behaviour: it receives each driver's
 //! capabilities and renders the navigator from them.
 
-use crate::api::explorer::{rowset, RowSetDto};
+use crate::api::explorer::{
+    export_format, export_result, rowset, ExportFormatDto, ExportResultDto, RowSetDto,
+};
 use crate::api::projects::record_history_if_open;
 use crate::state::{self, AppState, LiveSession, SessionHealth};
 use anyhow::{anyhow, bail, Context, Result};
@@ -19,7 +21,7 @@ use hds_credentials::{
 };
 use hds_metadata::StoredConnection;
 use parking_lot::Mutex;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -1144,6 +1146,34 @@ pub fn execute_on_connection(
             Err(e)
         }
     }
+}
+
+/// Write the full result of one query on a session to a CSV or JSON Lines
+/// file. Rows stream from the server to the file (no row limit, nothing
+/// held in memory). Only a single query that reads is accepted. Nothing is
+/// written when `dest` exists and `overwrite` is false, and a failed or
+/// cancelled export (`cancel_connection_work`) leaves any existing file as
+/// it was.
+pub fn export_from_connection(
+    id: String,
+    database: Option<String>,
+    sql: String,
+    dest: String,
+    format: ExportFormatDto,
+    overwrite: bool,
+) -> Result<ExportResultDto> {
+    let dest = PathBuf::from(dest);
+    let out = with_conn(&id, |c, _| {
+        hds_connectors::export_query(
+            c,
+            database.as_deref(),
+            &sql,
+            &dest,
+            export_format(format),
+            overwrite,
+        )
+    })?;
+    Ok(export_result(out))
 }
 
 /// The statement that shows the plan of `statement` on `driver` (a driver

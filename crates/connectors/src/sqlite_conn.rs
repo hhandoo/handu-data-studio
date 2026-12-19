@@ -8,7 +8,8 @@ use crate::util::{bytes_cell, cell};
 use crate::{
     CancelHandle, ColumnInfo, ColumnMeta, ConnectionConfig, Connector, ConnectorError,
     ConnectorResult, ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind,
-    ObjectPath, QueryOutcome, RowSet, ServerInfo, TableDetails, check_read_only,
+    ObjectPath, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, check_read_only,
+    single_query,
 };
 use hds_file_engine::sql_text::{quote_ident, split_statements};
 use rusqlite::types::ValueRef;
@@ -382,6 +383,41 @@ impl Connector for SqliteConnector {
         })
     }
 
+    fn stream_query(
+        &mut self,
+        _database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        let statement = single_query(Driver::Sqlite, sql)?;
+        let mut stmt = self.conn.prepare(&statement).map_err(map_err)?;
+        let n = stmt.column_count();
+        if n == 0 {
+            return Err(ConnectorError::Query(
+                "the statement returned no rows to export".into(),
+            ));
+        }
+        let columns: Vec<ColumnMeta> = stmt
+            .columns()
+            .map(|c| ColumnMeta {
+                name: c.name().to_string(),
+                data_type: c.decl_type().unwrap_or("").to_uppercase(),
+            })
+            .collect();
+        sink.columns(&columns)?;
+        let mut rows = stmt.raw_query();
+        let mut count = 0u64;
+        while let Some(r) = rows.next().map_err(map_err)? {
+            let cells = (0..n)
+                .map(|i| r.get_ref(i).map(value_text))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(map_err)?;
+            sink.row(&cells)?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -519,6 +555,20 @@ mod tests {
         )
         .expect_err("timeout");
         assert!(matches!(e, ConnectorError::Timeout(1)), "{e}");
+    }
+
+    #[test]
+    fn sqlite_export_streams_query_results() {
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        c.execute_script(
+            None,
+            "CREATE TABLE people (id INT, name VARCHAR(40), note VARCHAR(40) NULL)",
+            1,
+        )
+        .expect("create");
+        crate::check_export(c.as_mut(), None, "people");
     }
 
     #[test]

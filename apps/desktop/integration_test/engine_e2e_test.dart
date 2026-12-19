@@ -239,6 +239,31 @@ void main() {
     expect(preview.rows, hasLength(2));
     final health = await engine.checkConnection(saved.id);
     expect(health.healthy, isTrue);
+
+    // The full result of a query streams to a file, and nothing else is run.
+    final itemsCsv = '${tmp.path}/items.csv';
+    final itemsExport = await engine.exportFromConnection(
+      saved.id,
+      null,
+      'SELECT id, name FROM items ORDER BY id',
+      dest: itemsCsv,
+      format: ExportFormatDto.csv,
+      overwrite: false,
+    );
+    expect(itemsExport.rows, 2);
+    expect(File(itemsCsv).readAsStringSync(), 'id,name\n1,pen\n2,ink\n');
+    await expectLater(
+      engine.exportFromConnection(
+        saved.id,
+        null,
+        'DELETE FROM items',
+        dest: '${tmp.path}/x.csv',
+        format: ExportFormatDto.csv,
+        overwrite: false,
+      ),
+      throwsA(anything),
+    );
+    expect((await engine.executeOnConnection(saved.id, null, 'SELECT count(*) FROM items', 10)).result.rows.single.single, '2');
     await ctl.disconnect(saved.id);
 
     // Read-only profiles refuse writes.

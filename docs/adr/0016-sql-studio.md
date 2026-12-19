@@ -53,6 +53,6 @@ Changing every connector to return one result per statement would touch the Post
 
 ## Consequences
 
-- Results of connection statements are bounded by the row limit and held in Dart memory, as before. Full-result export is offered only for Local DuckDB, where the statement is re-run straight to a file. Export of connection results is shown as planned.
+- Results of connection statements are bounded by the row limit and held in Dart memory, as before. Full-result export is offered only for Local DuckDB, where the statement is re-run straight to a file. Export of connection results is shown as planned. (Added on 2026-12-19: rows stream from the connector to a CSV or JSON Lines file; see `docs/architecture/sql-studio.md`.)
 - Statements in a script do not share a transaction unless the script opens one. The Local DuckDB session and the connection session persist between statements, so temporary tables and session state carry over, as they would in one script. A PostgreSQL read-only session already wraps each call in a read-only transaction.
 - Completion uses only names; there is no type checking or function signature help yet.

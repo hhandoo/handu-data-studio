@@ -8,10 +8,11 @@
 use crate::{
     CancelHandle, ColumnInfo, ConnectionConfig, Connector, ConnectorError, ConnectorResult,
     ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind, ObjectPath,
-    QueryOutcome, RowSet, ServerInfo, TableDetails, check_read_only,
+    QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, check_read_only, single_query,
 };
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, params_from_iter};
 use hds_file_engine::analytics::{SAFE_SETTINGS, check_statement_allowed, collect};
+use hds_file_engine::cells::{append_batch, columns_from_schema};
 use hds_file_engine::sql_text::{quote_ident, split_statements};
 use std::path::Path;
 use std::sync::Arc;
@@ -338,6 +339,35 @@ impl Connector for DuckDbConnector {
         })
     }
 
+    fn stream_query(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        let statement = single_query(Driver::DuckDb, sql)?;
+        check_statement_allowed(&statement)?;
+        if let Some(db) = database.filter(|d| !d.is_empty()) {
+            self.conn
+                .execute_batch(&format!("USE {}", quote_ident(db)))
+                .map_err(map_err)?;
+        }
+        let mut stmt = self.conn.prepare(&statement).map_err(map_err)?;
+        let mut stream = stmt.stream_arrow([]).map_err(map_err)?;
+        sink.columns(&columns_from_schema(&stream.get_schema()))?;
+        let mut count = 0u64;
+        for batch in stream.by_ref() {
+            let batch = batch.map_err(map_err)?;
+            let mut chunk = RowSet::default();
+            append_batch(&batch, &mut chunk, usize::MAX);
+            for row in &chunk.rows {
+                sink.row(row)?;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -455,6 +485,20 @@ mod tests {
         .expect_err("timeout");
         assert!(matches!(e, ConnectorError::Timeout(1)), "{e}");
         c.ping().expect("alive");
+    }
+
+    #[test]
+    fn duckdb_export_streams_query_results() {
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        c.execute_script(
+            None,
+            "CREATE TABLE people (id INT, name VARCHAR(40), note VARCHAR(40))",
+            1,
+        )
+        .expect("create");
+        crate::check_export(c.as_mut(), None, "people");
     }
 
     #[test]

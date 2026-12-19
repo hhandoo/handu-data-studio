@@ -245,6 +245,10 @@ class FakeEngine implements Engine {
     );
   }
 
+  /// Holds connection exports until completed (to test cancelling).
+  Completer<void>? exportGate;
+  Object? exportError;
+
   ExportResultDto _export(String dest, bool overwrite, int rows) {
     if (existingFiles.contains(dest) && !overwrite) {
       return ExportResultDto(path: dest, written: false, alreadyExists: true, rows: 0);
@@ -282,6 +286,25 @@ class FakeEngine implements Engine {
   }) async {
     calls.add('exportSql:$session:$sql:$dest:${format.name}:$overwrite');
     return _export(dest, overwrite, 1);
+  }
+
+  @override
+  Future<ExportResultDto> exportFromConnection(
+    String id,
+    String? database,
+    String sql, {
+    required String dest,
+    required ExportFormatDto format,
+    required bool overwrite,
+  }) async {
+    calls.add('exportConnection:$id:${database ?? ''}:$sql:$dest:${format.name}:$overwrite');
+    if (exportGate != null) {
+      await exportGate!.future;
+    }
+    if (exportError != null) {
+      throw exportError!;
+    }
+    return _export(dest, overwrite, 7);
   }
 
   @override

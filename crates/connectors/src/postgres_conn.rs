@@ -10,7 +10,8 @@ use crate::util::cell;
 use crate::{
     CancelHandle, ColumnInfo, ColumnMeta, ConnectionConfig, Connector, ConnectorError,
     ConnectorResult, ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind,
-    ObjectPath, Password, QueryOutcome, RowSet, ServerInfo, TableDetails, TlsMode, check_read_only,
+    ObjectPath, Password, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, TlsMode,
+    check_read_only, single_query,
 };
 use futures_util::{StreamExt, pin_mut};
 use hds_file_engine::sql_text::{is_row_returning, quote_ident, split_statements};
@@ -351,6 +352,73 @@ async fn run_simple(
     Ok((out, truncated, affected))
 }
 
+/// Stream the rows of one query to `sink`. If the sink fails, the server is
+/// told to stop and the connection is drained before the error is returned.
+async fn stream_simple(
+    client: &Client,
+    tls: &Tls,
+    sql: &str,
+    sink: &mut dyn RowSink,
+) -> ConnectorResult<u64> {
+    let types: Option<Vec<String>> = client.prepare(sql).await.ok().map(|st| {
+        st.columns()
+            .iter()
+            .map(|c| c.type_().name().to_uppercase())
+            .collect()
+    });
+    let stream = client.simple_query_raw(sql).await.map_err(map_err)?;
+    pin_mut!(stream);
+    let mut rows = 0u64;
+    let mut failure = None;
+    while let Some(msg) = stream.next().await {
+        let step = match msg.map_err(map_err)? {
+            SimpleQueryMessage::RowDescription(cols) => {
+                let metas: Vec<ColumnMeta> = cols
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| ColumnMeta {
+                        name: c.name().to_string(),
+                        data_type: types
+                            .as_ref()
+                            .and_then(|t| t.get(i).cloned())
+                            .unwrap_or_default(),
+                    })
+                    .collect();
+                sink.columns(&metas)
+            }
+            SimpleQueryMessage::Row(row) => {
+                let cells: Vec<Option<String>> = (0..row.len())
+                    .map(|i| row.get(i).map(|v| cell(v.to_string())))
+                    .collect();
+                rows += 1;
+                sink.row(&cells)
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = step {
+            failure = Some(e);
+            break;
+        }
+    }
+    if let Some(e) = failure {
+        let token = client.cancel_token();
+        let cancelled = match tls {
+            Tls::None => token.cancel_query(NoTls).await,
+            Tls::Rustls(t) => token.cancel_query(t.clone()).await,
+        };
+        if let Err(c) = cancelled {
+            tracing::debug!(error = %c, "cancel after a failed export failed; draining");
+        }
+        while let Some(msg) = stream.next().await {
+            if msg.is_err() {
+                break;
+            }
+        }
+        return Err(e);
+    }
+    Ok(rows)
+}
+
 impl Connector for PgConnector {
     fn driver(&self) -> Driver {
         Driver::Postgres
@@ -622,6 +690,30 @@ impl Connector for PgConnector {
         })
     }
 
+    fn stream_query(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        let statement = single_query(Driver::Postgres, sql)?;
+        let read_only = self.read_only;
+        let key = self.ensure(database)?;
+        let client = &self.clients[&key];
+        if read_only {
+            self.rt
+                .block_on(client.batch_execute("BEGIN TRANSACTION READ ONLY"))
+                .map_err(map_err)?;
+        }
+        let out = self
+            .rt
+            .block_on(stream_simple(client, &self.tls, &statement, sink));
+        if read_only && let Err(e) = self.rt.block_on(client.batch_execute("ROLLBACK")) {
+            tracing::debug!(error = %e, "rollback after read-only export failed");
+        }
+        out
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -834,6 +926,38 @@ mod tests {
         assert!(matches!(e, ConnectorError::Auth(_)), "{e}");
         c.execute_script(None, "DROP SCHEMA hds_t CASCADE", 1)
             .expect("cleanup");
+    }
+
+    #[test]
+    #[ignore = "needs a PostgreSQL server (HDS_TEST_PG)"]
+    fn postgres_export_streams_query_results() {
+        let (cfg, pw) = require_server!();
+        let mut c = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        let table = format!("hds_export_{}", std::process::id());
+        c.execute_script(
+            None,
+            &format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table} (id INT, name VARCHAR(40), note VARCHAR(40))"),
+            1,
+        )
+        .expect("create");
+        crate::check_export(c.as_mut(), None, &table);
+        // Read-only connections export through a read-only transaction.
+        let mut ro_cfg = cfg.clone();
+        ro_cfg.read_only = true;
+        let mut ro = connect(&ro_cfg, &pw, &NetworkPolicy::default()).expect("connect read-only");
+        let dir = tempfile::tempdir().expect("tmp");
+        let out = crate::export_query(
+            ro.as_mut(),
+            None,
+            &format!("SELECT * FROM {table}"),
+            &dir.path().join("ro.csv"),
+            crate::ExportFormat::Csv,
+            false,
+        )
+        .expect("read-only export");
+        assert_eq!(out.rows, 1500);
+        c.execute_script(None, &format!("DROP TABLE {table}"), 1)
+            .expect("drop");
     }
 
     #[test]

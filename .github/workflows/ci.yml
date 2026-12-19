@@ -106,11 +106,15 @@ jobs:
         env:
           HDS_TEST_PG: host=127.0.0.1 port=5432 user=hds password=hds-test-pw dbname=hds_test
           HDS_TEST_MYSQL: host=127.0.0.1 port=3306 user=hds password=hds-test-pw dbname=hds_test
-        run: cargo test -p hds-connectors --locked -- --include-ignored
+        run: |
+          cargo test -p hds-connectors --locked -- --include-ignored
+          cargo test -p hds-modeler --locked --test migrate
       - name: MariaDB
         env:
           HDS_TEST_MYSQL: host=127.0.0.1 port=3307 user=hds password=hds-test-pw dbname=hds_test
-        run: cargo test -p hds-connectors --locked mysql -- --include-ignored
+        run: |
+          cargo test -p hds-connectors --locked mysql -- --include-ignored
+          cargo test -p hds-modeler --locked --test migrate mysql
 
   rust-msrv:
     name: Rust MSRV (1.89)

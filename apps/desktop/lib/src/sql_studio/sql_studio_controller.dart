@@ -156,6 +156,7 @@ class SqlStudioTab extends ChangeNotifier {
   bool _closed = false;
   bool exporting = false;
   bool _exportCancelled = false;
+  SqlTarget? _exportTarget;
 
   /// The statements of the last run, in order.
   final List<StatementRun> runs = <StatementRun>[];
@@ -399,25 +400,46 @@ class SqlStudioTab extends ChangeNotifier {
   }
 
   /// The query whose full result can be exported: the current result, when
-  /// it came from a local statement that returned rows.
+  /// it came from a statement that returned rows. On a connection the
+  /// export runs the query again, without the row limit.
   String? get exportableSql {
     final r = currentRun;
-    if (running || _target is! LocalTarget || r == null || r.isPlan || r.status != StatementStatus.ok || !r.returnsRows) {
+    if (running || r == null || r.isPlan || r.status != StatementStatus.ok || !r.returnsRows) {
+      return null;
+    }
+    if (_target is ConnectionTarget && session == null) {
       return null;
     }
     return r.sql;
   }
 
+  /// Parquet needs typed columns, which only the local engine has.
+  List<ExportFormatDto> get exportFormats => _target is LocalTarget
+      ? const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines]
+      : const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.jsonLines];
+
   Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
     final sql = exportableSql;
     if (sql == null) {
-      throw StateError('Run a query that returns rows on Local DuckDB before exporting.');
+      throw StateError('Run a query that returns rows before exporting.');
     }
+    final target = _target;
+    _exportTarget = target;
     exporting = true;
     _exportCancelled = false;
     notifyListeners();
     try {
-      return await _engine.exportSql(localSession, sql, dest: dest, format: format, overwrite: overwrite);
+      return await switch (target) {
+        LocalTarget() => _engine.exportSql(localSession, sql, dest: dest, format: format, overwrite: overwrite),
+        ConnectionTarget(:final profileId) => _engine.exportFromConnection(
+          profileId,
+          session?.currentDatabase,
+          sql,
+          dest: dest,
+          format: format,
+          overwrite: overwrite,
+        ),
+      };
     } catch (_) {
       if (_exportCancelled) {
         throw const ExportCancelled();
@@ -436,7 +458,12 @@ class SqlStudioTab extends ChangeNotifier {
       return;
     }
     _exportCancelled = true;
-    await _engine.cancelSql(localSession);
+    switch (_exportTarget) {
+      case ConnectionTarget(:final profileId):
+        await _engine.cancelConnectionWork(profileId);
+      case LocalTarget() || null:
+        await _engine.cancelSql(localSession);
+    }
   }
 
   /// Load relations (and, for Local DuckDB, columns) for completion. A

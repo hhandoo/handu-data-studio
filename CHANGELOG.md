@@ -45,6 +45,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Ctrl+Tab and Ctrl+Shift+Tab cycle the tabs of the current workspace.
 - The SQL Studio library, the Data Modeler inspector and the Data Preparation step list can be resized, and keep their widths between launches.
 - Data Modeler **Compare with database**: compares the model with a connection's tables and lists the ALTER statements that would make the database match. Each step is marked when it may lose data; changes the database cannot make in place are listed with the reason. The script can be copied, or run after a confirmation that counts the risky statements. Dropping tables that are not in the model is opt-in.
+- SQL Studio exports the full result of a query on a connection to CSV or JSON Lines. Rows stream from the database to the file without the row limit, the export can be cancelled, and only a single reading query is accepted.
 - Data Modeler alignment guides: a dragged table snaps into line with the edges or centres of nearby tables, shown by a dashed guide.
 - A keyboard-only test covers moving around the app with Tab, Enter, Space, the palette and shortcuts.
 - Golden image tests in light and dark for the design system's surfaces, the Home overview and SQL Studio (run on Linux).

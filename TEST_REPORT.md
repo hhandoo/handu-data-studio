@@ -400,3 +400,18 @@ Ran locally on Linux x86_64 with Flutter 3.50.3, Rust stable and Rust 1.89 (MSRV
 Found and fixed: HDS-040. DuckDB rejects `ON DELETE CASCADE`/`SET NULL` foreign keys, and the modeler generated them. `tests/migrate.rs` found this on its first DuckDB run.
 
 **Not covered:** the comparison dialog against a real server through the UI (the engine path is covered by `tests/migrate.rs`, the dialog by the fake engine), and Windows and macOS runs.
+
+## SQL Studio export of connection results (Phase 3, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Flutter 3.50.3, Rust stable and Rust 1.89 (MSRV), against the container's PostgreSQL 16 and MariaDB servers (`HDS_TEST_PG`, `HDS_TEST_MYSQL` as above). Nothing was pushed and nothing ran on GitHub. The bridge gained `export_from_connection`, and the bindings were regenerated.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass, 205 tests, 0 failed. New in `hds-file-engine`: `row_writer_streams_csv_and_json_lines` (CSV quoting, NULL, typed JSON values, repeated column names) and `row_writer_keeps_existing_files_and_cleans_up` (no replace without consent, Parquet refused, a dropped writer leaves the old file and no partial file, a statement without columns is not exported) |
+| `cargo test -p hds-connectors --locked -- --include-ignored` | pass, 24 tests. New: `{sqlite,duckdb,postgres,mysql}_export_streams_query_results`. Each inserts 1,500 rows and exports them to CSV and JSON Lines, checking exact contents. It also checks: the existing-file refusal; a header-only file for an empty result; that `DELETE` and two-statement scripts are refused without running; and that a sink failing after 10 rows stops the query while the connection stays usable. PostgreSQL and MariaDB also export from a read-only profile. The first MariaDB run found that its protocol type names (`LONG`) were not treated as numbers in JSON Lines; fixed, then rerun |
+| `flutter analyze`, `dart format` (app, generated bindings excluded) | pass |
+| `flutter test` (app) | pass, 104 tests. New: SQL Studio "exports the full result of a connection query as CSV or JSON Lines, and can cancel" (no Parquet in the menu; the call carries the connection, database and destination; cancelling calls `cancelConnectionWork` and reports the cancellation; nothing to export once the connection closes) |
+| `xvfb-run -a flutter test integration_test/engine_e2e_test.dart -d linux` | pass, 4 tests (20 s). The SQLite connection part now exports a table through the real bridge, checks the file's exact contents, and checks that `DELETE` is refused and the rows are still there |
+
+**Not covered:** cancelling a long export against a real server (the cancel path is the same `cancel_connection_work` the query tests cover; the cleanup after a failure is covered), and Windows and macOS.

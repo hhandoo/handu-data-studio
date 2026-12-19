@@ -61,6 +61,13 @@ Both are project features. Without a project, queries still run but nothing is k
 ## Limits
 
 - Results are bounded by the row limit (100 to 100,000 rows) and kept in memory.
-- Full-result export is available for Local DuckDB only.
+- Full-result export ignores the row limit:
+  - On Local DuckDB, the statement runs again straight to the file (CSV, Parquet or JSON Lines).
+  - On a connection, the query runs again and its rows stream to a CSV or JSON Lines file (`hds_connectors::export_query`). Nothing is collected in memory.
+  - Only one query that reads is accepted (it must pass the read-only guard, whatever the connection's mode), and read-only connections export inside a read-only transaction.
+  - Parquet is not offered for connections, because their rows arrive as text.
+  - JSON Lines writes numbers and booleans for numeric and boolean columns, and strings otherwise.
+  - The export can be cancelled. It does not use the connection's query timeout, so a long export is not cut off.
+  - As everywhere, an existing file is replaced only after confirmation, and a failed or cancelled export leaves it as it was.
 - Open tabs are restored on launch with their title, text, target and row limit, but without results (ADR-0019). Restoring never connects: a tab whose connection is closed waits for the user to connect. A restored tab is no longer linked to the saved query it came from.
 - Completion knows names, not types or function signatures.

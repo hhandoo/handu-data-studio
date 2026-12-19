@@ -33,6 +33,9 @@ use std::time::Duration;
 use thiserror::Error;
 
 pub use hds_file_engine::cells::{ColumnMeta, RowSet};
+pub use hds_file_engine::export::{ExportFormat, ExportOutcome};
+use hds_file_engine::export::{RowFileWriter, not_written};
+use std::path::Path;
 
 /// Result of running a script.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -514,6 +517,14 @@ impl From<hds_file_engine::FileEngineError> for ConnectorError {
 
 // ---- the abstraction ----------------------------------------------------------
 
+/// Receives the rows of a streamed query (see [`Connector::stream_query`]).
+pub trait RowSink {
+    /// Called once, before any row.
+    fn columns(&mut self, columns: &[ColumnMeta]) -> ConnectorResult<()>;
+    /// One row; `None` is SQL NULL. An error stops the query.
+    fn row(&mut self, row: &[Option<String>]) -> ConnectorResult<()>;
+}
+
 /// Interrupts the query currently running on a connection. Safe to call from
 /// any thread, and harmless when nothing is running.
 pub trait CancelHandle: Send + Sync {
@@ -551,7 +562,67 @@ pub trait Connector: Send {
         sql: &str,
         max_rows: usize,
     ) -> ConnectorResult<QueryOutcome>;
+    /// Run one query that reads and hand every row to `sink` as it arrives,
+    /// with no row limit and nothing collected in memory. Returns the row
+    /// count. The statement must pass [`check_read_only`] whatever the
+    /// connection's mode, and read-only connections keep their server-side
+    /// protection. Interrupted by [`Connector::cancel_handle`].
+    fn stream_query(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64>;
     fn cancel_handle(&self) -> Arc<dyn CancelHandle>;
+}
+
+/// The single reading statement in `sql`, for [`Connector::stream_query`].
+pub(crate) fn single_query(driver: Driver, sql: &str) -> ConnectorResult<String> {
+    let mut statements = hds_file_engine::sql_text::split_statements(sql);
+    match statements.len() {
+        0 => Err(ConnectorError::Query("nothing to export".into())),
+        1 => {
+            let s = statements.remove(0);
+            check_read_only(driver, &s).map_err(|_| {
+                ConnectorError::ReadOnly(
+                    "only a query that reads (SELECT, WITH, SHOW, …) can be exported".into(),
+                )
+            })?;
+            Ok(s)
+        }
+        n => Err(ConnectorError::Query(format!(
+            "export runs one query, and this script has {n} statements: select the one to export"
+        ))),
+    }
+}
+
+/// Write the full result of one query to `dest` as CSV or JSON Lines,
+/// streaming rows from the server to the file. Nothing is written when the
+/// destination exists and `overwrite` is false; a failed or cancelled export
+/// leaves any existing file untouched (see [`RowFileWriter`]).
+pub fn export_query(
+    conn: &mut dyn Connector,
+    database: Option<&str>,
+    sql: &str,
+    dest: &Path,
+    format: ExportFormat,
+    overwrite: bool,
+) -> ConnectorResult<ExportOutcome> {
+    single_query(conn.driver(), sql)?;
+    let Some(mut writer) = RowFileWriter::create(dest, format, overwrite)? else {
+        return Ok(not_written(dest));
+    };
+    struct Sink<'a>(&'a mut RowFileWriter);
+    impl RowSink for Sink<'_> {
+        fn columns(&mut self, columns: &[ColumnMeta]) -> ConnectorResult<()> {
+            Ok(self.0.columns(columns)?)
+        }
+        fn row(&mut self, row: &[Option<String>]) -> ConnectorResult<()> {
+            Ok(self.0.row(row)?)
+        }
+    }
+    conn.stream_query(database, sql, &mut Sink(&mut writer))?;
+    Ok(writer.finish()?)
 }
 
 /// Open a connection. Remote drivers consult the network policy first.
@@ -644,6 +715,120 @@ pub fn check_read_only(driver: Driver, statement: &str) -> ConnectorResult<()> {
         hds_file_engine::analytics::check_statement_allowed(statement)?;
     }
     Ok(())
+}
+
+/// Shared check of [`export_query`] for every driver's tests. `table` must
+/// exist, be empty and have the columns `id INT, name VARCHAR(40), note
+/// VARCHAR(40) NULL`.
+#[cfg(test)]
+pub(crate) fn check_export(c: &mut dyn Connector, database: Option<&str>, table: &str) {
+    const N: u64 = 1500;
+    let values: Vec<String> = (1..=N)
+        .map(|i| {
+            let note = if i % 2 == 0 {
+                "NULL".to_string()
+            } else {
+                format!("'n{i}'")
+            };
+            format!("({i}, 'name, \"{i}\"', {note})")
+        })
+        .collect();
+    c.execute_script(
+        database,
+        &format!("INSERT INTO {table} VALUES {}", values.join(",")),
+        1,
+    )
+    .expect("insert");
+    let dir = tempfile::tempdir().expect("tmp");
+    let query = format!("SELECT id, name, note FROM {table} ORDER BY id");
+
+    let csv = dir.path().join("out.csv");
+    let out = export_query(c, database, &query, &csv, ExportFormat::Csv, false).expect("csv");
+    assert!(out.written && out.rows == N, "{out:?}");
+    let text = std::fs::read_to_string(&csv).expect("read csv");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len() as u64, N + 1);
+    assert_eq!(lines[0], "id,name,note");
+    assert_eq!(lines[1], "1,\"name, \"\"1\"\"\",n1");
+    assert_eq!(lines[2], "2,\"name, \"\"2\"\"\",");
+
+    let jsonl = dir.path().join("out.jsonl");
+    let out =
+        export_query(c, database, &query, &jsonl, ExportFormat::JsonLines, false).expect("jsonl");
+    assert_eq!(out.rows, N);
+    let text = std::fs::read_to_string(&jsonl).expect("read jsonl");
+    let first: Vec<serde_json::Value> = text
+        .lines()
+        .take(2)
+        .map(|l| serde_json::from_str(l).expect("json line"))
+        .collect();
+    assert_eq!(
+        first[0],
+        serde_json::json!({"id": 1, "name": "name, \"1\"", "note": "n1"})
+    );
+    assert_eq!(
+        first[1],
+        serde_json::json!({"id": 2, "name": "name, \"2\"", "note": null})
+    );
+
+    // An existing file is kept unless overwrite was confirmed.
+    let again = export_query(c, database, &query, &csv, ExportFormat::Csv, false).expect("again");
+    assert!(again.already_exists && !again.written);
+
+    // An empty result still writes the header.
+    let empty = dir.path().join("empty.csv");
+    let q = format!("SELECT id, name FROM {table} WHERE id < 0");
+    assert_eq!(
+        export_query(c, database, &q, &empty, ExportFormat::Csv, false)
+            .expect("empty")
+            .rows,
+        0
+    );
+    assert_eq!(
+        std::fs::read_to_string(&empty).expect("read").trim(),
+        "id,name"
+    );
+
+    // Only one query that reads is exported; nothing else is run.
+    let refused = dir.path().join("refused.csv");
+    let delete = format!("DELETE FROM {table}");
+    assert!(matches!(
+        export_query(c, database, &delete, &refused, ExportFormat::Csv, false),
+        Err(ConnectorError::ReadOnly(_))
+    ));
+    let two = format!("{query}; {query}");
+    assert!(matches!(
+        export_query(c, database, &two, &refused, ExportFormat::Csv, false),
+        Err(ConnectorError::Query(_))
+    ));
+    assert!(!refused.exists());
+
+    // A sink that fails part-way stops the query, and the connection stays usable.
+    struct Failing(u32);
+    impl RowSink for Failing {
+        fn columns(&mut self, _: &[ColumnMeta]) -> ConnectorResult<()> {
+            Ok(())
+        }
+        fn row(&mut self, _: &[Option<String>]) -> ConnectorResult<()> {
+            self.0 += 1;
+            if self.0 > 10 {
+                Err(ConnectorError::Query("disk full".into()))
+            } else {
+                Ok(())
+            }
+        }
+    }
+    let e = c
+        .stream_query(database, &query, &mut Failing(0))
+        .expect_err("sink error");
+    assert!(e.to_string().contains("disk full"), "{e}");
+    let count = c
+        .execute_script(database, &format!("SELECT COUNT(*) FROM {table}"), 1)
+        .expect("still usable");
+    assert_eq!(
+        count.result.rows[0][0].as_deref(),
+        Some(N.to_string().as_str())
+    );
 }
 
 #[cfg(test)]

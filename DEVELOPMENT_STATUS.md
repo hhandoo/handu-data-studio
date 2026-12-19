@@ -36,7 +36,8 @@ Unreleased; developed and tested locally. See [docs/architecture/data-modeler.md
 | SQL Studio engine: per-driver plan-only `EXPLAIN`, DuckDB session catalog, history for connection queries, saved-query targets, clear history | ✅ Rust tests pass (Linux, 2026-12-18) |
 | `sql_editor`: statement ranges and statement-at-cursor, layout-only formatter, catalog completion with aliases and quoting, dollar-quote tokenizing | ✅ 21 package tests pass (Linux, 2026-12-18) |
 | SQL Studio workspace: tabs on Local DuckDB or open connections, run statement/selection/script with one result per statement, stop on first error, cancel, EXPLAIN, completion popup, formatter, row limit, Local DuckDB export, history and saved-query library with confirmations | ✅ 15 widget tests and an end-to-end test pass (Linux, 2026-12-18) |
-| SQL Studio: export of connection results, function signature help | ⏳ |
+| SQL Studio: export of connection results (streamed to CSV or JSON Lines, cancellable) | ✅ tests pass on SQLite, DuckDB, PostgreSQL 16 and MariaDB (Linux, 2026-12-19), unreleased |
+| SQL Studio: function signature help | ⏳ |
 | Data Preparation engine (`hds-prep`): recipe format, 22 step kinds compiled to one DuckDB query, per-step check, bounded preview, count, run to file, recipe files with history | ✅ 8 Rust tests pass (Linux, 2026-12-18), including preview vs full-run equivalence at every step |
 | Data Preparation workspace: recipe list, step list with undo/redo, disable, move, duplicate, step forms with column pickers, preview of any step with limit, count, schema view, stop, show query / open in SQL Studio, run to CSV/Parquet/JSON Lines with replace confirmation, import/export, autosave | ✅ 13 widget tests and an end-to-end test pass (Linux, 2026-12-18) |
 | Data Preparation: Excel sheets and database tables as sources, Python and Spark steps, sampled (rather than first-N) previews | ⏳ |
@@ -58,7 +59,7 @@ Unreleased; committed locally. A library only: nothing in the app uses it yet. S
 | 1 | Shell, design system, project manager, metadata store, updater foundation | ✅ (desktop Linux verified; Windows/macOS via CI) |
 | 2 | Data Explorer | 🟡 CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export (CSV/Parquet/JSONL) with overwrite confirmation; Avro, ORC, Arrow IPC, PDF, ZIP pending |
 | 3 | Connection Manager | 🟡 PostgreSQL, MySQL, MariaDB, SQLite, DuckDB; profiles, nested folders, favorites, tags, colours; test/connect/disconnect/reconnect, health; navigator, structure, DDL, data preview; TLS incl. client certs; read-only; timeouts; OS vault + encrypted file fallback; import/export with sealed passwords. **Pending:** SSH tunnels, proxies, data editing/import, PostgreSQL DDL, P1/P2 drivers |
-| 4 | SQL Studio (connected databases, schema browser, completion) | 🟡 tabs on Local DuckDB or connections, per-statement results, EXPLAIN, completion, formatter, history and saved queries. **Pending:** connection-result export, signature help |
+| 4 | SQL Studio (connected databases, schema browser, completion) | 🟡 tabs on Local DuckDB or connections, per-statement results, EXPLAIN, completion, formatter, history and saved queries. connection-result export (unreleased). **Pending:** signature help |
 | 5 | Data Modeler (logical/physical models, diagrams, DDL, reverse engineering) | 🟡 models, canvas, validation, DDL for four dialects, reverse engineering, suggestions, versions. diff-to-ALTER and alignment guides (unreleased) |
 | 6 | Cross-workspace integration, search (Tantivy) | ⏳ |
 | 7 | Hardening, accessibility audit, performance benchmarks, 1.0 release | ⏳ |
@@ -102,7 +103,7 @@ No platform beyond Linux is claimed as supported until built and tested.
 - Column profiles are not available for SQLite tables; SQLite tables export as CSV only.
 - Database tables cannot be opened in the SQL console (the console does not attach database files automatically).
 - The Data Explorer's SQL console has highlighting but no completion (SQL Studio has both). `SET` statements are unavailable in DuckDB sessions because the DuckDB configuration is locked (network-safety measure).
-- SQL Studio: results of connection queries can't be exported yet (Local DuckDB results can). Statements of a script run as separate calls in one session, so they share session state but not a transaction unless the script opens one. Completion knows names only, not types or function signatures.
+- SQL Studio: connection results export as CSV or JSON Lines, not Parquet. Statements of a script run as separate calls in one session, so they share session state but not a transaction unless the script opens one. Completion knows names only, not types or function signatures.
 - Connections: no SSH tunnelling or proxy support yet. Table data is preview-only (first 200 rows, no editing). PostgreSQL has no native DDL text. System schemas are hidden.
 - MySQL verify-full without a CA file uses the bundled Mozilla roots (webpki), not the OS store.
 - MySQL scripts are split on `;` outside quotes and comments; backslash escapes inside strings are not interpreted by the splitter.

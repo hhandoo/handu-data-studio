@@ -204,6 +204,28 @@ Future<QueryResultDto> executeOnConnection({
   maxRows: maxRows,
 );
 
+/// Write the full result of one query on a session to a CSV or JSON Lines
+/// file. Rows stream from the server to the file (no row limit, nothing
+/// held in memory). Only a single query that reads is accepted. Nothing is
+/// written when `dest` exists and `overwrite` is false, and a failed or
+/// cancelled export (`cancel_connection_work`) leaves any existing file as
+/// it was.
+Future<ExportResultDto> exportFromConnection({
+  required String id,
+  String? database,
+  required String sql,
+  required String dest,
+  required ExportFormatDto format,
+  required bool overwrite,
+}) => RustLib.instance.api.crateApiConnectionsExportFromConnection(
+  id: id,
+  database: database,
+  sql: sql,
+  dest: dest,
+  format: format,
+  overwrite: overwrite,
+);
+
 /// The statement that shows the plan of `statement` on `driver` (a driver
 /// token; the DuckDB console uses `duckdb`) without running it, or `None`
 /// when that kind of statement has no plan there.

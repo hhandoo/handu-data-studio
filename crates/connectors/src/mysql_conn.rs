@@ -9,7 +9,8 @@ use crate::util::{bytes_cell, quote_mysql_ident};
 use crate::{
     CancelHandle, ColumnInfo, ColumnMeta, ConnectionConfig, Connector, ConnectorError,
     ConnectorResult, ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind,
-    ObjectPath, Password, QueryOutcome, RowSet, ServerInfo, TableDetails, TlsMode, check_read_only,
+    ObjectPath, Password, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, TlsMode,
+    check_read_only, single_query,
 };
 use hds_file_engine::sql_text::split_statements;
 use mysql::prelude::Queryable;
@@ -255,6 +256,49 @@ impl MySqlConnector {
         }
         drop(result);
         Ok((out, truncated, affected))
+    }
+
+    /// Stream the rows of one query to `sink`; see [`Connector::stream_query`].
+    fn stream_text(&mut self, sql: &str, sink: &mut dyn RowSink) -> ConnectorResult<u64> {
+        let cancel = self.cancel.clone();
+        let mut result = self.conn.query_iter(sql).map_err(map_err)?;
+        let mut rows = 0u64;
+        let mut failure = None;
+        if let Some(mut set) = result.iter() {
+            let columns: Vec<ColumnMeta> = set
+                .columns()
+                .as_ref()
+                .iter()
+                .map(|c| ColumnMeta {
+                    name: c.name_str().to_string(),
+                    data_type: type_label(c.column_type()),
+                })
+                .collect();
+            if !columns.is_empty() {
+                failure = sink.columns(&columns).err();
+            }
+            if failure.is_none() {
+                for row in set.by_ref() {
+                    let row = row.map_err(map_err)?;
+                    let cells: Vec<Option<String>> = row.unwrap().iter().map(value_text).collect();
+                    if let Err(e) = sink.row(&cells) {
+                        failure = Some(e);
+                        break;
+                    }
+                    rows += 1;
+                }
+            }
+        }
+        if failure.is_some()
+            && let Err(e) = cancel.cancel()
+        {
+            tracing::debug!(error = %e, "cancel after a failed export failed; draining");
+        }
+        drop(result);
+        match failure {
+            Some(e) => Err(e),
+            None => Ok(rows),
+        }
     }
 }
 
@@ -545,6 +589,28 @@ impl Connector for MySqlConnector {
         })
     }
 
+    fn stream_query(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        let statement = single_query(self.driver, sql)?;
+        self.use_db(database)?;
+        if self.read_only {
+            self.conn
+                .query_drop("START TRANSACTION READ ONLY")
+                .map_err(map_err)?;
+        }
+        let out = self.stream_text(&statement, sink);
+        if self.read_only
+            && let Err(e) = self.conn.query_drop("ROLLBACK")
+        {
+            tracing::debug!(error = %e, "rollback after read-only export failed");
+        }
+        out
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -574,6 +640,40 @@ mod tests {
         }
         c.tls.mode = TlsMode::Disable;
         Some((c, Password::new(pw)))
+    }
+
+    #[test]
+    #[ignore = "needs a MySQL or MariaDB server (HDS_TEST_MYSQL)"]
+    fn mysql_export_streams_query_results() {
+        let Some((cfg, pw)) = config() else {
+            eprintln!("HDS_TEST_MYSQL not set; MySQL tests need a server");
+            return;
+        };
+        let mut c = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        let table = format!("hds_export_{}", std::process::id());
+        c.execute_script(
+            None,
+            &format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table} (id INT, name VARCHAR(40), note VARCHAR(40))"),
+            1,
+        )
+        .expect("create");
+        crate::check_export(c.as_mut(), None, &table);
+        let mut ro_cfg = cfg.clone();
+        ro_cfg.read_only = true;
+        let mut ro = connect(&ro_cfg, &pw, &NetworkPolicy::default()).expect("connect read-only");
+        let dir = tempfile::tempdir().expect("tmp");
+        let out = crate::export_query(
+            ro.as_mut(),
+            None,
+            &format!("SELECT * FROM {table}"),
+            &dir.path().join("ro.csv"),
+            crate::ExportFormat::Csv,
+            false,
+        )
+        .expect("read-only export");
+        assert_eq!(out.rows, 1500);
+        c.execute_script(None, &format!("DROP TABLE {table}"), 1)
+            .expect("drop");
     }
 
     #[test]

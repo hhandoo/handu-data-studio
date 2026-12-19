@@ -293,23 +293,18 @@ class _TabViewState extends State<_TabView> {
                         tooltip: 'Save as a new query',
                         onPressed: widget.ctl.hasProject ? () => unawaited(_saveAs()) : null,
                       ),
-                    if (tab.target is LocalTarget)
-                      ExportMenuButton(
-                        formats: const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines],
-                        enabled: tab.exportableSql != null,
-                        busy: tab.exporting,
-                        onCancel: tab.cancelExport,
-                        tooltip: tab.exportableSql != null
-                            ? 'Export the full result of this statement (ignores the row limit)'
-                            : 'Run a query that returns rows to export it',
-                        onSelected: (ExportFormatDto f) => unawaited(_export(f)),
-                      )
-                    else
-                      const ToolbarIconButton(
-                        icon: Icons.file_download_outlined,
-                        tooltip: 'Export of connection results is planned',
-                        onPressed: null,
-                      ),
+                    ExportMenuButton(
+                      formats: tab.exportFormats,
+                      enabled: tab.exportableSql != null,
+                      busy: tab.exporting,
+                      onCancel: tab.cancelExport,
+                      tooltip: tab.exportableSql == null
+                          ? 'Run a query that returns rows to export it'
+                          : tab.target is LocalTarget
+                          ? 'Export the full result of this statement (ignores the row limit)'
+                          : 'Export the full result: runs this query again on the connection, without the row limit',
+                      onSelected: (ExportFormatDto f) => unawaited(_export(f)),
+                    ),
                     const ToolbarSeparator(),
                     Tooltip(
                       message: 'Most rows each result keeps',
