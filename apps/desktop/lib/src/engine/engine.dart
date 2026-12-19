@@ -155,6 +155,16 @@ abstract interface class Engine {
   Future<void> exportModelFile(String modelJson, String path);
   Future<List<ModelIssueDto>> validateModel(String modelJson);
   Future<DdlResultDto> generateModelDdl(String modelJson);
+
+  /// Compare a model with the tables of an open connection: the statements
+  /// that would make the database match it. Nothing is run.
+  Future<MigrationPlanDto> diffModelWithConnection(
+    String modelJson,
+    String connectionId,
+    String database,
+    String? schema, {
+    bool dropMissingTables = false,
+  });
   Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson);
   Future<String> autoLayoutModel(String modelJson);
   Future<String> resolveModelManyToMany(String modelJson, String relationshipId);
@@ -427,6 +437,20 @@ class BridgeEngine implements Engine {
   Future<List<ModelIssueDto>> validateModel(String modelJson) => rust.validateModel(modelJson: modelJson);
   @override
   Future<DdlResultDto> generateModelDdl(String modelJson) => rust.generateModelDdl(modelJson: modelJson);
+  @override
+  Future<MigrationPlanDto> diffModelWithConnection(
+    String modelJson,
+    String connectionId,
+    String database,
+    String? schema, {
+    bool dropMissingTables = false,
+  }) => rust.diffModelWithConnection(
+    modelJson: modelJson,
+    connectionId: connectionId,
+    database: database,
+    schema: schema,
+    dropMissingTables: dropMissingTables,
+  );
   @override
   Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson) =>
       rust.suggestModelRelationships(modelJson: modelJson);

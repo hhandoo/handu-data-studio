@@ -228,6 +228,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<List<String?>> dco_decode_list_list_opt_String(dynamic raw);
 
   @protected
+  List<MigrationStepDto> dco_decode_list_migration_step_dto(dynamic raw);
+
+  @protected
   List<ModelIssueDto> dco_decode_list_model_issue_dto(dynamic raw);
 
   @protected
@@ -273,6 +276,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SortDto> dco_decode_list_sort_dto(dynamic raw);
+
+  @protected
+  MigrationPlanDto dco_decode_migration_plan_dto(dynamic raw);
+
+  @protected
+  MigrationStepDto dco_decode_migration_step_dto(dynamic raw);
 
   @protected
   ModelIssueDto dco_decode_model_issue_dto(dynamic raw);
@@ -643,6 +652,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<MigrationStepDto> sse_decode_list_migration_step_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ModelIssueDto> sse_decode_list_model_issue_dto(
     SseDeserializer deserializer,
   );
@@ -708,6 +722,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SortDto> sse_decode_list_sort_dto(SseDeserializer deserializer);
+
+  @protected
+  MigrationPlanDto sse_decode_migration_plan_dto(SseDeserializer deserializer);
+
+  @protected
+  MigrationStepDto sse_decode_migration_step_dto(SseDeserializer deserializer);
 
   @protected
   ModelIssueDto sse_decode_model_issue_dto(SseDeserializer deserializer);
@@ -1167,6 +1187,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_migration_step_dto(
+    List<MigrationStepDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_model_issue_dto(
     List<ModelIssueDto> self,
     SseSerializer serializer,
@@ -1249,6 +1275,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_sort_dto(List<SortDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_migration_plan_dto(
+    MigrationPlanDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_migration_step_dto(
+    MigrationStepDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_model_issue_dto(ModelIssueDto self, SseSerializer serializer);

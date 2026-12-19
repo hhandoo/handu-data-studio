@@ -50,7 +50,7 @@ Errors block DDL:
 - `duplicate_id`, `invalid_name`, `duplicate_table`, `no_columns`, `duplicate_column`, `invalid_type`;
 - `invalid_default`, `invalid_expression`, `calculated_key`, `calculated_default`;
 - `dangling_relationship`, `unresolved_many_to_many` (physical models), `no_join_columns`, `calculated_foreign_key`, `parent_not_key`;
-- `foreign_key_cycle` (DuckDB only).
+- `foreign_key_cycle` and `duckdb_on_delete` (DuckDB only: its foreign keys support neither cycles nor `ON DELETE CASCADE`/`SET NULL`).
 
 Warnings: `no_primary_key`, `nullable_key`, `type_mismatch`.
 
@@ -60,7 +60,39 @@ Warnings: `no_primary_key`, `nullable_key`, `type_mismatch`.
 - On PostgreSQL and MySQL, foreign keys that form a cycle are added afterwards with `ALTER TABLE … ADD CONSTRAINT`. SQLite keeps them inline, since it checks keys only on writes. DuckDB refuses cycles, because it cannot add foreign keys later.
 - Calculated columns use `GENERATED ALWAYS AS (…) STORED`, or `VIRTUAL` on DuckDB.
 - One-to-one relationships make the child's foreign key `UNIQUE`.
-- Scripts only create. Applying one runs it through `executeOnConnection` on an open, non-read-only connection after a confirmation that names the target. If a table already exists, the script stops with that database's error.
+- Generated scripts only create. Applying one runs it through `executeOnConnection` on an open, non-read-only connection after a confirmation that names the target. If a table already exists, the script stops with that database's error. To change existing tables, use **Compare with database** (below).
+
+## Diff-to-ALTER (Compare with database)
+
+`hds_modeler::diff(model, live, options)` compares the model with a model reverse-engineered from the connection (bridge: `diff_model_with_connection`; the dialects must match) and returns a `MigrationPlan`:
+- `steps`: one statement each, with a summary and a `destructive` flag. The flag is set for dropped tables and columns, and for type changes to another family or a smaller length or precision.
+- `manual`: differences that are not turned into SQL, each with its reason.
+
+Matching and comparison:
+- Tables match by schema and name, columns by name, both ignoring case. A rename therefore shows as a drop plus an add, and the summary says so.
+- Types are compared after folding aliases (`int4`/`integer`, `character varying`/`varchar`, …) and ignoring integer display widths.
+- Defaults are compared without casts, quotes or outer parentheses, and numerically where both sides are numbers. Sequence and auto-increment defaults count as no default.
+
+Step order:
+1. drop foreign keys;
+2. add, drop and alter columns;
+3. create tables;
+4. add foreign keys;
+5. drop tables, only when asked ("Also drop tables that are not in the model"; never after a truncated import).
+
+Per dialect:
+- PostgreSQL and DuckDB use `ALTER COLUMN … TYPE / SET|DROP DEFAULT / SET|DROP NOT NULL`. PostgreSQL adds `USING col::type`.
+- MySQL restates the whole column with `MODIFY COLUMN`.
+- SQLite changes are left in `manual`, since it can only add and drop plain columns without rebuilding the table. Adding foreign keys to existing SQLite and DuckDB tables is left in `manual` too.
+- DuckDB refuses `ALTER TABLE` on a table that other tables' foreign keys refer to, so those changes go to `manual`.
+
+Never automated, so always reported in `manual`:
+- primary-key changes;
+- `NOT NULL` columns added without a default;
+- key columns added to existing tables;
+- calculated columns added to existing tables.
+
+The UI shows the plan, marks steps that may lose data, and offers to copy the script. It runs the steps on the chosen non-read-only connection only after a confirmation that counts the risky statements and recommends a backup. A failure stops the script, and the statements already run stay applied.
 
 ## Reverse engineering
 
@@ -73,7 +105,7 @@ Warnings: `no_primary_key`, `nullable_key`, `type_mismatch`.
 
 - Pan and zoom (`InteractiveViewer`, 20–250%), fit to screen, and a minimap that you click or drag to move the view.
 - Find highlights matching tables or columns; Enter jumps to the first match.
-- Tables are dragged and snapped to a 16 px grid; dragging moves the whole selection.
+- Tables are dragged and snapped to a 16 px grid; dragging moves the whole selection. Within 6 px of lining up with another table (left, centre or right; top, centre or bottom), the selection is pulled into line and a dashed accent guide shows the alignment. An aligned axis keeps its alignment on drop; the other axis snaps to the grid (`alignment.dart`).
 - Shift-click adds to the selection. Shortcuts: Ctrl/Cmd+A, Delete/Backspace, Esc, Ctrl/Cmd+Z, Ctrl+Shift+Z or Ctrl+Y, Ctrl/Cmd+S (save now).
 - Double-click the canvas to add a table. Click a line to select its relationship.
 - Relationship lines are horizontal and vertical segments that leave and enter cards on the side of the key column. `relationshipRoute` tries both sides of each card, with one vertical channel (a Z) or one horizontal channel (a detour) placed in the gap or beside nearby cards. It keeps the shortest route that passes no card (12 px clearance), and adds a cost per bend. Lines may cross each other. Only cards near the two ends are considered. In a debug build, 500 relationships among 500 tables route in about 90 ms.
@@ -83,6 +115,8 @@ Warnings: `no_primary_key`, `nullable_key`, `type_mismatch`.
 
 ## Tests
 
-- `cargo test -p hds-modeler`: unit tests per module, plus `tests/round_trip.rs`. That test reverse-engineers a SQLite schema, edits it, generates DDL, applies it to a new database, reverse-engineers that again and compares.
+- `cargo test -p hds-modeler`: unit tests per module, plus two integration tests:
+  - `tests/round_trip.rs` reverse-engineers a SQLite schema, edits it, generates DDL, applies it to a new database, reverse-engineers that again and compares;
+  - `tests/migrate.rs` creates a schema with rows, reverse-engineers it, edits the model, applies the migration plan, reverse-engineers again and checks that a second diff finds nothing left and the rows survived. It runs on SQLite and DuckDB, and on PostgreSQL and MySQL/MariaDB when `HDS_TEST_PG` / `HDS_TEST_MYSQL` are set.
 - `apps/desktop/test/modeler_test.dart`: document round trip, routing and hit-testing, and the controller and UI flows against `FakeEngine`.
 - `integration_test/engine_e2e_test.dart` ("Data Modeler…"): the same flows through the real engine and SQLite.

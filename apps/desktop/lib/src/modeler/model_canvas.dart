@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:design_system/design_system.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
+import 'alignment.dart';
 import 'model_doc.dart';
 import 'modeler_controller.dart';
 
@@ -289,6 +291,7 @@ class _ModelCanvasState extends State<ModelCanvas> {
                       accent: c.accent,
                       warning: c.warning,
                       grid: c.border.withValues(alpha: 0.35),
+                      guides: _ctl.guides,
                     ),
                   ),
                 ),
@@ -446,6 +449,7 @@ class _ModelPainter extends CustomPainter {
     required this.accent,
     required this.warning,
     required this.grid,
+    this.guides = const <AlignmentGuide>[],
   }) : _signature = model.toJson();
 
   final ModelDoc model;
@@ -455,6 +459,7 @@ class _ModelPainter extends CustomPainter {
   final Color accent;
   final Color warning;
   final Color grid;
+  final List<AlignmentGuide> guides;
   final String _signature;
   late final String _selection = '${selectedRelationship ?? ''}|${(selectedEntities.toList()..sort()).join(',')}';
 
@@ -491,6 +496,17 @@ class _ModelPainter extends CustomPainter {
       _end(canvas, route[0], route[1], many: r.cardinality == 'many_to_many', paint: paint);
       _end(canvas, route[route.length - 1], route[route.length - 2], many: r.cardinality != 'one_to_one', paint: paint);
     }
+    final guide = Paint()
+      ..color = accent
+      ..strokeWidth = 1;
+    for (final g in guides) {
+      // Dashed, 6 on and 4 off, a little past the tables it joins.
+      for (var t = g.start - 12; t < g.end + 12; t += 10) {
+        final a = g.vertical ? Offset(g.position, t) : Offset(t, g.position);
+        final b = g.vertical ? Offset(g.position, t + 6) : Offset(t + 6, g.position);
+        canvas.drawLine(a, b, guide);
+      }
+    }
   }
 
   /// Draws a crow's foot ([many]) or a bar at [tip], the point on the card
@@ -521,7 +537,12 @@ class _ModelPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ModelPainter old) =>
-      old._signature != _signature || old._selection != _selection || old.line != line || old.accent != accent || old.grid != grid;
+      old._signature != _signature ||
+      old._selection != _selection ||
+      old.line != line ||
+      old.accent != accent ||
+      old.grid != grid ||
+      !listEquals(old.guides, guides);
 }
 
 /// Overview of the whole model with the visible area; tapping or dragging

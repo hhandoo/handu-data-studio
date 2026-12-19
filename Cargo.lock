@@ -1724,6 +1724,7 @@ name = "hds-modeler"
 version = "0.1.0-alpha.4"
 dependencies = [
  "chrono",
+ "duckdb",
  "hds-connectors",
  "hds-core",
  "hds-file-engine",

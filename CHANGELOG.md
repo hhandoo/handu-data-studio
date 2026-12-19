@@ -44,12 +44,16 @@ All notable changes to this project are documented here. The format follows [Kee
   Results, filters and sort order are not kept. Restoring never opens a database connection. Tabs whose files have moved are skipped, and one message lists how many.
 - Ctrl+Tab and Ctrl+Shift+Tab cycle the tabs of the current workspace.
 - The SQL Studio library, the Data Modeler inspector and the Data Preparation step list can be resized, and keep their widths between launches.
+- Data Modeler **Compare with database**: compares the model with a connection's tables and lists the ALTER statements that would make the database match. Each step is marked when it may lose data; changes the database cannot make in place are listed with the reason. The script can be copied, or run after a confirmation that counts the risky statements. Dropping tables that are not in the model is opt-in.
+- Data Modeler alignment guides: a dragged table snaps into line with the edges or centres of nearby tables, shown by a dashed guide.
+- A keyboard-only test covers moving around the app with Tab, Enter, Space, the palette and shortcuts.
 - Golden image tests in light and dark for the design system's surfaces, the Home overview and SQL Studio (run on Linux).
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
 
 - Text buttons, menu-bar and menu items, badge counts and input hints used the platform's default font instead of Inter.
+- DuckDB models with `ON DELETE CASCADE` or `SET NULL` relationships produced DDL that DuckDB rejects; validation now explains the limit (HDS-040).
 - Home could keep showing "Credential store: Checking…", and stale project statistics, until something else redrew the page.
 
 ## [0.1.0-alpha.4] - 2026-12-18

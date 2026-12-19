@@ -547,6 +547,11 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
           ),
         ),
         ToolbarIconButton(icon: Icons.code, tooltip: 'Generate DDL', onPressed: busy || m.entities.isEmpty ? null : _ddl),
+        ToolbarIconButton(
+          icon: Icons.compare_arrows,
+          tooltip: 'Compare with database',
+          onPressed: busy || m.entities.isEmpty ? null : () => compareWithDatabaseFlow(context, ctl),
+        ),
         ToolbarIconButton(icon: Icons.history, tooltip: 'Versions', onPressed: busy ? null : () => showVersions(context, ctl)),
         PopupMenuButton<String>(
           tooltip: 'More',

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Cardinality, DataModel, Dialect, ModelKind};
+use crate::model::{Cardinality, DataModel, Dialect, ModelKind, RefAction};
 use crate::types;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -330,6 +330,26 @@ pub fn validate(model: &DataModel) -> Vec<Issue> {
     }
 
     if model.kind == ModelKind::Physical && model.dialect == Dialect::Duckdb {
+        // DuckDB foreign keys only support NO ACTION / RESTRICT.
+        for r in &model.relationships {
+            if matches!(r.on_delete, RefAction::Cascade | RefAction::SetNull) {
+                let mut issue = Issue::new(
+                    Error,
+                    "duckdb_on_delete",
+                    format!(
+                        "DuckDB foreign keys cannot use ON DELETE {} ({}); choose No action or Restrict",
+                        r.on_delete.sql().unwrap_or_default(),
+                        if r.name.is_empty() {
+                            r.id.as_str()
+                        } else {
+                            r.name.as_str()
+                        }
+                    ),
+                );
+                issue.relationship = Some(r.id.clone());
+                out.push(issue);
+            }
+        }
         // DuckDB cannot add foreign keys after CREATE TABLE, so cycles cannot be created.
         if let Some(cycle) = crate::ddl::fk_cycle(model) {
             out.push(Issue::new(
@@ -408,5 +428,21 @@ mod tests {
         let mut m = shop();
         m.entities[1].columns[2].expression = Some("1); drop table orders".into());
         assert!(codes(&m).contains(&"invalid_expression".into()));
+    }
+
+    #[test]
+    fn duckdb_refuses_cascading_foreign_keys() {
+        let mut m = crate::tests_support::shop();
+        m.dialect = Dialect::Duckdb;
+        assert!(!validate(&m).iter().any(|i| i.code == "duckdb_on_delete"));
+        m.relationships[0].on_delete = RefAction::Cascade;
+        let issue = validate(&m)
+            .into_iter()
+            .find(|i| i.code == "duckdb_on_delete")
+            .expect("refused");
+        assert_eq!(issue.severity, Severity::Error);
+        assert_eq!(issue.relationship.as_deref(), Some("r1"));
+        m.dialect = Dialect::Postgres;
+        assert!(!validate(&m).iter().any(|i| i.code == "duckdb_on_delete"));
     }
 }

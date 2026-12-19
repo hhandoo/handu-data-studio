@@ -60,6 +60,25 @@ pub struct ReverseResultDto {
     pub unresolved_foreign_keys: Vec<String>,
 }
 
+pub struct MigrationStepDto {
+    pub sql: String,
+    pub summary: String,
+    /// Dropping a table or column, or narrowing a type, can lose data.
+    pub destructive: bool,
+}
+
+pub struct MigrationPlanDto {
+    /// Statements to run, in order. Empty when the database already matches
+    /// or when `issues` block the comparison.
+    pub steps: Vec<MigrationStepDto>,
+    /// Differences that are not turned into SQL, with the reason.
+    pub manual: Vec<String>,
+    /// The steps as one script, destructive ones marked with comments.
+    pub script: String,
+    /// Validation errors of the model that block the comparison.
+    pub issues: Vec<ModelIssueDto>,
+}
+
 fn parse(json: &str) -> Result<DataModel> {
     serde_json::from_str(json).context("the model document is not valid")
 }
@@ -264,6 +283,73 @@ pub fn reverse_engineer_model(
     })
 }
 
+/// Compare the model with the tables of an open connection and return the
+/// statements that would make the database match it. Nothing is run here:
+/// the app shows the plan and runs it only after the user confirms.
+pub fn diff_model_with_connection(
+    model_json: String,
+    connection_id: String,
+    database: String,
+    schema: Option<String>,
+    drop_missing_tables: bool,
+) -> Result<MigrationPlanDto> {
+    let model = parse(&model_json)?;
+    let live = with_conn(&connection_id, |c, _| {
+        let dialect = Dialect::from_driver(c.driver());
+        if dialect != model.dialect {
+            return Ok(Err(anyhow::anyhow!(
+                "this model is for {} but the connection is {}; change the model's dialect first",
+                model.dialect.token(),
+                dialect.token()
+            )));
+        }
+        hds_modeler::reverse_engineer(c, &database, schema.as_deref(), None, "live", "live").map(Ok)
+    })??;
+    plan_dto(&model, &live, drop_missing_tables)
+}
+
+fn plan_dto(
+    model: &DataModel,
+    live: &hds_modeler::ReverseResult,
+    drop_missing_tables: bool,
+) -> Result<MigrationPlanDto> {
+    let opts = hds_modeler::DiffOptions {
+        // Without the whole catalogue, a table missing from the import is not
+        // proof that the model dropped it.
+        drop_missing_tables: drop_missing_tables && live.truncated == 0,
+    };
+    match hds_modeler::diff(model, &live.model, opts) {
+        Ok(mut plan) => {
+            if drop_missing_tables && live.truncated > 0 {
+                plan.manual.push(format!(
+                    "{} tables were not read (import limit), so no table is dropped",
+                    live.truncated
+                ));
+            }
+            Ok(MigrationPlanDto {
+                script: plan.script(),
+                steps: plan
+                    .steps
+                    .into_iter()
+                    .map(|s| MigrationStepDto {
+                        sql: s.sql,
+                        summary: s.summary,
+                        destructive: s.destructive,
+                    })
+                    .collect(),
+                manual: plan.manual,
+                issues: Vec::new(),
+            })
+        }
+        Err(issues) => Ok(MigrationPlanDto {
+            steps: Vec::new(),
+            manual: Vec::new(),
+            script: String::new(),
+            issues: issues.into_iter().map(issue).collect(),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +385,47 @@ mod tests {
             out.issues[0].code, "no_primary_key",
             "warnings are passed along"
         );
+    }
+
+    #[test]
+    fn plans_report_blocking_issues_and_never_drop_on_a_partial_import() {
+        let mut m = DataModel::new("m1", "x", Dialect::Sqlite);
+        m.entities.push(hds_modeler::Entity {
+            id: "e1".into(),
+            name: "t".into(),
+            schema: None,
+            role: hds_modeler::EntityRole::Table,
+            description: String::new(),
+            columns: vec![hds_modeler::Column {
+                primary_key: true,
+                nullable: false,
+                ..hds_modeler::Column::new("c1", "id", "integer")
+            }],
+            position: Default::default(),
+        });
+        let mut extra = m.clone();
+        extra.entities[0].name = "old".into();
+        let live = hds_modeler::ReverseResult {
+            model: extra,
+            truncated: 3,
+            unresolved_foreign_keys: Vec::new(),
+        };
+        let plan = plan_dto(&m, &live, true).expect("plan");
+        assert!(plan.steps.iter().all(|s| !s.sql.starts_with("DROP TABLE")));
+        assert!(
+            plan.manual.iter().any(|x| x.contains("import limit")),
+            "{:?}",
+            plan.manual
+        );
+        assert!(
+            plan.script.contains("CREATE TABLE \"t\""),
+            "{}",
+            plan.script
+        );
+
+        m.entities[0].columns[0].data_type = "int; drop".into();
+        let plan = plan_dto(&m, &live, false).expect("plan");
+        assert!(plan.steps.is_empty());
+        assert!(plan.issues.iter().any(|i| i.code == "invalid_type"));
     }
 }

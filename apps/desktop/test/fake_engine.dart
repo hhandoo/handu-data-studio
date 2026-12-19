@@ -892,6 +892,26 @@ class FakeEngine implements Engine {
     return DdlResultDto(ddl: tables.join('\n'), issues: modelIssues);
   }
 
+  /// What [diffModelWithConnection] returns.
+  MigrationPlanDto migrationPlan = const MigrationPlanDto(
+    steps: <MigrationStepDto>[],
+    manual: <String>[],
+    script: '',
+    issues: <ModelIssueDto>[],
+  );
+
+  @override
+  Future<MigrationPlanDto> diffModelWithConnection(
+    String modelJson,
+    String connectionId,
+    String database,
+    String? schema, {
+    bool dropMissingTables = false,
+  }) async {
+    calls.add('diffModel:$connectionId:$database:${schema ?? ''}:drop=$dropMissingTables');
+    return migrationPlan;
+  }
+
   @override
   Future<List<RelationshipSuggestionDto>> suggestModelRelationships(String modelJson) async => modelSuggestions;
 

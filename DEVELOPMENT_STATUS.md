@@ -17,6 +17,7 @@ The roadmap to the full local data platform (notebooks, pipelines, background ru
 | Resizable SQL Studio library, Data Modeler inspector and Data Preparation step list, with widths kept between launches | ✅ tests pass (Linux, 2026-12-19), unreleased |
 | Loading kit: skeleton, busy button, progress, long-operation panel (used by SQL runs and profiling) | ✅ tests pass (Linux, 2026-12-18) |
 | Overflow checks at 1280×720 and 3840×2160; keyboard shortcut test | ✅ tests pass (Linux, 2026-12-18) |
+| Keyboard-only use: Tab traversal into the sidebar and a setting, Enter and Space to activate, palette and Escape, writing and running a query | ✅ test passes (Linux, 2026-12-19), unreleased |
 | Enterprise visual design (ADR-0018): bundled Inter/JetBrains Mono, dark chrome, title bar with command search, shared surfaces, overview Home and Connections, SQL editor gutter | ✅ tests pass (Linux, 2026-12-19), unreleased |
 | Real-engine UI tour of every workspace (light, dark, 1280×720) | ✅ tests pass (Linux, 2026-12-19) |
 | Shared document tab strip (Explorer and SQL Studio): context menu, drag to reorder, middle-click close, unsaved dot, Ctrl+Tab (ADR-0019). The Data Modeler and Data Preparation stay single-document. | ✅ tests pass (Linux, 2026-12-19), unreleased |
@@ -31,7 +32,7 @@ Unreleased; developed and tested locally. See [docs/architecture/data-modeler.md
 | --- | --- |
 | Data Modeler engine (`hds-modeler`): model format, validation, DDL for SQLite/PostgreSQL/MySQL/DuckDB, reverse engineering, suggestions, M:N bridge resolution, auto layout, model files with history | ✅ tests pass (Linux, 2026-12-18), including the round-trip exit test |
 | Data Modeler workspace: canvas (pan/zoom, drag with grid snap, multi-select, crow's foot, minimap, fit, find), inspector, undo/redo, autosave, issues panel, DDL preview and confirmed apply, import from database, versions, import/export, delete to history | ✅ widget tests and an end-to-end test pass (Linux, 2026-12-18) |
-| Data Modeler: diff-to-ALTER against a live database, alignment guides | ⏳ |
+| Data Modeler: diff-to-ALTER against a live database (preview, data-loss flags, confirmation), alignment guides | ✅ tests pass on SQLite, DuckDB, PostgreSQL 16 and MariaDB (Linux, 2026-12-19), unreleased |
 | SQL Studio engine: per-driver plan-only `EXPLAIN`, DuckDB session catalog, history for connection queries, saved-query targets, clear history | ✅ Rust tests pass (Linux, 2026-12-18) |
 | `sql_editor`: statement ranges and statement-at-cursor, layout-only formatter, catalog completion with aliases and quoting, dollar-quote tokenizing | ✅ 21 package tests pass (Linux, 2026-12-18) |
 | SQL Studio workspace: tabs on Local DuckDB or open connections, run statement/selection/script with one result per statement, stop on first error, cancel, EXPLAIN, completion popup, formatter, row limit, Local DuckDB export, history and saved-query library with confirmations | ✅ 15 widget tests and an end-to-end test pass (Linux, 2026-12-18) |
@@ -58,7 +59,7 @@ Unreleased; committed locally. A library only: nothing in the app uses it yet. S
 | 2 | Data Explorer | 🟡 CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export (CSV/Parquet/JSONL) with overwrite confirmation; Avro, ORC, Arrow IPC, PDF, ZIP pending |
 | 3 | Connection Manager | 🟡 PostgreSQL, MySQL, MariaDB, SQLite, DuckDB; profiles, nested folders, favorites, tags, colours; test/connect/disconnect/reconnect, health; navigator, structure, DDL, data preview; TLS incl. client certs; read-only; timeouts; OS vault + encrypted file fallback; import/export with sealed passwords. **Pending:** SSH tunnels, proxies, data editing/import, PostgreSQL DDL, P1/P2 drivers |
 | 4 | SQL Studio (connected databases, schema browser, completion) | 🟡 tabs on Local DuckDB or connections, per-statement results, EXPLAIN, completion, formatter, history and saved queries. **Pending:** connection-result export, signature help |
-| 5 | Data Modeler (logical/physical models, diagrams, DDL, reverse engineering) | 🟡 models, canvas, validation, DDL for four dialects, reverse engineering, suggestions, versions. **Pending:** diff-to-ALTER, alignment guides |
+| 5 | Data Modeler (logical/physical models, diagrams, DDL, reverse engineering) | 🟡 models, canvas, validation, DDL for four dialects, reverse engineering, suggestions, versions. diff-to-ALTER and alignment guides (unreleased) |
 | 6 | Cross-workspace integration, search (Tantivy) | ⏳ |
 | 7 | Hardening, accessibility audit, performance benchmarks, 1.0 release | ⏳ |
 | 8 | Mobile (Android/iOS) | ⏳ (runners scaffolded, never built) |
@@ -111,12 +112,12 @@ No platform beyond Linux is claimed as supported until built and tested.
 - The Messages panel keeps notices for the current session only; they are not saved.
 - Restored tabs keep their text and targets but not results, filters, sort order or scroll position. A SQL Studio tab restored from a saved query is no longer linked to it. Restored tabs on a database connection wait until the user connects.
 - Data Preparation: previews show the first rows of a step, not a random sample; after unordered steps (remove duplicates, group, join) those rows can differ between runs, though counts and full runs agree. Sources are files only. A custom SQL step can read any local file the user can read, so treat custom SQL in a recipe from someone else like a query from them.
-- Data Modeler: DDL only creates tables; there is no diff-to-ALTER against an existing database yet, and applying a script to a database where a table already exists stops with that database's error. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
+- Data Modeler: generated DDL only creates tables; changing existing tables goes through Compare with database. That diff does not detect renames (a drop plus an add), does not change primary keys, and leaves SQLite column changes for a manual table rebuild. DuckDB cannot alter tables that other tables' foreign keys refer to. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
 
 ## Next milestones
 
 1. Release the visual redesign (ADR-0018) with the next version, through the `dev` → `main` pull request. (0.1.0-alpha.4 was released on 2026-12-18.)
-2. Phase 2 pass 2 (shared tab strip, resizable panels, open-tab persistence, golden tests) is built and tested locally, unreleased. Remaining Phase 2 exit item: a keyboard-only navigation test.
-3. IMPLEMENTATION_PLAN Phase 3: Data Modeler, SQL Studio and Data Preparation built (see above); remaining: diff-to-ALTER and alignment guides in the Data Modeler. The scheduler core (Phase 7 foundation) is being built alongside.
+2. Phase 2 pass 2 (shared tab strip, resizable panels, open-tab persistence, golden tests) is built and tested locally, unreleased. The keyboard-only navigation test is built too, so every Phase 2 exit item is met.
+3. IMPLEMENTATION_PLAN Phase 3: Data Modeler, SQL Studio and Data Preparation built (see above); the Data Modeler's diff-to-ALTER and alignment guides are built too (unreleased). The scheduler core (Phase 7 foundation) is being built alongside.
 4. Data Explorer: Avro/ORC/Arrow IPC readers. Connection Manager: SSH tunnels (password/key), proxies, data editing with transactions, SQL Server driver.
 5. Performance suite in `tests/performance` with recorded baselines.

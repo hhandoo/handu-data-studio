@@ -60,7 +60,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - resizable, persisted SQL library, modeler inspector and prep step list;
 - golden tests in light and dark, run on Linux.
 
-**Remaining:** a keyboard-only navigation test.
+**Exit met (unreleased, 2026-12-19):** the keyboard-only navigation test passes, alongside the goldens and the overflow checks.
 
 ### Phase 3: Core data engineering (SQL Studio + Data Modeler + Data Preparation)
 - **SQL Studio:** multi-tab editor against any open connection or local DuckDB; schema-aware completion (from connector metadata); formatter; run selection or statement; cancel; multiple result sets in the existing virtualised grid; history and saved queries UI (G-04); export; `EXPLAIN` where supported.
@@ -68,6 +68,8 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - **Data Preparation:** a step-based recipe (JSON) compiled to DuckDB SQL; bounded previews using the same SQL with `LIMIT`; the step list with undo and redo.
   - **Progress (unreleased, 2026-12-18):** built (ADR-0017, `docs/architecture/data-prep.md`). The exit test `previews_match_full_runs_at_every_step` passes. Not yet built: Excel and database-table sources; Python and Spark steps (Phases 4–5).
 - **Exit:** modeler round trip test (reverse-engineer a SQLite schema, edit, generate DDL, apply to a scratch DB, re-reverse, then compare); preview vs full-run equivalence tests for recipes.
+  - **Progress (unreleased, 2026-12-19):** both exit tests pass. Diff-to-ALTER (`tests/migrate.rs`, verified on SQLite, DuckDB, PostgreSQL 16 and MariaDB) and alignment guides are built.
+  - Still open in Phase 3: Excel and database-table sources for recipes, export of connection results, and signature help in SQL Studio.
 
 ### Phase 4: Python and Notebook Studio
 - Packaging spike first: build the `python-build-standalone` + wheelhouse for Windows x64 in CI and measure size. **This gates the phase.**

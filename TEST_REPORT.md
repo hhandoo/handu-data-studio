@@ -379,4 +379,24 @@ Found and fixed when the goldens were first generated:
 - HDS-038: some theme text styles named no font family;
 - HDS-039: Home cards did not listen to their controllers. Its regression test fails without the fix and passes with it.
 
-**Not covered:** a keyboard-only navigation test (the last Phase 2 exit item), and Windows and macOS runs, which are left to CI on the next release.
+**Not covered:** a keyboard-only navigation test (the last Phase 2 exit item; added in the next section), and Windows and macOS runs, which are left to CI on the next release.
+
+## Keyboard-only test and modeler Compare with database (Phase 2 exit, Phase 3, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Flutter 3.50.3, Rust stable and Rust 1.89 (MSRV), with local PostgreSQL 16 and MariaDB servers in the container. `HDS_TEST_PG` and `HDS_TEST_MYSQL` pointed at a throwaway `hds_test` database with the CI test password. Nothing was pushed and nothing ran on GitHub. The bridge gained `diff_model_with_connection`, and the bindings were regenerated with `flutter_rust_bridge_codegen generate`.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass. The first run flagged a complex tuple type in `diff.rs`; a type alias fixed it, and clippy was re-run on its own |
+| `cargo test --workspace --locked` (with both server variables set) | pass, 201 tests, 0 failed. New in `hds-modeler`: 10 `diff` unit tests (identical models, type aliases, new tables and columns, per-dialect type, nullability and default changes, drops, foreign keys, `NOT NULL` without default, invalid model refused, script text, DuckDB referenced tables), `validate::tests::duckdb_refuses_cascading_foreign_keys`, and `tests/migrate.rs` (4: SQLite, DuckDB, PostgreSQL 16, MariaDB). Each migrate test creates two tables with rows, reverse-engineers them, edits the model (drop a column, add two, change a type, add a table with a foreign key), applies the plan, reverse-engineers again and finds nothing left to change; the existing row keeps its data and gets the new default. New in the bridge: `plans_report_blocking_issues_and_never_drop_on_a_partial_import` |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `dart format -l 140 --set-exit-if-changed` (3 packages and the app, generated bindings excluded) | pass |
+| `flutter analyze` (3 packages and the app) | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 20 / 10 / 21 |
+| `flutter test` (app) | pass, 103 tests. New: `shell_test` "the app can be used with the keyboard alone" (Tab into the sidebar and Enter; the palette by Ctrl+Shift+P with a typed command; Ctrl+K and Escape; Tab to the Offline mode setting and Space; Ctrl+4, Tab into the editor, type and run a query with Ctrl+Enter); `alignment_test.dart` (3); `modeler_test` for the comparison dialog (plan, data-loss badge, manual items, the drop-tables option re-planning, confirmation and the statements run), the matching-database and model-with-errors states, and alignment while dragging |
+| `xvfb-run -a flutter test integration_test/<file> -d linux` (real Rust engine), one file at a time | pass, 7 tests: `engine_e2e_test` 4 (20 s), `modeler_ui_test` 1 (58 s), `prep_ui_test` 1 (2 min 49 s), `ui_tour_test` 1 (45 s) |
+
+Found and fixed: HDS-040. DuckDB rejects `ON DELETE CASCADE`/`SET NULL` foreign keys, and the modeler generated them. `tests/migrate.rs` found this on its first DuckDB run.
+
+**Not covered:** the comparison dialog against a real server through the UI (the engine path is covered by `tests/migrate.rs`, the dialog by the fake engine), and Windows and macOS runs.

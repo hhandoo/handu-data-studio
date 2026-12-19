@@ -20,6 +20,7 @@ tempfile.workspace = true
 
 [dev-dependencies]
 rusqlite.workspace = true
+duckdb.workspace = true
 hds-core.workspace = true
 
 [lints]

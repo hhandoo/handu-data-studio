@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:design_system/design_system.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -372,6 +374,205 @@ Future<bool> applyDdlFlow(BuildContext context, String ddl) async {
   } catch (e) {
     scope.app.notify('DDL failed on $name: ${describeError(e)}', isError: true);
     return false;
+  }
+}
+
+/// Compare the model with a connection's tables and, after confirmation,
+/// run the statements that make the database match it.
+Future<void> compareWithDatabaseFlow(BuildContext context, ModelerController ctl) async {
+  final scope = AppScope.of(context);
+  final target = await showDialog<(String, String?, String?)>(
+    context: context,
+    builder: (BuildContext context) => _ConnectionTargetDialog(
+      connections: scope.connections,
+      engine: scope.engine,
+      title: 'Compare the model with a database',
+      confirm: 'Compare',
+      writable: true,
+      askSchema: true,
+    ),
+  );
+  if (target == null || !context.mounted) {
+    return;
+  }
+  final (id, db, schema) = target;
+  final plan = await ctl.compareWithDatabase(id, db ?? '', schema);
+  if (plan == null || !context.mounted) {
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    builder: (BuildContext context) =>
+        MigrationDialog(controller: ctl, connectionId: id, database: db ?? '', schema: schema, initial: plan),
+  );
+}
+
+/// Shows a migration plan; runs it after confirmation.
+class MigrationDialog extends StatefulWidget {
+  const MigrationDialog({
+    super.key,
+    required this.controller,
+    required this.connectionId,
+    required this.database,
+    required this.schema,
+    required this.initial,
+  });
+
+  final ModelerController controller;
+  final String connectionId;
+  final String database;
+  final String? schema;
+  final MigrationPlanDto initial;
+
+  @override
+  State<MigrationDialog> createState() => _MigrationDialogState();
+}
+
+class _MigrationDialogState extends State<MigrationDialog> {
+  late MigrationPlanDto _plan = widget.initial;
+  bool _dropTables = false;
+  bool _working = false;
+
+  Future<void> _toggleDrops(bool value) async {
+    setState(() {
+      _dropTables = value;
+      _working = true;
+    });
+    final plan = await widget.controller.compareWithDatabase(widget.connectionId, widget.database, widget.schema, dropMissingTables: value);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _working = false;
+      if (plan != null) {
+        _plan = plan;
+      }
+    });
+  }
+
+  Future<void> _apply() async {
+    final scope = AppScope.of(context);
+    final name = scope.connections.profile(widget.connectionId)?.name ?? 'the connection';
+    final steps = _plan.steps;
+    final risky = steps.where((MigrationStepDto s) => s.destructive).length;
+    final ok = await confirmAction(
+      context,
+      title: 'Change ${widget.database.isEmpty ? name : '${widget.database} on $name'}?',
+      message:
+          'This runs ${steps.length} statement${steps.length == 1 ? '' : 's'} in order. '
+          '${risky == 0 ? '' : '$risky of them may lose data (dropped columns or tables, narrower types); back up the database first. '}'
+          'If a statement fails, the ones before it stay applied.',
+      confirm: risky == 0 ? 'Run ${steps.length} statement${steps.length == 1 ? '' : 's'}' : 'Run, including $risky that may lose data',
+    );
+    if (!ok || !mounted) {
+      return;
+    }
+    setState(() => _working = true);
+    try {
+      final script = steps.map((MigrationStepDto s) => s.sql).join('\n');
+      final r = await scope.engine.executeOnConnection(widget.connectionId, widget.database.isEmpty ? null : widget.database, script, 1);
+      scope.app.notify('Database updated on $name: ${r.statementsExecuted} statement${r.statementsExecuted == 1 ? '' : 's'}');
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      scope.app.notify('Changing the database failed on $name: ${describeError(e)}', isError: true);
+      if (mounted) {
+        setState(() => _working = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    final plan = _plan;
+    final blocked = plan.issues.isNotEmpty;
+    final same = !blocked && plan.steps.isEmpty && plan.manual.isEmpty;
+    return AlertDialog(
+      title: Text(blocked ? 'Fix the model first' : (same ? 'The database matches the model' : 'Changes to the database')),
+      content: SizedBox(
+        width: 760,
+        height: 500,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (_working) const LinearProgressIndicator(minHeight: 2),
+            if (!blocked)
+              CheckboxListTile(
+                key: const ValueKey<String>('migration-drop-tables'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _dropTables,
+                onChanged: _working ? null : (bool? v) => unawaited(_toggleDrops(v ?? false)),
+                title: const Text('Also drop tables that are not in the model'),
+              ),
+            Expanded(
+              child: ListView(
+                key: const ValueKey<String>('migration-plan'),
+                children: <Widget>[
+                  for (final i in plan.issues) IssueTile(issue: i),
+                  if (same) const Padding(padding: EdgeInsets.all(HdsSpace.lg), child: Text('Nothing to change.')),
+                  for (final s in plan.steps)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        s.destructive ? Icons.warning_amber_outlined : Icons.check_circle_outline,
+                        size: 16,
+                        color: s.destructive ? c.danger : c.success,
+                      ),
+                      title: Row(
+                        children: <Widget>[
+                          Flexible(child: Text(s.summary)),
+                          if (s.destructive) ...<Widget>[
+                            const SizedBox(width: HdsSpace.sm),
+                            const StatusBadge(label: 'May lose data', tone: HdsTone.danger),
+                          ],
+                        ],
+                      ),
+                      subtitle: SelectableText(s.sql, style: context.mono.copyWith(fontSize: HdsType.small)),
+                    ),
+                  if (plan.manual.isNotEmpty) ...<Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(HdsSpace.lg, HdsSpace.lg, HdsSpace.lg, HdsSpace.xs),
+                      child: Text('Not changed automatically', style: context.text.titleSmall),
+                    ),
+                    for (final m in plan.manual)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(Icons.info_outline, size: 16, color: c.info),
+                        title: Text(m),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+        if (plan.steps.isNotEmpty) ...<Widget>[
+          OutlinedButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: plan.script));
+              if (context.mounted) {
+                AppScope.of(context).app.notify('Migration script copied');
+              }
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copy script'),
+          ),
+          FilledButton.icon(
+            key: const ValueKey<String>('apply-migration'),
+            onPressed: _working ? null : _apply,
+            icon: const Icon(Icons.play_arrow, size: 16),
+            label: Text('Apply ${plan.steps.length} change${plan.steps.length == 1 ? '' : 's'}…'),
+          ),
+        ],
+      ],
+    );
   }
 }
 
