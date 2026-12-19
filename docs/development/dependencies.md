@@ -39,6 +39,15 @@ Planned, not yet added: `petgraph` (MIT/Apache-2.0, model graphs, Phase 5), `tan
 | flutter_rust_bridge | 2.13.0 | MIT |
 | flutter_lints (dev) | ^6.0.0 | BSD-3-Clause |
 
+## Bundled assets
+
+| Asset | Version | License | Use |
+| --- | --- | --- | --- |
+| Inter (Regular, Medium, SemiBold, Bold TTF) | 4.1 | SIL OFL 1.1 | interface font, `packages/design_system/fonts` |
+| JetBrains Mono (Regular, Medium, Bold TTF) | 2.304 | SIL OFL 1.1 | code and data font, `packages/design_system/fonts` |
+
+Both licences ship next to the fonts and are registered with Flutter's licence page at start-up. The fonts are packaged with the app; nothing is fetched at run time.
+
 ## Policy
 
 New dependencies need a license from the allow-list in CONTRIBUTING.md, must not perform network access on their own, and must be recorded here.

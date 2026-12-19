@@ -308,14 +308,16 @@ class _DatasetViewState extends State<_DatasetView> {
               ),
             ),
             const ToolbarSeparator(),
-            ToolbarIconButton(
+            ToolbarButton(
               icon: Icons.filter_alt_outlined,
+              label: t.filters.isEmpty ? 'Filter' : 'Filter (${t.filters.length})',
               tooltip: 'Add column filter',
               active: t.filters.isNotEmpty,
               onPressed: o.columns.isEmpty ? null : () => _addFilter(context),
             ),
-            ToolbarIconButton(
+            ToolbarButton(
               icon: Icons.analytics_outlined,
+              label: 'Profile',
               tooltip: !o.canProfile
                   ? 'Column profiles are available for files and DuckDB tables'
                   : t.showProfile
@@ -325,8 +327,9 @@ class _DatasetViewState extends State<_DatasetView> {
               onPressed: !o.canProfile ? null : (t.showProfile ? t.hideProfile : t.loadProfile),
             ),
             _ColumnsMenu(tab: t),
-            ToolbarIconButton(
+            ToolbarButton(
               icon: Icons.terminal,
+              label: 'Query',
               tooltip: t.canQueryInConsole ? 'Query this file in a SQL console' : 'Database tables are browsed read-only here',
               onPressed: t.canQueryInConsole ? () => explorer.queryFile(o.path) : null,
             ),
@@ -340,7 +343,7 @@ class _DatasetViewState extends State<_DatasetView> {
             ToolbarIconButton(icon: Icons.refresh, tooltip: 'Reload rows', onPressed: t.source.reset),
             if (t.profiling) ToolbarIconButton(icon: Icons.stop_circle_outlined, tooltip: 'Cancel', color: c.danger, onPressed: t.cancel),
             const Spacer(),
-            Text(o.kindLabel, style: TextStyle(color: c.textMuted, fontSize: 12)),
+            StatusBadge(label: o.kindLabel, icon: Icons.insert_drive_file_outlined),
           ],
         ),
         if (t.filters.isNotEmpty) _FilterBar(tab: t),

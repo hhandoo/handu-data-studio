@@ -269,98 +269,110 @@ class _TabViewState extends State<_TabView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            HdsToolbar(
-              children: <Widget>[
-                _TargetPicker(ctl: widget.ctl, tab: tab),
-                const ToolbarSeparator(),
-                ToolbarIconButton(
-                  icon: Icons.play_arrow,
-                  tooltip: 'Run statement at cursor or selection ($mod+Enter)',
-                  color: c.success,
-                  onPressed: canRun ? () => unawaited(tab.run()) : null,
-                ),
-                ToolbarIconButton(
-                  icon: Icons.fast_forward,
-                  tooltip: 'Run all statements ($mod+Shift+Enter)',
-                  color: c.success,
-                  onPressed: canRun ? () => unawaited(tab.run(RunScope.script)) : null,
-                ),
-                ToolbarIconButton(
-                  icon: Icons.account_tree_outlined,
-                  tooltip: 'Show plan (EXPLAIN, $mod+E). Nothing is executed.',
-                  onPressed: canRun ? () => unawaited(tab.explain()) : null,
-                ),
-                ToolbarIconButton(
-                  icon: Icons.stop,
-                  tooltip: 'Cancel (Esc)',
-                  color: c.danger,
-                  onPressed: tab.running ? () => unawaited(tab.cancel()) : null,
-                ),
-                const ToolbarSeparator(),
-                ToolbarIconButton(icon: Icons.format_align_left, tooltip: 'Format ($mod+Shift+F)', onPressed: tab.format),
-                ToolbarIconButton(
-                  icon: Icons.save_outlined,
-                  tooltip: widget.ctl.hasProject
-                      ? (tab.savedQueryId == null ? 'Save to project ($mod+S)' : 'Save changes ($mod+S)')
-                      : 'Open or create a project to save queries',
-                  onPressed: widget.ctl.hasProject ? () => unawaited(_save()) : null,
-                ),
-                if (tab.savedQueryId != null)
-                  ToolbarIconButton(
-                    icon: Icons.bookmark_add_outlined,
-                    tooltip: 'Save as a new query',
-                    onPressed: widget.ctl.hasProject ? () => unawaited(_saveAs()) : null,
-                  ),
-                if (tab.target is LocalTarget)
-                  ExportMenuButton(
-                    formats: const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines],
-                    enabled: tab.exportableSql != null,
-                    busy: tab.exporting,
-                    onCancel: tab.cancelExport,
-                    tooltip: tab.exportableSql != null
-                        ? 'Export the full result of this statement (ignores the row limit)'
-                        : 'Run a query that returns rows to export it',
-                    onSelected: (ExportFormatDto f) => unawaited(_export(f)),
-                  )
-                else
-                  const ToolbarIconButton(
-                    icon: Icons.file_download_outlined,
-                    tooltip: 'Export of connection results is planned',
-                    onPressed: null,
-                  ),
-                const ToolbarSeparator(),
-                Tooltip(
-                  message: 'Most rows each result keeps',
-                  child: DropdownButton<int>(
-                    value: tab.maxRows,
-                    isDense: true,
-                    underline: const SizedBox.shrink(),
-                    style: Theme.of(context).textTheme.bodySmall,
-                    items: sqlRowLimits.map((int v) => DropdownMenuItem<int>(value: v, child: Text('${formatCount(v)} rows'))).toList(),
-                    onChanged: (int? v) => tab.setMaxRows(v ?? 10000),
-                  ),
-                ),
-                const SizedBox(width: HdsSpace.sm),
-                Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: <Widget>[
-                      if (session != null || tab.target is LocalTarget)
-                        Flexible(
-                          child: Text(
-                            session != null ? '${session.currentDatabase} · ${session.driver}' : 'DuckDB · local files only',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: c.textMuted),
-                          ),
-                        ),
-                      if (session?.readOnly ?? false) ...<Widget>[
-                        const SizedBox(width: HdsSpace.sm),
-                        _Badge(label: 'read-only', color: c.warning),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
+            LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints box) {
+                final labels = box.maxWidth >= 860;
+                return HdsToolbar(
+                  children: <Widget>[
+                    _TargetPicker(ctl: widget.ctl, tab: tab),
+                    const ToolbarSeparator(),
+                    ToolbarButton(
+                      icon: Icons.play_arrow,
+                      label: 'Run',
+                      showLabel: labels,
+                      primary: true,
+                      tooltip: 'Run statement at cursor or selection ($mod+Enter)',
+                      onPressed: canRun ? () => unawaited(tab.run()) : null,
+                    ),
+                    const SizedBox(width: HdsSpace.xs),
+                    ToolbarButton(
+                      icon: Icons.fast_forward,
+                      label: 'Run all',
+                      showLabel: labels,
+                      color: c.success,
+                      tooltip: 'Run all statements ($mod+Shift+Enter)',
+                      onPressed: canRun ? () => unawaited(tab.run(RunScope.script)) : null,
+                    ),
+                    ToolbarButton(
+                      icon: Icons.account_tree_outlined,
+                      label: 'Explain',
+                      showLabel: labels,
+                      tooltip: 'Show plan (EXPLAIN, $mod+E). Nothing is executed.',
+                      onPressed: canRun ? () => unawaited(tab.explain()) : null,
+                    ),
+                    ToolbarIconButton(
+                      icon: Icons.stop,
+                      tooltip: 'Cancel (Esc)',
+                      color: c.danger,
+                      onPressed: tab.running ? () => unawaited(tab.cancel()) : null,
+                    ),
+                    const ToolbarSeparator(),
+                    ToolbarIconButton(icon: Icons.format_align_left, tooltip: 'Format ($mod+Shift+F)', onPressed: tab.format),
+                    ToolbarIconButton(
+                      icon: Icons.save_outlined,
+                      tooltip: widget.ctl.hasProject
+                          ? (tab.savedQueryId == null ? 'Save to project ($mod+S)' : 'Save changes ($mod+S)')
+                          : 'Open or create a project to save queries',
+                      onPressed: widget.ctl.hasProject ? () => unawaited(_save()) : null,
+                    ),
+                    if (tab.savedQueryId != null)
+                      ToolbarIconButton(
+                        icon: Icons.bookmark_add_outlined,
+                        tooltip: 'Save as a new query',
+                        onPressed: widget.ctl.hasProject ? () => unawaited(_saveAs()) : null,
+                      ),
+                    if (tab.target is LocalTarget)
+                      ExportMenuButton(
+                        formats: const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines],
+                        enabled: tab.exportableSql != null,
+                        busy: tab.exporting,
+                        onCancel: tab.cancelExport,
+                        tooltip: tab.exportableSql != null
+                            ? 'Export the full result of this statement (ignores the row limit)'
+                            : 'Run a query that returns rows to export it',
+                        onSelected: (ExportFormatDto f) => unawaited(_export(f)),
+                      )
+                    else
+                      const ToolbarIconButton(
+                        icon: Icons.file_download_outlined,
+                        tooltip: 'Export of connection results is planned',
+                        onPressed: null,
+                      ),
+                    const ToolbarSeparator(),
+                    Tooltip(
+                      message: 'Most rows each result keeps',
+                      child: DropdownButton<int>(
+                        value: tab.maxRows,
+                        isDense: true,
+                        underline: const SizedBox.shrink(),
+                        style: Theme.of(context).textTheme.bodySmall,
+                        items: sqlRowLimits.map((int v) => DropdownMenuItem<int>(value: v, child: Text('${formatCount(v)} rows'))).toList(),
+                        onChanged: (int? v) => tab.setMaxRows(v ?? 10000),
+                      ),
+                    ),
+                    const SizedBox(width: HdsSpace.sm),
+                    Expanded(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: <Widget>[
+                          if (session != null || tab.target is LocalTarget)
+                            Flexible(
+                              child: Text(
+                                session != null ? '${session.currentDatabase} · ${session.driver}' : 'DuckDB · local files only',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: c.textMuted),
+                              ),
+                            ),
+                          if (session?.readOnly ?? false) ...<Widget>[
+                            const SizedBox(width: HdsSpace.sm),
+                            _Badge(label: 'read-only', color: c.warning),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             if (unavailable != null)
               Container(
@@ -846,7 +858,7 @@ class _LibraryState extends State<_Library> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           PanelHeader(
-            title: _history ? 'History' : 'Saved queries',
+            title: 'Query library',
             actions: <Widget>[
               if (_history)
                 ToolbarIconButton(
@@ -861,24 +873,24 @@ class _LibraryState extends State<_Library> {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.all(HdsSpace.sm),
-            child: SegmentedButton<bool>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: const <ButtonSegment<bool>>[
-                ButtonSegment<bool>(value: false, label: Text('Saved')),
-                ButtonSegment<bool>(value: true, label: Text('History')),
-              ],
-              selected: <bool>{_history},
-              onSelectionChanged: (Set<bool> v) => setState(() => _history = v.first),
-            ),
+          HdsViewTabs(
+            labels: const <String>['Saved', 'History'],
+            counts: <int?>[if (ctl.hasProject) ctl.saved.length else null, null],
+            selected: _history ? 1 : 0,
+            onChanged: (int i) => setState(() => _history = i == 1),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(HdsSpace.sm, 0, HdsSpace.sm, HdsSpace.sm),
+            padding: const EdgeInsets.all(HdsSpace.sm),
             child: TextField(
               controller: _filter,
-              decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search, size: 16), hintText: 'Filter'),
+              style: const TextStyle(fontSize: HdsType.body),
+              decoration: const InputDecoration(
+                isDense: true,
+                prefixIcon: Icon(Icons.search, size: 16),
+                prefixIconConstraints: BoxConstraints(minWidth: 30, minHeight: 28),
+                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                hintText: 'Filter saved queries and history',
+              ),
             ),
           ),
           Expanded(child: body),

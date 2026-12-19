@@ -152,17 +152,27 @@ Widget _dropdown<T>({
   required List<T> values,
   required String Function(T) label,
   required ValueChanged<T> onChanged,
-}) => DropdownButton<T>(
-  key: key,
-  value: values.contains(value) ? value : null,
-  isExpanded: true,
-  isDense: true,
-  items: <DropdownMenuItem<T>>[for (final v in values) DropdownMenuItem<T>(value: v, child: Text(label(v)))],
-  onChanged: (T? v) {
-    if (v != null && v != value) {
-      onChanged(v);
-    }
-  },
+}) => Builder(
+  // Outlined like the text fields beside it; the value stays controlled
+  // by the model, so undo and redo show through.
+  builder: (BuildContext context) => InputDecorator(
+    decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 7)),
+    child: DropdownButtonHideUnderline(
+      child: DropdownButton<T>(
+        key: key,
+        value: values.contains(value) ? value : null,
+        isExpanded: true,
+        isDense: true,
+        style: context.text.bodyMedium,
+        items: <DropdownMenuItem<T>>[for (final v in values) DropdownMenuItem<T>(value: v, child: Text(label(v)))],
+        onChanged: (T? v) {
+          if (v != null && v != value) {
+            onChanged(v);
+          }
+        },
+      ),
+    ),
+  ),
 );
 
 const SizedBox _gap = SizedBox(height: HdsSpace.md);

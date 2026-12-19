@@ -306,7 +306,7 @@ class _ShellState extends State<Shell> {
                   autofocus: true,
                   child: Column(
                     children: <Widget>[
-                      if (!narrow && !Platform.isMacOS) _MenuBar(commands: commands),
+                      if (!narrow) _TitleBar(commands: commands, showMenus: !Platform.isMacOS),
                       Expanded(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -382,15 +382,30 @@ class _ShellState extends State<Shell> {
   }
 }
 
-class _MenuBar extends StatelessWidget {
-  const _MenuBar({required this.commands});
+/// The window's title bar: product mark, menus (except on macOS, which uses
+/// the system menu bar), a command search box that opens the palette, and
+/// the open project and network state.
+class _TitleBar extends StatelessWidget {
+  const _TitleBar({required this.commands, required this.showMenus});
 
   final List<AppCommand> commands;
+  final bool showMenus;
 
   @override
   Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    final app = scope.app;
     final c = context.hds;
+    final mod = Theme.of(context).platform == TargetPlatform.macOS ? '⌘' : 'Ctrl+';
     Widget menu(String label, String category) => SubmenuButton(
+      style: ButtonStyle(
+        foregroundColor: WidgetStatePropertyAll(c.chromeText),
+        overlayColor: WidgetStatePropertyAll(c.chromeHover),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 28)),
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: HdsType.body)),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(HdsRadius.sm))),
+      ),
       menuChildren: <Widget>[
         for (final cmd in commands.where((AppCommand x) => x.category == category))
           MenuItemButton(onPressed: cmd.enabled ? cmd.run : null, shortcut: cmd.shortcut, child: Text(cmd.label)),
@@ -398,15 +413,19 @@ class _MenuBar extends StatelessWidget {
       child: Text(label),
     );
     return Container(
-      height: 30,
+      key: const ValueKey<String>('title-bar'),
+      height: HdsSize.titleBarHeight,
+      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md),
       decoration: BoxDecoration(
-        color: c.panel,
-        border: Border(bottom: BorderSide(color: c.border)),
+        color: c.chrome,
+        border: Border(bottom: BorderSide(color: c.chromeBorder)),
       ),
       child: Row(
         children: <Widget>[
-          Expanded(
-            child: MenuBar(
+          const _ProductMark(),
+          const SizedBox(width: HdsSpace.lg),
+          if (showMenus)
+            MenuBar(
               style: const MenuStyle(
                 elevation: WidgetStatePropertyAll(0),
                 backgroundColor: WidgetStatePropertyAll(Colors.transparent),
@@ -420,10 +439,194 @@ class _MenuBar extends StatelessWidget {
                 menu('Help', 'Help'),
               ],
             ),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: _CommandSearch(onTap: () => showCommandPalette(context, commands), shortcut: '${mod}K'),
+              ),
+            ),
+          ),
+          ListenableBuilder(
+            listenable: app,
+            builder: (BuildContext context, _) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _ChromeChip(
+                  key: const ValueKey<String>('title-project'),
+                  icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_open_outlined,
+                  label: app.project?.name ?? 'No project',
+                  tooltip: app.project?.path ?? 'Open or create a project to keep your work together',
+                  onTap: () => app.setWorkspace(Workspace.home),
+                ),
+                const SizedBox(width: HdsSpace.xs),
+                _ChromeChip(
+                  icon: app.network.offlineMode ? Icons.cloud_off_outlined : Icons.shield_outlined,
+                  label: app.network.offlineMode ? 'Offline' : 'Local-first',
+                  color: app.network.offlineMode ? c.warning : null,
+                  tooltip: app.network.offlineMode
+                      ? 'Offline mode: no application-initiated network traffic.'
+                      : 'No accounts, no telemetry. Network is used only for your database connections and update checks.',
+                  onTap: () => app.setWorkspace(Workspace.settings),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
+  }
+}
+
+/// The product's name and mark, drawn with the theme (no image asset).
+class _ProductMark extends StatelessWidget {
+  const _ProductMark();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Container(
+          width: 22,
+          height: 22,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[c.accent, Color.lerp(c.accent, const Color(0xFF7C3AED), 0.55)!],
+            ),
+          ),
+          alignment: Alignment.center,
+          child: const Text(
+            'h',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, height: 1),
+          ),
+        ),
+        const SizedBox(width: HdsSpace.md),
+        Text.rich(
+          TextSpan(
+            children: <InlineSpan>[
+              TextSpan(
+                text: 'handu',
+                style: TextStyle(color: c.chromeText, fontWeight: FontWeight.w700),
+              ),
+              TextSpan(
+                text: ' Data Studio',
+                style: TextStyle(color: c.chromeMuted, fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
+          style: const TextStyle(fontSize: HdsType.body),
+        ),
+      ],
+    );
+  }
+}
+
+/// Looks like a search field; opens the command palette.
+class _CommandSearch extends StatelessWidget {
+  const _CommandSearch({required this.onTap, required this.shortcut});
+
+  final VoidCallback onTap;
+  final String shortcut;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    return Semantics(
+      button: true,
+      label: 'Search commands',
+      child: Material(
+        color: c.chromeHover,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(HdsRadius.md),
+          side: BorderSide(color: c.chromeBorder),
+        ),
+        child: InkWell(
+          key: const ValueKey<String>('command-search'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(HdsRadius.md),
+          hoverColor: c.chromeSelection,
+          child: SizedBox(
+            height: 28,
+            child: Row(
+              children: <Widget>[
+                const SizedBox(width: HdsSpace.md),
+                Icon(Icons.search, size: 16, color: c.chromeMuted),
+                const SizedBox(width: HdsSpace.sm),
+                Expanded(
+                  child: Text(
+                    'Search commands, workspaces and actions',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: HdsType.body, color: c.chromeMuted),
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.only(right: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(HdsRadius.sm),
+                    border: Border.all(color: c.chromeBorder),
+                  ),
+                  child: Text(
+                    shortcut,
+                    style: TextStyle(fontSize: HdsType.caption, color: c.chromeMuted),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A compact clickable label on the chrome.
+class _ChromeChip extends StatelessWidget {
+  const _ChromeChip({super.key, required this.icon, required this.label, required this.onTap, this.tooltip, this.color});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final String? tooltip;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    Widget chip = InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(HdsRadius.sm),
+      hoverColor: c.chromeHover,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 15, color: color ?? c.chromeMuted),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: HdsType.small, color: color ?? c.chromeText, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (tooltip != null) {
+      chip = Tooltip(message: tooltip!, child: chip);
+    }
+    return chip;
   }
 }
 
@@ -454,17 +657,17 @@ class _NavSidebar extends StatelessWidget {
       curve: HdsMotion.standard,
       width: collapsed ? HdsSize.navWidthCollapsed : HdsSize.navWidthExpanded,
       decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: c.border)),
+        border: Border(right: BorderSide(color: c.chromeBorder)),
       ),
       child: Material(
-        color: c.panelAlt,
+        color: c.chrome,
         child: ClipRect(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: HdsSpace.xs),
+                  padding: const EdgeInsets.only(top: HdsSpace.sm, bottom: HdsSpace.xs),
                   children: <Widget>[
                     for (final (title, items) in _navGroups) ...<Widget>[
                       _NavGroupHeader(title: title, collapsed: collapsed),
@@ -480,7 +683,7 @@ class _NavSidebar extends StatelessWidget {
                   ],
                 ),
               ),
-              Divider(height: 1, color: c.border),
+              Divider(height: 1, color: c.chromeBorder),
               const SizedBox(height: HdsSpace.xs),
               _NavButton(
                 icon: Icons.notifications_none,
@@ -528,13 +731,13 @@ class _NavGroupHeader extends StatelessWidget {
       return const SizedBox(height: HdsSpace.md);
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(HdsSpace.lg, HdsSpace.md, HdsSpace.lg, HdsSpace.xs),
+      padding: const EdgeInsets.fromLTRB(HdsSpace.lg + 4, HdsSpace.lg, HdsSpace.lg, HdsSpace.sm),
       child: Text(
         title.toUpperCase(),
         maxLines: 1,
         softWrap: false,
         overflow: TextOverflow.fade,
-        style: context.text.labelSmall?.copyWith(color: context.hds.textMuted, letterSpacing: 0.6),
+        style: context.text.labelSmall?.copyWith(color: context.hds.chromeMuted, letterSpacing: 0.8),
       ),
     );
   }
@@ -572,7 +775,7 @@ class _NavButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
-    Widget glyph = Icon(icon, size: HdsSize.iconMd, color: selected ? c.accent : c.textMuted);
+    Widget glyph = Icon(icon, size: HdsSize.iconMd, color: selected ? c.chromeText : c.chromeMuted);
     if (count > 0 || dot) {
       glyph = Badge(
         label: count > 0 ? Text(count > 99 ? '99+' : '$count') : null,
@@ -581,21 +784,22 @@ class _NavButton extends StatelessWidget {
         child: glyph,
       );
     }
-    final style = context.text.bodyMedium;
+    final style = context.text.bodyMedium?.copyWith(color: selected ? c.chromeText : c.chromeText.withValues(alpha: 0.82));
     Widget tile = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.xs, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.sm, vertical: 1),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(HdsRadius.md),
-        hoverColor: c.hover,
+        borderRadius: BorderRadius.circular(HdsRadius.sm),
+        hoverColor: c.chromeHover,
         child: Container(
           height: 34,
-          decoration: BoxDecoration(color: selected ? c.selection : null, borderRadius: BorderRadius.circular(HdsRadius.md)),
+          decoration: BoxDecoration(color: selected ? c.chromeSelection : null, borderRadius: BorderRadius.circular(HdsRadius.sm)),
+          foregroundDecoration: selected ? _SelectionBar(c.accent) : null,
           // The sidebar animates its width and its right border takes a pixel,
           // so the label is laid out only when there is room for it.
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints box) {
-              const glyphWidth = HdsSize.navWidthCollapsed - 2 * HdsSpace.xs;
+              const glyphWidth = HdsSize.navWidthCollapsed - 2 * HdsSpace.sm - 3;
               if (collapsed || box.maxWidth < glyphWidth + HdsSpace.lg) {
                 return Center(child: glyph);
               }
@@ -626,6 +830,32 @@ class _NavButton extends StatelessWidget {
       tile = Tooltip(message: message, preferBelow: false, child: tile);
     }
     return Semantics(button: true, selected: selected, child: tile);
+  }
+}
+
+/// The accent bar on the left edge of the selected navigation item.
+class _SelectionBar extends Decoration {
+  const _SelectionBar(this.color);
+
+  final Color color;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _SelectionBarPainter(color);
+}
+
+class _SelectionBarPainter extends BoxPainter {
+  _SelectionBarPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final size = configuration.size;
+    if (size == null) {
+      return;
+    }
+    final rect = Rect.fromLTWH(offset.dx, offset.dy + 8, 3, size.height - 16);
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(2)), Paint()..color = color);
   }
 }
 

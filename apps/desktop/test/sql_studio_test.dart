@@ -107,6 +107,24 @@ void main() {
     expect(tab.activeRun, 0);
   });
 
+  testWidgets('the editor numbers its lines in a gutter', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    scope.sqlStudio.newTab(sql: 'SELECT 1;\nSELECT 2;\nSELECT 3;');
+    await tester.pumpAndSettle();
+    final gutter = find.byKey(const ValueKey<String>('sql-gutter'));
+    expect(gutter, findsOneWidget);
+    // One painted number per line.
+    expect(
+      gutter,
+      paints
+        ..paragraph()
+        ..paragraph()
+        ..paragraph(),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a selection runs only the selected statements', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpStudio(tester, engine);
@@ -207,8 +225,8 @@ void main() {
     await scope.connections.disconnect(profile.id);
     await tester.pumpAndSettle();
     expect(find.textContaining('Warehouse is not open'), findsOneWidget);
-    final runAll = tester.widget<ToolbarIconButton>(
-      find.byWidgetPredicate((Widget w) => w is ToolbarIconButton && w.tooltip.startsWith('Run all statements')),
+    final runAll = tester.widget<ToolbarButton>(
+      find.byWidgetPredicate((Widget w) => w is ToolbarButton && (w.tooltip ?? '').startsWith('Run all statements')),
     );
     expect(runAll.onPressed, isNull);
     await tab.run();

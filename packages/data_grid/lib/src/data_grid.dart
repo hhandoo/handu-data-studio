@@ -256,8 +256,8 @@ class DataGridState extends State<DataGrid> {
     final sort = _sortFor(col.name);
     return Container(
       decoration: BoxDecoration(
-        color: c.panelAlt,
-        border: Border(bottom: BorderSide(color: c.border)),
+        color: c.gridHeader,
+        border: Border(bottom: BorderSide(color: c.borderStrong)),
       ),
       child: Stack(
         children: <Widget>[
@@ -273,13 +273,30 @@ class DataGridState extends State<DataGrid> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: <Widget>[
-                          Text(col.name, overflow: TextOverflow.ellipsis, maxLines: 1, style: context.text.labelMedium),
+                          Text(
+                            col.name,
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                            style: context.text.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                          ),
                           if (col.dataType.isNotEmpty)
-                            Text(
-                              col.dataType,
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 1,
-                              style: context.text.labelSmall?.copyWith(color: c.textMuted, fontWeight: FontWeight.w400),
+                            Row(
+                              children: <Widget>[
+                                Icon(gridTypeIcon(col.dataType), size: 11, color: c.textSubtle),
+                                const SizedBox(width: 3),
+                                Expanded(
+                                  child: Text(
+                                    col.dataType,
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: context.text.labelSmall?.copyWith(
+                                      color: c.textMuted,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                         ],
                       ),
@@ -394,7 +411,14 @@ class DataGridState extends State<DataGrid> {
               ),
               cellBuilder: (BuildContext context, TableVicinity v) {
                 if (v.row == 0 && v.column == 0) {
-                  return TableViewCell(child: Container(color: c.panelAlt));
+                  return TableViewCell(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: c.gridHeader,
+                        border: Border(bottom: BorderSide(color: c.borderStrong)),
+                      ),
+                    ),
+                  );
                 }
                 if (v.row == 0) {
                   final di = cols[v.column - 1];
@@ -404,7 +428,7 @@ class DataGridState extends State<DataGrid> {
                 if (v.column == 0) {
                   return TableViewCell(
                     child: Container(
-                      color: c.panelAlt,
+                      color: c.gridHeader,
                       alignment: Alignment.centerRight,
                       padding: const EdgeInsets.only(right: 6),
                       child: Text('${row + 1}', style: context.mono.copyWith(color: c.textMuted, fontSize: 11)),
@@ -458,4 +482,40 @@ class _LoadErrorBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// An icon for a column's data type family (number, text, date, …), from
+/// the type name the engine reports.
+IconData gridTypeIcon(String dataType) {
+  final t = dataType.toUpperCase();
+  bool any(List<String> names) => names.any(t.contains);
+  // Nested types first: STRUCT(a INTEGER) is a struct, not a number.
+  if (any(<String>['JSON', 'STRUCT', 'MAP', 'LIST', '[]', 'ARRAY', 'UNION'])) {
+    return Icons.data_object;
+  }
+  if (any(<String>['TIMESTAMP', 'DATETIME'])) {
+    return Icons.event_note_outlined;
+  }
+  if (any(<String>['DATE'])) {
+    return Icons.calendar_today_outlined;
+  }
+  if (any(<String>['TIME', 'INTERVAL'])) {
+    return Icons.schedule;
+  }
+  if (any(<String>['BOOL'])) {
+    return Icons.toggle_on_outlined;
+  }
+  if (any(<String>['INT', 'DOUBLE', 'FLOAT', 'REAL', 'DECIMAL', 'NUMERIC', 'NUMBER', 'MONEY', 'SERIAL'])) {
+    return Icons.tag;
+  }
+  if (any(<String>['BLOB', 'BYTEA', 'BINARY', 'BIT'])) {
+    return Icons.memory;
+  }
+  if (any(<String>['UUID'])) {
+    return Icons.fingerprint;
+  }
+  if (any(<String>['CHAR', 'TEXT', 'STRING', 'VARCHAR', 'ENUM'])) {
+    return Icons.text_fields;
+  }
+  return Icons.label_outline;
 }

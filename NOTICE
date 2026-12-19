@@ -4,5 +4,7 @@ Copyright 2026 Handu Corporation
 This product is licensed under the Apache License, Version 2.0.
 
 This product bundles DuckDB (MIT License, Copyright DuckDB Foundation),
-SQLite (public domain), and other third-party components listed in
-docs/development/dependencies.md under their respective licenses.
+SQLite (public domain), the Inter and JetBrains Mono fonts (SIL Open Font
+License 1.1; licence texts in packages/design_system/fonts), and other
+third-party components listed in docs/development/dependencies.md under
+their respective licenses.

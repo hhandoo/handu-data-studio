@@ -23,14 +23,26 @@ class HdsStatusBar extends StatelessWidget {
         style: context.text.bodySmall?.copyWith(color: c.textMuted),
         child: Row(
           children: <Widget>[
-            ...leading.expand((Widget w) => <Widget>[w, const SizedBox(width: HdsSpace.lg)]),
+            for (var i = 0; i < leading.length; i++) ...<Widget>[if (i > 0) const _StatusDivider(), leading[i]],
             const Spacer(),
-            ...trailing.expand((Widget w) => <Widget>[const SizedBox(width: HdsSpace.lg), w]),
+            for (var i = 0; i < trailing.length; i++) ...<Widget>[if (i > 0) const _StatusDivider(), trailing[i]],
           ],
         ),
       ),
     );
   }
+}
+
+class _StatusDivider extends StatelessWidget {
+  const _StatusDivider();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 1,
+    height: 12,
+    margin: const EdgeInsets.symmetric(horizontal: HdsSpace.md),
+    color: context.hds.border,
+  );
 }
 
 /// A status bar entry: optional icon + text, optionally clickable.

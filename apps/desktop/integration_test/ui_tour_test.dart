@@ -1,0 +1,213 @@
+// Opens every workspace of the real app (real Rust engine) with sample data,
+// in light and dark, and checks that each one renders without layout errors.
+// Run:
+//   xvfb-run -a flutter test integration_test/ui_tour_test.dart -d linux
+// Add --dart-define=HDS_SHOTS=<folder> to save a screenshot of each screen,
+// for reviewing the visual design.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:handu_data_studio/src/app/app.dart';
+import 'package:handu_data_studio/src/app/app_controller.dart';
+import 'package:handu_data_studio/src/app/scope.dart';
+import 'package:handu_data_studio/src/app/shutdown.dart';
+import 'package:handu_data_studio/src/engine/engine.dart';
+import 'package:handu_data_studio/src/rust/frb_generated.dart';
+import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+const String _shots = String.fromEnvironment('HDS_SHOTS');
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory tmp;
+  setUpAll(() async {
+    await RustLib.init();
+    tmp = await Directory.systemTemp.createTemp('hds-tour-');
+  });
+  tearDownAll(() async {
+    await tmp.delete(recursive: true);
+  });
+
+  testWidgets('UI tour: every workspace with data, light and dark', (WidgetTester tester) async {
+    tester.view
+      ..physicalSize = const Size(1600, 1000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // Sample data: orders (CSV), and a SQLite shop database.
+    final orders = File('${tmp.path}/orders.csv');
+    final lines = <String>['order_id,customer_id,order_date,amount,status,channel'];
+    const statuses = <String>['shipped', 'pending', 'shipped', 'cancelled', 'delivered'];
+    const channels = <String>['web', 'store', 'partner'];
+    for (var i = 1; i <= 5000; i++) {
+      final day = (i % 28) + 1;
+      final amount = i % 97 == 0 ? '' : '${(i * 37) % 900}.${i % 100}';
+      lines.add(
+        '$i,${i % 40 + 1},2026-${(i % 12 + 1).toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')},$amount,${statuses[i % 5]},${channels[i % 3]}',
+      );
+    }
+    orders.writeAsStringSync('${lines.join('\n')}\n');
+    final dbFile = File('${tmp.path}/shop.sqlite');
+    dbFile.writeAsBytesSync(<int>[]);
+
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+
+    Future<void> settle() async {
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> shot(String name) async {
+      await settle();
+      expect(tester.takeException(), isNull, reason: 'layout error on $name');
+      if (_shots.isEmpty) {
+        return;
+      }
+      final view = tester.view;
+      final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+      final img = await layer.toImage(Offset.zero & (view.physicalSize / view.devicePixelRatio), pixelRatio: 1);
+      final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      Directory(_shots).createSync(recursive: true);
+      File('$_shots/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    }
+
+    await scope.app.setThemeMode(ThemeMode.light);
+    await shot('01-home-no-project');
+
+    expect(await scope.app.createProject(tmp.path, 'Sales Analytics'), isTrue);
+    await shot('02-home-project');
+
+    // Data Explorer: a CSV dataset and a SQL console.
+    scope.app.setWorkspace(Workspace.explorer);
+    await scope.explorer.openFile(orders.path);
+    await shot('03-explorer-dataset');
+
+    // Connections: a SQLite database with three related tables.
+    final engine = scope.engine;
+    final settings = ConnectionSettingsDto(
+      driver: 'sqlite',
+      host: '',
+      port: 0,
+      database: '',
+      username: '',
+      filePath: dbFile.path,
+      tlsMode: TlsModeDto.disable,
+      caCertPath: '',
+      clientCertPath: '',
+      clientKeyPath: '',
+      readOnly: false,
+      connectTimeoutSecs: 15,
+      queryTimeoutSecs: 0,
+    );
+    final folder = await engine.createConnectionFolder('Local', null);
+    final saved = await engine.saveConnection(
+      SaveConnectionRequest(
+        name: 'Shop',
+        folderId: folder.id,
+        settings: settings,
+        favorite: true,
+        tags: const <String>['demo'],
+        description: 'Sample shop database',
+        passwordAction: PasswordAction.keep,
+        passwordStore: 'os',
+      ),
+    );
+    scope.app.setWorkspace(Workspace.connections);
+    await scope.connections.load();
+    await scope.connections.connect(saved.id);
+    await engine.executeOnConnection(
+      saved.id,
+      null,
+      'CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, region TEXT); '
+      'CREATE TABLE products (id INTEGER PRIMARY KEY, title TEXT NOT NULL, price REAL); '
+      'CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), '
+      'product_id INTEGER REFERENCES products(id), quantity INTEGER, placed TEXT); '
+      "INSERT INTO customers (name, region) VALUES ('Ada', 'North'), ('Grace', 'South'), ('Linus', 'East'); "
+      "INSERT INTO products (title, price) VALUES ('Pen', 1.5), ('Ink', 4.0); "
+      "INSERT INTO orders (customer_id, product_id, quantity, placed) VALUES (1, 1, 3, '2026-12-01'), (2, 2, 1, '2026-12-02')",
+      100,
+    );
+    await scope.connections.load();
+    await shot('04-connections');
+
+    // SQL Studio: a local query with results.
+    scope.app.setWorkspace(Workspace.sqlStudio);
+    final tab = scope.sqlStudio.newTab(
+      target: const LocalTarget(),
+      sql:
+          "SELECT status, channel, count(*) AS orders, round(sum(amount), 2) AS revenue\nFROM read_csv_auto('${orders.path}')\nGROUP BY ALL\nORDER BY revenue DESC",
+    );
+    await settle();
+    await tab.run(RunScope.script);
+    await shot('05-sql-studio');
+
+    // Data Modeler: the shop schema reverse engineered.
+    scope.app.setWorkspace(Workspace.modeler);
+    await scope.modeler.refresh();
+    await scope.modeler.reverseEngineer(saved.id, 'main', null, 'Shop model');
+    await scope.modeler.autoLayout();
+    await shot('06-modeler');
+
+    // Data Preparation: a recipe with a few steps.
+    scope.app.setWorkspace(Workspace.prep);
+    await scope.prep.refresh();
+    expect(await scope.prep.create('Prepare orders', orders.path), isTrue);
+    await settle();
+    scope.prep.addStep('filter');
+    final filter = scope.prep.recipe!.steps.length - 1;
+    scope.prep.setParam(filter, 'column', 'amount', list: 'conditions', item: 0);
+    scope.prep.setParam(filter, 'op', 'gt', list: 'conditions', item: 0);
+    scope.prep.setParam(filter, 'value', '100', list: 'conditions', item: 0);
+    scope.prep.addStep('group_by');
+    await shot('07-prep');
+
+    scope.app.setWorkspace(Workspace.settings);
+    await shot('08-settings');
+
+    // Dark theme.
+    await scope.app.setThemeMode(ThemeMode.dark);
+    for (final (name, w) in <(String, Workspace)>[
+      ('11-dark-home', Workspace.home),
+      ('12-dark-explorer', Workspace.explorer),
+      ('13-dark-connections', Workspace.connections),
+      ('14-dark-sql-studio', Workspace.sqlStudio),
+      ('15-dark-modeler', Workspace.modeler),
+      ('16-dark-prep', Workspace.prep),
+    ]) {
+      scope.app.setWorkspace(w);
+      await shot(name);
+    }
+
+    // Small window.
+    tester.view.physicalSize = const Size(1280, 720);
+    await scope.app.setThemeMode(ThemeMode.light);
+    for (final (name, w) in <(String, Workspace)>[
+      ('21-small-explorer', Workspace.explorer),
+      ('22-small-sql-studio', Workspace.sqlStudio),
+      ('23-small-prep', Workspace.prep),
+    ]) {
+      scope.app.setWorkspace(w);
+      await shot(name);
+    }
+
+    await prepareForExit(scope, timeout: const Duration(seconds: 30));
+    await settle();
+  });
+}

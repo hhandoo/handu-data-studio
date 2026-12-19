@@ -19,3 +19,4 @@
 | [0015](0015-scheduler-core.md) | Scheduler core: wall-clock schedules, explicit DST policy, durable occurrence ledger | Accepted |
 | [0016](0016-sql-studio.md) | SQL Studio: statement-by-statement runs and editor intelligence in Dart | Accepted |
 | [0017](0017-data-preparation.md) | Data Preparation: JSON recipes compiled to one DuckDB query | Accepted |
+| [0018](0018-enterprise-design-system.md) | Enterprise visual design: bundled fonts, dark chrome, shared surfaces | Accepted |

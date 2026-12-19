@@ -47,6 +47,9 @@ SaveConnectionRequest request(String name, {String? password, String? folderId})
   passwordStore: 'os',
 );
 
+/// [text] inside the connection tree (the overview pane lists names too).
+Finder inTree(String text) => find.descendant(of: find.byKey(const Key('conn.tree')), matching: find.text(text));
+
 /// Tree rows also react to double taps, so a single tap is only decided
 /// after the double-tap timeout.
 Future<void> tapAndWait(WidgetTester tester, Finder f) async {
@@ -96,7 +99,7 @@ void main() {
     await scope.connections.load();
     await tester.pumpAndSettle();
 
-    await tapAndWait(tester, find.text('Prod'));
+    await tapAndWait(tester, inTree('Prod'));
     await tester.tap(find.byKey(const Key('conn.connect')));
     await tester.pumpAndSettle();
     expect(find.text('Password for Prod'), findsOneWidget);
@@ -132,7 +135,7 @@ void main() {
     await engine.saveConnection(request('Keep me', password: 'secret'));
     await scope.connections.load();
     await tester.pumpAndSettle();
-    await tapAndWait(tester, find.text('Keep me'));
+    await tapAndWait(tester, inTree('Keep me'));
 
     await tester.tap(find.byTooltip('Delete'));
     await tester.pumpAndSettle();
@@ -160,13 +163,18 @@ void main() {
     await ctl.load();
     await tester.pumpAndSettle();
     expect(find.text('Production'), findsWidgets);
-    expect(find.text('In folder'), findsNothing, reason: 'folder collapsed');
+    expect(inTree('In folder'), findsOneWidget, reason: 'folders start expanded');
+    await tapAndWait(tester, find.byIcon(Icons.expand_more).first);
+    expect(inTree('In folder'), findsNothing, reason: 'folder collapsed');
+    await ctl.load();
+    await tester.pumpAndSettle();
+    expect(inTree('In folder'), findsNothing, reason: 'a collapsed folder stays collapsed on reload');
     await tapAndWait(tester, find.byIcon(Icons.chevron_right).first);
-    expect(find.text('In folder'), findsOneWidget);
+    expect(inTree('In folder'), findsOneWidget);
 
     ctl.setFilter('loose');
     await tester.pumpAndSettle();
-    expect(find.text('Loose'), findsOneWidget);
+    expect(inTree('Loose'), findsOneWidget);
     expect(ctl.rows().map((TreeRow r) => r.label), <String>['Loose']);
 
     ctl.setFilter('');
@@ -174,12 +182,34 @@ void main() {
     await ctl.toggleFavorite(inFolder);
     ctl.setFavoritesOnly(true);
     await tester.pumpAndSettle();
-    expect(find.text('In folder'), findsOneWidget);
-    expect(find.text('Loose'), findsNothing);
+    expect(inTree('In folder'), findsOneWidget);
+    expect(inTree('Loose'), findsNothing);
 
     // Deleting the folder keeps its connection.
     await ctl.deleteFolder(folderId);
     expect(engine.profiles[inFolder.id]!.folderId, isNull);
+  });
+
+  testWidgets('the overview lists every connection and a row opens it', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpConnections(tester, engine);
+    await engine.saveConnection(request('Warehouse', password: 'secret'));
+    await engine.saveConnection(request('Staging'));
+    await scope.connections.load();
+    await tester.pumpAndSettle();
+    expect(find.text('All connections'), findsOneWidget);
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('db.local:5432/app'), findsNWidgets(2));
+    expect(find.text('Not connected'), findsNWidgets(2));
+    await scope.connections.connect('conn-0');
+    await tester.pumpAndSettle();
+    expect(find.text('Connected'), findsOneWidget);
+    // Clicking a row in the overview selects that connection.
+    await tester.tap(find.descendant(of: find.byType(InkWell), matching: find.text('Staging')).last);
+    await tester.pumpAndSettle();
+    expect(scope.connections.selectedKey, 'c:conn-1');
+    expect(find.text('Properties'), findsOneWidget);
+    expect(find.text('All connections'), findsNothing);
   });
 
   testWidgets('duplicate and disconnect go through the engine', (WidgetTester tester) async {

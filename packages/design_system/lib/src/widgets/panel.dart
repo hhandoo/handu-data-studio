@@ -17,7 +17,7 @@ class PanelHeader extends StatelessWidget {
       height: HdsSize.headerHeight,
       padding: const EdgeInsets.only(left: HdsSpace.md, right: HdsSpace.xs),
       decoration: BoxDecoration(
-        color: c.panel,
+        color: c.panelAlt,
         border: Border(bottom: BorderSide(color: c.border)),
       ),
       child: Row(
@@ -27,7 +27,7 @@ class PanelHeader extends StatelessWidget {
             child: Text(
               title.toUpperCase(),
               overflow: TextOverflow.ellipsis,
-              style: context.text.labelSmall?.copyWith(color: c.textMuted, letterSpacing: 0.6),
+              style: context.text.labelSmall?.copyWith(color: c.textMuted, letterSpacing: 0.7),
             ),
           ),
           ...actions,

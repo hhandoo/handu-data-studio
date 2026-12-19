@@ -325,3 +325,32 @@ Screenshots of each step were saved with `--dart-define=HDS_SHOTS=<folder>` and 
 The overflow tests also caught the add-step menu and the preview header overflowing at 1280×720.
 
 **Not run here:** Windows and macOS. Recipes over database tables or Excel sheets are not possible yet.
+
+## Visual redesign (ADR-0018, unreleased, 2026-12-19)
+
+This pass changes only the Flutter side: the design system, the shell and every workspace's look. No Rust code changed, so the Rust results of the Data Preparation pass stand. Ran locally on Linux x86_64 with Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub.
+
+| Check | Result |
+| --- | --- |
+| `dart format -l 140 --set-exit-if-changed` (3 packages and the app, generated bindings excluded) | pass |
+| `flutter analyze` (3 packages and the app) | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 14 / 10 / 21. New: `surfaces_test.dart` (badge truncation, view tabs, icon-only toolbar button with tooltip and toggled semantics, full-row setting toggle, bundled font family) and `type_icon_test.dart` (type-family icons, nested types first) |
+| `flutter test` (app) | pass, 82 tests. New: the Connections overview lists every connection and a row opens it; the SQL editor gutter paints one number per line. Updated for the new widgets: the Offline mode test (now `SettingRow`/`HdsSwitch`), Run all (now `ToolbarButton`), and the Connections tests (names found inside `Key('conn.tree')`; folders start expanded and stay collapsed after a reload once collapsed). `shell_test` still lays out every workspace at 1280×720 and 3840×2160 without overflow. |
+| `xvfb-run -a flutter test integration_test/<file> -d linux` (real Rust engine), one file at a time | pass, 7 tests: `engine_e2e_test` 4 (19 s), `modeler_ui_test` 1 (63 s), `prep_ui_test` 1 (173 s), and the new `ui_tour_test` 1 (47 s) |
+
+**UI tour.** `ui_tour_test.dart` builds real data:
+- a 5,000-row CSV;
+- a SQLite database with customers, products and orders, created through the engine.
+
+It then visits every workspace with that data:
+- Home without and with a project, the Explorer, Connections, SQL Studio running a grouped query, and Settings;
+- the Data Modeler with a model reverse-engineered from the SQLite database;
+- Data Preparation with a filter and a group step.
+
+It does this in light and dark at 1600×1000, and again at 1280×720. Every screen must render without an exception. The screenshots from before and after the redesign were reviewed by eye; they are not committed and are not golden references.
+
+Found and fixed during the pass:
+- the editor's blue outline came from the theme's focused border;
+- calling `ConnectionsController.load` during Home's build notified listeners mid-build;
+- status badges overflowed narrow table cells;
+- the labelled SQL toolbar overflowed at 1280×720 with the sidebar expanded.

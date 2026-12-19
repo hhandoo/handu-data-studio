@@ -114,6 +114,7 @@ class ConnectionsController extends ChangeNotifier {
   final Map<String, SessionStatusDto> health = <String, SessionStatusDto>{};
   final Set<String> connecting = <String>{};
   final Set<String> expanded = <String>{};
+  final Set<String> _seenFolders = <String>{};
   final Map<String, _Loaded> _children = <String, _Loaded>{};
   String? selectedKey;
   ObjectDetails? details;
@@ -176,8 +177,7 @@ class ConnectionsController extends ChangeNotifier {
         drivers = await engine.listDrivers();
       }
       final tree = await engine.connectionTree();
-      folders = tree.folders;
-      connections = tree.connections;
+      _setTree(tree);
       credentials = await engine.credentialStatus();
       loadError = null;
       loaded = true;
@@ -330,11 +330,22 @@ class ConnectionsController extends ChangeNotifier {
     }
   }
 
+  void _setTree(ConnectionTreeDto tree) {
+    folders = tree.folders;
+    connections = tree.connections;
+    // Folders start expanded so their connections are visible; a folder
+    // the user collapsed stays collapsed for the session.
+    for (final f in folders) {
+      if (_seenFolders.add(f.id)) {
+        expanded.add('f:${f.id}');
+      }
+    }
+  }
+
   Future<void> _reloadTreeQuietly() async {
     try {
       final tree = await engine.connectionTree();
-      folders = tree.folders;
-      connections = tree.connections;
+      _setTree(tree);
       _notify();
     } catch (_) {
       // The next explicit load reports the problem.

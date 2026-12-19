@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:design_system/design_system.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sql_editor/sql_editor.dart';
@@ -28,6 +29,7 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
   final GlobalKey _stackKey = GlobalKey(debugLabel: 'sql-stack');
   final FocusNode _focus = FocusNode(debugLabel: 'sql-editor');
   final ScrollController _listScroll = ScrollController();
+  final ScrollController _editorScroll = ScrollController();
 
   SqlCompletionResult _completion = SqlCompletionResult.none;
   int _selected = 0;
@@ -63,6 +65,7 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
     widget.tab.editor.removeListener(_onChanged);
     _focus.dispose();
     _listScroll.dispose();
+    _editorScroll.dispose();
     super.dispose();
   }
 
@@ -134,15 +137,21 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
     }
   }
 
-  /// Where the list goes: below the caret, in the editor's coordinates.
-  Offset _caretAnchor(int offset) {
+  /// The text field's render object, once laid out.
+  RenderEditable? get _editable {
     final state = _fieldKey.currentState;
-    final stack = _stackKey.currentContext?.findRenderObject();
-    if (state is! TextSelectionGestureDetectorBuilderDelegate || stack is! RenderBox) {
-      return const Offset(HdsSpace.md, HdsSpace.xl);
+    if (state is! TextSelectionGestureDetectorBuilderDelegate) {
+      return null;
     }
     final editable = (state as TextSelectionGestureDetectorBuilderDelegate).editableTextKey.currentState?.renderEditable;
-    if (editable == null || !editable.attached) {
+    return editable != null && editable.attached && editable.hasSize ? editable : null;
+  }
+
+  /// Where the list goes: below the caret, in the editor's coordinates.
+  Offset _caretAnchor(int offset) {
+    final stack = _stackKey.currentContext?.findRenderObject();
+    final editable = _editable;
+    if (stack is! RenderBox || editable == null) {
       return const Offset(HdsSpace.md, HdsSpace.xl);
     }
     final caret = editable.getLocalRectForCaret(TextPosition(offset: offset));
@@ -221,7 +230,8 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
-    return Stack(
+    final style = context.mono.copyWith(fontSize: 13.5, height: 1.4);
+    final editor = Stack(
       key: _stackKey,
       children: <Widget>[
         Positioned.fill(
@@ -238,13 +248,22 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
               autofocus: true,
               textAlignVertical: TextAlignVertical.top,
               keyboardType: TextInputType.multiline,
-              style: context.mono.copyWith(fontSize: 13.5, height: 1.4),
+              scrollController: _editorScroll,
+              style: style,
               onTapOutside: (_) => _hide(),
               onTap: _hide,
+              // A code surface, not a form field: no fill and no focus outline.
               decoration: InputDecoration(
+                filled: false,
                 border: InputBorder.none,
-                contentPadding: const EdgeInsets.all(HdsSpace.md),
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                focusedErrorBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.fromLTRB(HdsSpace.md, HdsSpace.md, HdsSpace.md, HdsSpace.md),
                 hintText: widget.hintText,
+                hintStyle: style.copyWith(color: c.textSubtle),
               ),
             ),
           ),
@@ -278,7 +297,112 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
           ),
       ],
     );
+    final lines = '\n'.allMatches(widget.tab.editor.text).length + 1;
+    final gutterWidth = 20.0 + 8.0 * '$lines'.length.clamp(2, 6);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ExcludeSemantics(
+          child: Container(
+            width: gutterWidth,
+            decoration: BoxDecoration(
+              color: c.panelAlt,
+              border: Border(right: BorderSide(color: c.border)),
+            ),
+            child: ClipRect(
+              child: CustomPaint(
+                key: const ValueKey<String>('sql-gutter'),
+                painter: _GutterPainter(
+                  editable: () => _editable,
+                  stack: () => _stackKey.currentContext?.findRenderObject() as RenderBox?,
+                  controller: widget.tab.editor,
+                  repaint: Listenable.merge(<Listenable>[_editorScroll, widget.tab.editor]),
+                  style: style.copyWith(fontSize: 12, color: c.textSubtle),
+                  activeColor: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: editor),
+      ],
+    );
   }
+}
+
+/// Paints line numbers beside the editor, at the y of each line's first
+/// character as the editor laid it out, so wrapped lines stay aligned.
+/// Only visible lines are measured (found by binary search), so long
+/// scripts cost the same as short ones.
+class _GutterPainter extends CustomPainter {
+  _GutterPainter({
+    required this.editable,
+    required this.stack,
+    required this.controller,
+    required super.repaint,
+    required this.style,
+    required this.activeColor,
+  });
+
+  final RenderEditable? Function() editable;
+
+  /// The editor's stack: it shares its top edge with the gutter.
+  final RenderBox? Function() stack;
+  final TextEditingController controller;
+  final TextStyle style;
+  final Color activeColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = editable();
+    final top = stack();
+    if (r == null || top == null || !top.attached) {
+      return;
+    }
+    final text = controller.text;
+    final starts = <int>[0];
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 0x0A) {
+        starts.add(i + 1);
+      }
+    }
+    final caret = controller.selection.isValid ? controller.selection.extentOffset : -1;
+    // The editable sits inside the field's content padding.
+    final dy = r.localToGlobal(Offset.zero, ancestor: top).dy;
+    double yOf(int line) => r.getLocalRectForCaret(TextPosition(offset: starts[line])).top;
+    // First line whose top is at or below the view's top, minus one.
+    var lo = 0;
+    var hi = starts.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (yOf(mid) < -40 - dy) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (var line = lo; line < starts.length; line++) {
+      final rect = r.getLocalRectForCaret(TextPosition(offset: starts[line]));
+      final y = rect.top + dy;
+      if (y > size.height) {
+        break;
+      }
+      final next = line + 1 < starts.length ? starts[line + 1] : text.length + 1;
+      final current = caret >= starts[line] && caret < next;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '${line + 1}',
+          style: current ? style.copyWith(color: activeColor, fontWeight: FontWeight.w600) : style,
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(size.width - tp.width - 8, y + (rect.height - tp.height) / 2));
+      tp.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GutterPainter old) => old.style != style || old.activeColor != activeColor || old.controller != controller;
 }
 
 class _CompletionRow extends StatelessWidget {

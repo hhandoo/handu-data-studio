@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- New visual design across the app (ADR-0018):
+  - bundled Inter and JetBrains Mono fonts (OFL), so the app looks the same on every platform;
+  - a dark title bar and navigation around light or dark work surfaces;
+  - compact outlined controls with square corners;
+  - labelled primary toolbar actions that fall back to icons when space is short.
+- Data grid: stronger column headers, with an icon for each column type family (number, text, date, nested…).
+- Connections:
+  - with nothing selected, the pane shows an overview table of every saved connection (type, target, access, live status) instead of an empty page;
+  - folders start expanded;
+  - connection details use property cards.
+- SQL Studio:
+  - the editor has a line-number gutter and no form-field outline;
+  - Run, Run all and Explain carry labels;
+  - the query library switches Saved/History with compact tabs.
+- Settings is rebuilt from section cards and full-width setting rows; the theme switch shows icons.
+- The Data Modeler inspector's dropdowns are outlined like its text fields.
+
+### Added
+
+- Home is an overview:
+  - project statistics, quick actions and recent projects;
+  - an environment card showing the engine version, network policy and credential store as reported by the engine.
+- Title bar command search (opens the command palette, Ctrl+K), plus project and network chips.
+- `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
+
 ## [0.1.0-alpha.4] - 2026-12-18
 
 The rest of Phase 3: SQL Studio, the Data Modeler and Data Preparation, plus the scheduler core library (not yet used by the app). Before release, the whole suite was run locally on Linux (TEST_REPORT.md); Windows and macOS are checked by the release's CI run.
