@@ -657,6 +657,11 @@ class SqlStudioController extends ChangeNotifier {
 
   SqlStudioTab newTab({SqlTarget? target, String sql = '', String? title, String? savedQueryId}) {
     _seq++;
+    // Restored "Query N" titles push the counter past N, so new tabs don't repeat them.
+    final n = title == null ? null : RegExp(r'^Query (\d+)$').firstMatch(title)?.group(1);
+    if (n != null && int.parse(n) > _seq) {
+      _seq = int.parse(n);
+    }
     final t = SqlStudioTab._(
       this,
       id: 'sql-$_seq',
@@ -687,6 +692,26 @@ class SqlStudioController extends ChangeNotifier {
     if (i >= 0 && i != _active) {
       _active = i;
       notifyListeners();
+    }
+  }
+
+  /// Move the tab at [from] to index [to] (counted after it was taken
+  /// out); the same tab stays active.
+  void moveTab(int from, int to) {
+    if (from < 0 || from >= tabs.length || from == to) {
+      return;
+    }
+    final current = active;
+    final t = tabs.removeAt(from);
+    tabs.insert(to.clamp(0, tabs.length), t);
+    _active = current == null ? -1 : tabs.indexOf(current);
+    notifyListeners();
+  }
+
+  /// Activate the next (+1) or previous (-1) tab, wrapping around.
+  void activateRelative(int delta) {
+    if (tabs.length > 1) {
+      activate(tabs[(_active + delta) % tabs.length]);
     }
   }
 

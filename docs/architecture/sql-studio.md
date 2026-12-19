@@ -62,5 +62,5 @@ Both are project features. Without a project, queries still run but nothing is k
 
 - Results are bounded by the row limit (100 to 100,000 rows) and kept in memory.
 - Full-result export is available for Local DuckDB only.
-- Open tabs are not restored on launch.
+- Open tabs are restored on launch with their title, text, target and row limit, but without results (ADR-0019). Restoring never connects: a tab whose connection is closed waits for the user to connect. A restored tab is no longer linked to the saved query it came from.
 - Completion knows names, not types or function signatures.

@@ -438,6 +438,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
     final c = context.hds;
     final r = _ctl.recipe!;
     final sel = _ctl.selected;
+    final app = AppScope.of(context).app;
     return Material(
       color: c.canvas,
       child: Column(
@@ -448,7 +449,8 @@ class _RecipeEditorState extends State<_RecipeEditor> {
           Expanded(
             child: ResizableSplit(
               axis: Axis.horizontal,
-              initialExtent: 320,
+              initialExtent: app.layout.prepStepsWidth,
+              onExtentChanged: (double w) => app.updateLayout(app.layout.copyWith(prepStepsWidth: w)),
               minFirst: 240,
               minSecond: 420,
               first: CallbackShortcuts(

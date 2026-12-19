@@ -37,11 +37,14 @@ class _SqlStudioPageState extends State<SqlStudioPage> {
 
   @override
   Widget build(BuildContext context) {
-    final ctl = AppScope.of(context).sqlStudio;
+    final scope = AppScope.of(context);
+    final ctl = scope.sqlStudio;
+    final app = scope.app;
     return ListenableBuilder(
       listenable: ctl,
       builder: (BuildContext context, _) => ResizableSplit(
-        initialExtent: 260,
+        initialExtent: app.layout.sqlLibraryWidth,
+        onExtentChanged: (double w) => app.updateLayout(app.layout.copyWith(sqlLibraryWidth: w)),
         minFirst: 180,
         minSecond: 360,
         first: _Library(ctl: ctl),
@@ -102,6 +105,30 @@ Future<void> closeSqlTab(BuildContext context, SqlStudioController ctl, SqlStudi
   await ctl.closeTab(t);
 }
 
+/// Close several tabs, asking once when any of them has unsaved text.
+Future<void> closeSqlTabs(BuildContext context, SqlStudioController ctl, List<SqlStudioTab> close) async {
+  if (close.isEmpty) {
+    return;
+  }
+  final unsaved = close.where((SqlStudioTab t) => t.dirty).length;
+  if (unsaved > 0) {
+    final ok = await confirmAction(
+      context,
+      title: 'Close ${close.length} tab${close.length == 1 ? '' : 's'}?',
+      message: unsaved == 1
+          ? 'One of them has unsaved text, which will be lost.'
+          : '$unsaved of them have unsaved text, which will be lost.',
+      confirm: 'Close',
+    );
+    if (!ok || !context.mounted) {
+      return;
+    }
+  }
+  for (final t in close) {
+    await ctl.closeTab(t);
+  }
+}
+
 class _TabStrip extends StatelessWidget {
   const _TabStrip({required this.ctl});
 
@@ -109,90 +136,35 @@ class _TabStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.hds;
-    return Container(
-      height: 34,
-      decoration: BoxDecoration(
-        color: c.panel,
-        border: Border(bottom: BorderSide(color: c.border)),
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: <Widget>[
-                for (final t in ctl.tabs)
-                  _TabChip(
-                    tab: t,
-                    active: identical(t, ctl.active),
-                    onTap: () => ctl.activate(t),
-                    onClose: () => closeSqlTab(context, ctl, t),
-                  ),
-              ],
-            ),
+    final tabs = ctl.tabs;
+    return DocumentTabStrip(
+      tabs: <DocumentTab>[
+        for (final t in tabs)
+          DocumentTab(
+            id: t.id,
+            title: t.title,
+            icon: t.target is LocalTarget ? Icons.memory : Icons.storage_outlined,
+            tooltip: '${t.title} · ${t.targetLabel}',
+            dirty: t.dirty,
+            busy: t.running,
           ),
-          ToolbarIconButton(icon: Icons.add, tooltip: 'New query', onPressed: () => ctl.newTab()),
-        ],
+      ],
+      activeIndex: ctl.active == null ? -1 : tabs.indexOf(ctl.active!),
+      onActivate: (int i) => ctl.activate(tabs[i]),
+      onClose: (int i) => unawaited(closeSqlTab(context, ctl, tabs[i])),
+      onCloseOthers: (int i) => unawaited(
+        closeSqlTabs(context, ctl, <SqlStudioTab>[
+          for (final t in tabs)
+            if (!identical(t, tabs[i])) t,
+        ]),
       ),
-    );
-  }
-}
-
-class _TabChip extends StatelessWidget {
-  const _TabChip({required this.tab, required this.active, required this.onTap, required this.onClose});
-
-  final SqlStudioTab tab;
-  final bool active;
-  final VoidCallback onTap;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.hds;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.only(left: HdsSpace.md, right: HdsSpace.xs),
-        decoration: BoxDecoration(
-          color: active ? c.canvas : null,
-          border: Border(
-            right: BorderSide(color: c.border),
-            bottom: BorderSide(color: active ? c.accent : Colors.transparent, width: 2),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(tab.target is LocalTarget ? Icons.memory : Icons.storage_outlined, size: 14, color: c.textMuted),
-            const SizedBox(width: HdsSpace.xs),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(tab.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
-            ),
-            if (tab.dirty)
-              Padding(
-                padding: const EdgeInsets.only(left: HdsSpace.xs),
-                child: Tooltip(
-                  message: 'Unsaved changes',
-                  child: Icon(Icons.circle, size: 7, color: c.textMuted),
-                ),
-              ),
-            if (tab.running)
-              const Padding(
-                padding: EdgeInsets.only(left: HdsSpace.xs),
-                child: SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.5)),
-              ),
-            IconButton(
-              tooltip: 'Close',
-              iconSize: 14,
-              visualDensity: VisualDensity.compact,
-              onPressed: onClose,
-              icon: const Icon(Icons.close),
-            ),
-          ],
-        ),
-      ),
+      onCloseToRight: (int i) => unawaited(closeSqlTabs(context, ctl, tabs.sublist(i + 1))),
+      onCloseAll: () => unawaited(closeSqlTabs(context, ctl, tabs.toList())),
+      onReorder: ctl.moveTab,
+      trailing: <Widget>[
+        ToolbarIconButton(icon: Icons.add, tooltip: 'New query', onPressed: () => ctl.newTab()),
+        const SizedBox(width: HdsSpace.xs),
+      ],
     );
   }
 }

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
+import 'package:handu_data_studio/src/app/layout_prefs.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/platform/file_dialogs.dart';
 import 'package:handu_data_studio/src/prep/recipe_doc.dart';
@@ -167,6 +168,22 @@ void main() {
     expect(ctl.firstError, isNull);
     expect(tester.widget<PopupMenuButton<Object?>>(find.byKey(const ValueKey<String>('prep-run'))).enabled, isTrue);
     expect(find.byTooltip('Enable step'), findsOneWidget);
+  });
+
+  testWidgets('the step list is resizable and its width is remembered', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPrep(tester, engine);
+    await openRecipe(tester, scope, engine, <Map<String, Object?>>[
+      newStep('remove', 's1')..['columns'] = <Object?>['name'],
+    ]);
+    final handle = find.byWidgetPredicate((Widget w) => w is MouseRegion && w.cursor == SystemMouseCursors.resizeColumn).first;
+    // (Later resize handles belong to the preview grid's columns.)
+    final x0 = tester.getCenter(handle).dx;
+    await tester.drag(handle, const Offset(70, 0));
+    await settle(tester);
+    final saved = LayoutPrefs.fromJson(engine.layout).prepStepsWidth;
+    expect(saved, greaterThan(LayoutPrefs.defaultPrepStepsWidth + 30));
+    expect(tester.getCenter(handle).dx - x0, moreOrLessEquals(saved - LayoutPrefs.defaultPrepStepsWidth));
   });
 
   testWidgets('steps move, duplicate and delete, with the selection following', (WidgetTester tester) async {

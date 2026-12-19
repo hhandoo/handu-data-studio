@@ -24,6 +24,9 @@ sealed class ExplorerTab extends ChangeNotifier {
   IconData get icon;
   String? get path => null;
 
+  /// Work is running in the tab (shown on its tab).
+  bool get busy => false;
+
   bool get isClosed => _closed;
 
   /// Overrides must call `super.close()` first.
@@ -95,6 +98,9 @@ class DatasetTab extends ExplorerTab {
   IconData get icon => Icons.table_chart_outlined;
   @override
   String get path => opened.path;
+
+  @override
+  bool get busy => profiling || exporting;
 
   Future<GridPage> _load(int offset, int limit) async {
     final generation = _generation;
@@ -458,6 +464,9 @@ class SqlTab extends ExplorerTab {
   final int session;
   final SqlEditingController editor;
   int maxRows = 10000;
+  @override
+  bool get busy => running || exporting;
+
   bool running = false;
 
   /// When the current run started; null while idle.

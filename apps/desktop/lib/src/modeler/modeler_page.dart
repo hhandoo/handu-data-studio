@@ -335,6 +335,7 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
     final c = context.hds;
     final m = _ctl.model!;
     final matches = _matches;
+    final app = AppScope.of(context).app;
     return Material(
       color: c.canvas,
       child: Column(
@@ -346,7 +347,8 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
             child: ResizableSplit(
               axis: Axis.horizontal,
               sizedPane: SplitPane.second,
-              initialExtent: 340,
+              initialExtent: app.layout.modelerInspectorWidth,
+              onExtentChanged: (double w) => app.updateLayout(app.layout.copyWith(modelerInspectorWidth: w)),
               minFirst: 240,
               minSecond: 260,
               first: CallbackShortcuts(

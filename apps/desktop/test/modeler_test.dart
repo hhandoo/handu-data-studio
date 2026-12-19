@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
+import 'package:handu_data_studio/src/app/layout_prefs.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/modeler/model_canvas.dart';
@@ -351,6 +352,22 @@ void main() {
     await tester.pumpAndSettle();
     expect((ctl.model!.entity('e1')!.x, ctl.model!.entity('e1')!.y), (x0, y0));
     expect(ctl.canUndo, isFalse, reason: 'the whole drag was a single step');
+  });
+
+  testWidgets('the inspector is resizable and its width is remembered', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    await tester.pumpAndSettle();
+    final handle = find.byWidgetPredicate((Widget w) => w is MouseRegion && w.cursor == SystemMouseCursors.resizeColumn).last;
+    final x0 = tester.getCenter(handle).dx;
+    // The inspector is on the right: dragging the divider left widens it.
+    await tester.drag(handle, const Offset(-90, 0));
+    await tester.pumpAndSettle();
+    final saved = LayoutPrefs.fromJson(engine.layout).modelerInspectorWidth;
+    expect(saved, greaterThan(LayoutPrefs.defaultModelerInspectorWidth + 40));
+    expect(x0 - tester.getCenter(handle).dx, moreOrLessEquals(saved - LayoutPrefs.defaultModelerInspectorWidth));
   });
 
   testWidgets('shift-click selects several tables and Delete removes them', (WidgetTester tester) async {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:design_system/design_system.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
@@ -359,18 +360,56 @@ void main() {
     final scope = await pumpStudio(tester, engine);
     final tab = scope.sqlStudio.newTab(sql: 'SELECT 1');
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Close'));
+    await tester.tap(find.byTooltip('Close tab'));
     await tester.pumpAndSettle();
     expect(find.textContaining('This query is not saved'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(scope.sqlStudio.tabs, hasLength(1));
-    await tester.tap(find.byTooltip('Close'));
+    await tester.tap(find.byTooltip('Close tab'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Close'));
     await tester.pumpAndSettle();
     expect(scope.sqlStudio.tabs, isEmpty);
     expect(engine.calls, contains('closeSqlSession:${tab.localSession}'));
+  });
+
+  testWidgets('Ctrl+Tab cycles tabs, drag order is kept, and closing several asks once', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    final ctl = scope.sqlStudio;
+    final a = ctl.newTab(sql: 'SELECT 1');
+    final b = ctl.newTab();
+    final c = ctl.newTab(sql: 'SELECT 3');
+    await tester.pumpAndSettle();
+    expect(ctl.active, c);
+    await ctrl(tester, LogicalKeyboardKey.tab);
+    expect(ctl.active, a, reason: 'wraps around');
+    await ctrl(tester, LogicalKeyboardKey.tab, shift: true);
+    expect(ctl.active, c);
+
+    ctl.moveTab(2, 0);
+    await tester.pumpAndSettle();
+    expect(ctl.tabs, <SqlStudioTab>[c, a, b]);
+    expect(ctl.active, c, reason: 'the moved tab stays active');
+
+    // Close Others on b: a and c have unsaved text, so one question covers both.
+    await tester.tap(find.text(b.title), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close Others'));
+    await tester.pumpAndSettle();
+    expect(find.text('Close 2 tabs?'), findsOneWidget);
+    expect(find.textContaining('2 of them have unsaved text'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(ctl.tabs, hasLength(3));
+    await tester.tap(find.text(b.title), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close Others'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(ctl.tabs, <SqlStudioTab>[b]);
   });
 
   testWidgets('history lists runs, reopens them and clears after confirmation', (WidgetTester tester) async {

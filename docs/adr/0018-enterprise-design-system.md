@@ -49,4 +49,4 @@ Constraints:
 - The app looks the same on Windows, macOS and Linux. The seven font files add about 2.4 MB to the bundle.
 - Tooltips and visible texts used by tests are unchanged. The few tests that named a widget type (`SwitchListTile`, `ToolbarIconButton` for Run all) now name the new widgets. The Connections tests find names inside the tree (`Key('conn.tree')`), because the overview lists them too.
 - Folders in the connection tree start expanded. A folder the user collapses stays collapsed for the session.
-- Golden image tests are still to do (Phase 2). The tour test takes screenshots for review but asserts only that each screen renders without exceptions.
+- The tour test takes screenshots for review but asserts only that each screen renders without exceptions. Golden image tests were added later (ADR-0019).

@@ -14,12 +14,14 @@ The roadmap to the full local data platform (notebooks, pipelines, background ru
 | Grouped, collapsible navigation showing only working workspaces | ✅ tests pass (Linux, 2026-12-18) |
 | Notification centre (Messages panel, unread badge, status bar indicator, Ctrl+J) | ✅ tests pass (Linux, 2026-12-18) |
 | Persisted layout: sidebar, Messages panel open state and height, Explorer file panel width, last workspace | ✅ tests pass (Linux, 2026-12-18) |
+| Resizable SQL Studio library, Data Modeler inspector and Data Preparation step list, with widths kept between launches | ✅ tests pass (Linux, 2026-12-19), unreleased |
 | Loading kit: skeleton, busy button, progress, long-operation panel (used by SQL runs and profiling) | ✅ tests pass (Linux, 2026-12-18) |
 | Overflow checks at 1280×720 and 3840×2160; keyboard shortcut test | ✅ tests pass (Linux, 2026-12-18) |
 | Enterprise visual design (ADR-0018): bundled Inter/JetBrains Mono, dark chrome, title bar with command search, shared surfaces, overview Home and Connections, SQL editor gutter | ✅ tests pass (Linux, 2026-12-19), unreleased |
 | Real-engine UI tour of every workspace (light, dark, 1280×720) | ✅ tests pass (Linux, 2026-12-19) |
-| Multi-document tab strip shared by all workspaces; resizable inspector; open-tab persistence | ⏳ |
-| Golden tests (light and dark) | ⏳ needs a working Flutter toolchain to generate reference images |
+| Shared document tab strip (Explorer and SQL Studio): context menu, drag to reorder, middle-click close, unsaved dot, Ctrl+Tab (ADR-0019). The Data Modeler and Data Preparation stay single-document. | ✅ tests pass (Linux, 2026-12-19), unreleased |
+| Open-tab persistence: Explorer files, tables and consoles, SQL Studio queries, active tabs; never connects on restore | ✅ tests pass (Linux, 2026-12-19), unreleased |
+| Golden tests (light and dark): design system surfaces, Home, SQL Studio; Linux only | ✅ tests pass (Linux, 2026-12-19), unreleased |
 
 ### Phase 3 progress (IMPLEMENTATION_PLAN numbering)
 
@@ -33,7 +35,7 @@ Unreleased; developed and tested locally. See [docs/architecture/data-modeler.md
 | SQL Studio engine: per-driver plan-only `EXPLAIN`, DuckDB session catalog, history for connection queries, saved-query targets, clear history | ✅ Rust tests pass (Linux, 2026-12-18) |
 | `sql_editor`: statement ranges and statement-at-cursor, layout-only formatter, catalog completion with aliases and quoting, dollar-quote tokenizing | ✅ 21 package tests pass (Linux, 2026-12-18) |
 | SQL Studio workspace: tabs on Local DuckDB or open connections, run statement/selection/script with one result per statement, stop on first error, cancel, EXPLAIN, completion popup, formatter, row limit, Local DuckDB export, history and saved-query library with confirmations | ✅ 15 widget tests and an end-to-end test pass (Linux, 2026-12-18) |
-| SQL Studio: export of connection results, open-tab restore, function signature help | ⏳ |
+| SQL Studio: export of connection results, function signature help | ⏳ |
 | Data Preparation engine (`hds-prep`): recipe format, 22 step kinds compiled to one DuckDB query, per-step check, bounded preview, count, run to file, recipe files with history | ✅ 8 Rust tests pass (Linux, 2026-12-18), including preview vs full-run equivalence at every step |
 | Data Preparation workspace: recipe list, step list with undo/redo, disable, move, duplicate, step forms with column pickers, preview of any step with limit, count, schema view, stop, show query / open in SQL Studio, run to CSV/Parquet/JSON Lines with replace confirmation, import/export, autosave | ✅ 13 widget tests and an end-to-end test pass (Linux, 2026-12-18) |
 | Data Preparation: Excel sheets and database tables as sources, Python and Spark steps, sampled (rather than first-N) previews | ⏳ |
@@ -55,7 +57,7 @@ Unreleased; committed locally. A library only: nothing in the app uses it yet. S
 | 1 | Shell, design system, project manager, metadata store, updater foundation | ✅ (desktop Linux verified; Windows/macOS via CI) |
 | 2 | Data Explorer | 🟡 CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export (CSV/Parquet/JSONL) with overwrite confirmation; Avro, ORC, Arrow IPC, PDF, ZIP pending |
 | 3 | Connection Manager | 🟡 PostgreSQL, MySQL, MariaDB, SQLite, DuckDB; profiles, nested folders, favorites, tags, colours; test/connect/disconnect/reconnect, health; navigator, structure, DDL, data preview; TLS incl. client certs; read-only; timeouts; OS vault + encrypted file fallback; import/export with sealed passwords. **Pending:** SSH tunnels, proxies, data editing/import, PostgreSQL DDL, P1/P2 drivers |
-| 4 | SQL Studio (connected databases, schema browser, completion) | 🟡 tabs on Local DuckDB or connections, per-statement results, EXPLAIN, completion, formatter, history and saved queries. **Pending:** connection-result export, open-tab restore, signature help |
+| 4 | SQL Studio (connected databases, schema browser, completion) | 🟡 tabs on Local DuckDB or connections, per-statement results, EXPLAIN, completion, formatter, history and saved queries. **Pending:** connection-result export, signature help |
 | 5 | Data Modeler (logical/physical models, diagrams, DDL, reverse engineering) | 🟡 models, canvas, validation, DDL for four dialects, reverse engineering, suggestions, versions. **Pending:** diff-to-ALTER, alignment guides |
 | 6 | Cross-workspace integration, search (Tantivy) | ⏳ |
 | 7 | Hardening, accessibility audit, performance benchmarks, 1.0 release | ⏳ |
@@ -107,14 +109,14 @@ No platform beyond Linux is claimed as supported until built and tested.
 - Update source is unconfigured until `HDS_GITHUB_OWNER`, `HDS_GITHUB_REPOSITORY` and `HDS_UPDATE_PUBLIC_KEY` are set at build time.
 - `.rpm`, `.msix` and `.apk` packaging are supported by the updater but not produced by the release workflow yet. On Android, in-app update checks are turned off and point to the releases page.
 - The Messages panel keeps notices for the current session only; they are not saved.
-- Open tabs are not restored on launch (only the layout is).
+- Restored tabs keep their text and targets but not results, filters, sort order or scroll position. A SQL Studio tab restored from a saved query is no longer linked to it. Restored tabs on a database connection wait until the user connects.
 - Data Preparation: previews show the first rows of a step, not a random sample; after unordered steps (remove duplicates, group, join) those rows can differ between runs, though counts and full runs agree. Sources are files only. A custom SQL step can read any local file the user can read, so treat custom SQL in a recipe from someone else like a query from them.
 - Data Modeler: DDL only creates tables; there is no diff-to-ALTER against an existing database yet, and applying a script to a database where a table already exists stops with that database's error. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
 
 ## Next milestones
 
 1. Release the visual redesign (ADR-0018) with the next version, through the `dev` → `main` pull request. (0.1.0-alpha.4 was released on 2026-12-18.)
-2. Phase 2 pass 2: shared tab strip, inspector panel, open-tab persistence, golden tests.
+2. Phase 2 pass 2 (shared tab strip, resizable panels, open-tab persistence, golden tests) is built and tested locally, unreleased. Remaining Phase 2 exit item: a keyboard-only navigation test.
 3. IMPLEMENTATION_PLAN Phase 3: Data Modeler, SQL Studio and Data Preparation built (see above); remaining: diff-to-ALTER and alignment guides in the Data Modeler. The scheduler core (Phase 7 foundation) is being built alongside.
 4. Data Explorer: Avro/ORC/Arrow IPC readers. Connection Manager: SSH tunnels (password/key), proxies, data editing with transactions, SQL Server driver.
 5. Performance suite in `tests/performance` with recorded baselines.

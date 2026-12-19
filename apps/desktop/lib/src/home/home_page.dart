@@ -240,8 +240,17 @@ class _ProjectHeader extends StatelessWidget {
 class _ProjectStats extends StatelessWidget {
   const _ProjectStats();
 
+  // A const widget is not rebuilt with its parent, so it listens itself.
   @override
   Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[scope.app, scope.modeler, scope.prep, scope.connections, scope.sqlStudio]),
+      builder: (BuildContext context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     final scope = AppScope.of(context);
     final app = scope.app;
     String count(int n, bool loaded) => loaded ? '$n' : '…';
@@ -605,8 +614,14 @@ class _ListRow extends StatelessWidget {
 class _RecentProjects extends StatelessWidget {
   const _RecentProjects();
 
+  // A const widget is not rebuilt with its parent, so it listens itself.
   @override
   Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    return ListenableBuilder(listenable: Listenable.merge(<Listenable>[scope.app]), builder: (BuildContext context, _) => _build(context));
+  }
+
+  Widget _build(BuildContext context) {
     final app = AppScope.of(context).app;
     final c = context.hds;
     final recent = app.recentProjects;
@@ -659,8 +674,17 @@ class _RecentProjects extends StatelessWidget {
 class _EnvironmentCard extends StatelessWidget {
   const _EnvironmentCard();
 
+  // A const widget is not rebuilt with its parent, so it listens itself.
   @override
   Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[scope.app, scope.connections]),
+      builder: (BuildContext context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     final scope = AppScope.of(context);
     final app = scope.app;
     final info = scope.engine.appInfo();

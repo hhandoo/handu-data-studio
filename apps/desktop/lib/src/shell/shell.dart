@@ -121,6 +121,16 @@ class _ShellState extends State<Shell> {
     }
   }
 
+  bool _hasTabs(Workspace w) => w == Workspace.explorer || w == Workspace.sqlStudio;
+
+  void _cycleTab(AppScope scope, Workspace w, int delta) {
+    if (w == Workspace.explorer) {
+      scope.explorer.activateRelative(delta);
+    } else if (w == Workspace.sqlStudio) {
+      scope.sqlStudio.activateRelative(delta);
+    }
+  }
+
   List<AppCommand> _commands(BuildContext context) {
     final scope = AppScope.of(context);
     final app = scope.app;
@@ -195,6 +205,25 @@ class _ShellState extends State<Shell> {
             await scope.explorer.closeActive();
           }
         },
+      ),
+      AppCommand(
+        id: 'tab.next',
+        category: 'View',
+        label: 'Next Tab',
+        // Ctrl+Tab on every platform (Cmd+Tab belongs to macOS).
+        shortcut: const SingleActivator(LogicalKeyboardKey.tab, control: true),
+        // Not tied to the tab count: the shell does not rebuild on every SQL Studio change.
+        enabled: _hasTabs(app.workspace),
+        run: () => _cycleTab(scope, app.workspace, 1),
+      ),
+      AppCommand(
+        id: 'tab.previous',
+        category: 'View',
+        label: 'Previous Tab',
+        shortcut: const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true),
+        // Not tied to the tab count: the shell does not rebuild on every SQL Studio change.
+        enabled: _hasTabs(app.workspace),
+        run: () => _cycleTab(scope, app.workspace, -1),
       ),
       AppCommand(
         id: 'view.home',
@@ -403,7 +432,7 @@ class _TitleBar extends StatelessWidget {
         overlayColor: WidgetStatePropertyAll(c.chromeHover),
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
         minimumSize: const WidgetStatePropertyAll(Size(0, 28)),
-        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: HdsType.body)),
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: HdsType.body, fontFamily: HdsFonts.sans, package: HdsFonts.package)),
         shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(HdsRadius.sm))),
       ),
       menuChildren: <Widget>[

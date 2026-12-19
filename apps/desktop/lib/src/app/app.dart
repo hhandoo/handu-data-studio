@@ -13,6 +13,7 @@ import '../prep/prep_controller.dart';
 import '../shell/shell.dart';
 import '../updates/update_controller.dart';
 import 'app_controller.dart';
+import 'open_tabs.dart';
 import 'scope.dart';
 
 class HanduDataStudio extends StatefulWidget {
@@ -45,6 +46,13 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
   late final ModelerController _modeler = ModelerController(widget.engine, _app);
   late final SqlStudioController _sqlStudio = SqlStudioController(widget.engine, _app, _connections);
   late final PrepController _prep = PrepController(widget.engine, _app);
+  late final OpenTabsKeeper _openTabs = OpenTabsKeeper(
+    engine: widget.engine,
+    app: _app,
+    explorer: _explorer,
+    sqlStudio: _sqlStudio,
+    connections: _connections,
+  );
 
   @override
   void initState() {
@@ -54,7 +62,11 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
 
   Future<void> _start() async {
     await _app.start(dataDirOverride: widget.dataDirOverride);
-    if (_app.ready && widget.checkUpdatesOnLaunch) {
+    if (!mounted || !_app.ready) {
+      return;
+    }
+    unawaited(_openTabs.restore());
+    if (widget.checkUpdatesOnLaunch) {
       // Fire-and-forget: never blocks startup or the UI.
       unawaited(_updates.checkOnLaunch());
     }
@@ -62,6 +74,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
 
   @override
   void dispose() {
+    _openTabs.dispose();
     _prep.dispose();
     _sqlStudio.dispose();
     _connections.dispose();
@@ -83,6 +96,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       modeler: _modeler,
       sqlStudio: _sqlStudio,
       prep: _prep,
+      openTabs: _openTabs,
       dialogs: widget.dialogs,
       child: ListenableBuilder(
         listenable: _app,

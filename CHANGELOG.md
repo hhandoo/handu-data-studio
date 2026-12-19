@@ -22,6 +22,13 @@ All notable changes to this project are documented here. The format follows [Kee
   - the query library switches Saved/History with compact tabs.
 - Settings is rebuilt from section cards and full-width setting rows; the theme switch shows icons.
 - The Data Modeler inspector's dropdowns are outlined like its text fields.
+- The Data Explorer and SQL Studio share one document tab strip (ADR-0019). It offers:
+  - middle-click to close;
+  - a context menu with Close, Close Others, Close to the Right and Close All;
+  - drag to reorder;
+  - a dot for unsaved text and a busy indicator.
+
+  Closing several SQL tabs with unsaved text asks once.
 
 ### Added
 
@@ -29,7 +36,21 @@ All notable changes to this project are documented here. The format follows [Kee
   - project statistics, quick actions and recent projects;
   - an environment card showing the engine version, network policy and credential store as reported by the engine.
 - Title bar command search (opens the command palette, Ctrl+K), plus project and network chips.
+- Open tabs come back on the next launch:
+  - Explorer files, database tables and SQL consoles;
+  - SQL Studio queries with their target and row limit;
+  - the active tab of each workspace.
+
+  Results, filters and sort order are not kept. Restoring never opens a database connection. Tabs whose files have moved are skipped, and one message lists how many.
+- Ctrl+Tab and Ctrl+Shift+Tab cycle the tabs of the current workspace.
+- The SQL Studio library, the Data Modeler inspector and the Data Preparation step list can be resized, and keep their widths between launches.
+- Golden image tests in light and dark for the design system's surfaces, the Home overview and SQL Studio (run on Linux).
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
+
+### Fixed
+
+- Text buttons, menu-bar and menu items, badge counts and input hints used the platform's default font instead of Inter.
+- Home could keep showing "Credential store: Checking…", and stale project statistics, until something else redrew the page.
 
 ## [0.1.0-alpha.4] - 2026-12-18
 

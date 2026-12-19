@@ -20,3 +20,4 @@
 | [0016](0016-sql-studio.md) | SQL Studio: statement-by-statement runs and editor intelligence in Dart | Accepted |
 | [0017](0017-data-preparation.md) | Data Preparation: JSON recipes compiled to one DuckDB query | Accepted |
 | [0018](0018-enterprise-design-system.md) | Enterprise visual design: bundled fonts, dark chrome, shared surfaces | Accepted |
+| [0019](0019-workbench-documents.md) | Workbench documents: shared tab strip, open-tab persistence, panel widths, golden images | Accepted |

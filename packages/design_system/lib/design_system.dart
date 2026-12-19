@@ -14,5 +14,6 @@ export 'src/widgets/loading.dart';
 export 'src/widgets/panel.dart';
 export 'src/widgets/split_view.dart';
 export 'src/widgets/status_bar.dart';
+export 'src/widgets/document_tabs.dart';
 export 'src/widgets/surfaces.dart';
 export 'src/widgets/toolbar.dart';

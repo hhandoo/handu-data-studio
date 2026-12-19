@@ -10,6 +10,8 @@ import 'scope.dart';
 /// whole sequence is bounded by [timeout].
 Future<void> prepareForExit(AppScope scope, {Duration timeout = const Duration(seconds: 5)}) async {
   Future<void> run() async {
+    // Remember the open tabs before they are closed.
+    await scope.openTabs.stop();
     await scope.explorer.closeAll();
     await scope.sqlStudio.closeAll();
     await scope.prep.closeAll();

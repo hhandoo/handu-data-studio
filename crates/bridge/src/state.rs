@@ -21,6 +21,7 @@ pub const PREF_NETWORK: &str = "network";
 pub const PREF_UPDATES: &str = "updates";
 pub const PREF_THEME: &str = "appearance.theme";
 pub const PREF_LAYOUT: &str = "appearance.layout";
+pub const PREF_OPEN_TABS: &str = "workbench.open_tabs";
 pub const STATE_LAST_CHECK: &str = "last_check_at";
 
 /// An open dataset: a file or DuckDB-database table (DuckDB engine) or a

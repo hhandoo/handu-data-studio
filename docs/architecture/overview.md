@@ -40,7 +40,7 @@ handu Data Studio is a single-process desktop application: a Flutter UI on top o
 
 | Data | Location | Format |
 | --- | --- | --- |
-| Preferences (including the window layout), recent projects, update state, connection profiles | `<data dir>/data/app.sqlite` | SQLite, versioned migrations |
+| Preferences (including the window layout and the open-tab list), recent projects, update state, connection profiles | `<data dir>/data/app.sqlite` | SQLite, versioned migrations |
 | Saved passwords | OS credential vault, or `<data dir>/data/credentials.vault.json` (encrypted) | see [security.md](security.md) |
 | Logs (local only) | `<data dir>/logs` | daily rolling JSON, 14 files kept |
 | Downloaded updates | `<cache dir>/updates` | verified artifacts |

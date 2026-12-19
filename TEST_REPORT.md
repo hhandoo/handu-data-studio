@@ -354,3 +354,29 @@ Found and fixed during the pass:
 - calling `ConnectionsController.load` during Home's build notified listeners mid-build;
 - status badges overflowed narrow table cells;
 - the labelled SQL toolbar overflowed at 1280×720 with the sidebar expanded.
+
+## Phase 2 pass 2: tabs, open-tab persistence, panel widths, golden images (ADR-0019, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Flutter 3.50.3, Rust stable and Rust 1.89 (MSRV). Nothing was pushed and nothing ran on GitHub. The bridge gained `get_open_tabs`/`set_open_tabs`, and the bindings were regenerated with `flutter_rust_bridge_codegen generate`.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass (the first run flagged the formatting of one new bridge test; fixed with `cargo fmt`, then rechecked) |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` | pass, 185 tests, 0 failed. New: `ui_objects_are_size_checked_objects` (the layout and open-tab documents must be JSON objects within their size limits) |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `dart format -l 140 --set-exit-if-changed` (3 packages and the app, generated bindings excluded) | pass (the first run flagged the whitespace of `test/fake_engine.dart`; reformatted, then rechecked) |
+| `flutter analyze` (3 packages and the app) | pass, no issues |
+| `flutter test`: `design_system` / `data_grid` / `sql_editor` | pass: 20 / 10 / 21. New in `design_system`: `document_tabs_test.dart` (4: activate and middle-click close; unsaved dot replaced by close on hover; the context menu's Close to the Right, Close Others (disabled with one tab) and Close All; drag to reorder), and `golden_test.dart` (2: surfaces gallery, light and dark) |
+| `flutter test` (app) | pass, 96 tests. New: `open_tabs_test.dart` (5: tabs saved and restored across a relaunch with no `connect` call; a moved file reported once; an unknown format or broken JSON ignored; the list written on exit; saves debounced); SQL Studio "Ctrl+Tab cycles tabs, drag order is kept, and closing several asks once"; width persistence for the SQL library (`shell_test`, restored on the next launch), the modeler inspector (`modeler_test`) and the prep step list (`prep_test`); `LayoutPrefs` clamping of the new widths; the Home regression test for HDS-039; and `golden_test.dart` (4: Home and SQL Studio, light and dark) |
+| `xvfb-run -a flutter test integration_test/<file> -d linux` (real Rust engine), one file at a time | pass, 7 tests: `engine_e2e_test` 4 (20 s), `modeler_ui_test` 1 (57 s), `prep_ui_test` 1 (2 min 47 s), `ui_tour_test` 1 (45 s) |
+
+**Golden images.** These tests load the bundled Inter and JetBrains Mono fonts, and the Material icon font from the Flutter SDK, so text and icons render for real instead of as the test font's boxes. The six reference images are in `packages/design_system/test/goldens/` and `apps/desktop/test/goldens/`. They were checked by eye when generated. Three consecutive runs of the app's golden tests matched them exactly.
+
+The comparisons are skipped off Linux, because text rendering differs between operating systems. CI runs the Flutter tests on Ubuntu with the same pinned Flutter version.
+
+Found and fixed when the goldens were first generated:
+- HDS-038: some theme text styles named no font family;
+- HDS-039: Home cards did not listen to their controllers. Its regression test fails without the fix and passes with it.
+
+**Not covered:** a keyboard-only navigation test (the last Phase 2 exit item), and Windows and macOS runs, which are left to CI on the next release.

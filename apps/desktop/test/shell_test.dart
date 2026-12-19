@@ -40,6 +40,9 @@ void main() {
         messagesOpen: true,
         messagesHeight: 240,
         explorerFilesWidth: 300,
+        sqlLibraryWidth: 310,
+        modelerInspectorWidth: 420,
+        prepStepsWidth: 280,
         workspace: Workspace.explorer,
       );
       expect(LayoutPrefs.fromJson(prefs.toJson()), prefs);
@@ -53,6 +56,10 @@ void main() {
       expect(odd.navCollapsed, isFalse);
       expect(odd.messagesHeight, 80);
       expect(odd.explorerFilesWidth, LayoutPrefs.defaultExplorerFilesWidth);
+      final narrow = LayoutPrefs.fromJson('{"sqlLibraryWidth": 1, "modelerInspectorWidth": 1e9, "prepStepsWidth": null}');
+      expect(narrow.sqlLibraryWidth, 120);
+      expect(narrow.modelerInspectorWidth, 2000);
+      expect(narrow.prepStepsWidth, LayoutPrefs.defaultPrepStepsWidth);
       expect(odd.workspace, Workspace.home, reason: 'only main workspaces are restored');
     });
   });
@@ -108,6 +115,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(_panelKey), findsNothing);
     expect(LayoutPrefs.fromJson(engine.layout).messagesOpen, isFalse);
+  });
+
+  testWidgets('the SQL Studio library width is kept between launches', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpShell(tester, engine);
+    scope.app.setWorkspace(Workspace.sqlStudio);
+    await tester.pumpAndSettle();
+    final handle = find.byWidgetPredicate((Widget w) => w is MouseRegion && w.cursor == SystemMouseCursors.resizeColumn).first;
+    final x0 = tester.getCenter(handle).dx;
+    await tester.drag(handle, const Offset(80, 0));
+    await tester.pumpAndSettle();
+    final saved = LayoutPrefs.fromJson(engine.layout).sqlLibraryWidth;
+    expect(saved, greaterThan(LayoutPrefs.defaultSqlLibraryWidth + 40));
+    expect(tester.getCenter(handle).dx - x0, moreOrLessEquals(saved - LayoutPrefs.defaultSqlLibraryWidth));
+
+    await tester.pumpWidget(const SizedBox());
+    final next = FakeEngine()..layout = const LayoutPrefs(sqlLibraryWidth: 400, workspace: Workspace.sqlStudio).toJson();
+    await pumpShell(tester, next);
+    expect(tester.getCenter(handle).dx - x0, moreOrLessEquals(400 - LayoutPrefs.defaultSqlLibraryWidth));
+  });
+
+  testWidgets('the Home overview follows the credential store and SQL tab count', (WidgetTester tester) async {
+    final scope = await pumpShell(tester, FakeEngine());
+    await scope.app.createProject('/home/projects', 'Demo');
+    await tester.pumpAndSettle();
+    expect(find.text('Test Vault'), findsOneWidget, reason: 'not stuck on "Checking…"');
+    expect(find.text('Checking…'), findsNothing);
+    final sqlTile = find.ancestor(of: find.text('SQL Studio tabs'), matching: find.byType(StatTile));
+    expect(find.descendant(of: sqlTile, matching: find.text('0')), findsOneWidget);
+    scope.sqlStudio.newTab();
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: sqlTile, matching: find.text('1')), findsOneWidget);
   });
 
   testWidgets('the sidebar collapses, and the layout is restored on the next launch', (WidgetTester tester) async {

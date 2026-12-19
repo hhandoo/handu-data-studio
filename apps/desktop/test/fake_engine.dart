@@ -68,8 +68,12 @@ class FakeEngine implements Engine {
   Future<NetworkSettingsDto> networkSettings() async => network;
   @override
   Future<void> setNetworkSettings(NetworkSettingsDto settings) async => network = settings;
+
+  /// The stored theme preference: system, light or dark.
+  String theme = 'system';
+
   @override
-  Future<String> themeMode() async => 'system';
+  Future<String> themeMode() async => theme;
   @override
   Future<void> setThemeMode(String mode) async => calls.add('theme:$mode');
 
@@ -79,6 +83,18 @@ class FakeEngine implements Engine {
   Future<String> uiLayout() async => layout;
   @override
   Future<void> setUiLayout(String json) async => layout = json;
+
+  String openTabsJson = '{}';
+  int openTabsWrites = 0;
+
+  @override
+  Future<String> openTabs() async => openTabsJson;
+
+  @override
+  Future<void> setOpenTabs(String json) async {
+    openTabsWrites++;
+    openTabsJson = json;
+  }
 
   ProjectSummary _summary(String path, String name) =>
       ProjectSummary(id: 'p1', name: name, path: path, createdAt: '2026-01-01', updatedAt: '2026-01-01', migrationNote: '');
@@ -156,9 +172,15 @@ class FakeEngine implements Engine {
   @override
   Future<List<DatasetRefDto>> projectDatasets() async => const <DatasetRefDto>[];
 
+  /// Paths that behave as if the file was deleted.
+  final Set<String> missingFiles = <String>{};
+
   @override
   Future<FileDetection> detectFile(String path) async {
     calls.add('detect:$path');
+    if (missingFiles.contains(path)) {
+      throw Exception('No such file: $path');
+    }
     final name = path.split('/').last;
     final viewer = name.endsWith('.csv')
         ? ViewerType.table

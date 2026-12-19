@@ -9,6 +9,7 @@ import '../prep/prep_controller.dart';
 import '../sql_studio/sql_studio_controller.dart';
 import '../updates/update_controller.dart';
 import 'app_controller.dart';
+import 'open_tabs.dart';
 
 /// Provides the application controllers to the widget tree.
 class AppScope extends InheritedWidget {
@@ -22,6 +23,7 @@ class AppScope extends InheritedWidget {
     required this.modeler,
     required this.sqlStudio,
     required this.prep,
+    required this.openTabs,
     this.dialogs = const FileDialogs(),
     required super.child,
   });
@@ -34,6 +36,7 @@ class AppScope extends InheritedWidget {
   final ModelerController modeler;
   final SqlStudioController sqlStudio;
   final PrepController prep;
+  final OpenTabsKeeper openTabs;
   final FileDialogs dialogs;
 
   static AppScope of(BuildContext context) {
@@ -52,5 +55,6 @@ class AppScope extends InheritedWidget {
       modeler != oldWidget.modeler ||
       sqlStudio != oldWidget.sqlStudio ||
       prep != oldWidget.prep ||
+      openTabs != oldWidget.openTabs ||
       dialogs != oldWidget.dialogs;
 }

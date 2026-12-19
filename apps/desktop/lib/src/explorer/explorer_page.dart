@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:data_grid/data_grid.dart';
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/gestures.dart' show kMiddleMouseButton;
 import 'package:flutter/services.dart';
 
 import '../app/app_controller.dart';
@@ -173,62 +172,26 @@ class _TabStrip extends StatelessWidget {
   final ExplorerController explorer;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.hds;
-    return Container(
-      height: 32,
-      decoration: BoxDecoration(
-        color: c.panelAlt,
-        border: Border(bottom: BorderSide(color: c.border)),
-      ),
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        itemCount: explorer.tabs.length,
-        itemBuilder: (BuildContext context, int i) {
-          final t = explorer.tabs[i];
-          final active = i == explorer.active;
-          return Listener(
-            onPointerDown: (PointerDownEvent e) {
-              if (e.buttons == kMiddleMouseButton) {
-                explorer.closeTab(i);
-              }
-            },
-            child: Semantics(
-              selected: active,
-              button: true,
-              label: 'Tab ${t.title}',
-              child: InkWell(
-                onTap: () => explorer.activate(i),
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 240),
-                  padding: const EdgeInsets.only(left: HdsSpace.md, right: HdsSpace.xs),
-                  decoration: BoxDecoration(
-                    color: active ? c.canvas : null,
-                    border: Border(
-                      right: BorderSide(color: c.border),
-                      top: BorderSide(color: active ? c.accent : Colors.transparent, width: 2),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(t.icon, size: 14, color: active ? c.accent : c.textMuted),
-                      const SizedBox(width: HdsSpace.sm),
-                      Flexible(
-                        child: Text(t.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
-                      ),
-                      const SizedBox(width: HdsSpace.xs),
-                      ToolbarIconButton(icon: Icons.close, tooltip: 'Close tab', onPressed: () => explorer.closeTab(i)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+    // Tabs report their own busy state.
+    listenable: Listenable.merge(explorer.tabs),
+    builder: (BuildContext context, _) => DocumentTabStrip(
+      tabs: <DocumentTab>[
+        for (final t in explorer.tabs) DocumentTab(id: t.id, title: t.title, icon: t.icon, tooltip: t.path, busy: t.busy),
+      ],
+      activeIndex: explorer.active,
+      onActivate: explorer.activate,
+      onClose: explorer.closeTab,
+      onCloseOthers: explorer.closeOthers,
+      onCloseToRight: explorer.closeToRight,
+      onCloseAll: explorer.closeAll,
+      onReorder: explorer.moveTab,
+      trailing: <Widget>[
+        ToolbarIconButton(icon: Icons.terminal, tooltip: 'New SQL console', onPressed: () => explorer.openSqlConsole()),
+        const SizedBox(width: HdsSpace.xs),
+      ],
+    ),
+  );
 }
 
 // ---- tabular dataset --------------------------------------------------------

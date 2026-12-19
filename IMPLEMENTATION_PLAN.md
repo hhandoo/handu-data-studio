@@ -54,7 +54,13 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Loading-state kit: skeletons, button busy states, determinate and indeterminate progress, long-operation panel (stage, elapsed time, cancel).
 - **Exit:** golden tests for light and dark themes; keyboard-only navigation test; no layout overflow at 1280×720 or 3840×2160.
 
-**Progress (0.1.0-alpha.3, pass 1):** tokens v2 (type scale, radii, motion with reduced-motion support, elevation) and full `HdsColors.lerp`/`copyWith`; grouped, collapsible navigation that lists only working workspaces; Messages panel backed by a session notification centre, with an unread badge, a status bar indicator and Ctrl+J; sidebar toggle (Ctrl+B); persisted layout (sidebar, Messages panel open and height, Explorer file panel width, last workspace) in `app.sqlite` preferences; the loading kit, used for SQL console runs and column profiling; overflow tests at 1280×720 and 3840×2160; keyboard shortcut tests. **Remaining:** the multi-document tab strip shared by all workspaces, a resizable inspector, open-tab persistence, and golden tests (they need a Flutter toolchain to generate the reference images, which this development machine does not have).
+**Progress (0.1.0-alpha.3, pass 1):** tokens v2 (type scale, radii, motion with reduced-motion support, elevation) and full `HdsColors.lerp`/`copyWith`; grouped, collapsible navigation that lists only working workspaces; Messages panel backed by a session notification centre, with an unread badge, a status bar indicator and Ctrl+J; sidebar toggle (Ctrl+B); persisted layout (sidebar, Messages panel open and height, Explorer file panel width, last workspace) in `app.sqlite` preferences; the loading kit, used for SQL console runs and column profiling; overflow tests at 1280×720 and 3840×2160; keyboard shortcut tests. **Pass 2 (unreleased, 2026-12-19, ADR-0019):**
+- a shared document tab strip for the Explorer and SQL Studio (the Data Modeler and Data Preparation stay single-document, with autosave);
+- open-tab persistence that never connects on restore;
+- resizable, persisted SQL library, modeler inspector and prep step list;
+- golden tests in light and dark, run on Linux.
+
+**Remaining:** a keyboard-only navigation test.
 
 ### Phase 3: Core data engineering (SQL Studio + Data Modeler + Data Preparation)
 - **SQL Studio:** multi-tab editor against any open connection or local DuckDB; schema-aware completion (from connector metadata); formatter; run selection or statement; cancel; multiple result sets in the existing virtualised grid; history and saved queries UI (G-04); export; `EXPLAIN` where supported.

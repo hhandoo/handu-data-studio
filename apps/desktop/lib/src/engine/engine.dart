@@ -39,6 +39,10 @@ abstract interface class Engine {
   Future<String> uiLayout();
   Future<void> setUiLayout(String json);
 
+  /// Documents open when the app last closed, as a JSON object (`{}` if none).
+  Future<String> openTabs();
+  Future<void> setOpenTabs(String json);
+
   // Projects
   Future<ProjectSummary> createProject(String parentDir, String name);
   Future<ProjectSummary> openProject(String path);
@@ -216,6 +220,12 @@ class BridgeEngine implements Engine {
   Future<String> uiLayout() => rust.getUiLayout();
   @override
   Future<void> setUiLayout(String json) => rust.setUiLayout(json: json);
+
+  @override
+  Future<String> openTabs() => rust.getOpenTabs();
+
+  @override
+  Future<void> setOpenTabs(String json) => rust.setOpenTabs(json: json);
 
   @override
   Future<ProjectSummary> createProject(String parentDir, String name) => rust.createProject(parentDir: parentDir, name: name);
