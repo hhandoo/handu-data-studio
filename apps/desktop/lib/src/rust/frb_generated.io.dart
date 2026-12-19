@@ -7,6 +7,7 @@ import 'api/app.dart';
 import 'api/connections.dart';
 import 'api/explorer.dart';
 import 'api/modeler.dart';
+import 'api/pipelines.dart';
 import 'api/prep.dart';
 import 'api/projects.dart';
 import 'api/updates.dart';
@@ -37,6 +38,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String dco_decode_String(dynamic raw);
+
+  @protected
+  ActivityAttemptDto dco_decode_activity_attempt_dto(dynamic raw);
 
   @protected
   AppInfo dco_decode_app_info(dynamic raw);
@@ -176,6 +180,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<ActivityAttemptDto> dco_decode_list_activity_attempt_dto(dynamic raw);
+
+  @protected
   List<CatalogColumnDto> dco_decode_list_catalog_column_dto(dynamic raw);
 
   @protected
@@ -239,6 +246,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String?> dco_decode_list_opt_String(dynamic raw);
+
+  @protected
+  List<PipelineIssueDto> dco_decode_list_pipeline_issue_dto(dynamic raw);
+
+  @protected
+  List<PipelineRunDto> dco_decode_list_pipeline_run_dto(dynamic raw);
+
+  @protected
+  List<PipelineSummaryDto> dco_decode_list_pipeline_summary_dto(dynamic raw);
 
   @protected
   List<PrepColumnDto> dco_decode_list_prep_column_dto(dynamic raw);
@@ -318,6 +334,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PasswordAction dco_decode_password_action(dynamic raw);
+
+  @protected
+  PipelineIssueDto dco_decode_pipeline_issue_dto(dynamic raw);
+
+  @protected
+  PipelineRunDto dco_decode_pipeline_run_dto(dynamic raw);
+
+  @protected
+  PipelineSummaryDto dco_decode_pipeline_summary_dto(dynamic raw);
 
   @protected
   PrepColumnDto dco_decode_prep_column_dto(dynamic raw);
@@ -425,6 +450,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
+
+  @protected
+  ActivityAttemptDto sse_decode_activity_attempt_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   AppInfo sse_decode_app_info(SseDeserializer deserializer);
@@ -582,6 +612,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<ActivityAttemptDto> sse_decode_list_activity_attempt_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<CatalogColumnDto> sse_decode_list_catalog_column_dto(
     SseDeserializer deserializer,
   );
@@ -677,6 +712,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String?> sse_decode_list_opt_String(SseDeserializer deserializer);
+
+  @protected
+  List<PipelineIssueDto> sse_decode_list_pipeline_issue_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PipelineRunDto> sse_decode_list_pipeline_run_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PipelineSummaryDto> sse_decode_list_pipeline_summary_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<PrepColumnDto> sse_decode_list_prep_column_dto(
@@ -778,6 +828,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PasswordAction sse_decode_password_action(SseDeserializer deserializer);
+
+  @protected
+  PipelineIssueDto sse_decode_pipeline_issue_dto(SseDeserializer deserializer);
+
+  @protected
+  PipelineRunDto sse_decode_pipeline_run_dto(SseDeserializer deserializer);
+
+  @protected
+  PipelineSummaryDto sse_decode_pipeline_summary_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PrepColumnDto sse_decode_prep_column_dto(SseDeserializer deserializer);
@@ -897,6 +958,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_activity_attempt_dto(
+    ActivityAttemptDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_app_info(AppInfo self, SseSerializer serializer);
@@ -1103,6 +1170,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_activity_attempt_dto(
+    List<ActivityAttemptDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_catalog_column_dto(
     List<CatalogColumnDto> self,
     SseSerializer serializer,
@@ -1224,6 +1297,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_opt_String(List<String?> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_pipeline_issue_dto(
+    List<PipelineIssueDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_pipeline_run_dto(
+    List<PipelineRunDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_pipeline_summary_dto(
+    List<PipelineSummaryDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prep_column_dto(
@@ -1360,6 +1451,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_password_action(
     PasswordAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_pipeline_issue_dto(
+    PipelineIssueDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_pipeline_run_dto(
+    PipelineRunDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_pipeline_summary_dto(
+    PipelineSummaryDto self,
     SseSerializer serializer,
   );
 

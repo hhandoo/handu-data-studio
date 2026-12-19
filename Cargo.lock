@@ -1833,6 +1833,8 @@ dependencies = [
  "hds-modeler",
  "hds-prep",
  "hds-project",
+ "hds-runtime",
+ "hds-scheduler",
  "hds-updater",
  "parking_lot",
  "serde_json",

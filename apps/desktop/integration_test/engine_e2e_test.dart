@@ -543,6 +543,139 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('real engine: a pipeline runs SQL and a copy on a connection, fails, and resumes after an edit', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-pipelines',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final engine = scope.engine;
+    final conns = scope.connections;
+    final pipes = scope.pipelines;
+    expect(await scope.app.createProject(tmp.path, 'Pipes'), isTrue);
+
+    final dbPath = '${tmp.path}/shop.sqlite';
+    await File(dbPath).writeAsBytes(<int>[]);
+    final saved = await engine.saveConnection(
+      SaveConnectionRequest(
+        name: 'Shop',
+        settings: ConnectionSettingsDto(
+          driver: 'sqlite',
+          host: '',
+          port: 0,
+          database: '',
+          username: '',
+          filePath: dbPath,
+          tlsMode: TlsModeDto.disable,
+          caCertPath: '',
+          clientCertPath: '',
+          clientKeyPath: '',
+          readOnly: false,
+          connectTimeoutSecs: 15,
+          queryTimeoutSecs: 0,
+        ),
+        favorite: false,
+        tags: const <String>[],
+        description: '',
+        passwordAction: PasswordAction.keep,
+        passwordStore: 'os',
+      ),
+    );
+    await conns.load();
+    expect((await conns.connect(saved.id)).status, ConnectStatus.connected);
+    await engine.executeOnConnection(
+      saved.id,
+      null,
+      'CREATE TABLE orders (id INTEGER, region TEXT, amount REAL); '
+      "INSERT INTO orders VALUES (1, 'north', 10), (2, 'south', 20), (3, 'north', 5)",
+      10,
+    );
+
+    Future<PipelineRunDto> waitForRun() async {
+      for (var i = 0; i < 200; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await pipes.refreshRuns();
+        if (!pipes.running) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+      return pipes.shown!;
+    }
+
+    // Summarise on the server, copy the summary to a file, then fail on purpose.
+    expect(await pipes.create('Nightly'), isTrue);
+    scope.app.setWorkspace(Workspace.pipelines);
+    await tester.pumpAndSettle();
+    final out = '${tmp.path}/summary.csv';
+    pipes
+      ..addActivity('sql')
+      ..setField('sql_1', 'connection_id', saved.id)
+      ..setField(
+        'sql_1',
+        'sql',
+        'DROP TABLE IF EXISTS summary; CREATE TABLE summary AS SELECT region, SUM(amount) AS total FROM orders GROUP BY region',
+      )
+      ..addActivity('copy')
+      ..setField('copy_1', 'connection_id', saved.id)
+      ..setField('copy_1', 'sql', 'SELECT * FROM summary ORDER BY region')
+      ..setField('copy_1', 'dest', out)
+      ..addDependency('copy_1', 'sql_1')
+      ..addActivity('fail')
+      ..setField('fail_1', 'message', 'stop here')
+      ..addDependency('fail_1', 'copy_1');
+    await pipes.startRun();
+    expect(pipes.issues, isEmpty);
+    final first = await waitForRun();
+    expect(first.status, 'failed');
+    expect(first.message, contains('stop here'));
+    expect(File(out).readAsLinesSync(), <String>['region,total', 'north,15.0', 'south,20.0']);
+    expect(
+      <String, String>{for (final a in pipes.attempts) a.activityId: a.status},
+      <String, String>{'sql_1': 'succeeded', 'copy_1': 'succeeded', 'fail_1': 'failed'},
+    );
+    expect(find.byKey(const ValueKey<String>('node-status-fail_1')), findsOneWidget);
+
+    // Replace the failure with a wait and resume: the SQL and the copy are
+    // reused, so the existing file is not written again.
+    pipes
+      ..removeActivity('fail_1')
+      ..addActivity('wait')
+      ..setField('wait_1', 'seconds', 0)
+      ..addDependency('wait_1', 'copy_1');
+    await pipes.startRun(resumeFrom: first.id);
+    final second = await waitForRun();
+    expect(second.status, 'succeeded', reason: second.message);
+    expect(second.resumedFrom, first.id);
+    expect(
+      <String, String>{for (final a in pipes.attempts) a.activityId: a.status},
+      <String, String>{'sql_1': 'reused', 'copy_1': 'reused', 'wait_1': 'succeeded'},
+    );
+
+    // A fresh run stops at the copy: the file exists and Replace is off.
+    await pipes.startRun();
+    final third = await waitForRun();
+    expect(third.status, 'failed');
+    expect(third.message, contains('already exists'));
+    expect(pipes.runs.map((PipelineRunDto r) => r.id), <int>[third.id, second.id, first.id]);
+
+    // The saved pipeline names the connection, never its settings or password.
+    await pipes.flush();
+    final stored = await engine.loadPipeline(pipes.pipeline!.id);
+    expect(stored, contains('"connection_id":"${saved.id}"'));
+    expect(stored, isNot(contains(dbPath)));
+
+    await pipes.close();
+    await conns.disconnect(saved.id);
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('real engine: SQL Studio runs scripts, plans, completes, history and saved queries', (WidgetTester tester) async {
     await tester.pumpWidget(
       HanduDataStudio(

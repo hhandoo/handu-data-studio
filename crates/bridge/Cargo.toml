@@ -29,6 +29,8 @@ hds-file-engine.workspace = true
 hds-connectors.workspace = true
 hds-modeler.workspace = true
 hds-prep.workspace = true
+hds-runtime.workspace = true
+hds-scheduler.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

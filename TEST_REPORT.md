@@ -474,3 +474,48 @@ The 12 new tests:
 - a version-1 `runtime.sqlite` is backed up, then migrated, keeping its triggers.
 
 **Not covered:** nothing in the app runs pipelines yet, so there is no UI or end-to-end test. Real SQL, Copy and Run-recipe activities need the app's activity host, which is not built. Windows and macOS were not tested.
+
+## Pipelines workspace and debug runs (Phase 5, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Rust stable, Rust 1.89 (MSRV) and Flutter 3.50.3, with local PostgreSQL and MariaDB servers (`HDS_TEST_PG`, `HDS_TEST_MYSQL`). Nothing was pushed and nothing ran on GitHub. ADR-0022.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass, 226 tests, 0 failed. New: `hds-runtime` file store (1 unit test), resume after an edit (1), and the bridge's `tests/pipelines.rs` (1), listed below |
+| `cargo test -p hds-connectors --locked -- --include-ignored` (real PostgreSQL and MariaDB) | pass, 24 tests |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 119 tests. New: `test/pipelines_test.dart` (9), listed below. The four golden images were updated because the sidebar gained a Pipelines entry; the diff was checked and only the sidebar changed |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 6 tests, including the new pipeline test below |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass. The tour now builds and runs a four-activity pipeline on the SQLite connection (SQL, Copy to CSV, Wait, and a Fail handler on failure that is skipped) and shows it in light, dark and at 1280×720. The screenshots were looked at: no clipping beyond the scrollable canvas, statuses and the timeline render |
+
+New Rust tests:
+
+- the pipeline file store lists, saves, loads, deletes to the project history, imports under a new id when the id is in use, and refuses to export over an existing file;
+- moving a box on the canvas does not publish a new version;
+- resuming after an edit reruns the edited activity and everything downstream of it, reuses the untouched branch (even if renamed), and reuses nothing when the pipeline's variables changed;
+- validation reports a Copy from a connection to Parquet (rows from a connection arrive as text; Parquet copies need Local DuckDB). The first UI tour run found this: the copy failed only at run time. The inspector now offers Parquet only for Local DuckDB copies;
+- the bridge's activity host, through `start_pipeline_run` with a temporary data directory:
+  - Local DuckDB SQL, a 500-row Copy to CSV and a Run recipe all succeed;
+  - a failure handled by a `failed` dependency lets the run succeed;
+  - a rerun fails on the existing output file;
+  - resume reuses earlier outputs, but not session state: a table created by a reused activity is missing in the new session;
+  - cancelling a long wait ends the run as cancelled;
+  - deleting a pipeline removes its file.
+
+New widget tests (`test/pipelines_test.dart`, fake engine):
+
+- without a project, the workspace says pipelines are kept in a project;
+- a new pipeline takes an activity from the toolbar; the problem is listed and Run stays off until the SQL is entered; edits are saved; undo and redo work; the list shows the pipeline;
+- dependencies are added from the inspector, their condition is changed, and removing an activity removes the dependencies on it;
+- dragging a box moves it and saves its position as one undo step;
+- a run is followed to its end; boxes show succeeded, failed and skipped; the run message and attempts are shown; Resume starts a run resuming the failed one; an earlier run can be shown again;
+- a running pipeline can be stopped, and ends as cancelled with Resume offered;
+- a run with problems does not start, and edits are saved before a run starts;
+- deleting asks for confirmation, and Cancel keeps the pipeline;
+- Ctrl+6 opens Pipelines.
+
+New end-to-end test (real engine, SQLite connection): a pipeline summarises a table on the connection, copies the summary to CSV and fails on purpose. The CSV holds the expected rows. After the failing activity is replaced, resume reuses the SQL and the copy (the file is not written again) and succeeds. A fresh run then fails at the copy because the file exists and Replace is off. The saved pipeline names the connection by id and does not contain the database path.
+
+**Not covered:** Windows and macOS; runs that continue after the app closes (Phase 6); SQL and Copy on PostgreSQL or MySQL inside a pipeline (the host uses the same connection calls already tested against those servers, but no pipeline test runs on them yet); the Scenario A exit test.

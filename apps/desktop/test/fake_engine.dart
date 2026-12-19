@@ -976,6 +976,186 @@ class FakeEngine implements Engine {
     return ReverseResultDto(modelJson: out, truncated: 0, unresolvedForeignKeys: const <String>[]);
   }
 
+  // ---- Pipelines ---------------------------------------------------------------------
+  // Documents are kept as JSON by id. A run finishes at once (or when
+  // [pipelineGate] completes): each activity succeeds unless it is in
+  // [pipelineFailures], and activities whose "succeeded" dependency did not
+  // succeed are skipped.
+
+  final Map<String, String> pipelineFiles = <String, String>{};
+  final Map<String, String> pipelineFailures = <String, String>{};
+  final Map<int, PipelineRunDto> pipelineRunRows = <int, PipelineRunDto>{};
+  final Map<int, List<ActivityAttemptDto>> pipelineAttemptRows = <int, List<ActivityAttemptDto>>{};
+  Completer<void>? pipelineGate;
+  int _pipelineSeq = 0;
+  int _runSeq = 0;
+
+  @override
+  Future<List<PipelineSummaryDto>> listPipelines() async {
+    _needRecipeProject();
+    return <PipelineSummaryDto>[
+      for (final json in pipelineFiles.values)
+        () {
+          final p = _decodeRecipe(json);
+          return PipelineSummaryDto(
+            id: p['id']! as String,
+            name: p['name']! as String,
+            path: '/home/projects/Demo/pipelines/${p['id']}.hdp.json',
+            activities: (p['activities']! as List<Object?>).length,
+            modified: '2026-12-19T10:00:00Z',
+          );
+        }(),
+    ];
+  }
+
+  @override
+  Future<String> createPipeline(String name) async {
+    _needRecipeProject();
+    calls.add('createPipeline:$name');
+    final id = 'p${++_pipelineSeq}';
+    final json = jsonEncode(<String, Object?>{
+      'format': 1,
+      'id': id,
+      'name': name,
+      'description': '',
+      'variables': <String, Object?>{},
+      'max_parallel': 4,
+      'activities': <Object?>[],
+    });
+    pipelineFiles[id] = json;
+    return json;
+  }
+
+  @override
+  Future<String> loadPipeline(String id) async {
+    _needRecipeProject();
+    return pipelineFiles[id] ?? (throw Exception('no pipeline "$id"'));
+  }
+
+  @override
+  Future<void> savePipeline(String pipelineJson) async {
+    _needRecipeProject();
+    calls.add('savePipeline');
+    pipelineFiles[_decodeRecipe(pipelineJson)['id']! as String] = pipelineJson;
+  }
+
+  @override
+  Future<void> deletePipeline(String id) async {
+    calls.add('deletePipeline:$id');
+    pipelineFiles.remove(id);
+  }
+
+  @override
+  Future<String> importPipelineFile(String path) async {
+    calls.add('importPipelineFile:$path');
+    return createPipeline('Imported');
+  }
+
+  @override
+  Future<void> exportPipelineFile(String pipelineJson, String path) async {
+    if (existingFiles.contains(path)) {
+      throw Exception('the file already exists');
+    }
+    calls.add('exportPipelineFile:$path');
+  }
+
+  @override
+  Future<List<PipelineIssueDto>> validatePipeline(String pipelineJson) async {
+    final p = _decodeRecipe(pipelineJson);
+    final acts = (p['activities']! as List<Object?>).cast<Map<String, Object?>>();
+    final ids = <String>{for (final a in acts) a['id']! as String};
+    return <PipelineIssueDto>[
+      if (acts.isEmpty) const PipelineIssueDto(message: 'the pipeline has no activities'),
+      for (final a in acts)
+        for (final d in (a['depends_on'] as List<Object?>? ?? const <Object?>[]).cast<Map<String, Object?>>())
+          if (!ids.contains(d['activity']))
+            PipelineIssueDto(activity: a['id']! as String, message: 'depends on "${d['activity']}", which does not exist'),
+      for (final a in acts)
+        if ((a['type'] == 'sql' || a['type'] == 'copy') && (a['sql'] as String? ?? '').trim().isEmpty)
+          PipelineIssueDto(activity: a['id']! as String, message: 'the SQL is empty'),
+    ];
+  }
+
+  @override
+  Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom}) async {
+    final p = _decodeRecipe(pipelineJson);
+    final id = ++_runSeq;
+    calls.add('startPipelineRun:${p['id']}${resumeFrom == null ? '' : ':resume $resumeFrom'}');
+    final started = '2026-12-19T10:00:0$id.000Z';
+    pipelineRunRows[id] = PipelineRunDto(
+      id: id,
+      pipelineId: p['id']! as String,
+      version: 1,
+      resumedFrom: resumeFrom,
+      startedBy: 'debug run',
+      startedAt: started,
+      status: 'running',
+      message: '',
+    );
+    pipelineAttemptRows[id] = <ActivityAttemptDto>[];
+    unawaited(() async {
+      await pipelineGate?.future;
+      final acts = (p['activities']! as List<Object?>).cast<Map<String, Object?>>();
+      final status = <String, String>{};
+      var failure = '';
+      for (final (i, a) in acts.indexed) {
+        final aid = a['id']! as String;
+        final deps = (a['depends_on'] as List<Object?>? ?? const <Object?>[]).cast<Map<String, Object?>>();
+        final blocked = deps.any(
+          (Map<String, Object?> d) => (d['condition'] ?? 'succeeded') == 'succeeded' && status[d['activity']] != 'succeeded',
+        );
+        final fail = pipelineFailures[aid];
+        final s = cancelledRuns.contains(id) ? 'cancelled' : (blocked ? 'skipped' : (fail != null ? 'failed' : 'succeeded'));
+        status[aid] = s;
+        if (s == 'failed' && failure.isEmpty) {
+          failure = '$aid: $fail';
+        }
+        pipelineAttemptRows[id]!.add(
+          ActivityAttemptDto(
+            activityId: aid,
+            attempt: s == 'skipped' || s == 'cancelled' ? 0 : 1,
+            status: s,
+            startedAt: '2026-12-19T10:00:${(i * 2).toString().padLeft(2, '0')}.000Z',
+            finishedAt: '2026-12-19T10:00:${(i * 2 + 1).toString().padLeft(2, '0')}.000Z',
+            message: fail ?? '',
+            outputJson: s == 'succeeded' ? '{"rows":${i + 1}}' : 'null',
+          ),
+        );
+      }
+      final run = pipelineRunRows[id]!;
+      pipelineRunRows[id] = PipelineRunDto(
+        id: id,
+        pipelineId: run.pipelineId,
+        version: run.version,
+        resumedFrom: run.resumedFrom,
+        startedBy: run.startedBy,
+        startedAt: run.startedAt,
+        finishedAt: '2026-12-19T10:01:00.000Z',
+        status: cancelledRuns.contains(id) ? 'cancelled' : (failure.isEmpty ? 'succeeded' : 'failed'),
+        message: cancelledRuns.contains(id) ? 'the run was cancelled' : failure,
+      );
+    }());
+    return id;
+  }
+
+  final Set<int> cancelledRuns = <int>{};
+
+  @override
+  Future<void> cancelPipelineRun(int runId) async {
+    calls.add('cancelPipelineRun:$runId');
+    cancelledRuns.add(runId);
+  }
+
+  @override
+  Future<List<PipelineRunDto>> pipelineRuns(String pipelineId, {int limit = 50}) async => <PipelineRunDto>[
+    for (final r in pipelineRunRows.values.toList().reversed)
+      if (r.pipelineId == pipelineId) r,
+  ].take(limit).toList();
+
+  @override
+  Future<List<ActivityAttemptDto>> pipelineRunAttempts(int runId) async =>
+      List<ActivityAttemptDto>.of(pipelineAttemptRows[runId] ?? const <ActivityAttemptDto>[]);
+
   // ---- Data Preparation -------------------------------------------------------------
   // Recipes are kept as JSON by id. The column check follows a few step kinds
   // so the UI can be driven; the real compiler is tested in the hds-prep crate

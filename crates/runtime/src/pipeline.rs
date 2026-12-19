@@ -25,6 +25,17 @@ pub struct Pipeline {
     #[serde(default = "default_parallelism")]
     pub max_parallel: u32,
     pub activities: Vec<Activity>,
+    /// Where the canvas draws each activity, by id. Not part of what runs:
+    /// it is left out of the content hash, so moving a box does not make a
+    /// new published version.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout: BTreeMap<String, Position>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
 }
 
 fn default_parallelism() -> u32 {
@@ -41,6 +52,7 @@ impl Pipeline {
             variables: BTreeMap::new(),
             max_parallel: default_parallelism(),
             activities: Vec::new(),
+            layout: BTreeMap::new(),
         }
     }
 

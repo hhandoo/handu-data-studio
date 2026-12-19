@@ -301,6 +301,7 @@ void main() {
           Workspace.sqlStudio,
           Workspace.modeler,
           Workspace.prep,
+          Workspace.pipelines,
           Workspace.connections,
           Workspace.settings,
         ]) {

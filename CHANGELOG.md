@@ -32,7 +32,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- Pipeline runtime library (`hds-runtime`, ADR-0021). The app does not use it yet. It provides:
+- Pipelines workspace (Ctrl+6, ADR-0022):
+  - pipelines are project files (`pipelines/<id>.hdp.json`) with import, export and delete to the project history;
+  - a canvas of activities with dependency arrows labelled by condition; drag to move;
+  - an inspector for SQL, Copy to file, Run recipe, Wait, Set variable and Fail activities, their dependencies and conditions, timeouts, retries and the enabled flag;
+  - problems are listed as you edit, and Run stays off until they are fixed;
+  - **Run** saves and runs the pipeline in the app; **Stop run** cancels it; **Resume** reruns a failed, cancelled or interrupted run;
+  - a run monitor with the pipeline's runs and, for each, every attempt with status, duration, message and a timeline bar;
+  - SQL and Copy run on an open connection or on Local DuckDB (Parquet copies on Local DuckDB only); output files are not replaced unless Replace is on.
+- Pipeline runtime library (`hds-runtime`, ADR-0021). It provides:
   - pipeline documents and validation;
   - a DAG executor with success, failure, completion and skip conditions, parallel branches, retries with backoff, timeouts, cancellation, and resuming failed runs;
   - immutable published versions;

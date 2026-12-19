@@ -32,6 +32,7 @@ class LayoutPrefs {
     Workspace.sqlStudio,
     Workspace.modeler,
     Workspace.prep,
+    Workspace.pipelines,
     Workspace.connections,
   };
 

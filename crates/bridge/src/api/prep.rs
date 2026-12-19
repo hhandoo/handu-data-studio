@@ -146,6 +146,14 @@ fn stage(
     hds_prep::stage_sources(analytics, recipe, &mut ConnectionTables, reload_tables)
 }
 
+/// Load a recipe's sheets and tables before a pipeline runs it.
+pub(crate) fn stage_for_run(
+    analytics: &hds_file_engine::analytics::AnalyticsSession,
+    recipe: &Recipe,
+) -> Result<(), PrepError> {
+    stage(analytics, recipe, false).map(|_| ())
+}
+
 /// A source for `path`: a file DuckDB reads as a table, or a sheet of a
 /// spreadsheet (`sheet`, or the first one).
 fn file_source(path: String, sheet: Option<String>) -> Result<Source> {

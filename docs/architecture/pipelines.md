@@ -1,6 +1,6 @@
 # Pipelines (`hds-runtime`)
 
-A pipeline is a set of activities connected by dependencies. The runtime library validates pipelines, publishes immutable versions, runs them as a DAG and records every attempt in `runtime.sqlite`. Decision record: [ADR-0021](../adr/0021-pipeline-runtime-library.md). The pipeline canvas, debug runs from the app and the run monitor are the next steps (IMPLEMENTATION_PLAN.md, Phase 5).
+A pipeline is a set of activities connected by dependencies. The runtime library validates pipelines, publishes immutable versions, runs them as a DAG and records every attempt in `runtime.sqlite`. Decision records: [ADR-0021](../adr/0021-pipeline-runtime-library.md) (runtime library) and [ADR-0022](../adr/0022-pipelines-workspace-and-debug-runs.md) (workspace and debug runs).
 
 ## Document (`format: 1`)
 
@@ -24,7 +24,7 @@ A pipeline is a set of activities connected by dependencies. The runtime library
 | Type | Carried out by | Parameters |
 | --- | --- | --- |
 | `sql` | host | `connection_id` (empty: Local DuckDB), `database`, `sql` |
-| `copy` | host | `connection_id`, `database`, `sql`, `dest`, `format` (`csv`, `jsonl`, `parquet`), `overwrite` |
+| `copy` | host | `connection_id`, `database`, `sql`, `dest`, `format` (`csv`, `jsonl`; `parquet` on Local DuckDB only), `overwrite` |
 | `run_recipe` | host | `recipe_id`, `dest`, `format`, `overwrite` |
 | `wait` | executor | `seconds` |
 | `set_variable` | executor | `variable` (declared in `variables`), `value` |
@@ -55,4 +55,21 @@ An activity runs once every condition holds. It is skipped as soon as one cannot
 | `pipeline_runs` | one row per run: snapshot, `resumed_from`, `request_id` (scheduler request, when scheduled), who started it, times, status, message |
 | `activity_runs` | one row per attempt (attempt 0 for activities that did not run): status, times, message, JSON output |
 
-Runs are written as they go, so the attempts table is also the checkpoint: resuming a failed, cancelled or interrupted run reuses its succeeded activities' outputs. SQL text and result rows are never stored.
+Runs are written as they go, so the attempts table is also the checkpoint. SQL text and result rows are never stored.
+
+## Resuming
+
+Resuming a failed, cancelled or interrupted run reuses an activity's earlier output when the activity succeeded in that run, is unchanged since (kind, parameters, dependencies, enabled flag; names, retries and timeouts do not count), every enabled activity it depends on is reused too, and the pipeline's variables are unchanged. Everything else runs again.
+
+Reuse covers outputs, not session state. A Local DuckDB table created by a reused activity does not exist in the new run's session. Pass data between activities through files or a database connection when a run may be resumed.
+
+## In the app
+
+The **Pipelines** workspace (Ctrl+6) lists the project's pipelines (`pipelines/<id>.hdp.json`) and opens one on a canvas:
+
+- **Canvas:** activities are boxes; arrows run from an activity to those that depend on it, labelled when the condition is not "on success". Drag a box to move it (one undo step). Boxes are outlined by the status of the shown run, or in red when they have a problem.
+- **Inspector:** the selected activity's parameters, its dependencies and their conditions, and run settings (enabled, timeout, retries). With nothing selected: the pipeline's name and parallelism, and its problems.
+- **Run** saves the pipeline and starts a debug run in the app. It is disabled while there are problems. **Stop run** cancels it; **Resume** reruns a failed, cancelled or interrupted run as described above.
+- **Run monitor:** the pipeline's runs; for the shown run, each attempt with its status, duration, message and a timeline bar.
+
+SQL and Copy activities on a connection need that connection open in the Connection Manager; the run does not connect on its own. Local DuckDB activities run in a session that belongs to the run. Output files are not replaced unless Replace is on.

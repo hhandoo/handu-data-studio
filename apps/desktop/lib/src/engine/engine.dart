@@ -6,6 +6,8 @@ import '../rust/api/explorer.dart';
 import '../rust/api/explorer.dart' as rust;
 import '../rust/api/modeler.dart';
 import '../rust/api/modeler.dart' as rust;
+import '../rust/api/pipelines.dart';
+import '../rust/api/pipelines.dart' as rust;
 import '../rust/api/prep.dart';
 import '../rust/api/prep.dart' as rust;
 import '../rust/api/projects.dart';
@@ -17,6 +19,7 @@ export '../rust/api/app.dart';
 export '../rust/api/connections.dart';
 export '../rust/api/explorer.dart';
 export '../rust/api/modeler.dart';
+export '../rust/api/pipelines.dart';
 export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/updates.dart';
@@ -180,6 +183,24 @@ abstract interface class Engine {
   Future<String> autoLayoutModel(String modelJson);
   Future<String> resolveModelManyToMany(String modelJson, String relationshipId);
   Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name);
+
+  // Pipelines: documents in the project as JSON; runs execute a published
+  // version in the background and are followed through their history.
+  Future<List<PipelineSummaryDto>> listPipelines();
+  Future<String> createPipeline(String name);
+  Future<String> loadPipeline(String id);
+  Future<void> savePipeline(String pipelineJson);
+  Future<void> deletePipeline(String id);
+  Future<String> importPipelineFile(String path);
+  Future<void> exportPipelineFile(String pipelineJson, String path);
+  Future<List<PipelineIssueDto>> validatePipeline(String pipelineJson);
+
+  /// Publishes the pipeline (a new version only if it changed) and starts a
+  /// run of it; [resumeFrom] reuses what succeeded in that run.
+  Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom});
+  Future<void> cancelPipelineRun(int runId);
+  Future<List<PipelineRunDto>> pipelineRuns(String pipelineId, {int limit = 50});
+  Future<List<ActivityAttemptDto>> pipelineRunAttempts(int runId);
 
   // Data Preparation: recipes cross the boundary as JSON documents. Previews,
   // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
@@ -495,6 +516,43 @@ class BridgeEngine implements Engine {
   @override
   Future<ReverseResultDto> reverseEngineerModel(String connectionId, String database, String? schema, String name) =>
       rust.reverseEngineerModel(connectionId: connectionId, database: database, schema: schema, name: name);
+
+  @override
+  Future<List<PipelineSummaryDto>> listPipelines() => rust.listPipelines();
+
+  @override
+  Future<String> createPipeline(String name) => rust.createPipeline(name: name);
+
+  @override
+  Future<String> loadPipeline(String id) => rust.loadPipeline(id: id);
+
+  @override
+  Future<void> savePipeline(String pipelineJson) => rust.savePipeline(pipelineJson: pipelineJson);
+
+  @override
+  Future<void> deletePipeline(String id) => rust.deletePipeline(id: id);
+
+  @override
+  Future<String> importPipelineFile(String path) => rust.importPipelineFile(path: path);
+
+  @override
+  Future<void> exportPipelineFile(String pipelineJson, String path) => rust.exportPipelineFile(pipelineJson: pipelineJson, path: path);
+
+  @override
+  Future<List<PipelineIssueDto>> validatePipeline(String pipelineJson) => rust.validatePipeline(pipelineJson: pipelineJson);
+
+  @override
+  Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom}) =>
+      rust.startPipelineRun(pipelineJson: pipelineJson, resumeFrom: resumeFrom);
+
+  @override
+  Future<void> cancelPipelineRun(int runId) => rust.cancelPipelineRun(runId: runId);
+
+  @override
+  Future<List<PipelineRunDto>> pipelineRuns(String pipelineId, {int limit = 50}) => rust.pipelineRuns(pipelineId: pipelineId, limit: limit);
+
+  @override
+  Future<List<ActivityAttemptDto>> pipelineRunAttempts(int runId) => rust.pipelineRunAttempts(runId: runId);
 
   @override
   Future<List<RecipeSummaryDto>> listRecipes() => rust.listRecipes();

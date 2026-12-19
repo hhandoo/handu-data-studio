@@ -15,6 +15,7 @@ Future<void> prepareForExit(AppScope scope, {Duration timeout = const Duration(s
     await scope.explorer.closeAll();
     await scope.sqlStudio.closeAll();
     await scope.prep.closeAll();
+    await scope.pipelines.closeAll();
     for (final id in scope.connections.sessions.keys.toList()) {
       await scope.connections.disconnect(id);
     }

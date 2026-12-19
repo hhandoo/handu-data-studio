@@ -88,7 +88,11 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                 issue("the SQL is empty".into())
             }
             ActivityKind::Copy {
-                sql, dest, format, ..
+                connection_id,
+                sql,
+                dest,
+                format,
+                ..
             } => {
                 if sql.trim().is_empty() {
                     issue("the query is empty".into());
@@ -100,6 +104,12 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                     issue(format!(
                         "\"{format}\" is not a file format (csv, jsonl or parquet)"
                     ));
+                }
+                if format == "parquet" && !connection_id.is_empty() {
+                    issue(
+                        "Parquet is available for copies on Local DuckDB; choose CSV or JSON Lines for a connection"
+                            .into(),
+                    );
                 }
             }
             ActivityKind::RunRecipe {

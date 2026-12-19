@@ -97,6 +97,17 @@ fn validation_reports_every_problem() {
             },
         ),
         Activity::new(
+            "g",
+            ActivityKind::Copy {
+                connection_id: "c1".into(),
+                database: String::new(),
+                sql: "SELECT 1".into(),
+                dest: "/out/a.parquet".into(),
+                format: "parquet".into(),
+                overwrite: false,
+            },
+        ),
+        Activity::new(
             "f",
             ActivityKind::Copy {
                 connection_id: String::new(),
@@ -126,6 +137,7 @@ fn validation_reports_every_problem() {
         "f: the query is empty",
         "f: choose a file to write",
         "f: \"xlsx\" is not a file format (csv, jsonl or parquet)",
+        "g: Parquet is available for copies on Local DuckDB; choose CSV or JSON Lines for a connection",
         "c: the dependencies form a loop: c → d → c",
     ] {
         assert!(
@@ -535,6 +547,12 @@ fn snapshots_are_versioned_immutable_and_deduplicated() {
         v1.id,
         "unchanged content is not republished"
     );
+    p.layout.insert("a".into(), Position { x: 40.0, y: 80.0 });
+    assert_eq!(
+        s.publish(&p).expect("moved").id,
+        v1.id,
+        "moving a box is not a new version"
+    );
     p.activities.push(sql("b").after("a", Condition::Succeeded));
     let v2 = s.publish(&p).expect("publish 2");
     assert_eq!(v2.version, 2);
@@ -794,4 +812,76 @@ fn an_existing_scheduler_database_is_backed_up_and_migrated() {
         1,
         "a backup was taken before migrating"
     );
+}
+
+#[test]
+fn resuming_after_an_edit_reruns_the_edited_activity_and_what_follows() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let clock = ManualClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 19, 8, 0, 0)
+            .single()
+            .expect("time"),
+    );
+    let s = store(&dir, &clock);
+    let mut p = pipeline(vec![
+        sql("a"),
+        sql("b").after("a", Condition::Succeeded),
+        sql("c").after("b", Condition::Succeeded),
+        sql("side"),
+        sql("last").after("c", Condition::Succeeded),
+    ]);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let make_host = |fail: &'static str| {
+        let c = calls.clone();
+        host(move |a, _| {
+            c.lock().push(a.id.clone());
+            if a.id == fail {
+                Err("boom".into())
+            } else {
+                Ok(json!(a.id))
+            }
+        })
+    };
+    let go = |snap: i64, resume: Option<i64>, fail: &'static str| {
+        s.run_snapshot(
+            snap,
+            "manual",
+            resume,
+            make_host(fail),
+            Arc::new(FakeSleeper::default()),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect("run")
+    };
+    let first_snap = s.publish(&p).expect("publish");
+    let (first, out) = go(first_snap.id, None, "last");
+    assert_eq!(out.status, RunStatus::Failed);
+
+    // "b" changes: "a" and "side" are reused; "b", "c" (after it) and "last" run.
+    p.activities[1].kind = ActivityKind::Sql {
+        connection_id: String::new(),
+        database: String::new(),
+        sql: "SELECT 2".into(),
+    };
+    p.activities[3].name = "Renamed".into();
+    let edited = s.publish(&p).expect("publish edited");
+    calls.lock().clear();
+    let (_, out) = go(edited.id, Some(first), "none");
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(
+        *calls.lock(),
+        vec!["b".to_string(), "c".to_string(), "last".to_string()]
+    );
+    assert_eq!(out.activities["a"].status, ActivityStatus::Reused);
+    assert_eq!(out.activities["side"].status, ActivityStatus::Reused);
+
+    // Changed variables: nothing is reused.
+    let (third, _) = go(edited.id, None, "last");
+    p.variables.insert("day".into(), json!("monday"));
+    let with_var = s.publish(&p).expect("publish variables");
+    calls.lock().clear();
+    let (_, out) = go(with_var.id, Some(third), "none");
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(calls.lock().len(), 5);
 }

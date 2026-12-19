@@ -178,6 +178,51 @@ void main() {
     scope.prep.addStep('group_by');
     await shot('07-prep');
 
+    // Pipelines: summarise on the connection, copy to a file, with a failure handler; one run.
+    scope.app.setWorkspace(Workspace.pipelines);
+    final pipes = scope.pipelines;
+    expect(await pipes.create('Nightly summary'), isTrue);
+    pipes
+      ..addActivity('sql')
+      ..setField('sql_1', 'name', 'Summarise orders')
+      ..setField('sql_1', 'connection_id', saved.id)
+      ..setField(
+        'sql_1',
+        'sql',
+        'DROP TABLE IF EXISTS order_totals; CREATE TABLE order_totals AS SELECT customer_id, SUM(quantity) AS items FROM orders GROUP BY customer_id',
+      )
+      ..addActivity('copy')
+      ..setField('copy_1', 'name', 'Export totals')
+      ..setField('copy_1', 'connection_id', saved.id)
+      ..setField('copy_1', 'sql', 'SELECT * FROM order_totals')
+      ..setField('copy_1', 'dest', '${tmp.path}/order_totals.csv')
+      ..addDependency('copy_1', 'sql_1')
+      ..addActivity('wait')
+      ..setField('wait_1', 'name', 'Settle')
+      ..setField('wait_1', 'seconds', 1)
+      ..addDependency('wait_1', 'copy_1')
+      ..addActivity('fail')
+      ..setField('fail_1', 'name', 'Alert on failure')
+      ..setField('fail_1', 'message', 'the export failed')
+      ..addDependency('fail_1', 'copy_1', condition: 'failed')
+      ..moveTo('sql_1', const Offset(40, 60))
+      ..moveTo('copy_1', const Offset(300, 60))
+      ..moveTo('wait_1', const Offset(560, 20))
+      ..moveTo('fail_1', const Offset(560, 130));
+    await pipes.startRun();
+    for (var i = 0; i < 100 && (pipes.running || pipes.shown == null); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await pipes.refreshRuns();
+    }
+    expect(
+      pipes.shown!.status,
+      'succeeded',
+      reason: [for (final a in pipes.attempts) '${a.activityId}: ${a.status} ${a.message}'].join('; '),
+    );
+    pipes.select('copy_1');
+    await shot('07b-pipelines');
+    pipes.select(null);
+
     scope.app.setWorkspace(Workspace.settings);
     await shot('08-settings');
 
@@ -190,6 +235,7 @@ void main() {
       ('14-dark-sql-studio', Workspace.sqlStudio),
       ('15-dark-modeler', Workspace.modeler),
       ('16-dark-prep', Workspace.prep),
+      ('17-dark-pipelines', Workspace.pipelines),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);
@@ -202,6 +248,7 @@ void main() {
       ('21-small-explorer', Workspace.explorer),
       ('22-small-sql-studio', Workspace.sqlStudio),
       ('23-small-prep', Workspace.prep),
+      ('24-small-pipelines', Workspace.pipelines),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);

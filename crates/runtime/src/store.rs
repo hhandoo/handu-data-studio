@@ -27,7 +27,7 @@ use crate::exec::{
     ActivityHost, ActivityStatus, CancelToken, RunEvent, RunObserver, RunOptions, RunOutcome,
     Sleeper, execute,
 };
-use crate::pipeline::Pipeline;
+use crate::pipeline::{Activity, Pipeline};
 use crate::validate::validate;
 
 #[derive(Debug, thiserror::Error)]
@@ -86,13 +86,16 @@ pub struct AttemptRow {
     pub output: serde_json::Value,
 }
 
-/// The canonical JSON of a pipeline and its SHA-256.
+/// The SHA-256 of a pipeline's canonical JSON, without its canvas layout,
+/// and the canonical JSON of the whole document.
 pub fn content_hash(p: &Pipeline) -> StoreResult<(String, String)> {
     // serde_json maps keep keys sorted (no preserve_order feature), so the
     // same document always serialises to the same text.
-    let value = serde_json::to_value(p)?;
-    let json = serde_json::to_string(&value)?;
-    Ok((hex::encode(Sha256::digest(json.as_bytes())), json))
+    let json = serde_json::to_string(&serde_json::to_value(p)?)?;
+    let mut runnable = p.clone();
+    runnable.layout.clear();
+    let hashed = serde_json::to_string(&serde_json::to_value(&runnable)?)?;
+    Ok((hex::encode(Sha256::digest(hashed.as_bytes())), json))
 }
 
 pub struct RunStore {
@@ -427,21 +430,16 @@ impl RunStore {
         })
     }
 
-    /// Run a published snapshot and record it: start the run, execute it
-    /// with its events written as they happen, and record the outcome.
-    /// With `resume_from`, the activities that succeeded in that run (of
-    /// the same pipeline) are reused rather than run again.
-    #[allow(clippy::too_many_arguments)]
-    pub fn run_snapshot(
-        self: &Arc<Self>,
+    /// Record the start of a run of a published snapshot and gather what
+    /// it needs; [`RunStore::execute_prepared`] then runs it. With
+    /// `resume_from`, the activities that succeeded in that run (of the
+    /// same pipeline) are reused rather than run again.
+    pub fn prepare_run(
+        &self,
         snapshot_id: i64,
         started_by: &str,
         resume_from: Option<i64>,
-        host: Arc<dyn ActivityHost>,
-        sleeper: Arc<dyn Sleeper>,
-        observer: Arc<dyn RunObserver>,
-        cancel: &CancelToken,
-    ) -> StoreResult<(i64, RunOutcome)> {
+    ) -> StoreResult<PreparedRun> {
         let snapshot = self.snapshot(snapshot_id)?;
         let reuse = match resume_from {
             Some(prev) => {
@@ -451,19 +449,37 @@ impl RunStore {
                         "run {prev} is of another pipeline and cannot be resumed with this one"
                     )));
                 }
-                self.checkpoint(prev)?
+                let before = self.snapshot(earlier.snapshot_id)?;
+                reusable(&before.pipeline, &snapshot.pipeline, self.checkpoint(prev)?)
             }
             None => BTreeMap::new(),
         };
         let run_id = self.start_run(snapshot_id, started_by, resume_from)?;
-        let recorder = self.recorder(run_id, observer);
-        let options = RunOptions {
+        Ok(PreparedRun {
             run_id,
+            snapshot,
             reuse,
+        })
+    }
+
+    /// Execute a prepared run with its events written as they happen, and
+    /// record the outcome.
+    pub fn execute_prepared(
+        self: &Arc<Self>,
+        run: PreparedRun,
+        host: Arc<dyn ActivityHost>,
+        sleeper: Arc<dyn Sleeper>,
+        observer: Arc<dyn RunObserver>,
+        cancel: &CancelToken,
+    ) -> StoreResult<RunOutcome> {
+        let recorder = self.recorder(run.run_id, observer);
+        let options = RunOptions {
+            run_id: run.run_id,
+            reuse: run.reuse,
             ..Default::default()
         };
         match execute(
-            &snapshot.pipeline,
+            &run.snapshot.pipeline,
             host,
             sleeper,
             recorder.clone(),
@@ -483,17 +499,45 @@ impl RunStore {
                         format!("{}; {note}", outcome.message)
                     };
                 }
-                self.finish_run(run_id, &outcome)?;
-                Ok((run_id, outcome))
+                self.finish_run(run.run_id, &outcome)?;
+                Ok(outcome)
             }
             Err(issues) => {
                 let list: Vec<String> = issues.iter().map(ToString::to_string).collect();
                 let message = list.join("; ");
-                self.fail_run(run_id, &message)?;
+                self.fail_run(run.run_id, &message)?;
                 Err(StoreError::Invalid(message))
             }
         }
     }
+
+    /// [`RunStore::prepare_run`] then [`RunStore::execute_prepared`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_snapshot(
+        self: &Arc<Self>,
+        snapshot_id: i64,
+        started_by: &str,
+        resume_from: Option<i64>,
+        host: Arc<dyn ActivityHost>,
+        sleeper: Arc<dyn Sleeper>,
+        observer: Arc<dyn RunObserver>,
+        cancel: &CancelToken,
+    ) -> StoreResult<(i64, RunOutcome)> {
+        let run = self.prepare_run(snapshot_id, started_by, resume_from)?;
+        let id = run.run_id;
+        Ok((
+            id,
+            self.execute_prepared(run, host, sleeper, observer, cancel)?,
+        ))
+    }
+}
+
+/// A run that has been recorded as started and is ready to execute.
+#[derive(Debug, Clone)]
+pub struct PreparedRun {
+    pub run_id: i64,
+    pub snapshot: Snapshot,
+    pub reuse: BTreeMap<String, serde_json::Value>,
 }
 
 /// Writes a run's events to the store as they happen.
@@ -537,5 +581,57 @@ impl ActivityStatus {
             "reused" => Self::Reused,
             _ => return None,
         })
+    }
+}
+
+/// What a resumed run may take from an earlier one: the outputs of the
+/// activities that succeeded then, are unchanged since (what they do and
+/// what they depend on; names, retries and timeouts do not count), and whose
+/// upstream activities are reused too. If the pipeline's variables changed,
+/// nothing is reused.
+fn reusable(
+    before: &Pipeline,
+    now: &Pipeline,
+    outputs: BTreeMap<String, serde_json::Value>,
+) -> BTreeMap<String, serde_json::Value> {
+    if before.variables != now.variables {
+        return BTreeMap::new();
+    }
+    let same = |a: &Activity| {
+        before
+            .activities
+            .iter()
+            .find(|b| b.id == a.id)
+            .is_some_and(|b| {
+                b.kind == a.kind && b.depends_on == a.depends_on && b.enabled == a.enabled
+            })
+    };
+    let mut keep: BTreeMap<String, serde_json::Value> = outputs
+        .into_iter()
+        .filter(|(id, _)| now.activities.iter().any(|a| &a.id == id && same(a)))
+        .collect();
+    // Drop anything downstream of an activity that runs again.
+    loop {
+        let stale: Vec<String> = now
+            .activities
+            .iter()
+            .filter(|a| keep.contains_key(&a.id))
+            .filter(|a| {
+                a.depends_on.iter().any(|d| {
+                    !keep.contains_key(&d.activity)
+                        && now
+                            .activities
+                            .iter()
+                            .any(|x| x.id == d.activity && x.enabled)
+                })
+            })
+            .map(|a| a.id.clone())
+            .collect();
+        if stale.is_empty() {
+            return keep;
+        }
+        for id in stale {
+            keep.remove(&id);
+        }
     }
 }

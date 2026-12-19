@@ -7,6 +7,7 @@
 //! - [`validate`](mod@validate): names, references, loops and bounds.
 //! - [`exec`]: the DAG executor: parallel branches, dependency conditions,
 //!   retries with backoff, timeouts, cancellation, resume.
+//! - [`files`]: pipeline files in a project (`pipelines/<id>.hdp.json`).
 //! - [`store`]: immutable published snapshots and run history in
 //!   `runtime.sqlite`, written as the run goes.
 //!
@@ -15,6 +16,7 @@
 //! provides; this crate holds no connection or credential.
 
 pub mod exec;
+pub mod files;
 pub mod pipeline;
 pub mod store;
 pub mod validate;
@@ -24,7 +26,8 @@ pub use exec::{
     RunEvent, RunObserver, RunOptions, RunOutcome, RunStatus, Sleeper, ThreadSleeper, execute,
 };
 pub use pipeline::{
-    Activity, ActivityKind, Condition, Dependency, PIPELINE_FORMAT_VERSION, Pipeline, RetryPolicy,
+    Activity, ActivityKind, Condition, Dependency, PIPELINE_FORMAT_VERSION, Pipeline, Position,
+    RetryPolicy,
 };
 pub use store::{
     AttemptRow, Recorder, RunRow, RunStore, Snapshot, StoreError, StoreResult, content_hash,

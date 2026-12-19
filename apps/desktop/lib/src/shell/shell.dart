@@ -13,6 +13,7 @@ import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
 import '../modeler/modeler_page.dart';
+import '../pipelines/pipelines_page.dart';
 import '../prep/prep_page.dart';
 import '../sql_studio/sql_studio_page.dart';
 import '../settings/settings_page.dart';
@@ -49,6 +50,7 @@ const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_Workspac
       _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
       _WorkspaceInfo(Workspace.sqlStudio, 'SQL Studio', Icons.code),
       _WorkspaceInfo(Workspace.prep, 'Data Preparation', Icons.auto_fix_high_outlined),
+      _WorkspaceInfo(Workspace.pipelines, 'Pipelines', Icons.account_tree_outlined),
       _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.schema_outlined),
     ],
   ),
@@ -190,6 +192,16 @@ class _ShellState extends State<Shell> {
         },
       ),
       AppCommand(
+        id: 'pipelines.new',
+        category: 'File',
+        label: 'New Pipeline…',
+        enabled: hasProject,
+        run: () {
+          app.setWorkspace(Workspace.pipelines);
+          return newPipelineFlow(context, scope.pipelines);
+        },
+      ),
+      AppCommand(
         id: 'tab.close',
         category: 'View',
         label: 'Close Tab',
@@ -252,6 +264,13 @@ class _ShellState extends State<Shell> {
         label: 'Go to Data Preparation',
         shortcut: primary(LogicalKeyboardKey.digit5),
         run: () => app.setWorkspace(Workspace.prep),
+      ),
+      AppCommand(
+        id: 'view.pipelines',
+        category: 'View',
+        label: 'Go to Pipelines',
+        shortcut: primary(LogicalKeyboardKey.digit6),
+        run: () => app.setWorkspace(Workspace.pipelines),
       ),
       AppCommand(
         id: 'view.connections',
@@ -387,6 +406,7 @@ class _ShellState extends State<Shell> {
     Workspace.modeler => const ModelerPage(),
     Workspace.sqlStudio => const SqlStudioPage(),
     Workspace.prep => const PrepPage(),
+    Workspace.pipelines => const PipelinesPage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {

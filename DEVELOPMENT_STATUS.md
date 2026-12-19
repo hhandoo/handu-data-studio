@@ -45,12 +45,13 @@ Unreleased; developed and tested locally. See [docs/architecture/data-modeler.md
 
 ### Phase 5: pipelines (IMPLEMENTATION_PLAN numbering)
 
-Unreleased; committed locally. A library only for now: nothing in the app runs pipelines yet. See [docs/architecture/pipelines.md](docs/architecture/pipelines.md) and ADR-0021.
+Unreleased; committed locally. See [docs/architecture/pipelines.md](docs/architecture/pipelines.md), ADR-0021 and ADR-0022.
 
 | Item | Status |
 | --- | --- |
 | Pipeline runtime (`hds-runtime`): pipeline documents and validation, DAG executor with dependency conditions, parallel branches, retries with backoff, timeouts, cancellation and resume; published snapshots and run history in `runtime.sqlite` (migration 2, crash recovery) | ✅ 12 Rust tests pass (Linux, 2026-12-19) |
-| Activity host in the app (SQL, Copy, Run recipe), pipeline canvas, debug run, run monitor with timeline; Notebook, Python, data-quality and control-flow activities | ⏳ |
+| Pipelines workspace: project pipeline files (import, export, delete to history), canvas with drag-to-move, inspector, live validation, debug runs in the app (SQL and Copy on an open connection or Local DuckDB, Run recipe), Stop, Resume that reruns edited activities and what follows them, run monitor with attempts and a timeline | ✅ Rust, widget and end-to-end tests pass (Linux, 2026-12-19; see TEST_REPORT.md) |
+| Notebook, Python, data-quality and control-flow activities; canvas shared with the modeler; drag-to-connect; runs that continue after the app closes (Phase 6) | ⏳ |
 
 ### Phase 6 groundwork (IMPLEMENTATION_PLAN numbering)
 
