@@ -31,6 +31,8 @@ hds-modeler.workspace = true
 hds-prep.workspace = true
 hds-runtime.workspace = true
 hds-scheduler.workspace = true
+hds-git.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

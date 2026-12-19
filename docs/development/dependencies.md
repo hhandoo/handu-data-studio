@@ -11,7 +11,7 @@ All dependencies are compatible with Apache-2.0. Versions reflect `Cargo.lock` /
 | rusqlite (bundles SQLite) | 0.44.0 | MIT (SQLite: public domain) | metadata store |
 | calamine | 0.40.0 | MIT | Excel / ODS reader |
 | keyring | 4.2.0 | MIT OR Apache-2.0 | OS credential vaults |
-| ureq | 3.6.0 | MIT OR Apache-2.0 | HTTPS client (updater only) |
+| ureq | 3.6.0 | MIT OR Apache-2.0 | HTTPS client (updater; Git smart HTTP transport) |
 | rustls / rustls-platform-verifier | via ureq | Apache-2.0 / ISC / MIT | TLS |
 | ed25519-dalek | 3.0.0 | BSD-3-Clause | signature verification |
 | sha2 | 0.11 | MIT OR Apache-2.0 | checksums |
@@ -24,6 +24,11 @@ All dependencies are compatible with Apache-2.0. Versions reflect `Cargo.lock` /
 | croner | 5.1 | MIT | cron expressions (scheduler core) |
 | chrono-tz | 0.10 | MIT OR Apache-2.0 | IANA time zones (scheduler core) |
 | tempfile | 3 | MIT OR Apache-2.0 | atomic file writes (recipes), tests |
+| git2 | 0.20.4 | MIT OR Apache-2.0 | Git repositories (source control) |
+| libgit2-sys (bundles libgit2 1.9) | 0.18.9 | MIT OR Apache-2.0 (crate); libgit2: GPL-2.0 with linking exception | Git implementation, statically linked; built without TLS and SSH (ADR-0023) |
+| libz-sys | 1.1.33 | MIT OR Apache-2.0 (zlib: Zlib) | compression for libgit2; uses the system zlib where present, else builds the bundled copy |
+| regex | 1.13 | MIT OR Apache-2.0 | secret scanner rules |
+| similar | 2.7 | Apache-2.0 | line and notebook-cell diffs |
 
 Planned, not yet added: `petgraph` (MIT/Apache-2.0, model graphs, Phase 5), `tantivy` (MIT, metadata search, Phase 4+), database drivers for Phase 3 (to be selected with an ADR each).
 

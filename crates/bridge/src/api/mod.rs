@@ -1,6 +1,7 @@
 pub mod app;
 pub mod connections;
 pub mod explorer;
+pub mod git;
 pub mod modeler;
 pub mod pipelines;
 pub mod prep;

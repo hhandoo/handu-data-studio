@@ -6,7 +6,7 @@ import '../engine/engine.dart';
 import 'layout_prefs.dart';
 import 'notifications.dart';
 
-enum Workspace { home, explorer, modeler, prep, pipelines, connections, sqlStudio, settings }
+enum Workspace { home, explorer, modeler, prep, pipelines, connections, sqlStudio, sourceControl, settings }
 
 /// A message for the user: shown briefly as a snackbar and kept in the
 /// Messages panel for the rest of the session.

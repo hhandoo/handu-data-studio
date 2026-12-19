@@ -53,6 +53,20 @@ Unreleased; committed locally. See [docs/architecture/pipelines.md](docs/archite
 | Pipelines workspace: project pipeline files (import, export, delete to history), canvas with drag-to-move, inspector, live validation, debug runs in the app (SQL and Copy on an open connection or Local DuckDB, Run recipe), Stop, Resume that reruns edited activities and what follows them, run monitor with attempts and a timeline | ✅ Rust, widget and end-to-end tests pass (Linux, 2026-12-19; see TEST_REPORT.md) |
 | Notebook, Python, data-quality and control-flow activities; canvas shared with the modeler; drag-to-connect; runs that continue after the app closes (Phase 6) | ⏳ |
 
+### Phase 8: source control (IMPLEMENTATION_PLAN numbering)
+
+Unreleased; developed and tested locally. See [docs/architecture/source-control.md](docs/architecture/source-control.md) and ADR-0023.
+
+| Item | Status |
+| --- | --- |
+| Git engine (`hds-git`, vendored libgit2 without TLS/SSH): init with a safe `.gitignore`, status, stage/unstage/discard (tracked files only), commit with identity, history, branches, merge with conflicts (ours/theirs/edited), abort, stashes, folder and HTTPS remotes, fetch/pull/push with a push preview | ✅ 13 Rust tests pass, including two people sharing a project through a local bare repository (Linux, 2026-12-19) |
+| Notebook-aware diff (cells matched by id, outputs and metadata flagged), text hunks, binary and size limits | ✅ tests pass (Linux, 2026-12-19) |
+| Secret scanner on commit and push (blocking files and tokens; confirmable warnings; findings never echo secrets) | ✅ tests pass (Linux, 2026-12-19) |
+| HTTPS smart-HTTP transport over rustls, gated by `GitSync` in the network policy, token from the vault | ✅ against a local `git-http-backend` over TLS with a test CA (manual test, Linux, 2026-12-19); ❌ not verified against GitHub or another public host |
+| Hooks never run | ✅ test passes (Linux, 2026-12-19) |
+| Source Control workspace: changes with stage/unstage/discard, commit box, diff viewer (text and notebook cells), conflict view with resolution, history, branches, stashes, remotes with tokens, push review dialog, offline refusal | ✅ 8 widget tests and an end-to-end test pass (Linux, 2026-12-19; see TEST_REPORT.md) |
+| OAuth device flow, SSH remotes, LFS, submodules, rebase, jobs pinned to commits | ⏳ |
+
 ### Phase 6 groundwork (IMPLEMENTATION_PLAN numbering)
 
 Unreleased; committed locally. A library only: nothing in the app uses it yet. See [docs/architecture/scheduler.md](docs/architecture/scheduler.md) and ADR-0015.
@@ -62,19 +76,26 @@ Unreleased; committed locally. A library only: nothing in the app uses it yet. S
 | Scheduler core (`hds-scheduler`): injectable clock; one-time, cron (time zones, DST gap/fold policy), interval and tumbling-window schedules; missed-run policies with grace and backfill; `runtime.sqlite` ledger with lease, `UNIQUE(trigger_id, occurrence_key)`, atomic occurrence and request writes, diagnostics | ✅ 26 deterministic tests pass (Linux, 2026-12-18) |
 | Runtime process, IPC, OS services, event triggers, concurrency limits, maintenance windows, Scheduler Studio UI | ⏳ |
 
-## Phases
+## Phases (IMPLEMENTATION_PLAN numbering)
+
+The earlier table here used the original Phase 0 numbering and no longer matched the plan; it is replaced by this one.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | Architecture, ADRs, monorepo, governance, CI | ✅ |
-| 1 | Shell, design system, project manager, metadata store, updater foundation | ✅ (desktop Linux verified; Windows/macOS via CI) |
-| 2 | Data Explorer | 🟡 CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export (CSV/Parquet/JSONL) with overwrite confirmation; Avro, ORC, Arrow IPC, PDF, ZIP pending |
-| 3 | Connection Manager | 🟡 PostgreSQL, MySQL, MariaDB, SQLite, DuckDB; profiles, nested folders, favorites, tags, colours; test/connect/disconnect/reconnect, health; navigator, structure, DDL, data preview; TLS incl. client certs; read-only; timeouts; OS vault + encrypted file fallback; import/export with sealed passwords. **Pending:** SSH tunnels, proxies, data editing/import, PostgreSQL DDL, P1/P2 drivers |
-| 4 | SQL Studio (connected databases, schema browser, completion) | 🟡 tabs on Local DuckDB or connections, per-statement results, EXPLAIN, completion, formatter, history and saved queries. connection-result export and signature help (unreleased) |
-| 5 | Data Modeler (logical/physical models, diagrams, DDL, reverse engineering) | 🟡 models, canvas, validation, DDL for four dialects, reverse engineering, suggestions, versions. diff-to-ALTER and alignment guides (unreleased) |
-| 6 | Cross-workspace integration, search (Tantivy) | ⏳ |
-| 7 | Hardening, accessibility audit, performance benchmarks, 1.0 release | ⏳ |
-| 8 | Mobile (Android/iOS) | ⏳ (runners scaffolded, never built) |
+| 1 | Stabilisation | ✅ suite passes on Linux (2026-12-18); Windows/macOS through CI at release |
+| 2 | Shell and design system | ✅ passes 1–2 (see above) |
+| 3 | SQL Studio, Data Modeler, Data Preparation | ✅ released in 0.1.0-alpha.4; later additions unreleased |
+| 4 | Python and Notebook Studio | ⏳ |
+| 5 | Pipelines and the execution engine | 🟡 runtime library and Pipelines workspace (unreleased); more activity kinds pending |
+| 6 | Background runtime and scheduler | 🟡 scheduler core library only |
+| 7 | Spark and warehouse | ⏳ |
+| 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
+| 9 | Governance and security | ⏳ |
+| 10 | Packaging | ⏳ |
+| 11 | Hardening | ⏳ |
+
+Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export) is 🟡 with Avro, ORC, Arrow IPC, PDF and ZIP pending; the Connection Manager (PostgreSQL, MySQL, MariaDB, SQLite, DuckDB) is 🟡 with SSH tunnels, proxies, data editing and import pending; mobile targets are scaffolded but never built.
 
 ## Components
 

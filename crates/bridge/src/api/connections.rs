@@ -401,7 +401,7 @@ pub fn list_drivers() -> Vec<DriverInfoDto> {
 
 // ---- credentials ------------------------------------------------------------------
 
-fn file_vault(st: &AppState) -> Result<Option<Arc<EncryptedFileVault>>> {
+pub(crate) fn file_vault(st: &AppState) -> Result<Option<Arc<EncryptedFileVault>>> {
     let mut guard = st.file_vault.lock();
     if guard.is_none() {
         let path = st.credential_file_path();
@@ -412,7 +412,7 @@ fn file_vault(st: &AppState) -> Result<Option<Arc<EncryptedFileVault>>> {
     Ok(guard.clone())
 }
 
-fn store_for(st: &AppState, kind: &str) -> Result<Arc<dyn SecretStore>> {
+pub(crate) fn store_for(st: &AppState, kind: &str) -> Result<Arc<dyn SecretStore>> {
     match kind {
         "os" => {
             OsVault::availability().map_err(|e| anyhow!("{e}"))?;

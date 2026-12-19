@@ -1417,4 +1417,448 @@ class FakeEngine implements Engine {
     calls.add('prepRunToFile:$dest:${format.name}:$overwrite');
     return _export(dest, overwrite, 1234);
   }
+
+  // ---- Source control ----------------------------------------------------------------
+  // A small in-memory repository: committed, staged and working copies of
+  // text files. Paths ending in `.key` are blocking scanner findings and
+  // content with "password" a warning. Merging a branch named `conflicting`
+  // stops with a conflict on `models/sales.json`.
+
+  bool gitRepo = false;
+  String? gitName;
+  String? gitEmail;
+  String gitBranch = 'main';
+  final Map<String, String> gitHead = <String, String>{};
+  final Map<String, String?> gitIndex = <String, String?>{};
+  final Map<String, String?> gitWork = <String, String?>{};
+  final List<GitCommitDto> gitCommits = <GitCommitDto>[];
+  final List<String> gitLocalBranches = <String>['main'];
+  final List<GitStashDto> gitStashRows = <GitStashDto>[];
+  final List<GitRemoteDto> gitRemoteRows = <GitRemoteDto>[];
+  final Set<String> gitConflicts = <String>{};
+  bool gitMerging = false;
+  int gitAhead = 0;
+  int gitBehind = 0;
+  int _gitSeq = 0;
+
+  String? _gitIndexOf(String p) => gitIndex.containsKey(p) ? gitIndex[p] : gitHead[p];
+
+  List<GitFileDto> _gitFiles() {
+    final paths = <String>{...gitHead.keys, ...gitIndex.keys, ...gitWork.keys, ...gitConflicts}.toList()..sort();
+    final out = <GitFileDto>[];
+    for (final p in paths) {
+      final head = gitHead[p];
+      final index = _gitIndexOf(p);
+      final work = gitWork.containsKey(p) ? gitWork[p] : index;
+      String? kind(String? from, String? to, {bool untracked = false}) {
+        if (from == to) {
+          return null;
+        }
+        if (from == null) {
+          return untracked ? 'untracked' : 'added';
+        }
+        return to == null ? 'deleted' : 'modified';
+      }
+
+      final staged = kind(head, index);
+      final unstaged = kind(index, work, untracked: index == null);
+      if (gitConflicts.contains(p)) {
+        out.add(GitFileDto(path: p, conflicted: true));
+      } else if (staged != null || unstaged != null) {
+        out.add(GitFileDto(path: p, staged: staged, unstaged: unstaged, conflicted: false));
+      }
+    }
+    return out;
+  }
+
+  void _gitNeedRepo() {
+    if (project == null) {
+      throw Exception('open or create a project to use source control');
+    }
+    if (!gitRepo) {
+      throw Exception('this project is not under version control yet');
+    }
+  }
+
+  @override
+  Future<GitStatusDto> gitStatus() async {
+    if (project == null) {
+      throw Exception('open or create a project to use source control');
+    }
+    return GitStatusDto(
+      isRepository: gitRepo,
+      root: project!.path,
+      branch: gitRepo ? gitBranch : null,
+      headCommit: gitCommits.firstOrNull?.id,
+      upstream: gitRemoteRows.isEmpty || gitCommits.isEmpty ? null : 'origin/$gitBranch',
+      ahead: gitAhead,
+      behind: gitBehind,
+      state: gitMerging ? 'merge' : (gitRepo ? 'clean' : 'none'),
+      identityName: gitName,
+      identityEmail: gitEmail,
+      files: gitRepo ? _gitFiles() : const <GitFileDto>[],
+      remotes: List<GitRemoteDto>.of(gitRemoteRows),
+    );
+  }
+
+  @override
+  Future<GitStatusDto> gitInit(String branch) async {
+    calls.add('gitInit:$branch');
+    gitRepo = true;
+    gitBranch = branch;
+    gitWork['.gitignore'] ??= 'history/\nmetadata.sqlite\n.env\n';
+    return gitStatus();
+  }
+
+  @override
+  Future<void> gitSetIdentity(String name, String email) async {
+    calls.add('gitSetIdentity:$name:$email');
+    gitName = name;
+    gitEmail = email;
+  }
+
+  @override
+  Future<void> gitStage(List<String> paths) async {
+    _gitNeedRepo();
+    calls.add('gitStage:${paths.join(',')}');
+    for (final p in paths) {
+      gitIndex[p] = gitWork.containsKey(p) ? gitWork[p] : _gitIndexOf(p);
+    }
+  }
+
+  @override
+  Future<void> gitStageAll() async =>
+      gitStage(_gitFiles().where((GitFileDto f) => f.unstaged != null).map((GitFileDto f) => f.path).toList());
+
+  @override
+  Future<void> gitUnstage(List<String> paths) async {
+    _gitNeedRepo();
+    calls.add('gitUnstage:${paths.join(',')}');
+    for (final p in paths) {
+      gitIndex.remove(p);
+      if (!gitHead.containsKey(p) && !gitWork.containsKey(p)) {
+        gitWork[p] = null;
+      }
+    }
+  }
+
+  @override
+  Future<void> gitDiscard(List<String> paths) async {
+    _gitNeedRepo();
+    calls.add('gitDiscard:${paths.join(',')}');
+    for (final p in paths) {
+      if (_gitIndexOf(p) == null) {
+        throw Exception('$p is a new file; discarding never deletes files');
+      }
+      gitWork.remove(p);
+    }
+  }
+
+  GitDiffDto _gitTextDiff(String? old, String? now) {
+    final a = old == null ? const <String>[] : old.split('\n').where((String l) => l.isNotEmpty).toList();
+    final b = now == null ? const <String>[] : now.split('\n').where((String l) => l.isNotEmpty).toList();
+    return GitDiffDto(
+      kind: 'text',
+      hunks: <GitHunkDto>[
+        GitHunkDto(
+          header: '@@ -1,${a.length} +1,${b.length} @@',
+          lines: <GitDiffLineDto>[
+            for (final (i, l) in a.indexed) GitDiffLineDto(kind: '-', oldLine: i + 1, text: l),
+            for (final (i, l) in b.indexed) GitDiffLineDto(kind: '+', newLine: i + 1, text: l),
+          ],
+        ),
+      ],
+      added: b.length,
+      removed: a.length,
+      cells: const <GitCellDto>[],
+      metadataChanged: false,
+      oldSize: BigInt.zero,
+      newSize: BigInt.zero,
+    );
+  }
+
+  GitDiffDto _gitDiffOf(String path, String? old, String? now) {
+    if (path.endsWith('.ipynb')) {
+      return GitDiffDto(
+        kind: 'notebook',
+        hunks: const <GitHunkDto>[],
+        added: 0,
+        removed: 0,
+        cells: <GitCellDto>[
+          const GitCellDto(status: 'unchanged', oldIndex: 0, newIndex: 0, cellType: 'code', hunks: <GitHunkDto>[], outputsChanged: false),
+          GitCellDto(
+            status: 'modified',
+            oldIndex: 1,
+            newIndex: 1,
+            cellType: 'code',
+            hunks: _gitTextDiff(old, now).hunks,
+            outputsChanged: true,
+          ),
+        ],
+        metadataChanged: false,
+        oldSize: BigInt.zero,
+        newSize: BigInt.zero,
+      );
+    }
+    return _gitTextDiff(old, now);
+  }
+
+  @override
+  Future<GitDiffDto> gitDiff(String path, {required bool staged}) async {
+    _gitNeedRepo();
+    calls.add('gitDiff:$path:$staged');
+    final index = _gitIndexOf(path);
+    return staged ? _gitDiffOf(path, gitHead[path], index) : _gitDiffOf(path, index, gitWork.containsKey(path) ? gitWork[path] : index);
+  }
+
+  List<GitFindingDto> _gitFindings() => <GitFindingDto>[
+    for (final f in _gitFiles().where((GitFileDto f) => f.staged != null && f.staged != 'deleted'))
+      if (f.path.endsWith('.key'))
+        GitFindingDto(path: f.path, rule: 'private-key-file', message: 'a private key or certificate file', blocking: true)
+      else if ((_gitIndexOf(f.path) ?? '').contains('password'))
+        GitFindingDto(path: f.path, line: 1, rule: 'assigned-secret', message: 'a value assigned to a name like password', blocking: false),
+  ];
+
+  @override
+  Future<List<GitFindingDto>> gitScanStaged() async => _gitFindings();
+
+  @override
+  Future<GitCommitResultDto> gitCommit(String message, {required bool acceptWarnings}) async {
+    _gitNeedRepo();
+    calls.add('gitCommit:$message:$acceptWarnings');
+    if (gitName == null) {
+      throw Exception('set your name and email for commits first');
+    }
+    if (gitConflicts.isNotEmpty) {
+      throw Exception('resolve the conflicts first');
+    }
+    final findings = _gitFindings();
+    if (findings.any((GitFindingDto f) => f.blocking) || (findings.isNotEmpty && !acceptWarnings)) {
+      return GitCommitResultDto(findings: findings);
+    }
+    if (!gitMerging && _gitFiles().every((GitFileDto f) => f.staged == null)) {
+      throw Exception('nothing is staged to commit');
+    }
+    for (final e in gitIndex.entries) {
+      if (e.value == null) {
+        gitHead.remove(e.key);
+      } else {
+        gitHead[e.key] = e.value!;
+      }
+    }
+    gitIndex.clear();
+    final id = (++_gitSeq).toRadixString(16).padLeft(40, 'a');
+    final c = GitCommitDto(
+      id: id,
+      shortId: id.substring(0, 7),
+      summary: message.split('\n').first,
+      message: message,
+      author: gitName!,
+      email: gitEmail!,
+      time: '2026-12-19T10:00:00Z',
+      parents: <String>[?gitCommits.firstOrNull?.id, if (gitMerging) 'f' * 40],
+    );
+    gitCommits.insert(0, c);
+    gitMerging = false;
+    if (gitRemoteRows.isNotEmpty) {
+      gitAhead++;
+    }
+    return GitCommitResultDto(commit: c, findings: const <GitFindingDto>[]);
+  }
+
+  @override
+  Future<List<GitCommitDto>> gitLog({String? rev, int skip = 0, int limit = 100}) async => gitCommits.skip(skip).take(limit).toList();
+
+  @override
+  Future<List<GitChangedFileDto>> gitCommitFiles(String id) async => <GitChangedFileDto>[
+    for (final p in gitHead.keys) GitChangedFileDto(path: p, change: 'added'),
+  ];
+
+  @override
+  Future<GitDiffDto> gitCommitDiff(String id, String path) async => _gitDiffOf(path, null, gitHead[path]);
+
+  @override
+  Future<List<GitBranchDto>> gitBranches() async => <GitBranchDto>[
+    for (final b in gitLocalBranches)
+      GitBranchDto(name: b, remote: false, current: b == gitBranch, commit: 'abc', summary: 'Last commit', time: '2026-12-19T10:00:00Z'),
+  ];
+
+  @override
+  Future<void> gitCreateBranch(String name, {String? from, bool checkout = true}) async {
+    calls.add('gitCreateBranch:$name:$checkout');
+    if (gitLocalBranches.contains(name)) {
+      throw Exception('a branch named "$name" already exists');
+    }
+    gitLocalBranches.add(name);
+    if (checkout) {
+      gitBranch = name;
+    }
+  }
+
+  @override
+  Future<void> gitCheckout(String name) async {
+    calls.add('gitCheckout:$name');
+    gitBranch = name;
+  }
+
+  @override
+  Future<void> gitDeleteBranch(String name, {bool force = false}) async {
+    calls.add('gitDeleteBranch:$name:$force');
+    gitLocalBranches.remove(name);
+  }
+
+  @override
+  Future<GitMergeDto> gitMerge(String branch) async {
+    calls.add('gitMerge:$branch');
+    if (branch == 'conflicting') {
+      gitMerging = true;
+      gitConflicts.add('models/sales.json');
+      return const GitMergeDto(outcome: 'conflicts', conflicts: <String>['models/sales.json']);
+    }
+    return GitMergeDto(outcome: 'fast_forward', commit: gitCommits.firstOrNull?.id, conflicts: const <String>[]);
+  }
+
+  @override
+  Future<GitConflictDto> gitConflict(String path) async => GitConflictDto(
+    path: path,
+    ancestor: '{"tables": []}',
+    ours: '{"tables": ["customers"]}',
+    theirs: '{"tables": ["orders"]}',
+    binary: false,
+  );
+
+  @override
+  Future<void> gitResolve(String path, String how) async {
+    calls.add('gitResolve:$path:$how');
+    gitConflicts.remove(path);
+    gitIndex[path] = how == 'theirs' ? '{"tables": ["orders"]}' : '{"tables": ["customers"]}';
+    gitWork[path] = gitIndex[path];
+  }
+
+  @override
+  Future<void> gitAbortMerge() async {
+    calls.add('gitAbortMerge');
+    gitMerging = false;
+    gitConflicts.clear();
+  }
+
+  @override
+  Future<List<GitStashDto>> gitStashes() async => List<GitStashDto>.of(gitStashRows);
+
+  @override
+  Future<void> gitStashSave(String message, {bool includeUntracked = true}) async {
+    calls.add('gitStashSave:$message');
+    gitStashRows.insert(0, GitStashDto(index: 0, message: 'On $gitBranch: $message', commit: 'stash${gitStashRows.length}'));
+    gitWork.clear();
+    gitIndex.clear();
+  }
+
+  @override
+  Future<void> gitStashApply(int index, {required bool pop}) async {
+    calls.add('gitStashApply:$index:$pop');
+    if (pop) {
+      gitStashRows.removeAt(index);
+    }
+  }
+
+  @override
+  Future<void> gitStashDrop(int index) async {
+    calls.add('gitStashDrop:$index');
+    gitStashRows.removeAt(index);
+  }
+
+  @override
+  Future<void> gitAddRemote(String name, String url) async {
+    calls.add('gitAddRemote:$name');
+    if (url.startsWith('http://')) {
+      throw Exception('plain HTTP remotes are not allowed; use an https:// address');
+    }
+    gitRemoteRows.add(GitRemoteDto(name: name, url: url, local: !url.startsWith('https://'), hasToken: false));
+  }
+
+  @override
+  Future<void> gitRemoveRemote(String name) async {
+    calls.add('gitRemoveRemote:$name');
+    gitRemoteRows.removeWhere((GitRemoteDto r) => r.name == name);
+  }
+
+  void _gitToken(String url, bool has) {
+    for (final (i, r) in gitRemoteRows.indexed) {
+      if (r.url == url) {
+        gitRemoteRows[i] = GitRemoteDto(name: r.name, url: r.url, local: r.local, hasToken: has);
+      }
+    }
+  }
+
+  @override
+  Future<void> gitSetToken(String url, String token, String store) async {
+    // The token itself is never recorded.
+    calls.add('gitSetToken:$store');
+    _gitToken(url, true);
+  }
+
+  @override
+  Future<void> gitForgetToken(String url) async {
+    calls.add('gitForgetToken');
+    _gitToken(url, false);
+  }
+
+  void _gitSync(String remote) {
+    final r = gitRemoteRows.firstWhere((GitRemoteDto x) => x.name == remote);
+    if (network.offlineMode && !r.local) {
+      throw Exception('Git sync is disabled because offline mode is on');
+    }
+  }
+
+  @override
+  Future<String> gitClone(String url, String dest) async {
+    calls.add('gitClone:$url:$dest');
+    if (network.offlineMode && url.startsWith('https://')) {
+      throw Exception('Git sync is disabled because offline mode is on');
+    }
+    return dest;
+  }
+
+  @override
+  Future<void> gitFetch(String remote) async {
+    calls.add('gitFetch:$remote');
+    _gitSync(remote);
+  }
+
+  @override
+  Future<GitMergeDto> gitPull(String remote) async {
+    calls.add('gitPull:$remote');
+    _gitSync(remote);
+    gitBehind = 0;
+    return const GitMergeDto(outcome: 'up_to_date', conflicts: <String>[]);
+  }
+
+  @override
+  Future<GitPushPreviewDto> gitPushPreview(String remote, String branch) async {
+    calls.add('gitPushPreview:$remote:$branch');
+    final r = gitRemoteRows.firstWhere((GitRemoteDto x) => x.name == remote);
+    return GitPushPreviewDto(
+      remote: remote,
+      url: r.url,
+      branch: branch,
+      newBranch: false,
+      commits: gitCommits.take(gitAhead).toList(),
+      files: <GitChangedFileDto>[for (final p in gitHead.keys) GitChangedFileDto(path: p, change: 'modified')],
+      findings: <GitFindingDto>[
+        for (final p in gitHead.keys)
+          if (gitHead[p]!.contains('password'))
+            GitFindingDto(path: p, line: 1, rule: 'assigned-secret', message: 'a value assigned to a name like password', blocking: false),
+      ],
+      behind: gitBehind,
+      blockedOffline: network.offlineMode && !r.local,
+    );
+  }
+
+  @override
+  Future<GitPushResultDto> gitPush(String remote, String branch, {required bool acceptWarnings}) async {
+    calls.add('gitPush:$remote:$branch:$acceptWarnings');
+    _gitSync(remote);
+    gitAhead = 0;
+    return const GitPushResultDto(pushed: true, findings: <GitFindingDto>[]);
+  }
 }

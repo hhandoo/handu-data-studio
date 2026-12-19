@@ -4,6 +4,8 @@ import '../rust/api/connections.dart';
 import '../rust/api/connections.dart' as rust;
 import '../rust/api/explorer.dart';
 import '../rust/api/explorer.dart' as rust;
+import '../rust/api/git.dart';
+import '../rust/api/git.dart' as rust;
 import '../rust/api/modeler.dart';
 import '../rust/api/modeler.dart' as rust;
 import '../rust/api/pipelines.dart';
@@ -18,6 +20,7 @@ import '../rust/api/updates.dart' as rust;
 export '../rust/api/app.dart';
 export '../rust/api/connections.dart';
 export '../rust/api/explorer.dart';
+export '../rust/api/git.dart';
 export '../rust/api/modeler.dart';
 export '../rust/api/pipelines.dart';
 export '../rust/api/prep.dart';
@@ -201,6 +204,54 @@ abstract interface class Engine {
   Future<void> cancelPipelineRun(int runId);
   Future<List<PipelineRunDto>> pipelineRuns(String pipelineId, {int limit = 50});
   Future<List<ActivityAttemptDto>> pipelineRunAttempts(int runId);
+
+  // Source control for the open project's folder. Only the sync calls
+  // (clone, fetch, pull, push) may use the network, and only for HTTPS
+  // remotes while offline mode is off.
+  Future<GitStatusDto> gitStatus();
+  Future<GitStatusDto> gitInit(String branch);
+  Future<void> gitSetIdentity(String name, String email);
+  Future<void> gitStage(List<String> paths);
+  Future<void> gitStageAll();
+  Future<void> gitUnstage(List<String> paths);
+
+  /// Throws away unstaged changes to tracked files; never deletes untracked ones.
+  Future<void> gitDiscard(List<String> paths);
+  Future<GitDiffDto> gitDiff(String path, {required bool staged});
+  Future<List<GitFindingDto>> gitScanStaged();
+
+  /// Commits the staged files, or returns the scanner findings that stopped it.
+  Future<GitCommitResultDto> gitCommit(String message, {required bool acceptWarnings});
+  Future<List<GitCommitDto>> gitLog({String? rev, int skip = 0, int limit = 100});
+  Future<List<GitChangedFileDto>> gitCommitFiles(String id);
+  Future<GitDiffDto> gitCommitDiff(String id, String path);
+  Future<List<GitBranchDto>> gitBranches();
+  Future<void> gitCreateBranch(String name, {String? from, bool checkout = true});
+  Future<void> gitCheckout(String name);
+  Future<void> gitDeleteBranch(String name, {bool force = false});
+  Future<GitMergeDto> gitMerge(String branch);
+  Future<GitConflictDto> gitConflict(String path);
+
+  /// [how] is `ours`, `theirs` or `working`.
+  Future<void> gitResolve(String path, String how);
+  Future<void> gitAbortMerge();
+  Future<List<GitStashDto>> gitStashes();
+  Future<void> gitStashSave(String message, {bool includeUntracked = true});
+  Future<void> gitStashApply(int index, {required bool pop});
+  Future<void> gitStashDrop(int index);
+  Future<void> gitAddRemote(String name, String url);
+  Future<void> gitRemoveRemote(String name);
+
+  /// Saves a token for the HTTPS host of [url] in [store] (`os` or `file`).
+  Future<void> gitSetToken(String url, String token, String store);
+  Future<void> gitForgetToken(String url);
+  Future<String> gitClone(String url, String dest);
+  Future<void> gitFetch(String remote);
+  Future<GitMergeDto> gitPull(String remote);
+
+  /// Everything a push would send, for review before [gitPush].
+  Future<GitPushPreviewDto> gitPushPreview(String remote, String branch);
+  Future<GitPushResultDto> gitPush(String remote, String branch, {required bool acceptWarnings});
 
   // Data Preparation: recipes cross the boundary as JSON documents. Previews,
   // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
@@ -553,6 +604,79 @@ class BridgeEngine implements Engine {
 
   @override
   Future<List<ActivityAttemptDto>> pipelineRunAttempts(int runId) => rust.pipelineRunAttempts(runId: runId);
+
+  @override
+  Future<GitStatusDto> gitStatus() => rust.gitStatus();
+  @override
+  Future<GitStatusDto> gitInit(String branch) => rust.gitInit(branch: branch);
+  @override
+  Future<void> gitSetIdentity(String name, String email) => rust.gitSetIdentity(name: name, email: email);
+  @override
+  Future<void> gitStage(List<String> paths) => rust.gitStage(paths: paths);
+  @override
+  Future<void> gitStageAll() => rust.gitStageAll();
+  @override
+  Future<void> gitUnstage(List<String> paths) => rust.gitUnstage(paths: paths);
+  @override
+  Future<void> gitDiscard(List<String> paths) => rust.gitDiscard(paths: paths);
+  @override
+  Future<GitDiffDto> gitDiff(String path, {required bool staged}) => rust.gitDiff(path: path, staged: staged);
+  @override
+  Future<List<GitFindingDto>> gitScanStaged() => rust.gitScanStaged();
+  @override
+  Future<GitCommitResultDto> gitCommit(String message, {required bool acceptWarnings}) =>
+      rust.gitCommit(message: message, acceptWarnings: acceptWarnings);
+  @override
+  Future<List<GitCommitDto>> gitLog({String? rev, int skip = 0, int limit = 100}) => rust.gitLog(rev: rev, skip: skip, limit: limit);
+  @override
+  Future<List<GitChangedFileDto>> gitCommitFiles(String id) => rust.gitCommitFiles(id: id);
+  @override
+  Future<GitDiffDto> gitCommitDiff(String id, String path) => rust.gitCommitDiff(id: id, path: path);
+  @override
+  Future<List<GitBranchDto>> gitBranches() => rust.gitBranches();
+  @override
+  Future<void> gitCreateBranch(String name, {String? from, bool checkout = true}) =>
+      rust.gitCreateBranch(name: name, from: from, checkout: checkout);
+  @override
+  Future<void> gitCheckout(String name) => rust.gitCheckout(name: name);
+  @override
+  Future<void> gitDeleteBranch(String name, {bool force = false}) => rust.gitDeleteBranch(name: name, force: force);
+  @override
+  Future<GitMergeDto> gitMerge(String branch) => rust.gitMerge(branch: branch);
+  @override
+  Future<GitConflictDto> gitConflict(String path) => rust.gitConflict(path: path);
+  @override
+  Future<void> gitResolve(String path, String how) => rust.gitResolve(path: path, how: how);
+  @override
+  Future<void> gitAbortMerge() => rust.gitAbortMerge();
+  @override
+  Future<List<GitStashDto>> gitStashes() => rust.gitStashes();
+  @override
+  Future<void> gitStashSave(String message, {bool includeUntracked = true}) =>
+      rust.gitStashSave(message: message, includeUntracked: includeUntracked);
+  @override
+  Future<void> gitStashApply(int index, {required bool pop}) => rust.gitStashApply(index: index, pop: pop);
+  @override
+  Future<void> gitStashDrop(int index) => rust.gitStashDrop(index: index);
+  @override
+  Future<void> gitAddRemote(String name, String url) => rust.gitAddRemote(name: name, url: url);
+  @override
+  Future<void> gitRemoveRemote(String name) => rust.gitRemoveRemote(name: name);
+  @override
+  Future<void> gitSetToken(String url, String token, String store) => rust.gitSetToken(url: url, token: token, store: store);
+  @override
+  Future<void> gitForgetToken(String url) => rust.gitForgetToken(url: url);
+  @override
+  Future<String> gitClone(String url, String dest) => rust.gitClone(url: url, dest: dest);
+  @override
+  Future<void> gitFetch(String remote) => rust.gitFetch(remote: remote);
+  @override
+  Future<GitMergeDto> gitPull(String remote) => rust.gitPull(remote: remote);
+  @override
+  Future<GitPushPreviewDto> gitPushPreview(String remote, String branch) => rust.gitPushPreview(remote: remote, branch: branch);
+  @override
+  Future<GitPushResultDto> gitPush(String remote, String branch, {required bool acceptWarnings}) =>
+      rust.gitPush(remote: remote, branch: branch, acceptWarnings: acceptWarnings);
 
   @override
   Future<List<RecipeSummaryDto>> listRecipes() => rust.listRecipes();

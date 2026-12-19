@@ -12,6 +12,7 @@ import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
 import 'package:handu_data_studio/src/modeler/model_doc.dart';
 import 'package:handu_data_studio/src/rust/frb_generated.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:handu_data_studio/src/source_control/source_control_controller.dart';
 import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -672,6 +673,107 @@ void main() {
 
     await pipes.close();
     await conns.disconnect(saved.id);
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('real engine: source control commits, reviews a push, pulls, and refuses sync offline', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-git',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final scm = scope.sourceControl;
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    final root = '${tmp.path}/git';
+    await Directory(root).create();
+    expect(await scope.app.createProject(root, 'Versioned'), isTrue);
+    final project = scope.app.project!.path;
+    scope.app.setWorkspace(Workspace.sourceControl);
+    await settle();
+    expect(find.text('This project is not under version control'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('scm-init')));
+    await settle();
+    expect(scm.isRepository, isTrue);
+    expect(scm.status!.branch, 'main');
+    // Local-only state stays out of version control.
+    expect(scm.files.map((GitFileDto f) => f.path), isNot(contains('metadata.sqlite')));
+    expect(File('$project/.gitignore').readAsStringSync(), contains('history/'));
+
+    expect(await scm.setIdentity('Ada', 'ada@example.com'), isTrue);
+    await File('$project/queries.sql').writeAsString('select 1;\n');
+    await settle();
+    await tester.tap(find.byKey(const ValueKey<String>('scm-stage-all')));
+    await settle();
+    await tester.enterText(find.byKey(const ValueKey<String>('scm-commit-message')), 'Start the project');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('scm-commit')));
+    await settle();
+    expect(scm.files, isEmpty);
+    expect((await scope.engine.gitLog()).single.summary, 'Start the project');
+
+    // A shared repository in a folder, pushed to after the review.
+    final bare = '${tmp.path}/shared.git';
+    expect((await Process.run('git', <String>['init', '--bare', '-q', '-b', 'main', bare])).exitCode, 0);
+    expect(await scm.addRemote('origin', bare), isTrue);
+    await settle();
+    await tester.tap(find.byKey(const ValueKey<String>('scm-push')));
+    await settle();
+    expect(find.text('Review push'), findsOneWidget);
+    expect(find.textContaining('Start the project'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey<String>('push-confirm')));
+    await settle();
+    expect(scm.status!.upstream, 'origin/main');
+    expect(
+      (await Process.run('git', <String>['--git-dir', bare, 'log', '--format=%s', 'main'])).stdout.toString().trim(),
+      'Start the project',
+    );
+
+    // Someone else commits through the git command line; pull fast-forwards.
+    final other = '${tmp.path}/other';
+    expect((await Process.run('git', <String>['clone', '-q', bare, other])).exitCode, 0);
+    await File('$other/report.sql').writeAsString('select 2;\n');
+    for (final args in <List<String>>[
+      <String>['add', 'report.sql'],
+      <String>['-c', 'user.name=Grace', '-c', 'user.email=grace@example.com', 'commit', '-q', '-m', 'Add the report'],
+      <String>['push', '-q', 'origin', 'main'],
+    ]) {
+      final r = await Process.run('git', args, workingDirectory: other);
+      expect(r.exitCode, 0, reason: '${r.stderr}');
+    }
+    await tester.tap(find.byKey(const ValueKey<String>('scm-pull')));
+    await settle();
+    expect(File('$project/report.sql').existsSync(), isTrue);
+    scm.setView(ScmView.history);
+    await settle();
+    expect(scm.log.map((GitCommitDto c) => c.summary), <String>['Add the report', 'Start the project']);
+
+    // Offline: an https remote is refused before any connection.
+    expect(await scm.addRemote('hub', 'https://git.invalid/team/versioned.git'), isTrue);
+    final net = await scope.engine.networkSettings();
+    await scope.app.setNetwork(
+      NetworkSettingsDto(
+        offlineMode: true,
+        blockDatabaseConnections: net.blockDatabaseConnections,
+        updateChecksEnabled: net.updateChecksEnabled,
+      ),
+    );
+    await scm.fetch('hub');
+    await settle();
+    expect(scope.app.notifications.records.any((r) => r.notice.message.contains('offline mode')), isTrue);
+    await scope.app.setNetwork(net);
+
     await scope.app.closeProject();
     await tester.pumpAndSettle();
   });

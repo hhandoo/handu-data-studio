@@ -6,6 +6,7 @@
 import 'api/app.dart';
 import 'api/connections.dart';
 import 'api/explorer.dart';
+import 'api/git.dart';
 import 'api/modeler.dart';
 import 'api/pipelines.dart';
 import 'api/prep.dart';
@@ -76,7 +77,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1003669331;
+  int get rustContentHash => -1278835028;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -301,6 +302,125 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiAppGetUiLayout();
 
   Future<UpdatePreferencesDto> crateApiUpdatesGetUpdatePreferences();
+
+  Future<void> crateApiGitGitAbortMerge();
+
+  Future<void> crateApiGitGitAddRemote({
+    required String name,
+    required String url,
+  });
+
+  Future<List<GitBranchDto>> crateApiGitGitBranches();
+
+  Future<void> crateApiGitGitCheckout({required String name});
+
+  Future<String> crateApiGitGitClone({
+    required String url,
+    required String dest,
+  });
+
+  Future<GitCommitResultDto> crateApiGitGitCommit({
+    required String message,
+    required bool acceptWarnings,
+  });
+
+  Future<GitDiffDto> crateApiGitGitCommitDiff({
+    required String id,
+    required String path,
+  });
+
+  Future<List<GitChangedFileDto>> crateApiGitGitCommitFiles({
+    required String id,
+  });
+
+  Future<GitConflictDto> crateApiGitGitConflict({required String path});
+
+  Future<void> crateApiGitGitCreateBranch({
+    required String name,
+    String? from,
+    required bool checkout,
+  });
+
+  Future<void> crateApiGitGitDeleteBranch({
+    required String name,
+    required bool force,
+  });
+
+  Future<GitDiffDto> crateApiGitGitDiff({
+    required String path,
+    required bool staged,
+  });
+
+  Future<void> crateApiGitGitDiscard({required List<String> paths});
+
+  Future<void> crateApiGitGitFetch({required String remote});
+
+  Future<void> crateApiGitGitForgetToken({required String url});
+
+  Future<GitStatusDto> crateApiGitGitInit({required String branch});
+
+  Future<List<GitCommitDto>> crateApiGitGitLog({
+    String? rev,
+    required int skip,
+    required int limit,
+  });
+
+  Future<GitMergeDto> crateApiGitGitMerge({required String branch});
+
+  Future<GitMergeDto> crateApiGitGitPull({required String remote});
+
+  Future<GitPushResultDto> crateApiGitGitPush({
+    required String remote,
+    required String branch,
+    required bool acceptWarnings,
+  });
+
+  Future<GitPushPreviewDto> crateApiGitGitPushPreview({
+    required String remote,
+    required String branch,
+  });
+
+  Future<void> crateApiGitGitRemoveRemote({required String name});
+
+  Future<void> crateApiGitGitResolve({
+    required String path,
+    required String how,
+  });
+
+  Future<List<GitFindingDto>> crateApiGitGitScanStaged();
+
+  Future<void> crateApiGitGitSetIdentity({
+    required String name,
+    required String email,
+  });
+
+  Future<void> crateApiGitGitSetToken({
+    required String url,
+    required String token,
+    required String store,
+  });
+
+  Future<void> crateApiGitGitStage({required List<String> paths});
+
+  Future<void> crateApiGitGitStageAll();
+
+  Future<void> crateApiGitGitStashApply({
+    required int index,
+    required bool pop,
+  });
+
+  Future<void> crateApiGitGitStashDrop({required int index});
+
+  Future<void> crateApiGitGitStashSave({
+    required String message,
+    required bool includeUntracked,
+  });
+
+  Future<List<GitStashDto>> crateApiGitGitStashes();
+
+  Future<GitStatusDto> crateApiGitGitStatus();
+
+  Future<void> crateApiGitGitUnstage({required List<String> paths});
 
   Future<ImportReportDto> crateApiConnectionsImportConnectionsFile({
     required String path,
@@ -2463,6 +2583,1046 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_update_preferences", argNames: []);
 
   @override
+  Future<void> crateApiGitGitAbortMerge() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 59,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitAbortMergeConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitAbortMergeConstMeta =>
+      const TaskConstMeta(debugName: "git_abort_merge", argNames: []);
+
+  @override
+  Future<void> crateApiGitGitAddRemote({
+    required String name,
+    required String url,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(url, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 60,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitAddRemoteConstMeta,
+        argValues: [name, url],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitAddRemoteConstMeta => const TaskConstMeta(
+    debugName: "git_add_remote",
+    argNames: ["name", "url"],
+  );
+
+  @override
+  Future<List<GitBranchDto>> crateApiGitGitBranches() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 61,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_git_branch_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitBranchesConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitBranchesConstMeta =>
+      const TaskConstMeta(debugName: "git_branches", argNames: []);
+
+  @override
+  Future<void> crateApiGitGitCheckout({required String name}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 62,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitCheckoutConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitCheckoutConstMeta =>
+      const TaskConstMeta(debugName: "git_checkout", argNames: ["name"]);
+
+  @override
+  Future<String> crateApiGitGitClone({
+    required String url,
+    required String dest,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(url, serializer);
+          sse_encode_String(dest, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 63,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitCloneConstMeta,
+        argValues: [url, dest],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitCloneConstMeta =>
+      const TaskConstMeta(debugName: "git_clone", argNames: ["url", "dest"]);
+
+  @override
+  Future<GitCommitResultDto> crateApiGitGitCommit({
+    required String message,
+    required bool acceptWarnings,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(message, serializer);
+          sse_encode_bool(acceptWarnings, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 64,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_commit_result_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitCommitConstMeta,
+        argValues: [message, acceptWarnings],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitCommitConstMeta => const TaskConstMeta(
+    debugName: "git_commit",
+    argNames: ["message", "acceptWarnings"],
+  );
+
+  @override
+  Future<GitDiffDto> crateApiGitGitCommitDiff({
+    required String id,
+    required String path,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(id, serializer);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 65,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_diff_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitCommitDiffConstMeta,
+        argValues: [id, path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitCommitDiffConstMeta => const TaskConstMeta(
+    debugName: "git_commit_diff",
+    argNames: ["id", "path"],
+  );
+
+  @override
+  Future<List<GitChangedFileDto>> crateApiGitGitCommitFiles({
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 66,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_git_changed_file_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitCommitFilesConstMeta,
+        argValues: [id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitCommitFilesConstMeta =>
+      const TaskConstMeta(debugName: "git_commit_files", argNames: ["id"]);
+
+  @override
+  Future<GitConflictDto> crateApiGitGitConflict({required String path}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 67,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_conflict_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitConflictConstMeta,
+        argValues: [path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitConflictConstMeta =>
+      const TaskConstMeta(debugName: "git_conflict", argNames: ["path"]);
+
+  @override
+  Future<void> crateApiGitGitCreateBranch({
+    required String name,
+    String? from,
+    required bool checkout,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_opt_String(from, serializer);
+          sse_encode_bool(checkout, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 68,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitCreateBranchConstMeta,
+        argValues: [name, from, checkout],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitCreateBranchConstMeta => const TaskConstMeta(
+    debugName: "git_create_branch",
+    argNames: ["name", "from", "checkout"],
+  );
+
+  @override
+  Future<void> crateApiGitGitDeleteBranch({
+    required String name,
+    required bool force,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_bool(force, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 69,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitDeleteBranchConstMeta,
+        argValues: [name, force],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitDeleteBranchConstMeta => const TaskConstMeta(
+    debugName: "git_delete_branch",
+    argNames: ["name", "force"],
+  );
+
+  @override
+  Future<GitDiffDto> crateApiGitGitDiff({
+    required String path,
+    required bool staged,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          sse_encode_bool(staged, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 70,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_diff_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitDiffConstMeta,
+        argValues: [path, staged],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitDiffConstMeta =>
+      const TaskConstMeta(debugName: "git_diff", argNames: ["path", "staged"]);
+
+  @override
+  Future<void> crateApiGitGitDiscard({required List<String> paths}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_String(paths, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 71,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitDiscardConstMeta,
+        argValues: [paths],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitDiscardConstMeta =>
+      const TaskConstMeta(debugName: "git_discard", argNames: ["paths"]);
+
+  @override
+  Future<void> crateApiGitGitFetch({required String remote}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(remote, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 72,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitFetchConstMeta,
+        argValues: [remote],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitFetchConstMeta =>
+      const TaskConstMeta(debugName: "git_fetch", argNames: ["remote"]);
+
+  @override
+  Future<void> crateApiGitGitForgetToken({required String url}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(url, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 73,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitForgetTokenConstMeta,
+        argValues: [url],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitForgetTokenConstMeta =>
+      const TaskConstMeta(debugName: "git_forget_token", argNames: ["url"]);
+
+  @override
+  Future<GitStatusDto> crateApiGitGitInit({required String branch}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(branch, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 74,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_status_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitInitConstMeta,
+        argValues: [branch],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitInitConstMeta =>
+      const TaskConstMeta(debugName: "git_init", argNames: ["branch"]);
+
+  @override
+  Future<List<GitCommitDto>> crateApiGitGitLog({
+    String? rev,
+    required int skip,
+    required int limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_String(rev, serializer);
+          sse_encode_u_32(skip, serializer);
+          sse_encode_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 75,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_git_commit_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitLogConstMeta,
+        argValues: [rev, skip, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitLogConstMeta => const TaskConstMeta(
+    debugName: "git_log",
+    argNames: ["rev", "skip", "limit"],
+  );
+
+  @override
+  Future<GitMergeDto> crateApiGitGitMerge({required String branch}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(branch, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 76,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_merge_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitMergeConstMeta,
+        argValues: [branch],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitMergeConstMeta =>
+      const TaskConstMeta(debugName: "git_merge", argNames: ["branch"]);
+
+  @override
+  Future<GitMergeDto> crateApiGitGitPull({required String remote}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(remote, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 77,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_merge_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitPullConstMeta,
+        argValues: [remote],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitPullConstMeta =>
+      const TaskConstMeta(debugName: "git_pull", argNames: ["remote"]);
+
+  @override
+  Future<GitPushResultDto> crateApiGitGitPush({
+    required String remote,
+    required String branch,
+    required bool acceptWarnings,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(remote, serializer);
+          sse_encode_String(branch, serializer);
+          sse_encode_bool(acceptWarnings, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 78,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_push_result_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitPushConstMeta,
+        argValues: [remote, branch, acceptWarnings],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitPushConstMeta => const TaskConstMeta(
+    debugName: "git_push",
+    argNames: ["remote", "branch", "acceptWarnings"],
+  );
+
+  @override
+  Future<GitPushPreviewDto> crateApiGitGitPushPreview({
+    required String remote,
+    required String branch,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(remote, serializer);
+          sse_encode_String(branch, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 79,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_push_preview_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitPushPreviewConstMeta,
+        argValues: [remote, branch],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitPushPreviewConstMeta => const TaskConstMeta(
+    debugName: "git_push_preview",
+    argNames: ["remote", "branch"],
+  );
+
+  @override
+  Future<void> crateApiGitGitRemoveRemote({required String name}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 80,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitRemoveRemoteConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitRemoveRemoteConstMeta =>
+      const TaskConstMeta(debugName: "git_remove_remote", argNames: ["name"]);
+
+  @override
+  Future<void> crateApiGitGitResolve({
+    required String path,
+    required String how,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          sse_encode_String(how, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 81,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitResolveConstMeta,
+        argValues: [path, how],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitResolveConstMeta =>
+      const TaskConstMeta(debugName: "git_resolve", argNames: ["path", "how"]);
+
+  @override
+  Future<List<GitFindingDto>> crateApiGitGitScanStaged() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 82,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_git_finding_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitScanStagedConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitScanStagedConstMeta =>
+      const TaskConstMeta(debugName: "git_scan_staged", argNames: []);
+
+  @override
+  Future<void> crateApiGitGitSetIdentity({
+    required String name,
+    required String email,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(email, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 83,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitSetIdentityConstMeta,
+        argValues: [name, email],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitSetIdentityConstMeta => const TaskConstMeta(
+    debugName: "git_set_identity",
+    argNames: ["name", "email"],
+  );
+
+  @override
+  Future<void> crateApiGitGitSetToken({
+    required String url,
+    required String token,
+    required String store,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(url, serializer);
+          sse_encode_String(token, serializer);
+          sse_encode_String(store, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 84,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitSetTokenConstMeta,
+        argValues: [url, token, store],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitSetTokenConstMeta => const TaskConstMeta(
+    debugName: "git_set_token",
+    argNames: ["url", "token", "store"],
+  );
+
+  @override
+  Future<void> crateApiGitGitStage({required List<String> paths}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_String(paths, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 85,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitStageConstMeta,
+        argValues: [paths],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitStageConstMeta =>
+      const TaskConstMeta(debugName: "git_stage", argNames: ["paths"]);
+
+  @override
+  Future<void> crateApiGitGitStageAll() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 86,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitStageAllConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitStageAllConstMeta =>
+      const TaskConstMeta(debugName: "git_stage_all", argNames: []);
+
+  @override
+  Future<void> crateApiGitGitStashApply({
+    required int index,
+    required bool pop,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(index, serializer);
+          sse_encode_bool(pop, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 87,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitStashApplyConstMeta,
+        argValues: [index, pop],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitStashApplyConstMeta => const TaskConstMeta(
+    debugName: "git_stash_apply",
+    argNames: ["index", "pop"],
+  );
+
+  @override
+  Future<void> crateApiGitGitStashDrop({required int index}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(index, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 88,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitStashDropConstMeta,
+        argValues: [index],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitStashDropConstMeta =>
+      const TaskConstMeta(debugName: "git_stash_drop", argNames: ["index"]);
+
+  @override
+  Future<void> crateApiGitGitStashSave({
+    required String message,
+    required bool includeUntracked,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(message, serializer);
+          sse_encode_bool(includeUntracked, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 89,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitStashSaveConstMeta,
+        argValues: [message, includeUntracked],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitStashSaveConstMeta => const TaskConstMeta(
+    debugName: "git_stash_save",
+    argNames: ["message", "includeUntracked"],
+  );
+
+  @override
+  Future<List<GitStashDto>> crateApiGitGitStashes() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 90,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_git_stash_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitStashesConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitStashesConstMeta =>
+      const TaskConstMeta(debugName: "git_stashes", argNames: []);
+
+  @override
+  Future<GitStatusDto> crateApiGitGitStatus() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 91,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_git_status_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitStatusConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitStatusConstMeta =>
+      const TaskConstMeta(debugName: "git_status", argNames: []);
+
+  @override
+  Future<void> crateApiGitGitUnstage({required List<String> paths}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_String(paths, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 92,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGitGitUnstageConstMeta,
+        argValues: [paths],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGitGitUnstageConstMeta =>
+      const TaskConstMeta(debugName: "git_unstage", argNames: ["paths"]);
+
+  @override
   Future<ImportReportDto> crateApiConnectionsImportConnectionsFile({
     required String path,
     String? passphrase,
@@ -2478,7 +3638,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 59,
+            funcId: 93,
             port: port_,
           );
         },
@@ -2509,7 +3669,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 60,
+            funcId: 94,
             port: port_,
           );
         },
@@ -2537,7 +3697,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 61,
+            funcId: 95,
             port: port_,
           );
         },
@@ -2568,7 +3728,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 62,
+            funcId: 96,
             port: port_,
           );
         },
@@ -2595,7 +3755,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 63,
+            funcId: 97,
             port: port_,
           );
         },
@@ -2623,7 +3783,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 64,
+            funcId: 98,
             port: port_,
           );
         },
@@ -2655,7 +3815,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 65,
+            funcId: 99,
             port: port_,
           );
         },
@@ -2685,7 +3845,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 66,
+            funcId: 100,
             port: port_,
           );
         },
@@ -2715,7 +3875,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 67,
+            funcId: 101,
             port: port_,
           );
         },
@@ -2746,7 +3906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 68,
+            funcId: 102,
             port: port_,
           );
         },
@@ -2780,7 +3940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 69,
+            funcId: 103,
             port: port_,
           );
         },
@@ -2810,7 +3970,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 70,
+            funcId: 104,
             port: port_,
           );
         },
@@ -2840,7 +4000,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 71,
+            funcId: 105,
             port: port_,
           );
         },
@@ -2867,7 +4027,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 72,
+            funcId: 106,
             port: port_,
           );
         },
@@ -2894,7 +4054,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 73,
+            funcId: 107,
             port: port_,
           );
         },
@@ -2921,7 +4081,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 74,
+            funcId: 108,
             port: port_,
           );
         },
@@ -2948,7 +4108,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 75,
+            funcId: 109,
             port: port_,
           );
         },
@@ -2975,7 +4135,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 76,
+            funcId: 110,
             port: port_,
           );
         },
@@ -3007,7 +4167,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 77,
+            funcId: 111,
             port: port_,
           );
         },
@@ -3038,7 +4198,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 78,
+            funcId: 112,
             port: port_,
           );
         },
@@ -3066,7 +4226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 79,
+            funcId: 113,
             port: port_,
           );
         },
@@ -3094,7 +4254,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 80,
+            funcId: 114,
             port: port_,
           );
         },
@@ -3122,7 +4282,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 81,
+            funcId: 115,
             port: port_,
           );
         },
@@ -3149,7 +4309,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 82,
+            funcId: 116,
             port: port_,
           );
         },
@@ -3181,7 +4341,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 117,
             port: port_,
           );
         },
@@ -3216,7 +4376,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 84,
+            funcId: 118,
             port: port_,
           );
         },
@@ -3251,7 +4411,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 85,
+            funcId: 119,
             port: port_,
           );
         },
@@ -3290,7 +4450,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 86,
+            funcId: 120,
             port: port_,
           );
         },
@@ -3327,7 +4487,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 87,
+            funcId: 121,
             port: port_,
           );
         },
@@ -3358,7 +4518,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 88,
+            funcId: 122,
             port: port_,
           );
         },
@@ -3386,7 +4546,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 89,
+            funcId: 123,
             port: port_,
           );
         },
@@ -3413,7 +4573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 90,
+            funcId: 124,
             port: port_,
           );
         },
@@ -3441,7 +4601,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 91,
+            funcId: 125,
             port: port_,
           );
         },
@@ -3471,7 +4631,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 92,
+            funcId: 126,
             port: port_,
           );
         },
@@ -3506,7 +4666,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 93,
+            funcId: 127,
             port: port_,
           );
         },
@@ -3541,7 +4701,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 94,
+            funcId: 128,
             port: port_,
           );
         },
@@ -3577,7 +4737,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 95,
+            funcId: 129,
             port: port_,
           );
         },
@@ -3615,7 +4775,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 96,
+            funcId: 130,
             port: port_,
           );
         },
@@ -3649,7 +4809,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 97,
+            funcId: 131,
             port: port_,
           );
         },
@@ -3690,7 +4850,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 98,
+            funcId: 132,
             port: port_,
           );
         },
@@ -3724,7 +4884,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 99,
+            funcId: 133,
             port: port_,
           );
         },
@@ -3764,7 +4924,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 100,
+            funcId: 134,
             port: port_,
           );
         },
@@ -3797,7 +4957,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 101,
+            funcId: 135,
             port: port_,
           );
         },
@@ -3825,7 +4985,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 102,
+            funcId: 136,
             port: port_,
           );
         },
@@ -3852,7 +5012,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 103,
+            funcId: 137,
             port: port_,
           );
         },
@@ -3880,7 +5040,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 104,
+            funcId: 138,
             port: port_,
           );
         },
@@ -3911,7 +5071,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 105,
+            funcId: 139,
             port: port_,
           );
         },
@@ -3938,7 +5098,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 106,
+            funcId: 140,
             port: port_,
           );
         },
@@ -3966,7 +5126,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 107,
+            funcId: 141,
             port: port_,
           );
         },
@@ -3997,7 +5157,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 108,
+            funcId: 142,
             port: port_,
           );
         },
@@ -4032,7 +5192,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 109,
+            funcId: 143,
             port: port_,
           );
         },
@@ -4063,7 +5223,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 110,
+            funcId: 144,
             port: port_,
           );
         },
@@ -4095,7 +5255,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 111,
+            funcId: 145,
             port: port_,
           );
         },
@@ -4134,7 +5294,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 112,
+            funcId: 146,
             port: port_,
           );
         },
@@ -4171,7 +5331,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 113,
+            funcId: 147,
             port: port_,
           );
         },
@@ -4203,7 +5363,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 114,
+            funcId: 148,
             port: port_,
           );
         },
@@ -4231,7 +5391,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 115,
+            funcId: 149,
             port: port_,
           );
         },
@@ -4263,7 +5423,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 116,
+            funcId: 150,
             port: port_,
           );
         },
@@ -4294,7 +5454,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 117,
+            funcId: 151,
             port: port_,
           );
         },
@@ -4327,7 +5487,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 118,
+            funcId: 152,
             port: port_,
           );
         },
@@ -4361,7 +5521,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 119,
+            funcId: 153,
             port: port_,
           );
         },
@@ -4391,7 +5551,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 120,
+            funcId: 154,
             port: port_,
           );
         },
@@ -4423,7 +5583,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 121,
+            funcId: 155,
             port: port_,
           );
         },
@@ -4456,7 +5616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 122,
+            funcId: 156,
             port: port_,
           );
         },
@@ -4487,7 +5647,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 123,
+            funcId: 157,
             port: port_,
           );
         },
@@ -4515,7 +5675,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 124,
+            funcId: 158,
             port: port_,
           );
         },
@@ -4543,7 +5703,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 125,
+            funcId: 159,
             port: port_,
           );
         },
@@ -4577,7 +5737,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 126,
+            funcId: 160,
             port: port_,
           );
         },
@@ -4608,7 +5768,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 127,
+            funcId: 161,
             port: port_,
           );
         },
@@ -4641,7 +5801,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 128,
+            funcId: 162,
             port: port_,
           );
         },
@@ -4676,7 +5836,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 129,
+            funcId: 163,
             port: port_,
           );
         },
@@ -4708,7 +5868,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 130,
+            funcId: 164,
             port: port_,
           );
         },
@@ -4745,7 +5905,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 131,
+            funcId: 165,
             port: port_,
           );
         },
@@ -4782,7 +5942,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 132,
+            funcId: 166,
             port: port_,
           );
         },
@@ -4814,7 +5974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 133,
+            funcId: 167,
             port: port_,
           );
         },
@@ -4851,7 +6011,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 134,
+            funcId: 168,
             port: port_,
           );
         },
@@ -4881,7 +6041,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 135,
+            funcId: 169,
           )!;
         },
         codec: SseCodec(
@@ -4910,7 +6070,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 136,
+            funcId: 170,
             port: port_,
           );
         },
@@ -4940,7 +6100,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 137,
+            funcId: 171,
             port: port_,
           );
         },
@@ -4981,7 +6141,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 138,
+            funcId: 172,
             port: port_,
           );
         },
@@ -5071,6 +6231,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GitCommitDto dco_decode_box_autoadd_git_commit_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_git_commit_dto(raw);
+  }
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_i_64(raw);
@@ -5100,6 +6266,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SessionInfoDto dco_decode_box_autoadd_session_info_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_session_info_dto(raw);
+  }
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
   }
 
   @protected
@@ -5530,6 +6702,262 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GitBranchDto dco_decode_git_branch_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return GitBranchDto(
+      name: dco_decode_String(arr[0]),
+      remote: dco_decode_bool(arr[1]),
+      current: dco_decode_bool(arr[2]),
+      upstream: dco_decode_opt_String(arr[3]),
+      commit: dco_decode_String(arr[4]),
+      summary: dco_decode_String(arr[5]),
+      time: dco_decode_String(arr[6]),
+    );
+  }
+
+  @protected
+  GitCellDto dco_decode_git_cell_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return GitCellDto(
+      status: dco_decode_String(arr[0]),
+      oldIndex: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      newIndex: dco_decode_opt_box_autoadd_u_32(arr[2]),
+      cellType: dco_decode_String(arr[3]),
+      hunks: dco_decode_list_git_hunk_dto(arr[4]),
+      outputsChanged: dco_decode_bool(arr[5]),
+    );
+  }
+
+  @protected
+  GitChangedFileDto dco_decode_git_changed_file_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return GitChangedFileDto(
+      path: dco_decode_String(arr[0]),
+      change: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  GitCommitDto dco_decode_git_commit_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return GitCommitDto(
+      id: dco_decode_String(arr[0]),
+      shortId: dco_decode_String(arr[1]),
+      summary: dco_decode_String(arr[2]),
+      message: dco_decode_String(arr[3]),
+      author: dco_decode_String(arr[4]),
+      email: dco_decode_String(arr[5]),
+      time: dco_decode_String(arr[6]),
+      parents: dco_decode_list_String(arr[7]),
+    );
+  }
+
+  @protected
+  GitCommitResultDto dco_decode_git_commit_result_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return GitCommitResultDto(
+      commit: dco_decode_opt_box_autoadd_git_commit_dto(arr[0]),
+      findings: dco_decode_list_git_finding_dto(arr[1]),
+    );
+  }
+
+  @protected
+  GitConflictDto dco_decode_git_conflict_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return GitConflictDto(
+      path: dco_decode_String(arr[0]),
+      ancestor: dco_decode_opt_String(arr[1]),
+      ours: dco_decode_opt_String(arr[2]),
+      theirs: dco_decode_opt_String(arr[3]),
+      binary: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
+  GitDiffDto dco_decode_git_diff_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return GitDiffDto(
+      kind: dco_decode_String(arr[0]),
+      hunks: dco_decode_list_git_hunk_dto(arr[1]),
+      added: dco_decode_u_32(arr[2]),
+      removed: dco_decode_u_32(arr[3]),
+      cells: dco_decode_list_git_cell_dto(arr[4]),
+      metadataChanged: dco_decode_bool(arr[5]),
+      oldSize: dco_decode_u_64(arr[6]),
+      newSize: dco_decode_u_64(arr[7]),
+    );
+  }
+
+  @protected
+  GitDiffLineDto dco_decode_git_diff_line_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return GitDiffLineDto(
+      kind: dco_decode_String(arr[0]),
+      oldLine: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      newLine: dco_decode_opt_box_autoadd_u_32(arr[2]),
+      text: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
+  GitFileDto dco_decode_git_file_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return GitFileDto(
+      path: dco_decode_String(arr[0]),
+      staged: dco_decode_opt_String(arr[1]),
+      unstaged: dco_decode_opt_String(arr[2]),
+      conflicted: dco_decode_bool(arr[3]),
+    );
+  }
+
+  @protected
+  GitFindingDto dco_decode_git_finding_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return GitFindingDto(
+      path: dco_decode_String(arr[0]),
+      line: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      rule: dco_decode_String(arr[2]),
+      message: dco_decode_String(arr[3]),
+      blocking: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
+  GitHunkDto dco_decode_git_hunk_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return GitHunkDto(
+      header: dco_decode_String(arr[0]),
+      lines: dco_decode_list_git_diff_line_dto(arr[1]),
+    );
+  }
+
+  @protected
+  GitMergeDto dco_decode_git_merge_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return GitMergeDto(
+      outcome: dco_decode_String(arr[0]),
+      commit: dco_decode_opt_String(arr[1]),
+      conflicts: dco_decode_list_String(arr[2]),
+    );
+  }
+
+  @protected
+  GitPushPreviewDto dco_decode_git_push_preview_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return GitPushPreviewDto(
+      remote: dco_decode_String(arr[0]),
+      url: dco_decode_String(arr[1]),
+      branch: dco_decode_String(arr[2]),
+      newBranch: dco_decode_bool(arr[3]),
+      commits: dco_decode_list_git_commit_dto(arr[4]),
+      files: dco_decode_list_git_changed_file_dto(arr[5]),
+      findings: dco_decode_list_git_finding_dto(arr[6]),
+      behind: dco_decode_u_32(arr[7]),
+      blockedOffline: dco_decode_bool(arr[8]),
+    );
+  }
+
+  @protected
+  GitPushResultDto dco_decode_git_push_result_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return GitPushResultDto(
+      pushed: dco_decode_bool(arr[0]),
+      findings: dco_decode_list_git_finding_dto(arr[1]),
+    );
+  }
+
+  @protected
+  GitRemoteDto dco_decode_git_remote_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return GitRemoteDto(
+      name: dco_decode_String(arr[0]),
+      url: dco_decode_String(arr[1]),
+      local: dco_decode_bool(arr[2]),
+      hasToken: dco_decode_bool(arr[3]),
+    );
+  }
+
+  @protected
+  GitStashDto dco_decode_git_stash_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return GitStashDto(
+      index: dco_decode_u_32(arr[0]),
+      message: dco_decode_String(arr[1]),
+      commit: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  GitStatusDto dco_decode_git_status_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    return GitStatusDto(
+      isRepository: dco_decode_bool(arr[0]),
+      root: dco_decode_String(arr[1]),
+      branch: dco_decode_opt_String(arr[2]),
+      headCommit: dco_decode_opt_String(arr[3]),
+      upstream: dco_decode_opt_String(arr[4]),
+      ahead: dco_decode_u_32(arr[5]),
+      behind: dco_decode_u_32(arr[6]),
+      state: dco_decode_String(arr[7]),
+      identityName: dco_decode_opt_String(arr[8]),
+      identityEmail: dco_decode_opt_String(arr[9]),
+      files: dco_decode_list_git_file_dto(arr[10]),
+      remotes: dco_decode_list_git_remote_dto(arr[11]),
+    );
+  }
+
+  @protected
   HistoryEntryDto dco_decode_history_entry_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -5681,6 +7109,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<FilterDto> dco_decode_list_filter_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_filter_dto).toList();
+  }
+
+  @protected
+  List<GitBranchDto> dco_decode_list_git_branch_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_branch_dto).toList();
+  }
+
+  @protected
+  List<GitCellDto> dco_decode_list_git_cell_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_cell_dto).toList();
+  }
+
+  @protected
+  List<GitChangedFileDto> dco_decode_list_git_changed_file_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_changed_file_dto).toList();
+  }
+
+  @protected
+  List<GitCommitDto> dco_decode_list_git_commit_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_commit_dto).toList();
+  }
+
+  @protected
+  List<GitDiffLineDto> dco_decode_list_git_diff_line_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_diff_line_dto).toList();
+  }
+
+  @protected
+  List<GitFileDto> dco_decode_list_git_file_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_file_dto).toList();
+  }
+
+  @protected
+  List<GitFindingDto> dco_decode_list_git_finding_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_finding_dto).toList();
+  }
+
+  @protected
+  List<GitHunkDto> dco_decode_list_git_hunk_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_hunk_dto).toList();
+  }
+
+  @protected
+  List<GitRemoteDto> dco_decode_list_git_remote_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_remote_dto).toList();
+  }
+
+  @protected
+  List<GitStashDto> dco_decode_list_git_stash_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_git_stash_dto).toList();
   }
 
   @protected
@@ -5929,6 +7417,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GitCommitDto? dco_decode_opt_box_autoadd_git_commit_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_git_commit_dto(raw);
+  }
+
+  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
@@ -5944,6 +7438,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SessionInfoDto? dco_decode_opt_box_autoadd_session_info_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_session_info_dto(raw);
+  }
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
   }
 
   @protected
@@ -6352,6 +7852,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BigInt dco_decode_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
+  }
+
+  @protected
   int dco_decode_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -6522,6 +8028,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GitCommitDto sse_decode_box_autoadd_git_commit_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_git_commit_dto(deserializer));
+  }
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_i_64(deserializer));
@@ -6557,6 +8071,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_session_info_dto(deserializer));
+  }
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_u_32(deserializer));
   }
 
   @protected
@@ -7064,6 +8584,293 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GitBranchDto sse_decode_git_branch_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_remote = sse_decode_bool(deserializer);
+    var var_current = sse_decode_bool(deserializer);
+    var var_upstream = sse_decode_opt_String(deserializer);
+    var var_commit = sse_decode_String(deserializer);
+    var var_summary = sse_decode_String(deserializer);
+    var var_time = sse_decode_String(deserializer);
+    return GitBranchDto(
+      name: var_name,
+      remote: var_remote,
+      current: var_current,
+      upstream: var_upstream,
+      commit: var_commit,
+      summary: var_summary,
+      time: var_time,
+    );
+  }
+
+  @protected
+  GitCellDto sse_decode_git_cell_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_status = sse_decode_String(deserializer);
+    var var_oldIndex = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_newIndex = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_cellType = sse_decode_String(deserializer);
+    var var_hunks = sse_decode_list_git_hunk_dto(deserializer);
+    var var_outputsChanged = sse_decode_bool(deserializer);
+    return GitCellDto(
+      status: var_status,
+      oldIndex: var_oldIndex,
+      newIndex: var_newIndex,
+      cellType: var_cellType,
+      hunks: var_hunks,
+      outputsChanged: var_outputsChanged,
+    );
+  }
+
+  @protected
+  GitChangedFileDto sse_decode_git_changed_file_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_change = sse_decode_String(deserializer);
+    return GitChangedFileDto(path: var_path, change: var_change);
+  }
+
+  @protected
+  GitCommitDto sse_decode_git_commit_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_shortId = sse_decode_String(deserializer);
+    var var_summary = sse_decode_String(deserializer);
+    var var_message = sse_decode_String(deserializer);
+    var var_author = sse_decode_String(deserializer);
+    var var_email = sse_decode_String(deserializer);
+    var var_time = sse_decode_String(deserializer);
+    var var_parents = sse_decode_list_String(deserializer);
+    return GitCommitDto(
+      id: var_id,
+      shortId: var_shortId,
+      summary: var_summary,
+      message: var_message,
+      author: var_author,
+      email: var_email,
+      time: var_time,
+      parents: var_parents,
+    );
+  }
+
+  @protected
+  GitCommitResultDto sse_decode_git_commit_result_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_commit = sse_decode_opt_box_autoadd_git_commit_dto(deserializer);
+    var var_findings = sse_decode_list_git_finding_dto(deserializer);
+    return GitCommitResultDto(commit: var_commit, findings: var_findings);
+  }
+
+  @protected
+  GitConflictDto sse_decode_git_conflict_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_ancestor = sse_decode_opt_String(deserializer);
+    var var_ours = sse_decode_opt_String(deserializer);
+    var var_theirs = sse_decode_opt_String(deserializer);
+    var var_binary = sse_decode_bool(deserializer);
+    return GitConflictDto(
+      path: var_path,
+      ancestor: var_ancestor,
+      ours: var_ours,
+      theirs: var_theirs,
+      binary: var_binary,
+    );
+  }
+
+  @protected
+  GitDiffDto sse_decode_git_diff_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_String(deserializer);
+    var var_hunks = sse_decode_list_git_hunk_dto(deserializer);
+    var var_added = sse_decode_u_32(deserializer);
+    var var_removed = sse_decode_u_32(deserializer);
+    var var_cells = sse_decode_list_git_cell_dto(deserializer);
+    var var_metadataChanged = sse_decode_bool(deserializer);
+    var var_oldSize = sse_decode_u_64(deserializer);
+    var var_newSize = sse_decode_u_64(deserializer);
+    return GitDiffDto(
+      kind: var_kind,
+      hunks: var_hunks,
+      added: var_added,
+      removed: var_removed,
+      cells: var_cells,
+      metadataChanged: var_metadataChanged,
+      oldSize: var_oldSize,
+      newSize: var_newSize,
+    );
+  }
+
+  @protected
+  GitDiffLineDto sse_decode_git_diff_line_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_String(deserializer);
+    var var_oldLine = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_newLine = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_text = sse_decode_String(deserializer);
+    return GitDiffLineDto(
+      kind: var_kind,
+      oldLine: var_oldLine,
+      newLine: var_newLine,
+      text: var_text,
+    );
+  }
+
+  @protected
+  GitFileDto sse_decode_git_file_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_staged = sse_decode_opt_String(deserializer);
+    var var_unstaged = sse_decode_opt_String(deserializer);
+    var var_conflicted = sse_decode_bool(deserializer);
+    return GitFileDto(
+      path: var_path,
+      staged: var_staged,
+      unstaged: var_unstaged,
+      conflicted: var_conflicted,
+    );
+  }
+
+  @protected
+  GitFindingDto sse_decode_git_finding_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_line = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_rule = sse_decode_String(deserializer);
+    var var_message = sse_decode_String(deserializer);
+    var var_blocking = sse_decode_bool(deserializer);
+    return GitFindingDto(
+      path: var_path,
+      line: var_line,
+      rule: var_rule,
+      message: var_message,
+      blocking: var_blocking,
+    );
+  }
+
+  @protected
+  GitHunkDto sse_decode_git_hunk_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_header = sse_decode_String(deserializer);
+    var var_lines = sse_decode_list_git_diff_line_dto(deserializer);
+    return GitHunkDto(header: var_header, lines: var_lines);
+  }
+
+  @protected
+  GitMergeDto sse_decode_git_merge_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_outcome = sse_decode_String(deserializer);
+    var var_commit = sse_decode_opt_String(deserializer);
+    var var_conflicts = sse_decode_list_String(deserializer);
+    return GitMergeDto(
+      outcome: var_outcome,
+      commit: var_commit,
+      conflicts: var_conflicts,
+    );
+  }
+
+  @protected
+  GitPushPreviewDto sse_decode_git_push_preview_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_remote = sse_decode_String(deserializer);
+    var var_url = sse_decode_String(deserializer);
+    var var_branch = sse_decode_String(deserializer);
+    var var_newBranch = sse_decode_bool(deserializer);
+    var var_commits = sse_decode_list_git_commit_dto(deserializer);
+    var var_files = sse_decode_list_git_changed_file_dto(deserializer);
+    var var_findings = sse_decode_list_git_finding_dto(deserializer);
+    var var_behind = sse_decode_u_32(deserializer);
+    var var_blockedOffline = sse_decode_bool(deserializer);
+    return GitPushPreviewDto(
+      remote: var_remote,
+      url: var_url,
+      branch: var_branch,
+      newBranch: var_newBranch,
+      commits: var_commits,
+      files: var_files,
+      findings: var_findings,
+      behind: var_behind,
+      blockedOffline: var_blockedOffline,
+    );
+  }
+
+  @protected
+  GitPushResultDto sse_decode_git_push_result_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pushed = sse_decode_bool(deserializer);
+    var var_findings = sse_decode_list_git_finding_dto(deserializer);
+    return GitPushResultDto(pushed: var_pushed, findings: var_findings);
+  }
+
+  @protected
+  GitRemoteDto sse_decode_git_remote_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_url = sse_decode_String(deserializer);
+    var var_local = sse_decode_bool(deserializer);
+    var var_hasToken = sse_decode_bool(deserializer);
+    return GitRemoteDto(
+      name: var_name,
+      url: var_url,
+      local: var_local,
+      hasToken: var_hasToken,
+    );
+  }
+
+  @protected
+  GitStashDto sse_decode_git_stash_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_index = sse_decode_u_32(deserializer);
+    var var_message = sse_decode_String(deserializer);
+    var var_commit = sse_decode_String(deserializer);
+    return GitStashDto(
+      index: var_index,
+      message: var_message,
+      commit: var_commit,
+    );
+  }
+
+  @protected
+  GitStatusDto sse_decode_git_status_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_isRepository = sse_decode_bool(deserializer);
+    var var_root = sse_decode_String(deserializer);
+    var var_branch = sse_decode_opt_String(deserializer);
+    var var_headCommit = sse_decode_opt_String(deserializer);
+    var var_upstream = sse_decode_opt_String(deserializer);
+    var var_ahead = sse_decode_u_32(deserializer);
+    var var_behind = sse_decode_u_32(deserializer);
+    var var_state = sse_decode_String(deserializer);
+    var var_identityName = sse_decode_opt_String(deserializer);
+    var var_identityEmail = sse_decode_opt_String(deserializer);
+    var var_files = sse_decode_list_git_file_dto(deserializer);
+    var var_remotes = sse_decode_list_git_remote_dto(deserializer);
+    return GitStatusDto(
+      isRepository: var_isRepository,
+      root: var_root,
+      branch: var_branch,
+      headCommit: var_headCommit,
+      upstream: var_upstream,
+      ahead: var_ahead,
+      behind: var_behind,
+      state: var_state,
+      identityName: var_identityName,
+      identityEmail: var_identityEmail,
+      files: var_files,
+      remotes: var_remotes,
+    );
+  }
+
+  @protected
   HistoryEntryDto sse_decode_history_entry_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_i_64(deserializer);
@@ -7328,6 +9135,140 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <FilterDto>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_filter_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitBranchDto> sse_decode_list_git_branch_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitBranchDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_branch_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitCellDto> sse_decode_list_git_cell_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitCellDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_cell_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitChangedFileDto> sse_decode_list_git_changed_file_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitChangedFileDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_changed_file_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitCommitDto> sse_decode_list_git_commit_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitCommitDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_commit_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitDiffLineDto> sse_decode_list_git_diff_line_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitDiffLineDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_diff_line_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitFileDto> sse_decode_list_git_file_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitFileDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_file_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitFindingDto> sse_decode_list_git_finding_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitFindingDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_finding_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitHunkDto> sse_decode_list_git_hunk_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitHunkDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_hunk_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitRemoteDto> sse_decode_list_git_remote_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitRemoteDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_remote_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GitStashDto> sse_decode_list_git_stash_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GitStashDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_git_stash_dto(deserializer));
     }
     return ans_;
   }
@@ -7755,6 +9696,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  GitCommitDto? sse_decode_opt_box_autoadd_git_commit_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_git_commit_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -7786,6 +9740,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_session_info_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_u_32(deserializer));
     } else {
       return null;
     }
@@ -8249,6 +10214,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getBigUint64();
+  }
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8();
@@ -8427,6 +10398,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_git_commit_dto(
+    GitCommitDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_git_commit_dto(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -8469,6 +10449,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_session_info_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self, serializer);
   }
 
   @protected
@@ -8833,6 +10819,198 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_git_branch_dto(GitBranchDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_bool(self.remote, serializer);
+    sse_encode_bool(self.current, serializer);
+    sse_encode_opt_String(self.upstream, serializer);
+    sse_encode_String(self.commit, serializer);
+    sse_encode_String(self.summary, serializer);
+    sse_encode_String(self.time, serializer);
+  }
+
+  @protected
+  void sse_encode_git_cell_dto(GitCellDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.status, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.oldIndex, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.newIndex, serializer);
+    sse_encode_String(self.cellType, serializer);
+    sse_encode_list_git_hunk_dto(self.hunks, serializer);
+    sse_encode_bool(self.outputsChanged, serializer);
+  }
+
+  @protected
+  void sse_encode_git_changed_file_dto(
+    GitChangedFileDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_String(self.change, serializer);
+  }
+
+  @protected
+  void sse_encode_git_commit_dto(GitCommitDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.shortId, serializer);
+    sse_encode_String(self.summary, serializer);
+    sse_encode_String(self.message, serializer);
+    sse_encode_String(self.author, serializer);
+    sse_encode_String(self.email, serializer);
+    sse_encode_String(self.time, serializer);
+    sse_encode_list_String(self.parents, serializer);
+  }
+
+  @protected
+  void sse_encode_git_commit_result_dto(
+    GitCommitResultDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_git_commit_dto(self.commit, serializer);
+    sse_encode_list_git_finding_dto(self.findings, serializer);
+  }
+
+  @protected
+  void sse_encode_git_conflict_dto(
+    GitConflictDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_opt_String(self.ancestor, serializer);
+    sse_encode_opt_String(self.ours, serializer);
+    sse_encode_opt_String(self.theirs, serializer);
+    sse_encode_bool(self.binary, serializer);
+  }
+
+  @protected
+  void sse_encode_git_diff_dto(GitDiffDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.kind, serializer);
+    sse_encode_list_git_hunk_dto(self.hunks, serializer);
+    sse_encode_u_32(self.added, serializer);
+    sse_encode_u_32(self.removed, serializer);
+    sse_encode_list_git_cell_dto(self.cells, serializer);
+    sse_encode_bool(self.metadataChanged, serializer);
+    sse_encode_u_64(self.oldSize, serializer);
+    sse_encode_u_64(self.newSize, serializer);
+  }
+
+  @protected
+  void sse_encode_git_diff_line_dto(
+    GitDiffLineDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.kind, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.oldLine, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.newLine, serializer);
+    sse_encode_String(self.text, serializer);
+  }
+
+  @protected
+  void sse_encode_git_file_dto(GitFileDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_opt_String(self.staged, serializer);
+    sse_encode_opt_String(self.unstaged, serializer);
+    sse_encode_bool(self.conflicted, serializer);
+  }
+
+  @protected
+  void sse_encode_git_finding_dto(
+    GitFindingDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.line, serializer);
+    sse_encode_String(self.rule, serializer);
+    sse_encode_String(self.message, serializer);
+    sse_encode_bool(self.blocking, serializer);
+  }
+
+  @protected
+  void sse_encode_git_hunk_dto(GitHunkDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.header, serializer);
+    sse_encode_list_git_diff_line_dto(self.lines, serializer);
+  }
+
+  @protected
+  void sse_encode_git_merge_dto(GitMergeDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.outcome, serializer);
+    sse_encode_opt_String(self.commit, serializer);
+    sse_encode_list_String(self.conflicts, serializer);
+  }
+
+  @protected
+  void sse_encode_git_push_preview_dto(
+    GitPushPreviewDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.remote, serializer);
+    sse_encode_String(self.url, serializer);
+    sse_encode_String(self.branch, serializer);
+    sse_encode_bool(self.newBranch, serializer);
+    sse_encode_list_git_commit_dto(self.commits, serializer);
+    sse_encode_list_git_changed_file_dto(self.files, serializer);
+    sse_encode_list_git_finding_dto(self.findings, serializer);
+    sse_encode_u_32(self.behind, serializer);
+    sse_encode_bool(self.blockedOffline, serializer);
+  }
+
+  @protected
+  void sse_encode_git_push_result_dto(
+    GitPushResultDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.pushed, serializer);
+    sse_encode_list_git_finding_dto(self.findings, serializer);
+  }
+
+  @protected
+  void sse_encode_git_remote_dto(GitRemoteDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.url, serializer);
+    sse_encode_bool(self.local, serializer);
+    sse_encode_bool(self.hasToken, serializer);
+  }
+
+  @protected
+  void sse_encode_git_stash_dto(GitStashDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.index, serializer);
+    sse_encode_String(self.message, serializer);
+    sse_encode_String(self.commit, serializer);
+  }
+
+  @protected
+  void sse_encode_git_status_dto(GitStatusDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.isRepository, serializer);
+    sse_encode_String(self.root, serializer);
+    sse_encode_opt_String(self.branch, serializer);
+    sse_encode_opt_String(self.headCommit, serializer);
+    sse_encode_opt_String(self.upstream, serializer);
+    sse_encode_u_32(self.ahead, serializer);
+    sse_encode_u_32(self.behind, serializer);
+    sse_encode_String(self.state, serializer);
+    sse_encode_opt_String(self.identityName, serializer);
+    sse_encode_opt_String(self.identityEmail, serializer);
+    sse_encode_list_git_file_dto(self.files, serializer);
+    sse_encode_list_git_remote_dto(self.remotes, serializer);
+  }
+
+  @protected
   void sse_encode_history_entry_dto(
     HistoryEntryDto self,
     SseSerializer serializer,
@@ -9055,6 +11233,126 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_filter_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_branch_dto(
+    List<GitBranchDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_branch_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_cell_dto(
+    List<GitCellDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_cell_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_changed_file_dto(
+    List<GitChangedFileDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_changed_file_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_commit_dto(
+    List<GitCommitDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_commit_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_diff_line_dto(
+    List<GitDiffLineDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_diff_line_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_file_dto(
+    List<GitFileDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_file_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_finding_dto(
+    List<GitFindingDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_finding_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_hunk_dto(
+    List<GitHunkDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_hunk_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_remote_dto(
+    List<GitRemoteDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_remote_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_git_stash_dto(
+    List<GitStashDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_git_stash_dto(item, serializer);
     }
   }
 
@@ -9424,6 +11722,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_git_commit_dto(
+    GitCommitDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_git_commit_dto(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -9459,6 +11770,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_session_info_dto(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_u_32(self, serializer);
     }
   }
 
@@ -9798,6 +12119,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint32(self);
+  }
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putBigUint64(self);
   }
 
   @protected

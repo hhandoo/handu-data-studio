@@ -12,6 +12,7 @@ members = [
     "crates/scheduler",
     "crates/prep",
     "crates/runtime",
+    "crates/git",
     "crates/bridge",
 ]
 
@@ -36,6 +37,7 @@ hds-modeler = { path = "crates/modeler" }
 hds-scheduler = { path = "crates/scheduler" }
 hds-prep = { path = "crates/prep" }
 hds-runtime = { path = "crates/runtime" }
+hds-git = { path = "crates/git" }
 
 anyhow = "1"
 thiserror = "2"
@@ -72,6 +74,9 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 getrandom = "0.3"
 zeroize = "1"
+git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
+similar = "2"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

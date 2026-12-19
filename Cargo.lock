@@ -1573,6 +1573,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
 
 [[package]]
+name = "git2"
+version = "0.20.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b88256088d75a56f8ecfa070513a775dd9107f6530ef14919dac831af9cfe2b"
+dependencies = [
+ "bitflags",
+ "libc",
+ "libgit2-sys",
+ "log",
+ "url",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1705,6 +1718,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-git"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "git2",
+ "hds-core",
+ "parking_lot",
+ "regex",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "thiserror",
+ "ureq",
+]
+
+[[package]]
 name = "hds-metadata"
 version = "0.1.0-alpha.4"
 dependencies = [
@@ -1829,6 +1860,7 @@ dependencies = [
  "hds-core",
  "hds-credentials",
  "hds-file-engine",
+ "hds-git",
  "hds-metadata",
  "hds-modeler",
  "hds-prep",
@@ -1837,6 +1869,7 @@ dependencies = [
  "hds-scheduler",
  "hds-updater",
  "parking_lot",
+ "serde",
  "serde_json",
  "tempfile",
  "tracing",
@@ -2277,6 +2310,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "libgit2-sys"
+version = "0.18.9+1.9.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4315c5691563638d32059b225706b6c84ebff27805b2cdab83887371c4e5db3"
+dependencies = [
+ "cc",
+ "libc",
+ "libz-sys",
+ "pkg-config",
+]
+
+[[package]]
 name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2300,6 +2345,18 @@ dependencies = [
  "cc",
  "pkg-config",
  "sqlite-wasm-rs",
+ "vcpkg",
+]
+
+[[package]]
+name = "libz-sys"
+version = "1.1.33"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fee3f59f4321dab0c78d828942e7aa09d0bd8ad6e78a501977e6bf3d02938045"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
  "vcpkg",
 ]
 
@@ -3364,6 +3421,12 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "similar"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
 name = "siphasher"

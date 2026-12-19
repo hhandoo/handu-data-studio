@@ -24,3 +24,4 @@
 | [0020](0020-prep-spreadsheet-and-table-sources.md) | Data Preparation reads spreadsheet sheets and database tables through session copies | Accepted |
 | [0021](0021-pipeline-runtime-library.md) | Pipeline runtime library: DAG executor, snapshots and run history in runtime.sqlite | Accepted |
 | [0022](0022-pipelines-workspace-and-debug-runs.md) | Pipelines workspace: project pipeline files, in-process debug runs and safe resume | Accepted |
+| [0023](0023-source-control-with-git.md) | Source control: libgit2 without TLS, the app's own HTTPS transport, and a review before push | Accepted |

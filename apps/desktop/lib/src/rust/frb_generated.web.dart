@@ -9,6 +9,7 @@
 import 'api/app.dart';
 import 'api/connections.dart';
 import 'api/explorer.dart';
+import 'api/git.dart';
 import 'api/modeler.dart';
 import 'api/pipelines.dart';
 import 'api/prep.dart';
@@ -56,6 +57,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  GitCommitDto dco_decode_box_autoadd_git_commit_dto(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -71,6 +75,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionInfoDto dco_decode_box_autoadd_session_info_dto(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
   CapabilitiesDto dco_decode_capabilities_dto(dynamic raw);
@@ -164,6 +171,57 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FilterOperator dco_decode_filter_operator(dynamic raw);
 
   @protected
+  GitBranchDto dco_decode_git_branch_dto(dynamic raw);
+
+  @protected
+  GitCellDto dco_decode_git_cell_dto(dynamic raw);
+
+  @protected
+  GitChangedFileDto dco_decode_git_changed_file_dto(dynamic raw);
+
+  @protected
+  GitCommitDto dco_decode_git_commit_dto(dynamic raw);
+
+  @protected
+  GitCommitResultDto dco_decode_git_commit_result_dto(dynamic raw);
+
+  @protected
+  GitConflictDto dco_decode_git_conflict_dto(dynamic raw);
+
+  @protected
+  GitDiffDto dco_decode_git_diff_dto(dynamic raw);
+
+  @protected
+  GitDiffLineDto dco_decode_git_diff_line_dto(dynamic raw);
+
+  @protected
+  GitFileDto dco_decode_git_file_dto(dynamic raw);
+
+  @protected
+  GitFindingDto dco_decode_git_finding_dto(dynamic raw);
+
+  @protected
+  GitHunkDto dco_decode_git_hunk_dto(dynamic raw);
+
+  @protected
+  GitMergeDto dco_decode_git_merge_dto(dynamic raw);
+
+  @protected
+  GitPushPreviewDto dco_decode_git_push_preview_dto(dynamic raw);
+
+  @protected
+  GitPushResultDto dco_decode_git_push_result_dto(dynamic raw);
+
+  @protected
+  GitRemoteDto dco_decode_git_remote_dto(dynamic raw);
+
+  @protected
+  GitStashDto dco_decode_git_stash_dto(dynamic raw);
+
+  @protected
+  GitStatusDto dco_decode_git_status_dto(dynamic raw);
+
+  @protected
   HistoryEntryDto dco_decode_history_entry_dto(dynamic raw);
 
   @protected
@@ -224,6 +282,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FilterDto> dco_decode_list_filter_dto(dynamic raw);
+
+  @protected
+  List<GitBranchDto> dco_decode_list_git_branch_dto(dynamic raw);
+
+  @protected
+  List<GitCellDto> dco_decode_list_git_cell_dto(dynamic raw);
+
+  @protected
+  List<GitChangedFileDto> dco_decode_list_git_changed_file_dto(dynamic raw);
+
+  @protected
+  List<GitCommitDto> dco_decode_list_git_commit_dto(dynamic raw);
+
+  @protected
+  List<GitDiffLineDto> dco_decode_list_git_diff_line_dto(dynamic raw);
+
+  @protected
+  List<GitFileDto> dco_decode_list_git_file_dto(dynamic raw);
+
+  @protected
+  List<GitFindingDto> dco_decode_list_git_finding_dto(dynamic raw);
+
+  @protected
+  List<GitHunkDto> dco_decode_list_git_hunk_dto(dynamic raw);
+
+  @protected
+  List<GitRemoteDto> dco_decode_list_git_remote_dto(dynamic raw);
+
+  @protected
+  List<GitStashDto> dco_decode_list_git_stash_dto(dynamic raw);
 
   @protected
   List<HistoryEntryDto> dco_decode_list_history_entry_dto(dynamic raw);
@@ -323,6 +411,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  GitCommitDto? dco_decode_opt_box_autoadd_git_commit_dto(dynamic raw);
+
+  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -330,6 +421,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionInfoDto? dco_decode_opt_box_autoadd_session_info_dto(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   PageDto dco_decode_page_dto(dynamic raw);
@@ -419,6 +513,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_u_32(dynamic raw);
 
   @protected
+  BigInt dco_decode_u_64(dynamic raw);
+
+  @protected
   int dco_decode_u_8(dynamic raw);
 
   @protected
@@ -470,6 +567,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  GitCommitDto sse_decode_box_autoadd_git_commit_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -491,6 +593,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SessionInfoDto sse_decode_box_autoadd_session_info_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   CapabilitiesDto sse_decode_capabilities_dto(SseDeserializer deserializer);
@@ -596,6 +701,63 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FilterOperator sse_decode_filter_operator(SseDeserializer deserializer);
 
   @protected
+  GitBranchDto sse_decode_git_branch_dto(SseDeserializer deserializer);
+
+  @protected
+  GitCellDto sse_decode_git_cell_dto(SseDeserializer deserializer);
+
+  @protected
+  GitChangedFileDto sse_decode_git_changed_file_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GitCommitDto sse_decode_git_commit_dto(SseDeserializer deserializer);
+
+  @protected
+  GitCommitResultDto sse_decode_git_commit_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GitConflictDto sse_decode_git_conflict_dto(SseDeserializer deserializer);
+
+  @protected
+  GitDiffDto sse_decode_git_diff_dto(SseDeserializer deserializer);
+
+  @protected
+  GitDiffLineDto sse_decode_git_diff_line_dto(SseDeserializer deserializer);
+
+  @protected
+  GitFileDto sse_decode_git_file_dto(SseDeserializer deserializer);
+
+  @protected
+  GitFindingDto sse_decode_git_finding_dto(SseDeserializer deserializer);
+
+  @protected
+  GitHunkDto sse_decode_git_hunk_dto(SseDeserializer deserializer);
+
+  @protected
+  GitMergeDto sse_decode_git_merge_dto(SseDeserializer deserializer);
+
+  @protected
+  GitPushPreviewDto sse_decode_git_push_preview_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GitPushResultDto sse_decode_git_push_result_dto(SseDeserializer deserializer);
+
+  @protected
+  GitRemoteDto sse_decode_git_remote_dto(SseDeserializer deserializer);
+
+  @protected
+  GitStashDto sse_decode_git_stash_dto(SseDeserializer deserializer);
+
+  @protected
+  GitStatusDto sse_decode_git_status_dto(SseDeserializer deserializer);
+
+  @protected
   HistoryEntryDto sse_decode_history_entry_dto(SseDeserializer deserializer);
 
   @protected
@@ -676,6 +838,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FilterDto> sse_decode_list_filter_dto(SseDeserializer deserializer);
+
+  @protected
+  List<GitBranchDto> sse_decode_list_git_branch_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GitCellDto> sse_decode_list_git_cell_dto(SseDeserializer deserializer);
+
+  @protected
+  List<GitChangedFileDto> sse_decode_list_git_changed_file_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GitCommitDto> sse_decode_list_git_commit_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GitDiffLineDto> sse_decode_list_git_diff_line_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GitFileDto> sse_decode_list_git_file_dto(SseDeserializer deserializer);
+
+  @protected
+  List<GitFindingDto> sse_decode_list_git_finding_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GitHunkDto> sse_decode_list_git_hunk_dto(SseDeserializer deserializer);
+
+  @protected
+  List<GitRemoteDto> sse_decode_list_git_remote_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GitStashDto> sse_decode_list_git_stash_dto(SseDeserializer deserializer);
 
   @protected
   List<HistoryEntryDto> sse_decode_list_history_entry_dto(
@@ -813,6 +1017,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  GitCommitDto? sse_decode_opt_box_autoadd_git_commit_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -824,6 +1033,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SessionInfoDto? sse_decode_opt_box_autoadd_session_info_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   PageDto sse_decode_page_dto(SseDeserializer deserializer);
@@ -921,6 +1133,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
@@ -980,6 +1195,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_git_commit_dto(
+    GitCommitDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -1008,6 +1229,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SessionInfoDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_capabilities_dto(
@@ -1148,6 +1372,75 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_git_branch_dto(GitBranchDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_cell_dto(GitCellDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_changed_file_dto(
+    GitChangedFileDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_git_commit_dto(GitCommitDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_commit_result_dto(
+    GitCommitResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_git_conflict_dto(
+    GitConflictDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_git_diff_dto(GitDiffDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_diff_line_dto(
+    GitDiffLineDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_git_file_dto(GitFileDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_finding_dto(GitFindingDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_hunk_dto(GitHunkDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_merge_dto(GitMergeDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_push_preview_dto(
+    GitPushPreviewDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_git_push_result_dto(
+    GitPushResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_git_remote_dto(GitRemoteDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_stash_dto(GitStashDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_git_status_dto(GitStatusDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_history_entry_dto(
     HistoryEntryDto self,
     SseSerializer serializer,
@@ -1252,6 +1545,66 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_filter_dto(
     List<FilterDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_branch_dto(
+    List<GitBranchDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_cell_dto(
+    List<GitCellDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_changed_file_dto(
+    List<GitChangedFileDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_commit_dto(
+    List<GitCommitDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_diff_line_dto(
+    List<GitDiffLineDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_file_dto(
+    List<GitFileDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_finding_dto(
+    List<GitFindingDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_hunk_dto(
+    List<GitHunkDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_remote_dto(
+    List<GitRemoteDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_git_stash_dto(
+    List<GitStashDto> self,
     SseSerializer serializer,
   );
 
@@ -1430,6 +1783,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_git_commit_dto(
+    GitCommitDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -1446,6 +1805,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SessionInfoDto? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_page_dto(PageDto self, SseSerializer serializer);
@@ -1584,6 +1946,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);

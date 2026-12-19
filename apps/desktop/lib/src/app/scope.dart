@@ -5,6 +5,7 @@ import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
 import '../modeler/modeler_controller.dart';
 import '../pipelines/pipelines_controller.dart';
+import '../source_control/source_control_controller.dart';
 import '../platform/file_dialogs.dart';
 import '../prep/prep_controller.dart';
 import '../sql_studio/sql_studio_controller.dart';
@@ -25,6 +26,7 @@ class AppScope extends InheritedWidget {
     required this.sqlStudio,
     required this.prep,
     required this.pipelines,
+    required this.sourceControl,
     required this.openTabs,
     this.dialogs = const FileDialogs(),
     required super.child,
@@ -39,6 +41,7 @@ class AppScope extends InheritedWidget {
   final SqlStudioController sqlStudio;
   final PrepController prep;
   final PipelinesController pipelines;
+  final SourceControlController sourceControl;
   final OpenTabsKeeper openTabs;
   final FileDialogs dialogs;
 
@@ -59,6 +62,7 @@ class AppScope extends InheritedWidget {
       sqlStudio != oldWidget.sqlStudio ||
       prep != oldWidget.prep ||
       pipelines != oldWidget.pipelines ||
+      sourceControl != oldWidget.sourceControl ||
       openTabs != oldWidget.openTabs ||
       dialogs != oldWidget.dialogs;
 }

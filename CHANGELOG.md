@@ -32,6 +32,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Source Control workspace (Ctrl+7, ADR-0023) for the open project:
+  - start version control with a `.gitignore` that keeps local history, backups, the project database and secret files out;
+  - stage, unstage and discard (tracked files only, after confirmation), and commit with a name and email kept in the repository;
+  - a diff viewer for text and, cell by cell, for notebooks;
+  - history with each commit's files and changes; branches (create, switch, merge, delete); stashes;
+  - merges that stop on conflicts, with the three versions side by side and Keep Ours, Take Theirs or Mark Resolved, and Abort Merge;
+  - remotes that are folders on this computer or `https://` addresses, with a token kept in the system vault or the encrypted credential file;
+  - fetch, pull, and push after a review of the destination, commits, files and scanner findings;
+  - clone a repository and open it as a project.
+- A secret scanner stops commits and pushes of key files, `.env` files and known token formats, and asks before committing lines that may hold passwords. Findings never show the secret.
+- Git sync is a new kind of network use (`GitSync`). Offline mode blocks it; repository hooks never run.
 - Pipelines workspace (Ctrl+6, ADR-0022):
   - pipelines are project files (`pipelines/<id>.hdp.json`) with import, export and delete to the project history;
   - a canvas of activities with dependency arrows labelled by condition; drag to move;

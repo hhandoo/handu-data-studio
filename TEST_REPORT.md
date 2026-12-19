@@ -519,3 +519,68 @@ New widget tests (`test/pipelines_test.dart`, fake engine):
 New end-to-end test (real engine, SQLite connection): a pipeline summarises a table on the connection, copies the summary to CSV and fails on purpose. The CSV holds the expected rows. After the failing activity is replaced, resume reuses the SQL and the copy (the file is not written again) and succeeds. A fresh run then fails at the copy because the file exists and Replace is off. The saved pipeline names the connection by id and does not contain the database path.
 
 **Not covered:** Windows and macOS; runs that continue after the app closes (Phase 6); SQL and Copy on PostgreSQL or MySQL inside a pipeline (the host uses the same connection calls already tested against those servers, but no pipeline test runs on them yet); the Scenario A exit test.
+
+## Source control (Phase 8, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Rust stable, Rust 1.89 (MSRV), Flutter 3.50.3 and git 2.43, with local PostgreSQL and MariaDB servers (`HDS_TEST_PG`, `HDS_TEST_MYSQL`). Nothing was pushed and nothing ran on GitHub. ADR-0023.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | first run **failed**: a `const` table of scanner rules referred to `LazyLock` statics, which Rust 1.89 rejects (E0080). Changed to a `static`; the rerun passes |
+| `cargo test --workspace --locked` | pass, 241 tests, 0 failed (6 ignored: server and HTTPS tests that need setup). New: 15, listed below |
+| `cargo test -p hds-connectors --locked -- --include-ignored` (real PostgreSQL and MariaDB) | pass, 24 tests |
+| `cargo test -p hds-git --test https -- --include-ignored` against `scripts/git-https-test-server.py` (git-http-backend over TLS, throwaway CA, token auth) | pass. Run by hand as in `docs/development/git-https-test.md` |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 127 tests. New: `test/source_control_test.dart` (8). The four golden images were updated for the new sidebar entry; the diff image was checked and only the sidebar changed |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 7 tests, including the new source control test below |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass. The tour now starts version control in the sample project, commits, then shows a notebook cell diff, a staged text diff and the history, in light, dark and at 1280×720. The screenshots were looked at: nothing clipped, diff colours readable in both themes |
+
+New Rust tests (`crates/git`, `crates/bridge`):
+
+- unit tests:
+  - text hunks with line numbers and merged context;
+  - notebooks compared cell by cell (matched by id; outputs flagged), with a text fallback for invalid JSON;
+  - new, deleted and binary files;
+  - scanner rules by file name and by content, without echoing secrets; binary and oversized files;
+  - user names taken out of HTTPS URLs;
+- `tests/scenario.rs` (Scenario E, local bare repository): two people share a project.
+  - Ada commits after setting her identity (refused before), and reviews and pushes.
+  - Grace clones and edits a notebook cell; Ada pulls (fast-forward) and sees the cell-level diff in the history.
+  - Both edit the same model: Ada's push is refused until she pulls. The pull stops on the conflict, keeping a file with conflict markers is refused, and the edited resolution is committed with two parents and pushed.
+  - Branches are created, refused with invalid or duplicate names, merged with a merge commit and deleted (refused while unmerged).
+  - A conflicting merge is aborted and the files are restored.
+  - Other cases:
+    - a clone from a bare repository whose HEAD names a missing branch checks out `main` (found by this test, fixed in `clone_from`);
+    - stashes: save, list, apply, pop and drop, newest first;
+    - discard restores tracked files and refuses new files and paths outside the project;
+    - the scanner blocks key files and tokens, and a warning needs acceptance at commit and push;
+    - `http://`, SSH and password-in-URL remotes are refused;
+    - offline mode refuses an HTTPS fetch and clone before any connection;
+    - a repository in a parent folder is not used;
+    - executable hooks for commit, checkout, merge and push never run;
+- `tests/https.rs` (ignored unless the local TLS server is running): a missing token and a wrong token are reported in words, an untrusted certificate is refused, and push, clone and pull work;
+- bridge `tests/git.rs`, with a real app state:
+  - source control needs a project;
+  - `.env` files are ignored by default; a key file is stopped by the scanner;
+  - commit, diff, stash round trip, branch and fast-forward merge;
+  - push to a folder remote after the review; clone; pull;
+  - a token saved in the encrypted credential file is reported as saved. Its value is found neither in the vault file nor in `app.sqlite`;
+  - offline mode refuses fetch from the HTTPS remote, and the review reports it, while the folder remote still works;
+  - forgetting the token; `http://` refused.
+
+New widget tests (`test/source_control_test.dart`, fake engine):
+
+- without a project the workspace offers Open and Clone; with one, Start Version Control; the identity banner and dialog;
+- select a change to see its diff; Discard asks first and Cancel keeps the change; new files cannot be discarded; stage; Commit needs a message; the message box clears after the commit;
+- the scanner: blocking findings cannot be overridden and the secret is not shown; a warning is accepted with Commit Anyway;
+- the push review lists the destination and commits; Push stays off until the warnings are ticked. Offline, the review says why and Push stays off; Fetch offline reports the refusal;
+- a merge conflict shows the three versions; Commit waits; Take Theirs resolves it; the merge commit has two parents; Abort Merge asks first;
+- history shows a commit's files and a notebook diff by cells;
+- new branch, delete after confirmation, stash and drop, add remote (http refused), save a token (never shown or recorded);
+- Ctrl+7 opens Source Control.
+
+End-to-end (`engine_e2e_test.dart`, real engine): Start Version Control through the UI (checks `.gitignore` and that `metadata.sqlite` is not offered), commit through the UI, push to a bare repository through the review dialog (checked with `git log`), a commit made with the git command line in another clone pulled back, the history, and an HTTPS fetch refused in offline mode.
+
+Not verified: pushing to GitHub or another public host; Windows and macOS (no CI run, by instruction).

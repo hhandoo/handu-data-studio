@@ -16,6 +16,7 @@ import 'package:handu_data_studio/src/app/shutdown.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/rust/frb_generated.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:handu_data_studio/src/source_control/source_control_controller.dart';
 import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -223,6 +224,39 @@ void main() {
     await shot('07b-pipelines');
     pipes.select(null);
 
+    // Source Control: version the project, commit, then change a notebook cell.
+    final scm = scope.sourceControl;
+    scope.app.setWorkspace(Workspace.sourceControl);
+    await shot('07c-source-control-start');
+    expect(await scm.init('main'), isTrue);
+    expect(await scm.setIdentity('Ada Lovelace', 'ada@example.com'), isTrue);
+    final proj = scope.app.project!.path;
+    String nb(String second) =>
+        '{"cells": [{"id": "c1", "cell_type": "code", "metadata": {}, "source": "df = load_orders()\\n", "outputs": []}, '
+        '{"id": "c2", "cell_type": "code", "metadata": {}, "source": "$second", "outputs": []}], '
+        '"metadata": {}, "nbformat": 4, "nbformat_minor": 5}';
+    Directory('$proj/notebooks').createSync(recursive: true);
+    File('$proj/notebooks/explore.ipynb').writeAsStringSync(nb(r'df.head()\n'));
+    await scm.stageAll();
+    scm.setMessage('Start the sales project');
+    await scm.commit();
+    File('$proj/notebooks/explore.ipynb').writeAsStringSync(nb(r'df.groupby(\"region\").sum()\nplot(df)\n'));
+    File('$proj/queries.sql').writeAsStringSync('select region, sum(amount)\nfrom orders\ngroup by region;\n');
+    await scm.refresh();
+    await scm.stage(<String>['queries.sql']);
+    await scm.select('notebooks/explore.ipynb', staged: false);
+    scm.setMessage('Summarise orders by region');
+    await shot('07d-source-control-changes');
+    await scm.select('queries.sql', staged: true);
+    await shot('07e-source-control-text-diff');
+    scm.setView(ScmView.history);
+    await settle();
+    if (scm.log.isNotEmpty) {
+      await scm.selectCommit(scm.log.first.id);
+    }
+    await shot('07f-source-control-history');
+    scm.setView(ScmView.changes);
+
     scope.app.setWorkspace(Workspace.settings);
     await shot('08-settings');
 
@@ -236,6 +270,7 @@ void main() {
       ('15-dark-modeler', Workspace.modeler),
       ('16-dark-prep', Workspace.prep),
       ('17-dark-pipelines', Workspace.pipelines),
+      ('18-dark-source-control', Workspace.sourceControl),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);
@@ -249,6 +284,7 @@ void main() {
       ('22-small-sql-studio', Workspace.sqlStudio),
       ('23-small-prep', Workspace.prep),
       ('24-small-pipelines', Workspace.pipelines),
+      ('25-small-source-control', Workspace.sourceControl),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);

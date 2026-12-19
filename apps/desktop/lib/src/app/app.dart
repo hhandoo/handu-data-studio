@@ -10,6 +10,7 @@ import '../modeler/modeler_controller.dart';
 import '../sql_studio/sql_studio_controller.dart';
 import '../platform/file_dialogs.dart';
 import '../pipelines/pipelines_controller.dart';
+import '../source_control/source_control_controller.dart';
 import '../prep/prep_controller.dart';
 import '../shell/shell.dart';
 import '../updates/update_controller.dart';
@@ -48,6 +49,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
   late final SqlStudioController _sqlStudio = SqlStudioController(widget.engine, _app, _connections);
   late final PrepController _prep = PrepController(widget.engine, _app);
   late final PipelinesController _pipelines = PipelinesController(widget.engine, _app);
+  late final SourceControlController _sourceControl = SourceControlController(widget.engine, _app);
   late final OpenTabsKeeper _openTabs = OpenTabsKeeper(
     engine: widget.engine,
     app: _app,
@@ -79,6 +81,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
     _openTabs.dispose();
     _prep.dispose();
     _pipelines.dispose();
+    _sourceControl.dispose();
     _sqlStudio.dispose();
     _connections.dispose();
     _modeler.dispose();
@@ -100,6 +103,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       sqlStudio: _sqlStudio,
       prep: _prep,
       pipelines: _pipelines,
+      sourceControl: _sourceControl,
       openTabs: _openTabs,
       dialogs: widget.dialogs,
       child: ListenableBuilder(

@@ -14,6 +14,7 @@ import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
 import '../modeler/modeler_page.dart';
 import '../pipelines/pipelines_page.dart';
+import '../source_control/source_control_page.dart';
 import '../prep/prep_page.dart';
 import '../sql_studio/sql_studio_page.dart';
 import '../settings/settings_page.dart';
@@ -54,6 +55,7 @@ const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_Workspac
       _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.schema_outlined),
     ],
   ),
+  ('Project', <_WorkspaceInfo>[_WorkspaceInfo(Workspace.sourceControl, 'Source Control', Icons.commit)]),
   ('Sources', <_WorkspaceInfo>[_WorkspaceInfo(Workspace.connections, 'Connections', Icons.storage_outlined)]),
 ];
 
@@ -273,6 +275,13 @@ class _ShellState extends State<Shell> {
         run: () => app.setWorkspace(Workspace.pipelines),
       ),
       AppCommand(
+        id: 'view.sourceControl',
+        category: 'View',
+        label: 'Go to Source Control',
+        shortcut: primary(LogicalKeyboardKey.digit7),
+        run: () => app.setWorkspace(Workspace.sourceControl),
+      ),
+      AppCommand(
         id: 'view.connections',
         category: 'View',
         label: 'Go to Connection Manager',
@@ -407,6 +416,7 @@ class _ShellState extends State<Shell> {
     Workspace.sqlStudio => const SqlStudioPage(),
     Workspace.prep => const PrepPage(),
     Workspace.pipelines => const PipelinesPage(),
+    Workspace.sourceControl => const SourceControlPage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {
