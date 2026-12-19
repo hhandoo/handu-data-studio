@@ -448,3 +448,29 @@ Ran locally on Linux x86_64 with Flutter 3.50.3, Rust stable and Rust 1.89 (MSRV
 - staging a large remote table, and cancelling it part-way against a real server (the cancel path is the connection's `cancel_connection_work`, which the query tests cover);
 - `.xls`, `.xlsb` and `.ods` workbooks (read by the same calamine code the Data Explorer uses; only `.xlsx` was tested here);
 - Windows and macOS.
+
+## Pipeline runtime library (Phase 5, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Rust stable and Rust 1.89 (MSRV). No Dart code changed. Nothing was pushed and nothing ran on GitHub. ADR-0021.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` (with `HDS_TEST_PG` and `HDS_TEST_MYSQL`) | pass, 223 tests, 0 failed. New in `hds-runtime` (`tests/pipelines.rs`, 12), listed below. The `hds-runtime` suite was run three times in a row with the same result |
+
+The 12 new tests:
+
+- every validation problem is reported at once, including a dependency loop with its path, and an invalid pipeline is refused by the executor;
+- documents round-trip, and newer formats are refused;
+- branches run in parallel up to `max_parallel` (peak concurrency 1, 2 and 3 for limits 1, 2 and 4), with dependency order kept;
+- `succeeded`, `failed`, `completed` and `skipped` conditions route a failure to its handlers. A handled failure lets the run succeed, and an unhandled one fails it with the activity's message;
+- retries wait 2 s, 4 s, then 5 s (capped), and stop at the first success. The last error is kept when retries run out;
+- timeouts cancel the attempt's token and are retried. A timeout counts as a failure for conditions, and an activity that ignores its token is given up on after the grace period;
+- cancelling a run stops a running wait and the activities running beside it, and marks pending ones cancelled, within 3 s;
+- disabled activities count as succeeded and do not run. `set_variable` values reach later activities, and `fail` fails with its message;
+- published versions are numbered, keep their content, and are not repeated for unchanged content. Invalid pipelines are not published;
+- runs are recorded attempt by attempt. Resuming reuses the earlier output and runs only what is left. A succeeded run cannot be resumed, and neither can a run of another pipeline;
+- runs a crash left `running` are marked `interrupted` on reopen, and can be resumed;
+- a version-1 `runtime.sqlite` is backed up, then migrated, keeping its triggers.
+
+**Not covered:** nothing in the app runs pipelines yet, so there is no UI or end-to-end test. Real SQL, Copy and Run-recipe activities need the app's activity host, which is not built. Windows and macOS were not tested.

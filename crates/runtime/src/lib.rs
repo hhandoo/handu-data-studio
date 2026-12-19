@@ -1,0 +1,32 @@
+//! Pipeline execution for the background runtime (IMPLEMENTATION_PLAN
+//! D2–D4, Phase 5). A library first: the app runs pipelines in process for
+//! debug runs, and the runtime process will host the same code.
+//!
+//! - [`pipeline`]: the pipeline document (activities, dependencies with
+//!   conditions, retry and timeout policies).
+//! - [`validate`](mod@validate): names, references, loops and bounds.
+//! - [`exec`]: the DAG executor: parallel branches, dependency conditions,
+//!   retries with backoff, timeouts, cancellation, resume.
+//! - [`store`]: immutable published snapshots and run history in
+//!   `runtime.sqlite`, written as the run goes.
+//!
+//! Activities that need connections or sessions (`sql`, `copy`,
+//! `run_recipe`) are carried out by an [`ActivityHost`] the caller
+//! provides; this crate holds no connection or credential.
+
+pub mod exec;
+pub mod pipeline;
+pub mod store;
+pub mod validate;
+
+pub use exec::{
+    ActivityContext, ActivityHost, ActivityResult, ActivityStatus, CancelToken, NoObserver,
+    RunEvent, RunObserver, RunOptions, RunOutcome, RunStatus, Sleeper, ThreadSleeper, execute,
+};
+pub use pipeline::{
+    Activity, ActivityKind, Condition, Dependency, PIPELINE_FORMAT_VERSION, Pipeline, RetryPolicy,
+};
+pub use store::{
+    AttemptRow, Recorder, RunRow, RunStore, Snapshot, StoreError, StoreResult, content_hash,
+};
+pub use validate::{Issue, validate};

@@ -43,6 +43,15 @@ Unreleased; developed and tested locally. See [docs/architecture/data-modeler.md
 | Data Preparation: Excel/OpenDocument sheets and tables of open connections as sources (session copies, read again on request, cancellable; recipe format 2) | ✅ Rust tests on all four drivers, widget tests and an end-to-end test pass (Linux, 2026-12-19), unreleased |
 | Data Preparation: Python and Spark steps, sampled (rather than first-N) previews, filter push-down to remote tables | ⏳ |
 
+### Phase 5: pipelines (IMPLEMENTATION_PLAN numbering)
+
+Unreleased; committed locally. A library only for now: nothing in the app runs pipelines yet. See [docs/architecture/pipelines.md](docs/architecture/pipelines.md) and ADR-0021.
+
+| Item | Status |
+| --- | --- |
+| Pipeline runtime (`hds-runtime`): pipeline documents and validation, DAG executor with dependency conditions, parallel branches, retries with backoff, timeouts, cancellation and resume; published snapshots and run history in `runtime.sqlite` (migration 2, crash recovery) | ✅ 12 Rust tests pass (Linux, 2026-12-19) |
+| Activity host in the app (SQL, Copy, Run recipe), pipeline canvas, debug run, run monitor with timeline; Notebook, Python, data-quality and control-flow activities | ⏳ |
+
 ### Phase 6 groundwork (IMPLEMENTATION_PLAN numbering)
 
 Unreleased; committed locally. A library only: nothing in the app uses it yet. See [docs/architecture/scheduler.md](docs/architecture/scheduler.md) and ADR-0015.

@@ -22,12 +22,14 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::policy::{Plan, TriggerDefinition};
 
+/// Every table of `runtime.sqlite`, the scheduler's and the pipeline runs'.
 pub static RUNTIME_MIGRATIONS: MigrationSet = MigrationSet {
     name: "runtime",
-    migrations: &[Migration {
-        version: 1,
-        name: "scheduler ledger",
-        sql: "
+    migrations: &[
+        Migration {
+            version: 1,
+            name: "scheduler ledger",
+            sql: "
             CREATE TABLE scheduler_lease (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 holder TEXT NOT NULL,
@@ -74,7 +76,54 @@ pub static RUNTIME_MIGRATIONS: MigrationSet = MigrationSet {
             );
             CREATE INDEX scheduler_events_by_trigger ON scheduler_events (trigger_id, id);
         ",
-    }],
+        },
+        // Pipeline snapshots and run history, written by `hds-runtime`. They
+        // share this file so a run and the request that started it can be
+        // updated in one transaction.
+        Migration {
+            version: 2,
+            name: "pipeline runs",
+            sql: "
+            CREATE TABLE pipeline_snapshots (
+                id INTEGER PRIMARY KEY,
+                pipeline_id TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                content_hash TEXT NOT NULL,
+                document TEXT NOT NULL,
+                published_at TEXT NOT NULL,
+                UNIQUE (pipeline_id, version),
+                UNIQUE (pipeline_id, content_hash)
+            );
+            CREATE TABLE pipeline_runs (
+                id INTEGER PRIMARY KEY,
+                snapshot_id INTEGER NOT NULL REFERENCES pipeline_snapshots(id),
+                pipeline_id TEXT NOT NULL,
+                resumed_from INTEGER REFERENCES pipeline_runs(id),
+                request_id INTEGER REFERENCES execution_requests(id),
+                started_by TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                finished_at TEXT,
+                status TEXT NOT NULL CHECK (status IN
+                    ('running', 'succeeded', 'failed', 'cancelled', 'interrupted')),
+                message TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX pipeline_runs_by_pipeline ON pipeline_runs (pipeline_id, id);
+            CREATE TABLE activity_runs (
+                id INTEGER PRIMARY KEY,
+                run_id INTEGER NOT NULL REFERENCES pipeline_runs(id),
+                activity_id TEXT NOT NULL,
+                attempt INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                finished_at TEXT,
+                message TEXT NOT NULL DEFAULT '',
+                output TEXT NOT NULL DEFAULT 'null',
+                UNIQUE (run_id, activity_id, attempt)
+            );
+            CREATE INDEX activity_runs_by_run ON activity_runs (run_id, id);
+        ",
+        },
+    ],
 };
 
 #[derive(Debug, thiserror::Error)]

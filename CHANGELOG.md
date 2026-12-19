@@ -32,6 +32,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Pipeline runtime library (`hds-runtime`, ADR-0021). The app does not use it yet. It provides:
+  - pipeline documents and validation;
+  - a DAG executor with success, failure, completion and skip conditions, parallel branches, retries with backoff, timeouts, cancellation, and resuming failed runs;
+  - immutable published versions;
+  - run history in `runtime.sqlite`, recorded as runs progress, with crash recovery.
 - Data Preparation reads a sheet of an Excel or OpenDocument workbook, or a table or view of an open connection, as a recipe's input or as a join or union source (ADR-0020):
   - the rows are copied into the recipe's session once;
   - a changed workbook is read again on its own, and **Read database tables again** refreshes table copies;

@@ -1,0 +1,797 @@
+//! Behaviour of the pipeline executor and run store.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use chrono::{TimeZone, Utc};
+use hds_runtime::*;
+use hds_scheduler::ManualClock;
+use parking_lot::Mutex;
+use serde_json::json;
+
+type Behaviour =
+    dyn Fn(&Activity, &ActivityContext) -> Result<serde_json::Value, String> + Send + Sync;
+
+struct Host(Box<Behaviour>);
+
+impl ActivityHost for Host {
+    fn run(&self, a: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String> {
+        (self.0)(a, ctx)
+    }
+}
+
+fn host(
+    f: impl Fn(&Activity, &ActivityContext) -> Result<serde_json::Value, String> + Send + Sync + 'static,
+) -> Arc<Host> {
+    Arc::new(Host(Box::new(f)))
+}
+
+/// Records the waits it was asked for and returns at once.
+#[derive(Default)]
+struct FakeSleeper(Mutex<Vec<Duration>>);
+
+impl Sleeper for FakeSleeper {
+    fn sleep(&self, d: Duration, cancel: &CancelToken) -> bool {
+        self.0.lock().push(d);
+        !cancel.is_cancelled()
+    }
+}
+
+#[derive(Default)]
+struct Events(Mutex<Vec<RunEvent>>);
+
+impl RunObserver for Events {
+    fn event(&self, e: &RunEvent) {
+        self.0.lock().push(e.clone());
+    }
+}
+
+fn sql(id: &str) -> Activity {
+    Activity::new(
+        id,
+        ActivityKind::Sql {
+            connection_id: String::new(),
+            database: String::new(),
+            sql: "SELECT 1".into(),
+        },
+    )
+}
+
+fn pipeline(activities: Vec<Activity>) -> Pipeline {
+    let mut p = Pipeline::new("p1", "Nightly");
+    p.activities = activities;
+    p
+}
+
+fn run(p: &Pipeline, h: Arc<Host>) -> RunOutcome {
+    execute(
+        p,
+        h,
+        Arc::new(FakeSleeper::default()),
+        Arc::new(NoObserver),
+        &CancelToken::new(),
+        RunOptions::default(),
+    )
+    .expect("valid pipeline")
+}
+
+fn status(o: &RunOutcome, id: &str) -> ActivityStatus {
+    o.activities[id].status
+}
+
+#[test]
+fn validation_reports_every_problem() {
+    let mut p = pipeline(vec![
+        sql("a").after("missing", Condition::Succeeded),
+        sql("a"),
+        sql("b").after("b", Condition::Succeeded),
+        sql("c").after("d", Condition::Succeeded),
+        sql("d").after("c", Condition::Failed),
+        Activity::new(
+            "e",
+            ActivityKind::SetVariable {
+                variable: "nope".into(),
+                value: json!(1),
+            },
+        ),
+        Activity::new(
+            "f",
+            ActivityKind::Copy {
+                connection_id: String::new(),
+                database: String::new(),
+                sql: " ".into(),
+                dest: String::new(),
+                format: "xlsx".into(),
+                overwrite: false,
+            },
+        ),
+    ]);
+    p.activities[2].timeout_secs = Some(0);
+    p.activities[3].retry = RetryPolicy {
+        count: 1000,
+        backoff: 0.5,
+        ..Default::default()
+    };
+    let issues: Vec<String> = validate(&p).iter().map(ToString::to_string).collect();
+    for expected in [
+        "a: depends on \"missing\", which does not exist",
+        "a: another activity has the same id",
+        "b: an activity cannot depend on itself",
+        "b: a timeout must be at least one second",
+        "c: at most 100 retries are allowed",
+        "c: the retry backoff must be 1 or more",
+        "e: there is no variable \"nope\"",
+        "f: the query is empty",
+        "f: choose a file to write",
+        "f: \"xlsx\" is not a file format (csv, jsonl or parquet)",
+        "c: the dependencies form a loop: c → d → c",
+    ] {
+        assert!(
+            issues.contains(&expected.to_string()),
+            "missing {expected:?} in {issues:#?}"
+        );
+    }
+    assert!(
+        execute(
+            &p,
+            host(|_, _| Ok(json!(null))),
+            Arc::new(FakeSleeper::default()),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+            RunOptions::default(),
+        )
+        .is_err()
+    );
+    assert_eq!(
+        validate(&Pipeline::new("p", "P"))
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        vec!["the pipeline has no activities".to_string()]
+    );
+}
+
+#[test]
+fn documents_round_trip_and_newer_formats_are_refused() {
+    let mut a = sql("load").after("extract", Condition::Completed);
+    a.retry = RetryPolicy {
+        count: 2,
+        interval_secs: 30,
+        backoff: 2.0,
+        max_interval_secs: 0,
+    };
+    a.timeout_secs = Some(600);
+    let p = pipeline(vec![sql("extract"), a]);
+    let json = serde_json::to_string(&p).expect("json");
+    assert!(json.contains("\"type\":\"sql\""), "{json}");
+    assert!(json.contains("\"condition\":\"completed\""), "{json}");
+    assert_eq!(Pipeline::from_json(&json).expect("parse"), p);
+    let newer = json.replace("\"format\":1", "\"format\":2");
+    assert!(
+        Pipeline::from_json(&newer)
+            .expect_err("newer")
+            .contains("format 2")
+    );
+}
+
+#[test]
+fn branches_run_in_parallel_up_to_the_limit() {
+    // a → (b, c, d) → e
+    let acts = vec![
+        sql("a"),
+        sql("b").after("a", Condition::Succeeded),
+        sql("c").after("a", Condition::Succeeded),
+        sql("d").after("a", Condition::Succeeded),
+        sql("e")
+            .after("b", Condition::Succeeded)
+            .after("c", Condition::Succeeded)
+            .after("d", Condition::Succeeded),
+    ];
+    for (limit, expected) in [(1u32, 1usize), (2, 2), (4, 3)] {
+        let mut p = pipeline(acts.clone());
+        p.max_parallel = limit;
+        let now = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let (n, pk, o) = (now.clone(), peak.clone(), order.clone());
+        let out = run(
+            &p,
+            host(move |a, _| {
+                let c = n.fetch_add(1, Ordering::SeqCst) + 1;
+                pk.fetch_max(c, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(60));
+                o.lock().push(a.id.clone());
+                n.fetch_sub(1, Ordering::SeqCst);
+                Ok(json!({ "rows": 1 }))
+            }),
+        );
+        assert_eq!(out.status, RunStatus::Succeeded);
+        assert_eq!(peak.load(Ordering::SeqCst), expected, "limit {limit}");
+        let order = order.lock().clone();
+        assert_eq!(order.first().map(String::as_str), Some("a"));
+        assert_eq!(order.last().map(String::as_str), Some("e"));
+        assert_eq!(out.activities["e"].output, json!({ "rows": 1 }));
+    }
+}
+
+#[test]
+fn conditions_route_success_failure_and_skips() {
+    let p = pipeline(vec![
+        sql("load"),
+        sql("publish").after("load", Condition::Succeeded),
+        sql("alert").after("load", Condition::Failed),
+        sql("cleanup").after("load", Condition::Completed),
+        sql("note_skip").after("publish", Condition::Skipped),
+        sql("after_publish").after("publish", Condition::Succeeded),
+    ]);
+    let out = run(
+        &p,
+        host(|a, _| {
+            if a.id == "load" {
+                Err("table is locked".into())
+            } else {
+                Ok(json!(null))
+            }
+        }),
+    );
+    assert_eq!(status(&out, "load"), ActivityStatus::Failed);
+    assert_eq!(out.activities["load"].message, "table is locked");
+    assert_eq!(status(&out, "publish"), ActivityStatus::Skipped);
+    assert!(
+        out.activities["publish"]
+            .message
+            .contains("\"load\" ended failed")
+    );
+    assert_eq!(status(&out, "alert"), ActivityStatus::Succeeded);
+    assert_eq!(status(&out, "cleanup"), ActivityStatus::Succeeded);
+    assert_eq!(status(&out, "note_skip"), ActivityStatus::Succeeded);
+    assert_eq!(status(&out, "after_publish"), ActivityStatus::Skipped);
+    // The failure is handled by "alert" and "cleanup", so the run succeeds.
+    assert_eq!(out.status, RunStatus::Succeeded);
+
+    // Without a handler, the run fails with the activity's message.
+    let p = pipeline(vec![
+        sql("load"),
+        sql("publish").after("load", Condition::Succeeded),
+    ]);
+    let out = run(&p, host(|_, _| Err("table is locked".into())));
+    assert_eq!(out.status, RunStatus::Failed);
+    assert_eq!(out.message, "load: table is locked");
+
+    // The success path skips the failure branch.
+    let p = pipeline(vec![
+        sql("load"),
+        sql("alert").after("load", Condition::Failed),
+    ]);
+    let out = run(&p, host(|_, _| Ok(json!(null))));
+    assert_eq!(status(&out, "alert"), ActivityStatus::Skipped);
+    assert_eq!(out.status, RunStatus::Succeeded);
+}
+
+#[test]
+fn retries_back_off_and_stop_at_success() {
+    let mut a = sql("flaky");
+    a.retry = RetryPolicy {
+        count: 4,
+        interval_secs: 2,
+        backoff: 2.0,
+        max_interval_secs: 5,
+    };
+    let p = pipeline(vec![a]);
+    let tries = Arc::new(AtomicU32::new(0));
+    let t = tries.clone();
+    let sleeper = Arc::new(FakeSleeper::default());
+    let events = Arc::new(Events::default());
+    let out = execute(
+        &p,
+        host(move |_, ctx| {
+            t.fetch_add(1, Ordering::SeqCst);
+            if ctx.attempt < 4 {
+                Err(format!("attempt {} failed", ctx.attempt))
+            } else {
+                Ok(json!("done"))
+            }
+        }),
+        sleeper.clone(),
+        events.clone(),
+        &CancelToken::new(),
+        RunOptions::default(),
+    )
+    .expect("valid");
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(out.activities["flaky"].attempts, 4);
+    assert_eq!(tries.load(Ordering::SeqCst), 4);
+    // 2 s, 4 s, then 8 s capped at 5 s.
+    assert_eq!(
+        *sleeper.0.lock(),
+        vec![
+            Duration::from_secs(2),
+            Duration::from_secs(4),
+            Duration::from_secs(5)
+        ]
+    );
+    let finished: Vec<(u32, ActivityStatus)> = events
+        .0
+        .lock()
+        .iter()
+        .filter_map(|e| match e {
+            RunEvent::AttemptFinished {
+                attempt, status, ..
+            } => Some((*attempt, *status)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        finished,
+        vec![
+            (1, ActivityStatus::Failed),
+            (2, ActivityStatus::Failed),
+            (3, ActivityStatus::Failed),
+            (4, ActivityStatus::Succeeded)
+        ]
+    );
+
+    // Out of retries: the last error is kept.
+    let mut a = sql("broken");
+    a.retry.count = 1;
+    let out = run(
+        &pipeline(vec![a]),
+        host(|_, ctx| Err(format!("no luck {}", ctx.attempt))),
+    );
+    assert_eq!(out.activities["broken"].attempts, 2);
+    assert_eq!(out.message, "broken: no luck 2");
+}
+
+#[test]
+fn timeouts_signal_the_activity_and_are_retried() {
+    let mut a = sql("slow");
+    a.timeout_secs = Some(1);
+    a.retry.count = 1;
+    let p = pipeline(vec![a, sql("next").after("slow", Condition::Failed)]);
+    let stopped = Arc::new(AtomicU32::new(0));
+    let s = stopped.clone();
+    let start = Instant::now();
+    let out = run(
+        &p,
+        host(move |a, ctx| {
+            if a.id == "next" {
+                return Ok(json!(null));
+            }
+            while !ctx.cancel.is_cancelled() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            s.fetch_add(1, Ordering::SeqCst);
+            Err("stopped".into())
+        }),
+    );
+    assert_eq!(status(&out, "slow"), ActivityStatus::TimedOut);
+    assert_eq!(out.activities["slow"].attempts, 2);
+    assert_eq!(out.activities["slow"].message, "timed out after 1 s");
+    assert_eq!(
+        stopped.load(Ordering::SeqCst),
+        2,
+        "each attempt saw its token cancelled"
+    );
+    assert_eq!(
+        status(&out, "next"),
+        ActivityStatus::Succeeded,
+        "a timeout counts as a failure"
+    );
+    assert!(start.elapsed() < Duration::from_secs(5));
+
+    // An activity that ignores the signal is given up on after the grace period.
+    let mut a = sql("stuck");
+    a.timeout_secs = Some(1);
+    let start = Instant::now();
+    let out = execute(
+        &pipeline(vec![a]),
+        host(|_, _| {
+            std::thread::sleep(Duration::from_secs(4));
+            Ok(json!(null))
+        }),
+        Arc::new(FakeSleeper::default()),
+        Arc::new(NoObserver),
+        &CancelToken::new(),
+        RunOptions {
+            grace: Some(Duration::from_millis(200)),
+            ..Default::default()
+        },
+    )
+    .expect("valid");
+    assert_eq!(status(&out, "stuck"), ActivityStatus::TimedOut);
+    assert_eq!(out.status, RunStatus::Failed);
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn cancelling_stops_running_and_pending_activities() {
+    let p = pipeline(vec![
+        Activity::new("wait", ActivityKind::Wait { seconds: 60 }),
+        sql("after").after("wait", Condition::Completed),
+        sql("parallel"),
+    ]);
+    let cancel = CancelToken::new();
+    let c = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        c.cancel();
+    });
+    let start = Instant::now();
+    let out = execute(
+        &p,
+        host(|_, ctx| {
+            while !ctx.cancel.is_cancelled() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err("stopped".into())
+        }),
+        Arc::new(ThreadSleeper),
+        Arc::new(NoObserver),
+        &cancel,
+        RunOptions::default(),
+    )
+    .expect("valid");
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+    assert_eq!(out.status, RunStatus::Cancelled);
+    assert_eq!(status(&out, "wait"), ActivityStatus::Cancelled);
+    assert_eq!(status(&out, "parallel"), ActivityStatus::Cancelled);
+    assert_eq!(status(&out, "after"), ActivityStatus::Cancelled);
+    assert_eq!(out.activities["after"].attempts, 0);
+}
+
+#[test]
+fn disabled_activities_pass_and_variables_flow_downstream() {
+    let mut p = pipeline(vec![
+        Activity::new(
+            "mark",
+            ActivityKind::SetVariable {
+                variable: "batch".into(),
+                value: json!("2026-12-19"),
+            },
+        ),
+        {
+            let mut a = sql("optional").after("mark", Condition::Succeeded);
+            a.enabled = false;
+            a
+        },
+        sql("use").after("optional", Condition::Succeeded),
+        Activity::new(
+            "guard",
+            ActivityKind::Fail {
+                message: "should not run".into(),
+            },
+        )
+        .after("use", Condition::Failed),
+    ]);
+    p.variables.insert("batch".into(), json!(null));
+    let seen = Arc::new(Mutex::new(BTreeMap::new()));
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let (s, r) = (seen.clone(), ran.clone());
+    let out = run(
+        &p,
+        host(move |a, ctx| {
+            r.lock().push(a.id.clone());
+            *s.lock() = ctx.variables.clone();
+            Ok(json!(null))
+        }),
+    );
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(status(&out, "optional"), ActivityStatus::Disabled);
+    assert_eq!(
+        *ran.lock(),
+        vec!["use".to_string()],
+        "disabled activities do not run"
+    );
+    assert_eq!(seen.lock()["batch"], json!("2026-12-19"));
+    assert_eq!(out.variables["batch"], json!("2026-12-19"));
+    assert_eq!(status(&out, "guard"), ActivityStatus::Skipped);
+
+    // A fail activity fails with its message.
+    let p = pipeline(vec![Activity::new(
+        "stop",
+        ActivityKind::Fail {
+            message: "no input file".into(),
+        },
+    )]);
+    let out = run(&p, host(|_, _| Ok(json!(null))));
+    assert_eq!(out.message, "stop: no input file");
+}
+
+fn store(dir: &tempfile::TempDir, clock: &ManualClock) -> Arc<RunStore> {
+    Arc::new(
+        RunStore::open(
+            &dir.path().join("runtime.sqlite"),
+            &dir.path().join("backups"),
+            Arc::new(clock.clone()),
+        )
+        .expect("open"),
+    )
+}
+
+#[test]
+fn snapshots_are_versioned_immutable_and_deduplicated() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let clock = ManualClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 19, 8, 0, 0)
+            .single()
+            .expect("time"),
+    );
+    let s = store(&dir, &clock);
+    let mut p = pipeline(vec![sql("a")]);
+    let v1 = s.publish(&p).expect("publish");
+    assert_eq!(v1.version, 1);
+    assert_eq!(
+        s.publish(&p).expect("again").id,
+        v1.id,
+        "unchanged content is not republished"
+    );
+    p.activities.push(sql("b").after("a", Condition::Succeeded));
+    let v2 = s.publish(&p).expect("publish 2");
+    assert_eq!(v2.version, 2);
+    assert_ne!(v2.content_hash, v1.content_hash);
+    assert_eq!(
+        s.snapshot(v1.id).expect("v1").pipeline.activities.len(),
+        1,
+        "v1 keeps its content"
+    );
+    assert_eq!(
+        s.latest_snapshot("p1").expect("latest").map(|x| x.version),
+        Some(2)
+    );
+    assert_eq!(s.latest_snapshot("other").expect("none"), None);
+
+    p.activities.push(sql("b"));
+    let e = s.publish(&p).expect_err("invalid");
+    assert!(
+        e.to_string().contains("another activity has the same id"),
+        "{e}"
+    );
+}
+
+#[test]
+fn runs_are_recorded_as_they_go_and_resume_from_failures() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let clock = ManualClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 19, 8, 0, 0)
+            .single()
+            .expect("time"),
+    );
+    let s = store(&dir, &clock);
+    let p = pipeline(vec![
+        sql("extract"),
+        sql("transform").after("extract", Condition::Succeeded),
+        sql("load").after("transform", Condition::Succeeded),
+    ]);
+    let snap = s.publish(&p).expect("publish");
+    let fail_transform = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let make_host = || {
+        let (f, c) = (fail_transform.clone(), calls.clone());
+        host(move |a, _| {
+            c.lock().push(a.id.clone());
+            if a.id == "transform" && f.load(Ordering::SeqCst) {
+                Err("division by zero".into())
+            } else {
+                Ok(json!({ "rows": a.id.len() }))
+            }
+        })
+    };
+    let (first, out) = s
+        .run_snapshot(
+            snap.id,
+            "manual",
+            None,
+            make_host(),
+            Arc::new(FakeSleeper::default()),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect("run");
+    assert_eq!(out.status, RunStatus::Failed);
+    let row = s.run(first).expect("row");
+    assert_eq!(
+        (row.status.as_str(), row.message.as_str()),
+        ("failed", "transform: division by zero")
+    );
+    assert_eq!(row.version, 1);
+    assert!(row.finished_at.is_some());
+    let attempts = s.attempts(first).expect("attempts");
+    let summary: Vec<(String, u32, String)> = attempts
+        .iter()
+        .map(|a| (a.activity_id.clone(), a.attempt, a.status.clone()))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("extract".into(), 1, "succeeded".into()),
+            ("transform".into(), 1, "failed".into()),
+            ("load".into(), 0, "skipped".into()),
+        ]
+    );
+    assert_eq!(attempts[0].output, json!({ "rows": 7 }));
+
+    // Resume: extract is reused with its output, the rest run.
+    fail_transform.store(false, Ordering::SeqCst);
+    calls.lock().clear();
+    let (second, out) = s
+        .run_snapshot(
+            snap.id,
+            "manual",
+            Some(first),
+            make_host(),
+            Arc::new(FakeSleeper::default()),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect("resume");
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(
+        *calls.lock(),
+        vec!["transform".to_string(), "load".to_string()]
+    );
+    assert_eq!(out.activities["extract"].status, ActivityStatus::Reused);
+    assert_eq!(out.activities["extract"].output, json!({ "rows": 7 }));
+    assert_eq!(s.run(second).expect("row").resumed_from, Some(first));
+    assert_eq!(
+        s.runs("p1", 10)
+            .expect("runs")
+            .iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>(),
+        vec![second, first]
+    );
+
+    // A succeeded run cannot be resumed; nor can another pipeline's run.
+    assert!(s.checkpoint(second).is_err());
+    let mut other = pipeline(vec![sql("x")]);
+    other.id = "p2".into();
+    let other = s.publish(&other).expect("publish other");
+    let e = s
+        .run_snapshot(
+            other.id,
+            "manual",
+            Some(first),
+            make_host(),
+            Arc::new(FakeSleeper::default()),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect_err("other pipeline");
+    assert!(e.to_string().contains("another pipeline"), "{e}");
+}
+
+#[test]
+fn runs_a_crash_left_running_are_marked_interrupted_and_can_resume() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let clock = ManualClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 19, 8, 0, 0)
+            .single()
+            .expect("time"),
+    );
+    let (run_id, snap_id) = {
+        let s = store(&dir, &clock);
+        let snap = s
+            .publish(&pipeline(vec![
+                sql("a"),
+                sql("b").after("a", Condition::Succeeded),
+            ]))
+            .expect("publish");
+        let run_id = s.start_run(snap.id, "schedule", None).expect("start");
+        let rec = s.recorder(run_id, Arc::new(NoObserver));
+        for e in [
+            RunEvent::AttemptStarted {
+                activity: "a".into(),
+                attempt: 1,
+            },
+            RunEvent::AttemptFinished {
+                activity: "a".into(),
+                attempt: 1,
+                status: ActivityStatus::Succeeded,
+                message: String::new(),
+                output: json!(1),
+            },
+            RunEvent::AttemptStarted {
+                activity: "b".into(),
+                attempt: 1,
+            },
+        ] {
+            rec.event(&e);
+        }
+        assert!(rec.errors().is_empty());
+        (run_id, snap.id)
+        // Dropped without finishing, as after a crash.
+    };
+    clock.advance(chrono::Duration::minutes(5));
+    let s = store(&dir, &clock);
+    let row = s.run(run_id).expect("row");
+    assert_eq!(row.status, "interrupted");
+    assert_eq!(row.finished_at, Some(clock.now_utc()));
+    let b = s
+        .attempts(run_id)
+        .expect("attempts")
+        .into_iter()
+        .find(|a| a.activity_id == "b")
+        .expect("b");
+    assert_eq!(b.status, "interrupted");
+    assert_eq!(
+        s.checkpoint(run_id).expect("checkpoint"),
+        BTreeMap::from([("a".to_string(), json!(1))])
+    );
+    let (_, out) = s
+        .run_snapshot(
+            snap_id,
+            "manual",
+            Some(run_id),
+            host(|_, _| Ok(json!(2))),
+            Arc::new(FakeSleeper::default()),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect("resume");
+    assert_eq!(out.activities["a"].status, ActivityStatus::Reused);
+    assert_eq!(out.activities["b"].status, ActivityStatus::Succeeded);
+}
+
+trait NowUtc {
+    fn now_utc(&self) -> chrono::DateTime<Utc>;
+}
+
+impl NowUtc for ManualClock {
+    fn now_utc(&self) -> chrono::DateTime<Utc> {
+        hds_scheduler::Clock::now(self)
+    }
+}
+
+#[test]
+fn an_existing_scheduler_database_is_backed_up_and_migrated() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("runtime.sqlite");
+    let backups = dir.path().join("backups");
+    {
+        let v1 = hds_metadata::MigrationSet {
+            name: "runtime",
+            migrations: &hds_scheduler::RUNTIME_MIGRATIONS.migrations[..1],
+        };
+        let (conn, _) = hds_metadata::open_and_migrate(&path, &v1, &backups).expect("v1");
+        conn.execute(
+            "INSERT INTO triggers (id, name, definition, created_at, updated_at) VALUES ('t1', 'Nightly', '{}', 'x', 'x')",
+            [],
+        )
+        .expect("trigger");
+    }
+    let clock = ManualClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 19, 8, 0, 0)
+            .single()
+            .expect("time"),
+    );
+    let s = store(&dir, &clock);
+    assert_eq!(
+        s.publish(&pipeline(vec![sql("a")]))
+            .expect("publish")
+            .version,
+        1
+    );
+    drop(s);
+    let conn = rusqlite::Connection::open(&path).expect("open");
+    let name: String = conn
+        .query_row("SELECT name FROM triggers WHERE id = 't1'", [], |r| {
+            r.get(0)
+        })
+        .expect("kept");
+    assert_eq!(name, "Nightly");
+    assert_eq!(
+        std::fs::read_dir(&backups).expect("backups").count(),
+        1,
+        "a backup was taken before migrating"
+    );
+}

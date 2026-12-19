@@ -1,0 +1,639 @@
+//! The DAG executor.
+//!
+//! - An activity starts once every dependency has ended in a way its
+//!   condition accepts ([`Condition`]). As soon as one dependency ends in a
+//!   way its condition does not accept, the activity is **skipped**.
+//! - Up to `max_parallel` activities run at once, in pipeline order among
+//!   those ready.
+//! - A failed or timed-out attempt is retried as its [`RetryPolicy`] says,
+//!   after a delay that grows by its backoff.
+//! - A timeout or a cancelled run signals the attempt's [`CancelToken`]. The
+//!   executor waits a short grace period for the activity to stop, then
+//!   gives up on it and moves on.
+//! - The run **fails** when an activity failed and no activity handles that
+//!   failure (depends on it with `failed` or `completed`), as with a
+//!   try/catch. It is **cancelled** when it was cancelled before finishing.
+//!
+//! [`RetryPolicy`]: crate::pipeline::RetryPolicy
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::pipeline::{Activity, ActivityKind, Condition, Pipeline};
+use crate::validate::{Issue, validate};
+
+/// A cancellation signal shared by a run and its attempts. An attempt's
+/// token is cancelled with the run, or on its own when it times out.
+#[derive(Debug, Clone, Default)]
+pub struct CancelToken {
+    run: Arc<AtomicBool>,
+    own: Arc<AtomicBool>,
+}
+
+impl CancelToken {
+    pub fn new() -> Self {
+        let flag = Arc::new(AtomicBool::new(false));
+        Self {
+            run: flag.clone(),
+            own: flag,
+        }
+    }
+
+    /// A token cancelled with this one, or on its own.
+    pub fn child(&self) -> Self {
+        Self {
+            run: self.run.clone(),
+            own: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.own.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.run.load(Ordering::SeqCst) || self.own.load(Ordering::SeqCst)
+    }
+
+    fn run_cancelled(&self) -> bool {
+        self.run.load(Ordering::SeqCst)
+    }
+}
+
+/// What an activity is given when it runs.
+#[derive(Debug, Clone)]
+pub struct ActivityContext {
+    pub run_id: i64,
+    pub attempt: u32,
+    /// Cancelled when the run is cancelled or the attempt timed out; hosts
+    /// must check it and stop.
+    pub cancel: CancelToken,
+    /// The run variables as they were when the attempt started.
+    pub variables: BTreeMap<String, serde_json::Value>,
+}
+
+/// Carries out the activities that need connections, sessions or files
+/// (`sql`, `copy`, `run_recipe`). The output is a small JSON value (rows
+/// written, statements run…), recorded with the attempt; never result rows.
+pub trait ActivityHost: Send + Sync {
+    fn run(&self, activity: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String>;
+}
+
+/// Waits (retry delays, `wait` activities). Returns false when the token
+/// was cancelled before the time was up.
+pub trait Sleeper: Send + Sync {
+    fn sleep(&self, duration: Duration, cancel: &CancelToken) -> bool;
+}
+
+/// Sleeps in short steps so a cancellation is noticed quickly.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ThreadSleeper;
+
+impl Sleeper for ThreadSleeper {
+    fn sleep(&self, duration: Duration, cancel: &CancelToken) -> bool {
+        let end = Instant::now() + duration;
+        loop {
+            if cancel.is_cancelled() {
+                return false;
+            }
+            let now = Instant::now();
+            if now >= end {
+                return true;
+            }
+            std::thread::sleep((end - now).min(Duration::from_millis(50)));
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityStatus {
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+    TimedOut,
+    Skipped,
+    Cancelled,
+    /// Not run because it is disabled; counts as succeeded.
+    Disabled,
+    /// Not run because it succeeded in the run being resumed; counts as
+    /// succeeded, with that run's output.
+    Reused,
+}
+
+impl ActivityStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::TimedOut => "timed_out",
+            Self::Skipped => "skipped",
+            Self::Cancelled => "cancelled",
+            Self::Disabled => "disabled",
+            Self::Reused => "reused",
+        }
+    }
+
+    pub fn is_terminal(self) -> bool {
+        !matches!(self, Self::Pending | Self::Running)
+    }
+
+    fn succeeded(self) -> bool {
+        matches!(self, Self::Succeeded | Self::Disabled | Self::Reused)
+    }
+
+    fn failed(self) -> bool {
+        matches!(self, Self::Failed | Self::TimedOut)
+    }
+
+    fn satisfies(self, condition: Condition) -> bool {
+        match condition {
+            Condition::Succeeded => self.succeeded(),
+            Condition::Failed => self.failed(),
+            Condition::Completed => self.succeeded() || self.failed(),
+            Condition::Skipped => self == Self::Skipped,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunStatus {
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+impl RunStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// What happened during a run, in order, for history and live monitors.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunEvent {
+    AttemptStarted {
+        activity: String,
+        attempt: u32,
+    },
+    AttemptFinished {
+        activity: String,
+        attempt: u32,
+        status: ActivityStatus,
+        message: String,
+        output: serde_json::Value,
+    },
+    /// Skipped, disabled, reused or cancelled before starting.
+    NotRun {
+        activity: String,
+        status: ActivityStatus,
+        message: String,
+        output: serde_json::Value,
+    },
+    VariableSet {
+        variable: String,
+        value: serde_json::Value,
+    },
+}
+
+pub trait RunObserver: Send + Sync {
+    fn event(&self, event: &RunEvent);
+}
+
+/// Ignores events.
+pub struct NoObserver;
+
+impl RunObserver for NoObserver {
+    fn event(&self, _: &RunEvent) {}
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RunOptions {
+    /// Shown to activities as [`ActivityContext::run_id`].
+    pub run_id: i64,
+    /// Outputs of activities that succeeded in the run being resumed; they
+    /// are not run again.
+    pub reuse: BTreeMap<String, serde_json::Value>,
+    /// Starting values that replace the pipeline's.
+    pub variables: BTreeMap<String, serde_json::Value>,
+    /// How long a timed-out or cancelled attempt may take to stop before it
+    /// is given up on. Defaults to 5 seconds.
+    pub grace: Option<Duration>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityResult {
+    pub status: ActivityStatus,
+    pub attempts: u32,
+    pub message: String,
+    pub output: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunOutcome {
+    pub status: RunStatus,
+    /// The first unhandled failure, or why the run was cancelled.
+    pub message: String,
+    pub activities: BTreeMap<String, ActivityResult>,
+    pub variables: BTreeMap<String, serde_json::Value>,
+}
+
+struct Shared {
+    host: Arc<dyn ActivityHost>,
+    sleeper: Arc<dyn Sleeper>,
+    observer: Arc<dyn RunObserver>,
+    grace: Duration,
+    run_id: i64,
+}
+
+/// Run `pipeline` to the end. Refuses a pipeline with validation issues.
+pub fn execute(
+    pipeline: &Pipeline,
+    host: Arc<dyn ActivityHost>,
+    sleeper: Arc<dyn Sleeper>,
+    observer: Arc<dyn RunObserver>,
+    cancel: &CancelToken,
+    options: RunOptions,
+) -> Result<RunOutcome, Vec<Issue>> {
+    let issues = validate(pipeline);
+    if !issues.is_empty() {
+        return Err(issues);
+    }
+    let shared = Arc::new(Shared {
+        host,
+        sleeper,
+        observer,
+        grace: options.grace.unwrap_or(Duration::from_secs(5)),
+        run_id: options.run_id,
+    });
+    let mut variables = pipeline.variables.clone();
+    for (k, v) in options.variables {
+        if variables.contains_key(&k) {
+            variables.insert(k, v);
+        }
+    }
+    let mut results: BTreeMap<String, ActivityResult> = pipeline
+        .activities
+        .iter()
+        .map(|a| {
+            (
+                a.id.clone(),
+                ActivityResult {
+                    status: ActivityStatus::Pending,
+                    attempts: 0,
+                    message: String::new(),
+                    output: serde_json::Value::Null,
+                },
+            )
+        })
+        .collect();
+    let (tx, rx) = mpsc::channel::<(String, ActivityResult)>();
+    let mut running = 0usize;
+    let limit = pipeline.max_parallel.max(1) as usize;
+
+    loop {
+        // Decide what can start, what is skipped and what must wait.
+        let mut progressed = true;
+        while progressed {
+            progressed = false;
+            for a in &pipeline.activities {
+                if results[&a.id].status != ActivityStatus::Pending {
+                    continue;
+                }
+                let not_run =
+                    |status: ActivityStatus, message: String, output: serde_json::Value| {
+                        ActivityResult {
+                            status,
+                            attempts: 0,
+                            message,
+                            output,
+                        }
+                    };
+                let decided = if cancel.is_cancelled() {
+                    Some(not_run(
+                        ActivityStatus::Cancelled,
+                        "the run was cancelled".into(),
+                        serde_json::Value::Null,
+                    ))
+                } else {
+                    match readiness(a, &results) {
+                        Readiness::Wait => None,
+                        Readiness::Skip(why) => Some(not_run(
+                            ActivityStatus::Skipped,
+                            why,
+                            serde_json::Value::Null,
+                        )),
+                        Readiness::Ready if !a.enabled => Some(not_run(
+                            ActivityStatus::Disabled,
+                            "disabled".into(),
+                            serde_json::Value::Null,
+                        )),
+                        Readiness::Ready => options.reuse.get(&a.id).map(|out| {
+                            not_run(
+                                ActivityStatus::Reused,
+                                "succeeded in the run being resumed".into(),
+                                out.clone(),
+                            )
+                        }),
+                    }
+                };
+                if let Some(r) = decided {
+                    shared.observer.event(&RunEvent::NotRun {
+                        activity: a.id.clone(),
+                        status: r.status,
+                        message: r.message.clone(),
+                        output: r.output.clone(),
+                    });
+                    results.insert(a.id.clone(), r);
+                    progressed = true;
+                }
+            }
+        }
+        for a in &pipeline.activities {
+            if running >= limit || cancel.is_cancelled() {
+                break;
+            }
+            if results[&a.id].status == ActivityStatus::Pending
+                && matches!(readiness(a, &results), Readiness::Ready)
+            {
+                if let Some(r) = results.get_mut(&a.id) {
+                    r.status = ActivityStatus::Running;
+                }
+                running += 1;
+                let (shared, tx, activity, vars, cancel) = (
+                    shared.clone(),
+                    tx.clone(),
+                    a.clone(),
+                    variables.clone(),
+                    cancel.clone(),
+                );
+                std::thread::spawn(move || {
+                    let r = run_activity(&shared, &activity, &vars, &cancel);
+                    let _ = tx.send((activity.id, r));
+                });
+            }
+        }
+        if running == 0 {
+            break;
+        }
+        // Wait for an activity to end.
+        let Ok((id, r)) = rx.recv() else { break };
+        running -= 1;
+        if r.status == ActivityStatus::Succeeded
+            && let Some(Activity {
+                kind: ActivityKind::SetVariable { variable, .. },
+                ..
+            }) = pipeline.activity(&id)
+        {
+            variables.insert(variable.clone(), r.output.clone());
+            shared.observer.event(&RunEvent::VariableSet {
+                variable: variable.clone(),
+                value: r.output.clone(),
+            });
+        }
+        results.insert(id, r);
+    }
+
+    let unhandled = pipeline.activities.iter().find(|a| {
+        results[&a.id].status.failed()
+            && !pipeline.activities.iter().any(|b| {
+                b.depends_on.iter().any(|d| {
+                    d.activity == a.id
+                        && matches!(d.condition, Condition::Failed | Condition::Completed)
+                })
+            })
+    });
+    let (status, message) = if cancel.is_cancelled()
+        && results
+            .values()
+            .any(|r| r.status == ActivityStatus::Cancelled)
+    {
+        (RunStatus::Cancelled, "the run was cancelled".to_string())
+    } else if let Some(a) = unhandled {
+        (
+            RunStatus::Failed,
+            format!("{}: {}", a.id, results[&a.id].message),
+        )
+    } else {
+        (RunStatus::Succeeded, String::new())
+    };
+    Ok(RunOutcome {
+        status,
+        message,
+        activities: results,
+        variables,
+    })
+}
+
+enum Readiness {
+    Ready,
+    Wait,
+    Skip(String),
+}
+
+fn readiness(a: &Activity, results: &BTreeMap<String, ActivityResult>) -> Readiness {
+    let mut waiting = false;
+    for d in &a.depends_on {
+        let status = results
+            .get(&d.activity)
+            .map(|r| r.status)
+            .unwrap_or(ActivityStatus::Pending);
+        if !status.is_terminal() {
+            waiting = true;
+        } else if !status.satisfies(d.condition) {
+            return Readiness::Skip(format!(
+                "\"{}\" ended {}, and this activity runs when it has {}",
+                d.activity,
+                status.as_str().replace('_', " "),
+                match d.condition {
+                    Condition::Succeeded => "succeeded",
+                    Condition::Failed => "failed",
+                    Condition::Completed => "completed",
+                    Condition::Skipped => "been skipped",
+                }
+            ));
+        }
+    }
+    if waiting {
+        Readiness::Wait
+    } else {
+        Readiness::Ready
+    }
+}
+
+/// Every attempt of one activity, with retries.
+fn run_activity(
+    shared: &Arc<Shared>,
+    a: &Activity,
+    variables: &BTreeMap<String, serde_json::Value>,
+    run_cancel: &CancelToken,
+) -> ActivityResult {
+    let attempts = 1 + a.retry.count;
+    let mut last = ActivityResult {
+        status: ActivityStatus::Cancelled,
+        attempts: 0,
+        message: "the run was cancelled".into(),
+        output: serde_json::Value::Null,
+    };
+    for attempt in 1..=attempts {
+        let delay = a.retry.delay_before(attempt);
+        if !delay.is_zero() && !shared.sleeper.sleep(delay, run_cancel) {
+            return ActivityResult {
+                attempts: attempt - 1,
+                ..last_cancelled(last)
+            };
+        }
+        if run_cancel.is_cancelled() {
+            return ActivityResult {
+                attempts: attempt - 1,
+                ..last_cancelled(last)
+            };
+        }
+        shared.observer.event(&RunEvent::AttemptStarted {
+            activity: a.id.clone(),
+            attempt,
+        });
+        let token = run_cancel.child();
+        let ctx = ActivityContext {
+            run_id: shared.run_id,
+            attempt,
+            cancel: token.clone(),
+            variables: variables.clone(),
+        };
+        let (status, message, output) = attempt_once(shared, a, ctx, &token);
+        shared.observer.event(&RunEvent::AttemptFinished {
+            activity: a.id.clone(),
+            attempt,
+            status,
+            message: message.clone(),
+            output: output.clone(),
+        });
+        last = ActivityResult {
+            status,
+            attempts: attempt,
+            message,
+            output,
+        };
+        if !status.failed() {
+            break;
+        }
+    }
+    last
+}
+
+fn last_cancelled(last: ActivityResult) -> ActivityResult {
+    ActivityResult {
+        status: ActivityStatus::Cancelled,
+        message: "the run was cancelled".into(),
+        output: serde_json::Value::Null,
+        ..last
+    }
+}
+
+/// One attempt, in its own thread so a timeout can give up on it.
+fn attempt_once(
+    shared: &Arc<Shared>,
+    a: &Activity,
+    ctx: ActivityContext,
+    token: &CancelToken,
+) -> (ActivityStatus, String, serde_json::Value) {
+    let (tx, rx) = mpsc::channel();
+    {
+        let (shared, a) = (shared.clone(), a.clone());
+        std::thread::spawn(move || {
+            let r = match &a.kind {
+                ActivityKind::Wait { seconds } => {
+                    if shared
+                        .sleeper
+                        .sleep(Duration::from_secs(*seconds), &ctx.cancel)
+                    {
+                        Ok(serde_json::json!({ "waited_secs": seconds }))
+                    } else {
+                        Err("stopped".to_string())
+                    }
+                }
+                ActivityKind::SetVariable { value, .. } => Ok(value.clone()),
+                ActivityKind::Fail { message } => Err(message.clone()),
+                ActivityKind::Sql { .. }
+                | ActivityKind::Copy { .. }
+                | ActivityKind::RunRecipe { .. } => shared.host.run(&a, &ctx),
+            };
+            let _ = tx.send(r);
+        });
+    }
+    let deadline = a
+        .timeout_secs
+        .map(|s| Instant::now() + Duration::from_secs(s));
+    let mut stop: Option<(ActivityStatus, String, Instant)> = None;
+    loop {
+        let now = Instant::now();
+        let mut wait = Duration::from_millis(50);
+        if let Some((_, _, give_up)) = &stop {
+            if now >= *give_up {
+                let (status, message, _) =
+                    stop.unwrap_or((ActivityStatus::Cancelled, String::new(), now));
+                return (status, message, serde_json::Value::Null);
+            }
+            wait = wait.min(*give_up - now);
+        } else if let Some(d) = deadline {
+            if now >= d {
+                token.cancel();
+                let secs = a.timeout_secs.unwrap_or_default();
+                stop = Some((
+                    ActivityStatus::TimedOut,
+                    format!("timed out after {secs} s"),
+                    now + shared.grace,
+                ));
+                continue;
+            }
+            wait = wait.min(d - now);
+        }
+        if stop.is_none() && token.run_cancelled() {
+            stop = Some((
+                ActivityStatus::Cancelled,
+                "the run was cancelled".into(),
+                now + shared.grace,
+            ));
+        }
+        match rx.recv_timeout(wait) {
+            Ok(r) => {
+                if let Some((status, message, _)) = stop {
+                    return (status, message, serde_json::Value::Null);
+                }
+                // The activity saw the signal before this loop did.
+                if r.is_err() && token.run_cancelled() {
+                    return (
+                        ActivityStatus::Cancelled,
+                        "the run was cancelled".into(),
+                        serde_json::Value::Null,
+                    );
+                }
+                return match r {
+                    Ok(out) => (ActivityStatus::Succeeded, String::new(), out),
+                    Err(e) => (ActivityStatus::Failed, e, serde_json::Value::Null),
+                };
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return (
+                    ActivityStatus::Failed,
+                    "the activity stopped unexpectedly".into(),
+                    serde_json::Value::Null,
+                );
+            }
+        }
+    }
+}

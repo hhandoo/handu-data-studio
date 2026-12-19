@@ -86,6 +86,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Activity library, in order: SQL, Copy (connection to warehouse/file), Notebook, Python script, data quality checks, control flow (If, ForEach, Until, Wait, variables, Execute pipeline).
 - Pipeline canvas (shared canvas package with the modeler), validation, debug run, run monitor with a Gantt timeline.
 - **Exit:** Scenario A in the brief runs end to end in CI with SQLite and PostgreSQL sources.
+  - **Progress (unreleased, 2026-12-19):** `crates/runtime` is built as a library (ADR-0021, `docs/architecture/pipelines.md`). It has pipeline documents, validation, the DAG executor (conditions, parallel branches, retries with backoff, timeouts, cancellation, resume), published snapshots and run history in `runtime.sqlite`. Still to build: the app's activity host and debug runs, the pipeline canvas, the run monitor, and the remaining activities.
 
 ### Phase 6: Background runtime and scheduler
 - `hds-runtime` binary + IPC (D3), OS adapters (D6), startup settings UI that shows the **actual** mode.

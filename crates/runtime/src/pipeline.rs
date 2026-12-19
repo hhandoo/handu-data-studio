@@ -1,0 +1,252 @@
+//! The pipeline document: activities, the dependencies between them, and
+//! their retry and timeout policies. Pipelines are JSON (`format: 1`); a
+//! published pipeline is an immutable snapshot of this document
+//! ([`crate::store::Snapshot`]).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// The newest pipeline format this build reads.
+pub const PIPELINE_FORMAT_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pipeline {
+    pub format: u32,
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// Run variables and their starting values. `set_variable` activities
+    /// change them during a run.
+    #[serde(default)]
+    pub variables: BTreeMap<String, serde_json::Value>,
+    /// How many activities may run at once (at least 1).
+    #[serde(default = "default_parallelism")]
+    pub max_parallel: u32,
+    pub activities: Vec<Activity>,
+}
+
+fn default_parallelism() -> u32 {
+    4
+}
+
+impl Pipeline {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            format: PIPELINE_FORMAT_VERSION,
+            id: id.into(),
+            name: name.into(),
+            description: String::new(),
+            variables: BTreeMap::new(),
+            max_parallel: default_parallelism(),
+            activities: Vec::new(),
+        }
+    }
+
+    pub fn activity(&self, id: &str) -> Option<&Activity> {
+        self.activities.iter().find(|a| a.id == id)
+    }
+
+    /// Parse a pipeline document, refusing formats newer than this build.
+    pub fn from_json(json: &str) -> Result<Self, String> {
+        let p: Self =
+            serde_json::from_str(json).map_err(|e| format!("the pipeline is not valid: {e}"))?;
+        if p.format > PIPELINE_FORMAT_VERSION {
+            return Err(format!(
+                "the pipeline uses format {}, newer than this version reads ({PIPELINE_FORMAT_VERSION})",
+                p.format
+            ));
+        }
+        Ok(p)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Activity {
+    pub id: String,
+    pub name: String,
+    #[serde(flatten)]
+    pub kind: ActivityKind,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<Dependency>,
+    #[serde(default, skip_serializing_if = "RetryPolicy::is_none")]
+    pub retry: RetryPolicy,
+    /// Seconds an attempt may take; none means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+    /// A disabled activity does not run and counts as succeeded for the
+    /// activities that depend on it.
+    #[serde(default = "enabled", skip_serializing_if = "is_true")]
+    pub enabled: bool,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+impl Activity {
+    pub fn new(id: impl Into<String>, kind: ActivityKind) -> Self {
+        let id = id.into();
+        Self {
+            name: id.clone(),
+            id,
+            kind,
+            depends_on: Vec::new(),
+            retry: RetryPolicy::default(),
+            timeout_secs: None,
+            enabled: true,
+        }
+    }
+
+    pub fn after(mut self, activity: &str, condition: Condition) -> Self {
+        self.depends_on.push(Dependency {
+            activity: activity.into(),
+            condition,
+        });
+        self
+    }
+}
+
+/// What an activity does. `sql`, `copy` and `run_recipe` are carried out by
+/// the host ([`crate::exec::ActivityHost`]), which owns connections and
+/// sessions; `wait`, `set_variable` and `fail` are carried out by the
+/// executor itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ActivityKind {
+    /// Run a script on a connection profile (or on Local DuckDB when
+    /// `connection_id` is empty).
+    Sql {
+        #[serde(default)]
+        connection_id: String,
+        #[serde(default)]
+        database: String,
+        sql: String,
+    },
+    /// Write the result of one query to a file (CSV or JSON Lines; Parquet
+    /// for Local DuckDB). An existing file is replaced only with `overwrite`.
+    Copy {
+        #[serde(default)]
+        connection_id: String,
+        #[serde(default)]
+        database: String,
+        sql: String,
+        dest: String,
+        format: String,
+        #[serde(default)]
+        overwrite: bool,
+    },
+    /// Run a Data Preparation recipe of the project to a file.
+    RunRecipe {
+        recipe_id: String,
+        dest: String,
+        format: String,
+        #[serde(default)]
+        overwrite: bool,
+    },
+    /// Wait for a number of seconds (stops early when the run is cancelled).
+    Wait { seconds: u64 },
+    /// Set a run variable.
+    SetVariable {
+        variable: String,
+        value: serde_json::Value,
+    },
+    /// Fail with a message (for error branches).
+    Fail { message: String },
+}
+
+impl ActivityKind {
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::Sql { .. } => "sql",
+            Self::Copy { .. } => "copy",
+            Self::RunRecipe { .. } => "run_recipe",
+            Self::Wait { .. } => "wait",
+            Self::SetVariable { .. } => "set_variable",
+            Self::Fail { .. } => "fail",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dependency {
+    pub activity: String,
+    #[serde(default)]
+    pub condition: Condition,
+}
+
+/// When an activity runs, given how one of its dependencies ended. An
+/// activity runs only when every dependency's condition holds; once one
+/// cannot hold any more, it is skipped.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Condition {
+    /// The dependency succeeded (or is disabled, or was reused from the run
+    /// being resumed).
+    #[default]
+    Succeeded,
+    /// The dependency failed or timed out.
+    Failed,
+    /// The dependency succeeded or failed.
+    Completed,
+    /// The dependency was skipped.
+    Skipped,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetryPolicy {
+    /// Further attempts after the first fails.
+    #[serde(default)]
+    pub count: u32,
+    /// Seconds before the first retry.
+    #[serde(default)]
+    pub interval_secs: u64,
+    /// Each later wait is the previous one times this (1 or more).
+    #[serde(default = "one")]
+    pub backoff: f64,
+    /// The longest wait, in seconds (0: no cap).
+    #[serde(default)]
+    pub max_interval_secs: u64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            interval_secs: 0,
+            backoff: 1.0,
+            max_interval_secs: 0,
+        }
+    }
+}
+
+impl RetryPolicy {
+    fn is_none(&self) -> bool {
+        self.count == 0
+    }
+
+    /// The wait before attempt `attempt` (2 for the first retry).
+    pub fn delay_before(&self, attempt: u32) -> std::time::Duration {
+        if attempt < 2 {
+            return std::time::Duration::ZERO;
+        }
+        let factor = self
+            .backoff
+            .max(1.0)
+            .powi(i32::try_from(attempt - 2).unwrap_or(i32::MAX));
+        let mut secs = self.interval_secs as f64 * factor;
+        if self.max_interval_secs > 0 {
+            secs = secs.min(self.max_interval_secs as f64);
+        }
+        std::time::Duration::from_secs_f64(secs.clamp(0.0, 7.0 * 24.0 * 3600.0))
+    }
+}
