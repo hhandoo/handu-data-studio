@@ -690,7 +690,7 @@ class FakeEngine implements Engine {
   Future<List<DbObjectInfoDto>> listDbObjects(String id, String database, String? schema) async => const <DbObjectInfoDto>[
     DbObjectInfoDto(name: 'users', kind: 'table', detail: '', isRelation: true),
     DbObjectInfoDto(name: 'active_users', kind: 'view', detail: '', isRelation: true),
-    DbObjectInfoDto(name: 'touch', kind: 'function', detail: '(integer)', isRelation: false),
+    DbObjectInfoDto(name: 'touch', kind: 'function', detail: 'user_id integer, at timestamp with time zone', isRelation: false),
   ];
 
   @override

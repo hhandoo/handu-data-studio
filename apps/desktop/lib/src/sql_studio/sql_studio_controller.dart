@@ -190,6 +190,11 @@ class SqlStudioTab extends ChangeNotifier {
     ConnectionTarget() => session?.driver,
   };
 
+  /// Functions for signature help: the curated built-ins of the driver,
+  /// plus the database's own functions where the connector reports their
+  /// arguments (PostgreSQL).
+  List<SqlFunctionSignature> get functions => <SqlFunctionSignature>[...builtinSqlFunctions(driver), ...catalog.functions];
+
   SqlIdentifierQuote get quoteStyle =>
       driver == 'mysql' || driver == 'mariadb' ? SqlIdentifierQuote.backtick : SqlIdentifierQuote.doubleQuote;
 
@@ -528,6 +533,9 @@ class SqlStudioTab extends ChangeNotifier {
           final db = s.currentDatabase;
           final schemas = s.capabilities.schemas ? await _engine.listSchemas(profileId, db) : const <String>[];
           final relations = <SqlCatalogRelation>[];
+          final functions = <SqlFunctionSignature>[];
+          // Only PostgreSQL lists routine arguments; elsewhere the detail is empty.
+          final withArguments = s.driver == 'postgres';
           // Objects of each schema (at most 50 schemas, to keep this quick).
           for (final String? schema in schemas.isEmpty ? <String?>[null] : schemas.take(50).toList()) {
             final objects = await _engine.listDbObjects(profileId, db, schema);
@@ -539,8 +547,15 @@ class SqlStudioTab extends ChangeNotifier {
                   .where((DbObjectInfoDto o) => o.isRelation)
                   .map((DbObjectInfoDto o) => SqlCatalogRelation(name: o.name, schema: schema, kind: o.kind)),
             );
+            if (withArguments) {
+              functions.addAll(
+                objects
+                    .where((DbObjectInfoDto o) => o.kind == 'function')
+                    .map((DbObjectInfoDto o) => SqlFunctionSignature.fromDetail(o.name, o.detail)),
+              );
+            }
           }
-          next = SqlCatalog(schemas: schemas, relations: relations);
+          next = SqlCatalog(schemas: schemas, relations: relations, functions: functions);
       }
       if (_closed || _target != target) {
         return;

@@ -415,3 +415,15 @@ Ran locally on Linux x86_64 with Flutter 3.50.3, Rust stable and Rust 1.89 (MSRV
 | `xvfb-run -a flutter test integration_test/engine_e2e_test.dart -d linux` | pass, 4 tests (20 s). The SQLite connection part now exports a table through the real bridge, checks the file's exact contents, and checks that `DELETE` is refused and the rows are still there |
 
 **Not covered:** cancelling a long export against a real server (the cancel path is the same `cancel_connection_work` the query tests cover; the cleanup after a failure is covered), and Windows and macOS.
+
+## SQL Studio signature help (Phase 3, unreleased, 2026-12-19)
+
+Ran locally on Linux x86_64 with Flutter 3.50.3. No Rust code changed. Nothing was pushed and nothing ran on GitHub.
+
+| Check | Result |
+| --- | --- |
+| `dart format -l 140 --set-exit-if-changed`, `flutter analyze` (`sql_editor`, app) | pass |
+| `flutter test` (`sql_editor`) | pass, 28 tests. New: `signature_test.dart` (7): the argument under the cursor; nested calls, closed calls, plain and `IN (…)` parentheses, unknown functions; commas and parentheses in strings and comments, including an unterminated string being typed; a new statement after `;`; overload ordering, variadic parameters and too many arguments; dialect lists and database functions from a routine's argument text; `splitTopLevel` |
+| `flutter test` (app) | pass, 106 tests, including the golden images. New in `sql_studio_test`: "signature help follows the argument under the cursor and closes with Esc" (hint shown and its text, DuckDB `strftime`, Escape keeps it hidden within that call only, leaving the call hides it), and "signature help includes PostgreSQL functions from the connection" (a routine's PostgreSQL argument list becomes its parameters; PostgreSQL built-ins are offered and MySQL's are not) |
+
+**Not covered:** the hint's position on screen was checked by the widget tests only, not by eye on a desktop.

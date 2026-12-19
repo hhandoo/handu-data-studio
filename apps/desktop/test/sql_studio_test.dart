@@ -284,6 +284,61 @@ void main() {
     expect(engine.executed, isEmpty);
   });
 
+  testWidgets('signature help follows the argument under the cursor and closes with Esc', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    scope.sqlStudio.newTab();
+    await tester.pumpAndSettle();
+    final editor = tester.state<SqlCodeEditorState>(find.byType(SqlCodeEditor));
+    final hint = find.byKey(const ValueKey<String>('sql-signature'));
+
+    await typeSql(tester, scope, 'SELECT replace(name, ');
+    expect(hint, findsOneWidget);
+    expect(editor.signature!.best.label, 'replace(text, from, to) → text');
+    expect(editor.signature!.activeParameter, 1);
+    expect(find.descendant(of: hint, matching: find.textContaining('replace(text, from, to)', findRichText: true)), findsOneWidget);
+
+    // DuckDB-specific functions are known on Local DuckDB.
+    await typeSql(tester, scope, "SELECT strftime(ts, '%Y'");
+    expect(editor.signature!.best.parameters, <String>['timestamp', 'format']);
+
+    // Escape dismisses it for this call; it comes back for the next one.
+    await tester.tap(find.byType(SqlCodeEditor));
+    await typeSql(tester, scope, 'SELECT lower(');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
+    await typeChar(tester, scope.sqlStudio.active!, 'x');
+    expect(hint, findsNothing, reason: 'still in the dismissed call');
+    await typeSql(tester, scope, 'SELECT lower(x), upper(');
+    expect(editor.signature!.name, 'upper');
+
+    // Leaving the call hides it.
+    await typeSql(tester, scope, 'SELECT upper(x) ');
+    expect(hint, findsNothing);
+  });
+
+  testWidgets('signature help includes PostgreSQL functions from the connection', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    final tab = scope.sqlStudio.newTab(target: ConnectionTarget(profile.id));
+    await tester.pumpAndSettle();
+    await tab.loadCatalog();
+    await tester.pumpAndSettle();
+    expect(tab.catalog.functions.single.parameters, <String>['user_id integer', 'at timestamp with time zone']);
+    await typeSql(tester, scope, 'SELECT touch(42, ');
+    final editor = tester.state<SqlCodeEditorState>(find.byType(SqlCodeEditor));
+    expect(editor.signature!.best.name, 'touch');
+    expect(editor.signature!.activeParameter, 1);
+    // PostgreSQL built-ins too, and not those of other engines.
+    await typeSql(tester, scope, 'SELECT date_trunc(');
+    expect(editor.signature, isNotNull);
+    await typeSql(tester, scope, 'SELECT date_format(');
+    expect(editor.signature, isNull);
+  });
+
   testWidgets('completion offers catalog names, accepts with Enter and closes with Esc', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpStudio(tester, engine);

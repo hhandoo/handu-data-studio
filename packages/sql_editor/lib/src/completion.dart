@@ -1,3 +1,4 @@
+import 'signature.dart';
 import 'statements.dart';
 import 'tokenizer.dart';
 
@@ -23,8 +24,12 @@ class SqlCatalogColumn {
 /// per relation: a caller can load them lazily (see [referencedRelations])
 /// and add them with [withColumns].
 class SqlCatalog {
-  SqlCatalog({this.schemas = const <String>[], this.relations = const <SqlCatalogRelation>[], Map<String, List<SqlCatalogColumn>>? columns})
-    : columns = columns ?? <String, List<SqlCatalogColumn>>{};
+  SqlCatalog({
+    this.schemas = const <String>[],
+    this.relations = const <SqlCatalogRelation>[],
+    Map<String, List<SqlCatalogColumn>>? columns,
+    this.functions = const <SqlFunctionSignature>[],
+  }) : columns = columns ?? <String, List<SqlCatalogColumn>>{};
 
   static final SqlCatalog empty = SqlCatalog();
 
@@ -34,12 +39,17 @@ class SqlCatalog {
   /// Columns keyed by [columnsKey] of the relation.
   final Map<String, List<SqlCatalogColumn>> columns;
 
+  /// Functions defined in the database (for signature help), beside the
+  /// built-in ones of [builtinSqlFunctions].
+  final List<SqlFunctionSignature> functions;
+
   static String columnsKey(String? schema, String name) => '${schema?.toLowerCase() ?? ''}.${name.toLowerCase()}';
 
   SqlCatalog withColumns(String? schema, String name, List<SqlCatalogColumn> cols) => SqlCatalog(
     schemas: schemas,
     relations: relations,
     columns: <String, List<SqlCatalogColumn>>{...columns, columnsKey(schema, name): cols},
+    functions: functions,
   );
 
   /// The relation a (possibly schema-qualified) reference names, if known.
