@@ -8,6 +8,8 @@ import '../rust/api/git.dart';
 import '../rust/api/git.dart' as rust;
 import '../rust/api/modeler.dart';
 import '../rust/api/modeler.dart' as rust;
+import '../rust/api/notebooks.dart';
+import '../rust/api/notebooks.dart' as rust;
 import '../rust/api/pipelines.dart';
 import '../rust/api/pipelines.dart' as rust;
 import '../rust/api/prep.dart';
@@ -24,6 +26,7 @@ export '../rust/api/connections.dart';
 export '../rust/api/explorer.dart';
 export '../rust/api/git.dart';
 export '../rust/api/modeler.dart';
+export '../rust/api/notebooks.dart';
 export '../rust/api/pipelines.dart';
 export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
@@ -295,6 +298,43 @@ abstract interface class Engine {
   Future<WarehouseBackupDto> warehouseRestore(String name, String backupId);
   Future<void> warehouseDeleteBackup(String name, String backupId);
   Future<WarehouseUsageDto> warehouseUsage(String name);
+
+  // Notebooks: Python interpreters and environments (offline), notebook
+  // files in the project with trust, kernels, and SQL cells in a warehouse.
+  Future<PythonStatusDto> pythonStatus();
+
+  /// Use [path] as the base Python (checked first); null clears the choice.
+  Future<PythonStatusDto> pythonSetInterpreter(String? path);
+  Future<List<PythonEnvDto>> pythonEnvs();
+  Future<PythonEnvDto> pythonEnvCreate(String name, {required bool inherit});
+  Future<List<PythonPackageDto>> pythonEnvPackages(String name);
+
+  /// Install wheel files, or a requirements file from local folders. Nothing is downloaded.
+  Future<String> pythonEnvInstall(String name, {List<String> wheels, String? requirements, List<String> findLinks});
+  Future<void> pythonEnvUninstall(String name, String package);
+  Future<void> pythonEnvExport(String name, String path);
+
+  /// Moves the environment aside (never erased); returns where it went.
+  Future<String> pythonEnvRetire(String name);
+  Future<List<NotebookSummaryDto>> notebooksList();
+  Future<NotebookDocDto> notebookCreate(String name);
+  Future<NotebookDocDto> notebookOpen(String path);
+
+  /// Returns whether the notebook is (still) trusted.
+  Future<bool> notebookSave(NotebookDocDto notebook);
+  Future<void> notebookTrust(String path);
+  Future<NotebookDocDto> notebookImport(String source);
+
+  /// Moves the notebook into the project history; returns where it went.
+  Future<String> notebookDelete(String path);
+  Future<KernelDto> kernelStart(String notebook, {String? environment});
+  Future<KernelDto> kernelRestart(int id);
+  Future<void> kernelInterrupt(int id);
+  Future<void> kernelShutdown(int id);
+  Future<bool> kernelAlive(int id);
+  Future<void> kernelInputReply(int id, String value);
+  Stream<CellEventDto> kernelExecute(int id, String code, {String? warehouse, String paramsJson = '{}'});
+  Future<SqlCellResultDto> notebookRunSql(String notebook, String? warehouse, String sql);
 
   // Data Preparation: recipes cross the boundary as JSON documents. Previews,
   // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
@@ -834,6 +874,62 @@ class BridgeEngine implements Engine {
     required ExportFormatDto format,
     required bool overwrite,
   }) => rust.prepRunToFile(sessionId: session, recipeJson: recipeJson, dest: dest, format: format, overwrite: overwrite);
+
+  @override
+  Future<PythonStatusDto> pythonStatus() => rust.pythonStatus();
+  @override
+  Future<PythonStatusDto> pythonSetInterpreter(String? path) => rust.pythonSetInterpreter(path: path);
+  @override
+  Future<List<PythonEnvDto>> pythonEnvs() => rust.pythonEnvs();
+  @override
+  Future<PythonEnvDto> pythonEnvCreate(String name, {required bool inherit}) => rust.pythonEnvCreate(name: name, inherit: inherit);
+  @override
+  Future<List<PythonPackageDto>> pythonEnvPackages(String name) => rust.pythonEnvPackages(name: name);
+  @override
+  Future<String> pythonEnvInstall(
+    String name, {
+    List<String> wheels = const <String>[],
+    String? requirements,
+    List<String> findLinks = const <String>[],
+  }) => rust.pythonEnvInstall(name: name, wheels: wheels, requirements: requirements, findLinks: findLinks);
+  @override
+  Future<void> pythonEnvUninstall(String name, String package) => rust.pythonEnvUninstall(name: name, package: package);
+  @override
+  Future<void> pythonEnvExport(String name, String path) => rust.pythonEnvExport(name: name, path: path);
+  @override
+  Future<String> pythonEnvRetire(String name) => rust.pythonEnvRetire(name: name);
+  @override
+  Future<List<NotebookSummaryDto>> notebooksList() => rust.notebooksList();
+  @override
+  Future<NotebookDocDto> notebookCreate(String name) => rust.notebookCreate(name: name);
+  @override
+  Future<NotebookDocDto> notebookOpen(String path) => rust.notebookOpen(path: path);
+  @override
+  Future<bool> notebookSave(NotebookDocDto notebook) => rust.notebookSave(notebook: notebook);
+  @override
+  Future<void> notebookTrust(String path) => rust.notebookTrust(path: path);
+  @override
+  Future<NotebookDocDto> notebookImport(String source) => rust.notebookImport(source: source);
+  @override
+  Future<String> notebookDelete(String path) => rust.notebookDelete(path: path);
+  @override
+  Future<KernelDto> kernelStart(String notebook, {String? environment}) => rust.kernelStart(notebook: notebook, environment: environment);
+  @override
+  Future<KernelDto> kernelRestart(int id) => rust.kernelRestart(id: id);
+  @override
+  Future<void> kernelInterrupt(int id) => rust.kernelInterrupt(id: id);
+  @override
+  Future<void> kernelShutdown(int id) => rust.kernelShutdown(id: id);
+  @override
+  Future<bool> kernelAlive(int id) => rust.kernelAlive(id: id);
+  @override
+  Future<void> kernelInputReply(int id, String value) => rust.kernelInputReply(id: id, value: value);
+  @override
+  Stream<CellEventDto> kernelExecute(int id, String code, {String? warehouse, String paramsJson = '{}'}) =>
+      rust.kernelExecute(id: id, code: code, warehouse: warehouse, paramsJson: paramsJson);
+  @override
+  Future<SqlCellResultDto> notebookRunSql(String notebook, String? warehouse, String sql) =>
+      rust.notebookRunSql(notebook: notebook, warehouse: warehouse, sql: sql);
 
   @override
   UpdateSourceInfo updateSourceInfo() => rust.updateSourceInfo();

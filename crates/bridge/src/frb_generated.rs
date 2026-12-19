@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -854891738;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -882405733;
 
 // Section: executor
 
@@ -3663,6 +3663,268 @@ fn wire__crate__api__updates__install_downloaded_update_impl(
         },
     )
 }
+fn wire__crate__api__notebooks__kernel_alive_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "kernel_alive",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::kernel_alive(api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__kernel_execute_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "kernel_execute",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <i64>::sse_decode(&mut deserializer);
+            let api_code = <String>::sse_decode(&mut deserializer);
+            let api_warehouse = <Option<String>>::sse_decode(&mut deserializer);
+            let api_params_json = <String>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::api::notebooks::CellEventDto,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::kernel_execute(
+                            api_id,
+                            api_code,
+                            api_warehouse,
+                            api_params_json,
+                            api_sink,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__kernel_input_reply_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "kernel_input_reply",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <i64>::sse_decode(&mut deserializer);
+            let api_value = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::notebooks::kernel_input_reply(api_id, api_value)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__kernel_interrupt_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "kernel_interrupt",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::kernel_interrupt(api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__kernel_restart_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "kernel_restart",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::kernel_restart(api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__kernel_shutdown_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "kernel_shutdown",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::kernel_shutdown(api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__kernel_start_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "kernel_start",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_notebook = <String>::sse_decode(&mut deserializer);
+            let api_environment = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::notebooks::kernel_start(api_notebook, api_environment)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__explorer__list_database_objects_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4375,6 +4637,292 @@ fn wire__crate__api__prep__new_recipe_table_source_impl(
         },
     )
 }
+fn wire__crate__api__notebooks__notebook_create_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "notebook_create",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::notebook_create(api_name)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__notebook_delete_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "notebook_delete",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::notebook_delete(api_path)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__notebook_import_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "notebook_import",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_source = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::notebook_import(api_source)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__notebook_open_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "notebook_open",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::notebook_open(api_path)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__notebook_run_sql_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "notebook_run_sql",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_notebook = <String>::sse_decode(&mut deserializer);
+            let api_warehouse = <Option<String>>::sse_decode(&mut deserializer);
+            let api_sql = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::notebook_run_sql(
+                            api_notebook,
+                            api_warehouse,
+                            api_sql,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__notebook_save_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "notebook_save",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_notebook =
+                <crate::api::notebooks::NotebookDocDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::notebook_save(api_notebook)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__notebook_trust_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "notebook_trust",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::notebook_trust(api_path)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__notebooks_list_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "notebooks_list",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::notebooks_list()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__explorer__open_database_table_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4902,6 +5450,333 @@ fn wire__crate__api__connections__preview_db_object_impl(
                             api_name,
                             api_limit,
                         )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_env_create_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_env_create",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_inherit = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::notebooks::python_env_create(api_name, api_inherit)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_env_export_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_env_export",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::notebooks::python_env_export(api_name, api_path)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_env_install_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_env_install",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_wheels = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_requirements = <Option<String>>::sse_decode(&mut deserializer);
+            let api_find_links = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::python_env_install(
+                            api_name,
+                            api_wheels,
+                            api_requirements,
+                            api_find_links,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_env_packages_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_env_packages",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::python_env_packages(api_name)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_env_retire_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_env_retire",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::python_env_retire(api_name)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_env_uninstall_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_env_uninstall",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_package = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::notebooks::python_env_uninstall(api_name, api_package)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_envs_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_envs",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::python_envs()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_set_interpreter_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_set_interpreter",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::python_set_interpreter(api_path)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__notebooks__python_status_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "python_status",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::notebooks::python_status()?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -7208,6 +8083,19 @@ impl SseDecode for flutter_rust_bridge::for_generated::anyhow::Error {
 
 impl SseDecode
     for StreamSink<
+        crate::api::notebooks::CellEventDto,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<
         crate::api::updates::DownloadProgress,
         flutter_rust_bridge::for_generated::SseCodec,
     >
@@ -7328,6 +8216,32 @@ impl SseDecode for crate::api::explorer::CatalogColumnDto {
             table: var_table,
             column: var_column,
             data_type: var_dataType,
+        };
+    }
+}
+
+impl SseDecode for crate::api::notebooks::CellEventDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_outputsJson = <Option<String>>::sse_decode(deserializer);
+        let mut var_prompt = <Option<String>>::sse_decode(deserializer);
+        let mut var_password = <bool>::sse_decode(deserializer);
+        let mut var_status = <Option<String>>::sse_decode(deserializer);
+        let mut var_executionCount = <Option<i64>>::sse_decode(deserializer);
+        let mut var_elapsedMs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_runOutputsJson = <Option<String>>::sse_decode(deserializer);
+        let mut var_message = <Option<String>>::sse_decode(deserializer);
+        return crate::api::notebooks::CellEventDto {
+            kind: var_kind,
+            outputs_json: var_outputsJson,
+            prompt: var_prompt,
+            password: var_password,
+            status: var_status,
+            execution_count: var_executionCount,
+            elapsed_ms: var_elapsedMs,
+            run_outputs_json: var_runOutputsJson,
+            message: var_message,
         };
     }
 }
@@ -8211,6 +9125,26 @@ impl SseDecode for crate::api::connections::IndexInfoDto {
     }
 }
 
+impl SseDecode for crate::api::notebooks::KernelDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <i64>::sse_decode(deserializer);
+        let mut var_notebook = <String>::sse_decode(deserializer);
+        let mut var_environment = <Option<String>>::sse_decode(deserializer);
+        let mut var_python = <String>::sse_decode(deserializer);
+        let mut var_pythonVersion = <String>::sse_decode(deserializer);
+        let mut var_pid = <i64>::sse_decode(deserializer);
+        return crate::api::notebooks::KernelDto {
+            id: var_id,
+            notebook: var_notebook,
+            environment: var_environment,
+            python: var_python,
+            python_version: var_pythonVersion,
+            pid: var_pid,
+        };
+    }
+}
+
 impl SseDecode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -8633,6 +9567,34 @@ impl SseDecode for Vec<crate::api::modeler::ModelVersionDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::notebooks::NotebookCellDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::notebooks::NotebookCellDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::notebooks::NotebookSummaryDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::notebooks::NotebookSummaryDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<Option<String>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -8732,6 +9694,34 @@ impl SseDecode for Vec<u8> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<u8>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::notebooks::PythonEnvDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::notebooks::PythonEnvDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::notebooks::PythonPackageDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::notebooks::PythonPackageDto>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -9027,6 +10017,64 @@ impl SseDecode for crate::api::app::NetworkSettingsDto {
     }
 }
 
+impl SseDecode for crate::api::notebooks::NotebookCellDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_cellType = <String>::sse_decode(deserializer);
+        let mut var_source = <String>::sse_decode(deserializer);
+        let mut var_executionCount = <Option<i64>>::sse_decode(deserializer);
+        let mut var_outputsJson = <String>::sse_decode(deserializer);
+        let mut var_metadataJson = <String>::sse_decode(deserializer);
+        return crate::api::notebooks::NotebookCellDto {
+            id: var_id,
+            cell_type: var_cellType,
+            source: var_source,
+            execution_count: var_executionCount,
+            outputs_json: var_outputsJson,
+            metadata_json: var_metadataJson,
+        };
+    }
+}
+
+impl SseDecode for crate::api::notebooks::NotebookDocDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_path = <String>::sse_decode(deserializer);
+        let mut var_cells = <Vec<crate::api::notebooks::NotebookCellDto>>::sse_decode(deserializer);
+        let mut var_metadataJson = <String>::sse_decode(deserializer);
+        let mut var_trusted = <bool>::sse_decode(deserializer);
+        let mut var_warehouse = <Option<String>>::sse_decode(deserializer);
+        let mut var_environment = <Option<String>>::sse_decode(deserializer);
+        return crate::api::notebooks::NotebookDocDto {
+            path: var_path,
+            cells: var_cells,
+            metadata_json: var_metadataJson,
+            trusted: var_trusted,
+            warehouse: var_warehouse,
+            environment: var_environment,
+        };
+    }
+}
+
+impl SseDecode for crate::api::notebooks::NotebookSummaryDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_path = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_cells = <u32>::sse_decode(deserializer);
+        let mut var_modified = <String>::sse_decode(deserializer);
+        let mut var_error = <Option<String>>::sse_decode(deserializer);
+        return crate::api::notebooks::NotebookSummaryDto {
+            path: var_path,
+            name: var_name,
+            cells: var_cells,
+            modified: var_modified,
+            error: var_error,
+        };
+    }
+}
+
 impl SseDecode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -9237,6 +10285,60 @@ impl SseDecode for crate::api::projects::ProjectSummary {
             created_at: var_createdAt,
             updated_at: var_updatedAt,
             migration_note: var_migrationNote,
+        };
+    }
+}
+
+impl SseDecode for crate::api::notebooks::PythonEnvDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_path = <String>::sse_decode(deserializer);
+        let mut var_version = <Option<String>>::sse_decode(deserializer);
+        let mut var_ipykernel = <Option<String>>::sse_decode(deserializer);
+        let mut var_problem = <Option<String>>::sse_decode(deserializer);
+        return crate::api::notebooks::PythonEnvDto {
+            name: var_name,
+            path: var_path,
+            version: var_version,
+            ipykernel: var_ipykernel,
+            problem: var_problem,
+        };
+    }
+}
+
+impl SseDecode for crate::api::notebooks::PythonPackageDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_version = <String>::sse_decode(deserializer);
+        let mut var_local = <bool>::sse_decode(deserializer);
+        return crate::api::notebooks::PythonPackageDto {
+            name: var_name,
+            version: var_version,
+            local: var_local,
+        };
+    }
+}
+
+impl SseDecode for crate::api::notebooks::PythonStatusDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_source = <String>::sse_decode(deserializer);
+        let mut var_executable = <Option<String>>::sse_decode(deserializer);
+        let mut var_version = <Option<String>>::sse_decode(deserializer);
+        let mut var_ipykernel = <Option<String>>::sse_decode(deserializer);
+        let mut var_pyarrow = <Option<String>>::sse_decode(deserializer);
+        let mut var_pandas = <Option<String>>::sse_decode(deserializer);
+        let mut var_problem = <Option<String>>::sse_decode(deserializer);
+        return crate::api::notebooks::PythonStatusDto {
+            source: var_source,
+            executable: var_executable,
+            version: var_version,
+            ipykernel: var_ipykernel,
+            pyarrow: var_pyarrow,
+            pandas: var_pandas,
+            problem: var_problem,
         };
     }
 }
@@ -9494,6 +10596,20 @@ impl SseDecode for crate::api::explorer::SortDto {
         return crate::api::explorer::SortDto {
             column: var_column,
             descending: var_descending,
+        };
+    }
+}
+
+impl SseDecode for crate::api::notebooks::SqlCellResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_outputsJson = <String>::sse_decode(deserializer);
+        let mut var_ok = <bool>::sse_decode(deserializer);
+        let mut var_elapsedMs = <i64>::sse_decode(deserializer);
+        return crate::api::notebooks::SqlCellResultDto {
+            outputs_json: var_outputsJson,
+            ok: var_ok,
+            elapsed_ms: var_elapsedMs,
         };
     }
 }
@@ -10232,259 +11348,309 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        101 => wire__crate__api__explorer__list_database_objects_impl(
+        101 => wire__crate__api__notebooks__kernel_alive_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__notebooks__kernel_execute_impl(port, ptr, rust_vec_len, data_len),
+        103 => {
+            wire__crate__api__notebooks__kernel_input_reply_impl(port, ptr, rust_vec_len, data_len)
+        }
+        104 => {
+            wire__crate__api__notebooks__kernel_interrupt_impl(port, ptr, rust_vec_len, data_len)
+        }
+        105 => wire__crate__api__notebooks__kernel_restart_impl(port, ptr, rust_vec_len, data_len),
+        106 => wire__crate__api__notebooks__kernel_shutdown_impl(port, ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__notebooks__kernel_start_impl(port, ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__explorer__list_database_objects_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        102 => {
+        109 => {
             wire__crate__api__connections__list_databases_impl(port, ptr, rust_vec_len, data_len)
         }
-        103 => {
+        110 => {
             wire__crate__api__connections__list_db_objects_impl(port, ptr, rust_vec_len, data_len)
         }
-        104 => wire__crate__api__connections__list_drivers_impl(port, ptr, rust_vec_len, data_len),
-        105 => {
+        111 => wire__crate__api__connections__list_drivers_impl(port, ptr, rust_vec_len, data_len),
+        112 => {
             wire__crate__api__modeler__list_model_versions_impl(port, ptr, rust_vec_len, data_len)
         }
-        106 => wire__crate__api__modeler__list_models_impl(port, ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__pipelines__list_pipelines_impl(port, ptr, rust_vec_len, data_len),
-        108 => wire__crate__api__projects__list_project_datasets_impl(
+        113 => wire__crate__api__modeler__list_models_impl(port, ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__pipelines__list_pipelines_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__projects__list_project_datasets_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        109 => wire__crate__api__prep__list_recipes_impl(port, ptr, rust_vec_len, data_len),
-        110 => {
+        116 => wire__crate__api__prep__list_recipes_impl(port, ptr, rust_vec_len, data_len),
+        117 => {
             wire__crate__api__projects__list_saved_queries_impl(port, ptr, rust_vec_len, data_len)
         }
-        111 => wire__crate__api__connections__list_schemas_impl(port, ptr, rust_vec_len, data_len),
-        112 => wire__crate__api__modeler__load_model_impl(port, ptr, rust_vec_len, data_len),
-        113 => {
+        118 => wire__crate__api__connections__list_schemas_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__modeler__load_model_impl(port, ptr, rust_vec_len, data_len),
+        120 => {
             wire__crate__api__modeler__load_model_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        114 => wire__crate__api__pipelines__load_pipeline_impl(port, ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__prep__load_recipe_impl(port, ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__connections__lock_credential_file_impl(
+        121 => wire__crate__api__pipelines__load_pipeline_impl(port, ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__prep__load_recipe_impl(port, ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__connections__lock_credential_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        117 => {
+        124 => {
             wire__crate__api__connections__move_connection_impl(port, ptr, rust_vec_len, data_len)
         }
-        118 => wire__crate__api__connections__move_connection_folder_impl(
+        125 => wire__crate__api__connections__move_connection_folder_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        119 => wire__crate__api__prep__new_recipe_source_impl(port, ptr, rust_vec_len, data_len),
-        120 => {
+        126 => wire__crate__api__prep__new_recipe_source_impl(port, ptr, rust_vec_len, data_len),
+        127 => {
             wire__crate__api__prep__new_recipe_table_source_impl(port, ptr, rust_vec_len, data_len)
         }
-        121 => {
+        128 => wire__crate__api__notebooks__notebook_create_impl(port, ptr, rust_vec_len, data_len),
+        129 => wire__crate__api__notebooks__notebook_delete_impl(port, ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__notebooks__notebook_import_impl(port, ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__notebooks__notebook_open_impl(port, ptr, rust_vec_len, data_len),
+        132 => {
+            wire__crate__api__notebooks__notebook_run_sql_impl(port, ptr, rust_vec_len, data_len)
+        }
+        133 => wire__crate__api__notebooks__notebook_save_impl(port, ptr, rust_vec_len, data_len),
+        134 => wire__crate__api__notebooks__notebook_trust_impl(port, ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__notebooks__notebooks_list_impl(port, ptr, rust_vec_len, data_len),
+        136 => {
             wire__crate__api__explorer__open_database_table_impl(port, ptr, rust_vec_len, data_len)
         }
-        122 => wire__crate__api__explorer__open_dataset_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__projects__open_project_impl(port, ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__connections__open_sessions_impl(port, ptr, rust_vec_len, data_len),
-        125 => wire__crate__api__explorer__open_workbook_impl(port, ptr, rust_vec_len, data_len),
-        126 => wire__crate__api__pipelines__pipeline_run_attempts_impl(
+        137 => wire__crate__api__explorer__open_dataset_impl(port, ptr, rust_vec_len, data_len),
+        138 => wire__crate__api__projects__open_project_impl(port, ptr, rust_vec_len, data_len),
+        139 => wire__crate__api__connections__open_sessions_impl(port, ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__explorer__open_workbook_impl(port, ptr, rust_vec_len, data_len),
+        141 => wire__crate__api__pipelines__pipeline_run_attempts_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        127 => wire__crate__api__pipelines__pipeline_runs_impl(port, ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__prep__prep_analyze_impl(port, ptr, rust_vec_len, data_len),
-        129 => wire__crate__api__prep__prep_count_impl(port, ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__prep__prep_preview_impl(port, ptr, rust_vec_len, data_len),
-        131 => wire__crate__api__prep__prep_reload_sources_impl(port, ptr, rust_vec_len, data_len),
-        132 => wire__crate__api__prep__prep_run_to_file_impl(port, ptr, rust_vec_len, data_len),
-        133 => wire__crate__api__prep__prep_sql_impl(port, ptr, rust_vec_len, data_len),
-        134 => {
+        142 => wire__crate__api__pipelines__pipeline_runs_impl(port, ptr, rust_vec_len, data_len),
+        143 => wire__crate__api__prep__prep_analyze_impl(port, ptr, rust_vec_len, data_len),
+        144 => wire__crate__api__prep__prep_count_impl(port, ptr, rust_vec_len, data_len),
+        145 => wire__crate__api__prep__prep_preview_impl(port, ptr, rust_vec_len, data_len),
+        146 => wire__crate__api__prep__prep_reload_sources_impl(port, ptr, rust_vec_len, data_len),
+        147 => wire__crate__api__prep__prep_run_to_file_impl(port, ptr, rust_vec_len, data_len),
+        148 => wire__crate__api__prep__prep_sql_impl(port, ptr, rust_vec_len, data_len),
+        149 => {
             wire__crate__api__connections__preview_db_object_impl(port, ptr, rust_vec_len, data_len)
         }
-        135 => wire__crate__api__projects__query_history_impl(port, ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__explorer__reader_sql_for_impl(port, ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__projects__recent_projects_impl(port, ptr, rust_vec_len, data_len),
-        138 => wire__crate__api__prep__recipe_source_sheets_impl(port, ptr, rust_vec_len, data_len),
-        139 => wire__crate__api__connections__reconnect_impl(port, ptr, rust_vec_len, data_len),
-        140 => wire__crate__api__updates__release_history_impl(port, ptr, rust_vec_len, data_len),
-        141 => {
+        150 => {
+            wire__crate__api__notebooks__python_env_create_impl(port, ptr, rust_vec_len, data_len)
+        }
+        151 => {
+            wire__crate__api__notebooks__python_env_export_impl(port, ptr, rust_vec_len, data_len)
+        }
+        152 => {
+            wire__crate__api__notebooks__python_env_install_impl(port, ptr, rust_vec_len, data_len)
+        }
+        153 => {
+            wire__crate__api__notebooks__python_env_packages_impl(port, ptr, rust_vec_len, data_len)
+        }
+        154 => {
+            wire__crate__api__notebooks__python_env_retire_impl(port, ptr, rust_vec_len, data_len)
+        }
+        155 => wire__crate__api__notebooks__python_env_uninstall_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        156 => wire__crate__api__notebooks__python_envs_impl(port, ptr, rust_vec_len, data_len),
+        157 => wire__crate__api__notebooks__python_set_interpreter_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        158 => wire__crate__api__notebooks__python_status_impl(port, ptr, rust_vec_len, data_len),
+        159 => wire__crate__api__projects__query_history_impl(port, ptr, rust_vec_len, data_len),
+        160 => wire__crate__api__explorer__reader_sql_for_impl(port, ptr, rust_vec_len, data_len),
+        161 => wire__crate__api__projects__recent_projects_impl(port, ptr, rust_vec_len, data_len),
+        162 => wire__crate__api__prep__recipe_source_sheets_impl(port, ptr, rust_vec_len, data_len),
+        163 => wire__crate__api__connections__reconnect_impl(port, ptr, rust_vec_len, data_len),
+        164 => wire__crate__api__updates__release_history_impl(port, ptr, rust_vec_len, data_len),
+        165 => {
             wire__crate__api__updates__remind_update_later_impl(port, ptr, rust_vec_len, data_len)
         }
-        142 => wire__crate__api__projects__remove_project_dataset_impl(
+        166 => wire__crate__api__projects__remove_project_dataset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        143 => wire__crate__api__connections__rename_connection_folder_impl(
+        167 => wire__crate__api__connections__rename_connection_folder_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        144 => wire__crate__api__projects__rename_project_impl(port, ptr, rust_vec_len, data_len),
-        145 => wire__crate__api__modeler__resolve_model_many_to_many_impl(
+        168 => wire__crate__api__projects__rename_project_impl(port, ptr, rust_vec_len, data_len),
+        169 => wire__crate__api__modeler__resolve_model_many_to_many_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        146 => wire__crate__api__modeler__reverse_engineer_model_impl(
+        170 => wire__crate__api__modeler__reverse_engineer_model_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        147 => wire__crate__api__explorer__run_sql_impl(port, ptr, rust_vec_len, data_len),
-        148 => {
+        171 => wire__crate__api__explorer__run_sql_impl(port, ptr, rust_vec_len, data_len),
+        172 => {
             wire__crate__api__connections__save_connection_impl(port, ptr, rust_vec_len, data_len)
         }
-        149 => wire__crate__api__modeler__save_model_impl(port, ptr, rust_vec_len, data_len),
-        150 => {
+        173 => wire__crate__api__modeler__save_model_impl(port, ptr, rust_vec_len, data_len),
+        174 => {
             wire__crate__api__modeler__save_model_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        151 => wire__crate__api__pipelines__save_pipeline_impl(port, ptr, rust_vec_len, data_len),
-        152 => wire__crate__api__projects__save_project_as_impl(port, ptr, rust_vec_len, data_len),
-        153 => wire__crate__api__projects__save_query_impl(port, ptr, rust_vec_len, data_len),
-        154 => wire__crate__api__prep__save_recipe_impl(port, ptr, rust_vec_len, data_len),
-        155 => wire__crate__api__connections__set_connection_favorite_impl(
+        175 => wire__crate__api__pipelines__save_pipeline_impl(port, ptr, rust_vec_len, data_len),
+        176 => wire__crate__api__projects__save_project_as_impl(port, ptr, rust_vec_len, data_len),
+        177 => wire__crate__api__projects__save_query_impl(port, ptr, rust_vec_len, data_len),
+        178 => wire__crate__api__prep__save_recipe_impl(port, ptr, rust_vec_len, data_len),
+        179 => wire__crate__api__connections__set_connection_favorite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        156 => wire__crate__api__app__set_network_settings_impl(port, ptr, rust_vec_len, data_len),
-        157 => wire__crate__api__app__set_open_tabs_impl(port, ptr, rust_vec_len, data_len),
-        158 => wire__crate__api__app__set_theme_mode_impl(port, ptr, rust_vec_len, data_len),
-        159 => wire__crate__api__app__set_ui_layout_impl(port, ptr, rust_vec_len, data_len),
-        160 => wire__crate__api__updates__set_update_preferences_impl(
+        180 => wire__crate__api__app__set_network_settings_impl(port, ptr, rust_vec_len, data_len),
+        181 => wire__crate__api__app__set_open_tabs_impl(port, ptr, rust_vec_len, data_len),
+        182 => wire__crate__api__app__set_theme_mode_impl(port, ptr, rust_vec_len, data_len),
+        183 => wire__crate__api__app__set_ui_layout_impl(port, ptr, rust_vec_len, data_len),
+        184 => wire__crate__api__updates__set_update_preferences_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        161 => {
+        185 => {
             wire__crate__api__updates__skip_update_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        162 => {
+        186 => {
             wire__crate__api__explorer__sql_session_catalog_impl(port, ptr, rust_vec_len, data_len)
         }
-        163 => {
+        187 => {
             wire__crate__api__pipelines__start_pipeline_run_impl(port, ptr, rust_vec_len, data_len)
         }
-        164 => wire__crate__api__modeler__suggest_model_relationships_impl(
+        188 => wire__crate__api__modeler__suggest_model_relationships_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        165 => {
+        189 => {
             wire__crate__api__connections__test_connection_impl(port, ptr, rust_vec_len, data_len)
         }
-        166 => wire__crate__api__explorer__text_page_impl(port, ptr, rust_vec_len, data_len),
-        167 => wire__crate__api__connections__unlock_credential_file_impl(
+        190 => wire__crate__api__explorer__text_page_impl(port, ptr, rust_vec_len, data_len),
+        191 => wire__crate__api__connections__unlock_credential_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        168 => {
+        192 => {
             wire__crate__api__projects__update_saved_query_impl(port, ptr, rust_vec_len, data_len)
         }
-        170 => wire__crate__api__modeler__validate_model_impl(port, ptr, rust_vec_len, data_len),
-        171 => {
+        194 => wire__crate__api__modeler__validate_model_impl(port, ptr, rust_vec_len, data_len),
+        195 => {
             wire__crate__api__pipelines__validate_pipeline_impl(port, ptr, rust_vec_len, data_len)
         }
-        172 => {
+        196 => {
             wire__crate__api__warehouse__warehouse_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        173 => {
+        197 => {
             wire__crate__api__warehouse__warehouse_backups_impl(port, ptr, rust_vec_len, data_len)
         }
-        174 => {
+        198 => {
             wire__crate__api__warehouse__warehouse_cancel_impl(port, ptr, rust_vec_len, data_len)
         }
-        175 => {
+        199 => {
             wire__crate__api__warehouse__warehouse_columns_impl(port, ptr, rust_vec_len, data_len)
         }
-        176 => wire__crate__api__warehouse__warehouse_count_impl(port, ptr, rust_vec_len, data_len),
-        177 => {
+        200 => wire__crate__api__warehouse__warehouse_count_impl(port, ptr, rust_vec_len, data_len),
+        201 => {
             wire__crate__api__warehouse__warehouse_create_impl(port, ptr, rust_vec_len, data_len)
         }
-        178 => wire__crate__api__warehouse__warehouse_create_schema_impl(
+        202 => wire__crate__api__warehouse__warehouse_create_schema_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        179 => wire__crate__api__warehouse__warehouse_create_table_impl(
+        203 => wire__crate__api__warehouse__warehouse_create_table_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        180 => wire__crate__api__warehouse__warehouse_create_view_impl(
+        204 => wire__crate__api__warehouse__warehouse_create_view_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        181 => wire__crate__api__warehouse__warehouse_delete_backup_impl(
+        205 => wire__crate__api__warehouse__warehouse_delete_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        182 => wire__crate__api__warehouse__warehouse_drop_object_impl(
+        206 => wire__crate__api__warehouse__warehouse_drop_object_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        183 => wire__crate__api__warehouse__warehouse_drop_schema_impl(
+        207 => wire__crate__api__warehouse__warehouse_drop_schema_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        184 => {
+        208 => {
             wire__crate__api__warehouse__warehouse_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        185 => wire__crate__api__warehouse__warehouse_list_impl(port, ptr, rust_vec_len, data_len),
-        186 => wire__crate__api__warehouse__warehouse_load_impl(port, ptr, rust_vec_len, data_len),
-        187 => {
+        209 => wire__crate__api__warehouse__warehouse_list_impl(port, ptr, rust_vec_len, data_len),
+        210 => wire__crate__api__warehouse__warehouse_load_impl(port, ptr, rust_vec_len, data_len),
+        211 => {
             wire__crate__api__warehouse__warehouse_objects_impl(port, ptr, rust_vec_len, data_len)
         }
-        188 => {
+        212 => {
             wire__crate__api__warehouse__warehouse_preview_impl(port, ptr, rust_vec_len, data_len)
         }
-        189 => wire__crate__api__warehouse__warehouse_query_impl(port, ptr, rust_vec_len, data_len),
-        190 => wire__crate__api__warehouse__warehouse_register_external_impl(
+        213 => wire__crate__api__warehouse__warehouse_query_impl(port, ptr, rust_vec_len, data_len),
+        214 => wire__crate__api__warehouse__warehouse_register_external_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        191 => {
+        215 => {
             wire__crate__api__warehouse__warehouse_restore_impl(port, ptr, rust_vec_len, data_len)
         }
-        192 => {
+        216 => {
             wire__crate__api__warehouse__warehouse_retire_impl(port, ptr, rust_vec_len, data_len)
         }
-        193 => wire__crate__api__warehouse__warehouse_scd2_impl(port, ptr, rust_vec_len, data_len),
-        194 => {
+        217 => wire__crate__api__warehouse__warehouse_scd2_impl(port, ptr, rust_vec_len, data_len),
+        218 => {
             wire__crate__api__warehouse__warehouse_schemas_impl(port, ptr, rust_vec_len, data_len)
         }
-        195 => wire__crate__api__warehouse__warehouse_usage_impl(port, ptr, rust_vec_len, data_len),
-        196 => wire__crate__api__explorer__workbook_page_impl(port, ptr, rust_vec_len, data_len),
+        219 => wire__crate__api__warehouse__warehouse_usage_impl(port, ptr, rust_vec_len, data_len),
+        220 => wire__crate__api__explorer__workbook_page_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -10499,7 +11665,7 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         1 => wire__crate__api__app__app_info_impl(ptr, rust_vec_len, data_len),
         44 => wire__crate__api__connections__explain_sql_impl(ptr, rust_vec_len, data_len),
-        169 => wire__crate__api__updates__update_source_info_impl(ptr, rust_vec_len, data_len),
+        193 => wire__crate__api__updates__update_source_info_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -10607,6 +11773,34 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::explorer::CatalogColumnDto>
     for crate::api::explorer::CatalogColumnDto
 {
     fn into_into_dart(self) -> crate::api::explorer::CatalogColumnDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::CellEventDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.outputs_json.into_into_dart().into_dart(),
+            self.prompt.into_into_dart().into_dart(),
+            self.password.into_into_dart().into_dart(),
+            self.status.into_into_dart().into_dart(),
+            self.execution_count.into_into_dart().into_dart(),
+            self.elapsed_ms.into_into_dart().into_dart(),
+            self.run_outputs_json.into_into_dart().into_dart(),
+            self.message.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::CellEventDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::CellEventDto>
+    for crate::api::notebooks::CellEventDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::CellEventDto {
         self
     }
 }
@@ -11698,6 +12892,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::connections::IndexInfoDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::KernelDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.notebook.into_into_dart().into_dart(),
+            self.environment.into_into_dart().into_dart(),
+            self.python.into_into_dart().into_dart(),
+            self.python_version.into_into_dart().into_dart(),
+            self.pid.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::KernelDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::KernelDto>
+    for crate::api::notebooks::KernelDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::KernelDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::modeler::MigrationPlanDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -11833,6 +13052,80 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::app::NetworkSettingsDto>
     for crate::api::app::NetworkSettingsDto
 {
     fn into_into_dart(self) -> crate::api::app::NetworkSettingsDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::NotebookCellDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.cell_type.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.execution_count.into_into_dart().into_dart(),
+            self.outputs_json.into_into_dart().into_dart(),
+            self.metadata_json.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::NotebookCellDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::NotebookCellDto>
+    for crate::api::notebooks::NotebookCellDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::NotebookCellDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::NotebookDocDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.path.into_into_dart().into_dart(),
+            self.cells.into_into_dart().into_dart(),
+            self.metadata_json.into_into_dart().into_dart(),
+            self.trusted.into_into_dart().into_dart(),
+            self.warehouse.into_into_dart().into_dart(),
+            self.environment.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::NotebookDocDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::NotebookDocDto>
+    for crate::api::notebooks::NotebookDocDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::NotebookDocDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::NotebookSummaryDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.path.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.cells.into_into_dart().into_dart(),
+            self.modified.into_into_dart().into_dart(),
+            self.error.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::NotebookSummaryDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::NotebookSummaryDto>
+    for crate::api::notebooks::NotebookSummaryDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::NotebookSummaryDto {
         self
     }
 }
@@ -12016,6 +13309,78 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::projects::ProjectSummary>
     for crate::api::projects::ProjectSummary
 {
     fn into_into_dart(self) -> crate::api::projects::ProjectSummary {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::PythonEnvDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.path.into_into_dart().into_dart(),
+            self.version.into_into_dart().into_dart(),
+            self.ipykernel.into_into_dart().into_dart(),
+            self.problem.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::PythonEnvDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::PythonEnvDto>
+    for crate::api::notebooks::PythonEnvDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::PythonEnvDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::PythonPackageDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.version.into_into_dart().into_dart(),
+            self.local.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::PythonPackageDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::PythonPackageDto>
+    for crate::api::notebooks::PythonPackageDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::PythonPackageDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::PythonStatusDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.source.into_into_dart().into_dart(),
+            self.executable.into_into_dart().into_dart(),
+            self.version.into_into_dart().into_dart(),
+            self.ipykernel.into_into_dart().into_dart(),
+            self.pyarrow.into_into_dart().into_dart(),
+            self.pandas.into_into_dart().into_dart(),
+            self.problem.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::PythonStatusDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::PythonStatusDto>
+    for crate::api::notebooks::PythonStatusDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::PythonStatusDto {
         self
     }
 }
@@ -12335,6 +13700,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::explorer::SortDto>
     for crate::api::explorer::SortDto
 {
     fn into_into_dart(self) -> crate::api::explorer::SortDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notebooks::SqlCellResultDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.outputs_json.into_into_dart().into_dart(),
+            self.ok.into_into_dart().into_dart(),
+            self.elapsed_ms.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notebooks::SqlCellResultDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::SqlCellResultDto>
+    for crate::api::notebooks::SqlCellResultDto
+{
+    fn into_into_dart(self) -> crate::api::notebooks::SqlCellResultDto {
         self
     }
 }
@@ -12948,6 +14335,18 @@ impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
 
 impl SseEncode
     for StreamSink<
+        crate::api::notebooks::CellEventDto,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
+    for StreamSink<
         crate::api::updates::DownloadProgress,
         flutter_rust_bridge::for_generated::SseCodec,
     >
@@ -13026,6 +14425,21 @@ impl SseEncode for crate::api::explorer::CatalogColumnDto {
         <String>::sse_encode(self.table, serializer);
         <String>::sse_encode(self.column, serializer);
         <String>::sse_encode(self.data_type, serializer);
+    }
+}
+
+impl SseEncode for crate::api::notebooks::CellEventDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.kind, serializer);
+        <Option<String>>::sse_encode(self.outputs_json, serializer);
+        <Option<String>>::sse_encode(self.prompt, serializer);
+        <bool>::sse_encode(self.password, serializer);
+        <Option<String>>::sse_encode(self.status, serializer);
+        <Option<i64>>::sse_encode(self.execution_count, serializer);
+        <Option<i64>>::sse_encode(self.elapsed_ms, serializer);
+        <Option<String>>::sse_encode(self.run_outputs_json, serializer);
+        <Option<String>>::sse_encode(self.message, serializer);
     }
 }
 
@@ -13602,6 +15016,18 @@ impl SseEncode for crate::api::connections::IndexInfoDto {
     }
 }
 
+impl SseEncode for crate::api::notebooks::KernelDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.notebook, serializer);
+        <Option<String>>::sse_encode(self.environment, serializer);
+        <String>::sse_encode(self.python, serializer);
+        <String>::sse_encode(self.python_version, serializer);
+        <i64>::sse_encode(self.pid, serializer);
+    }
+}
+
 impl SseEncode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -13922,6 +15348,26 @@ impl SseEncode for Vec<crate::api::modeler::ModelVersionDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::notebooks::NotebookCellDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::notebooks::NotebookCellDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::notebooks::NotebookSummaryDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::notebooks::NotebookSummaryDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<Option<String>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -13998,6 +15444,26 @@ impl SseEncode for Vec<u8> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <u8>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::notebooks::PythonEnvDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::notebooks::PythonEnvDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::notebooks::PythonPackageDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::notebooks::PythonPackageDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -14203,6 +15669,41 @@ impl SseEncode for crate::api::app::NetworkSettingsDto {
     }
 }
 
+impl SseEncode for crate::api::notebooks::NotebookCellDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.cell_type, serializer);
+        <String>::sse_encode(self.source, serializer);
+        <Option<i64>>::sse_encode(self.execution_count, serializer);
+        <String>::sse_encode(self.outputs_json, serializer);
+        <String>::sse_encode(self.metadata_json, serializer);
+    }
+}
+
+impl SseEncode for crate::api::notebooks::NotebookDocDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.path, serializer);
+        <Vec<crate::api::notebooks::NotebookCellDto>>::sse_encode(self.cells, serializer);
+        <String>::sse_encode(self.metadata_json, serializer);
+        <bool>::sse_encode(self.trusted, serializer);
+        <Option<String>>::sse_encode(self.warehouse, serializer);
+        <Option<String>>::sse_encode(self.environment, serializer);
+    }
+}
+
+impl SseEncode for crate::api::notebooks::NotebookSummaryDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.path, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <u32>::sse_encode(self.cells, serializer);
+        <String>::sse_encode(self.modified, serializer);
+        <Option<String>>::sse_encode(self.error, serializer);
+    }
+}
+
 impl SseEncode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -14363,6 +15864,39 @@ impl SseEncode for crate::api::projects::ProjectSummary {
     }
 }
 
+impl SseEncode for crate::api::notebooks::PythonEnvDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.path, serializer);
+        <Option<String>>::sse_encode(self.version, serializer);
+        <Option<String>>::sse_encode(self.ipykernel, serializer);
+        <Option<String>>::sse_encode(self.problem, serializer);
+    }
+}
+
+impl SseEncode for crate::api::notebooks::PythonPackageDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.version, serializer);
+        <bool>::sse_encode(self.local, serializer);
+    }
+}
+
+impl SseEncode for crate::api::notebooks::PythonStatusDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.source, serializer);
+        <Option<String>>::sse_encode(self.executable, serializer);
+        <Option<String>>::sse_encode(self.version, serializer);
+        <Option<String>>::sse_encode(self.ipykernel, serializer);
+        <Option<String>>::sse_encode(self.pyarrow, serializer);
+        <Option<String>>::sse_encode(self.pandas, serializer);
+        <Option<String>>::sse_encode(self.problem, serializer);
+    }
+}
+
 impl SseEncode for crate::api::connections::QueryResultDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -14513,6 +16047,15 @@ impl SseEncode for crate::api::explorer::SortDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.column, serializer);
         <bool>::sse_encode(self.descending, serializer);
+    }
+}
+
+impl SseEncode for crate::api::notebooks::SqlCellResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.outputs_json, serializer);
+        <bool>::sse_encode(self.ok, serializer);
+        <i64>::sse_encode(self.elapsed_ms, serializer);
     }
 }
 

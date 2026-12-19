@@ -39,6 +39,11 @@ fn open(name: &str) -> Result<Arc<OpenWarehouse>> {
     Ok(ow)
 }
 
+/// The open warehouse `name`, for notebooks.
+pub(crate) fn open_warehouse(name: &str) -> Result<Arc<OpenWarehouse>> {
+    open(name)
+}
+
 fn user_error(e: WarehouseError) -> anyhow::Error {
     anyhow!(e.to_string())
 }

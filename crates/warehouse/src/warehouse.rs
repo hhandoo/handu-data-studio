@@ -49,6 +49,18 @@ pub struct ColumnInfo {
     pub nullable: bool,
 }
 
+/// What `export_parquet` writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportSource {
+    Table {
+        schema: String,
+        name: String,
+        limit: Option<u64>,
+    },
+    /// One row-returning query.
+    Query(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExternalRequest {
     pub schema: String,
@@ -340,6 +352,35 @@ impl Warehouse {
             statements_executed: statements.len() as u32,
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
+    }
+
+    /// Write the rows of a table (optionally the first `limit`) or of one
+    /// row-returning query to a Parquet file; returns the rows written.
+    /// Used to hand data to notebooks.
+    pub fn export_parquet(&self, source: &ExportSource, dest: &Path) -> WarehouseResult<u64> {
+        let select = match source {
+            ExportSource::Table {
+                schema,
+                name,
+                limit,
+            } => {
+                if self.kind_of(schema, name)?.is_none() {
+                    return Err(WarehouseError::NotFound(format!("{schema}.{name}")));
+                }
+                let mut s = format!("SELECT * FROM {}", qualified(schema, name));
+                if let Some(n) = limit {
+                    s.push_str(&format!(" LIMIT {n}"));
+                }
+                s
+            }
+            ExportSource::Query(sql) => single_query(sql)?,
+        };
+        let path = dest.to_string_lossy();
+        let rows = self.conn()?.execute(
+            &format!("COPY ({select}) TO {} (FORMAT parquet)", lit(&path)),
+            [],
+        )?;
+        Ok(rows as u64)
     }
 
     // ---------------------------------------------------------------- change

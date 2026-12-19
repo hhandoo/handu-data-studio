@@ -445,6 +445,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "asynchronous-codec"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a860072022177f903e59730004fb5dc13db9275b79bb2aef7ba8ce831956c233"
+dependencies = [
+ "bytes",
+ "futures-sink",
+ "futures-util",
+ "memchr",
+ "pin-project-lite",
+]
+
+[[package]]
 name = "atoi"
 version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1736,6 +1749,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-kernel"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "bytes",
+ "chrono",
+ "hex",
+ "hmac",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "uuid",
+ "zeromq",
+]
+
+[[package]]
 name = "hds-metadata"
 version = "0.1.0-alpha.4"
 dependencies = [
@@ -1874,6 +1906,7 @@ dependencies = [
  "hds-credentials",
  "hds-file-engine",
  "hds-git",
+ "hds-kernel",
  "hds-metadata",
  "hds-modeler",
  "hds-prep",
@@ -3219,6 +3252,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "saa"
+version = "5.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dccddaf2c6e900112434038ebc36130d4d8c03c1bc7ecab394f6912b6ef32940"
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3234,6 +3273,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ece8e78b2f38ec51c51f5d475df0a7187ba5111b2a28bdc761ee05b075d40a71"
 
 [[package]]
+name = "scc"
+version = "3.9.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0fe5d19bbaf51efb574382660134222aae37c9038fe4644ba78f22b2f209131"
+dependencies = [
+ "saa",
+ "sdd",
+]
+
+[[package]]
 name = "schannel"
 version = "0.1.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3244,6 +3293,12 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "sdd"
+version = "4.10.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7be8d42faa815a856139cb8c0f636cfbf4ac19009e0e5da9a878f8c384848d1"
 
 [[package]]
 name = "secret-service"
@@ -3722,7 +3777,19 @@ dependencies = [
  "mio",
  "pin-project-lite",
  "socket2",
+ "tokio-macros",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tokio-macros"
+version = "2.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -3783,6 +3850,7 @@ checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
 dependencies = [
  "bytes",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "libc",
  "pin-project-lite",
@@ -4647,6 +4715,30 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "zeromq"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "55b31ad37d1aad854ddc8c4f16b637259ce95f757f6c32f05447279c68ed9e2a"
+dependencies = [
+ "async-trait",
+ "asynchronous-codec",
+ "bytes",
+ "crossbeam-queue",
+ "futures",
+ "futures-channel",
+ "log",
+ "parking_lot",
+ "rand",
+ "regex",
+ "scc",
+ "socket2",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

@@ -14,6 +14,7 @@ members = [
     "crates/runtime",
     "crates/git",
     "crates/warehouse",
+    "crates/kernel",
     "crates/bridge",
 ]
 
@@ -40,6 +41,7 @@ hds-prep = { path = "crates/prep" }
 hds-runtime = { path = "crates/runtime" }
 hds-git = { path = "crates/git" }
 hds-warehouse = { path = "crates/warehouse" }
+hds-kernel = { path = "crates/kernel" }
 
 anyhow = "1"
 thiserror = "2"
@@ -79,6 +81,9 @@ zeroize = "1"
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 similar = "2"
+zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport"] }
+hmac = "0.13"
+bytes = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

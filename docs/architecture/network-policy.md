@@ -37,6 +37,20 @@ Warehouses (ADR-0024) never use the network:
 - DuckDB's extension autoinstall and autoload are off and the configuration is locked;
 - `INSTALL` and `LOAD` are refused, and httpfs is not compiled in.
 
+## Notebooks and Python
+
+The app itself adds no network path for notebooks (ADR-0025):
+
+- **Kernels use loopback only.** The app talks to a kernel over ZeroMQ on 127.0.0.1, with ports chosen at start and every message HMAC-signed with a per-kernel key.
+- **Python packages are installed offline.** pip always runs with `--no-index`, `--only-binary :all:`, `PIP_NO_INDEX=1`, and `PIP_CONFIG_FILE` set to the null device. Inputs are wheel files and folders the person picks.
+- **Nothing is downloaded,** and the app never looks for Python on the system: the person chooses an interpreter.
+
+**This is not enforcement over user code.**
+
+- Code in a notebook runs with the person's own permissions and can open sockets like any program they run.
+- Offline mode does not stop it. Per-worker network enforcement (D14) needs the background runtime's sandbox and is not built.
+- The trust prompt for an imported notebook says that its code can open network connections.
+
 ## Git
 
 libgit2 is built without TLS or SSH, so it cannot connect by itself. HTTPS remotes go through the app's own smart-HTTP transport (`hds_git::transport`), which:

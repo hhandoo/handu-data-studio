@@ -15,6 +15,7 @@ import '../home/home_page.dart';
 import '../modeler/modeler_page.dart';
 import '../pipelines/pipelines_page.dart';
 import '../source_control/source_control_page.dart';
+import '../notebooks/notebook_page.dart';
 import '../warehouse/warehouse_page.dart';
 import '../prep/prep_page.dart';
 import '../sql_studio/sql_studio_page.dart';
@@ -51,6 +52,7 @@ const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_Workspac
       _WorkspaceInfo(Workspace.home, 'Project', Icons.home_outlined),
       _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
       _WorkspaceInfo(Workspace.sqlStudio, 'SQL Studio', Icons.code),
+      _WorkspaceInfo(Workspace.notebooks, 'Notebooks', Icons.menu_book_outlined),
       _WorkspaceInfo(Workspace.prep, 'Data Preparation', Icons.auto_fix_high_outlined),
       _WorkspaceInfo(Workspace.pipelines, 'Pipelines', Icons.account_tree_outlined),
       _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.schema_outlined),
@@ -296,6 +298,13 @@ class _ShellState extends State<Shell> {
         run: () => app.setWorkspace(Workspace.warehouse),
       ),
       AppCommand(
+        id: 'view.notebooks',
+        category: 'View',
+        label: 'Go to Notebooks',
+        shortcut: primary(LogicalKeyboardKey.digit9),
+        run: () => app.setWorkspace(Workspace.notebooks),
+      ),
+      AppCommand(
         id: 'view.connections',
         category: 'View',
         label: 'Go to Connection Manager',
@@ -432,6 +441,7 @@ class _ShellState extends State<Shell> {
     Workspace.pipelines => const PipelinesPage(),
     Workspace.sourceControl => const SourceControlPage(),
     Workspace.warehouse => const WarehousePage(),
+    Workspace.notebooks => const NotebookPage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {

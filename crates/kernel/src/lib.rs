@@ -1,0 +1,24 @@
+//! Python for notebooks (ADR-0025): interpreter discovery, offline
+//! virtual environments, Jupyter kernels over ZeroMQ on loopback with
+//! signed messages, cell outputs, `.ipynb` files, notebook trust, and the
+//! `hds` Python SDK.
+
+pub mod env;
+pub mod error;
+pub mod kernel;
+pub mod notebook;
+pub mod output;
+mod process;
+pub mod python;
+pub mod sdk;
+pub mod trust;
+pub mod wire;
+
+pub use env::{EnvInfo, EnvStore, Package};
+pub use error::{KernelError, KernelResult};
+pub use kernel::{ExecStatus, ExecuteHandler, ExecuteOutcome, Kernel, KernelSpec};
+pub use notebook::{Cell, CellType, Notebook};
+pub use output::{Output, OutputCollector};
+pub use python::PythonInfo;
+pub use sdk::SdkRequest;
+pub use trust::TrustStore;

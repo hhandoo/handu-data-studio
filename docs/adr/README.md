@@ -26,3 +26,4 @@
 | [0022](0022-pipelines-workspace-and-debug-runs.md) | Pipelines workspace: project pipeline files, in-process debug runs and safe resume | Accepted |
 | [0023](0023-source-control-with-git.md) | Source control: libgit2 without TLS, the app's own HTTPS transport, and a review before push | Accepted |
 | [0024](0024-local-duckdb-warehouse.md) | Local warehouses: one DuckDB file per warehouse, transactional loads, and copy-based backups | Accepted |
+| [0025](0025-notebooks-and-python-kernels.md) | Notebooks: Jupyter kernels over our own ZeroMQ layer, offline pip environments, trust by code fingerprint, and an SDK over stdin | Accepted |

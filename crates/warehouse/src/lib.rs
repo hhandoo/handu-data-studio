@@ -30,5 +30,5 @@ pub use load::{
 };
 pub use store::{WarehouseInfo, WarehouseStore};
 pub use warehouse::{
-    ColumnInfo, ExternalRequest, Interrupter, ObjectKind, Warehouse, WarehouseObject,
+    ColumnInfo, ExportSource, ExternalRequest, Interrupter, ObjectKind, Warehouse, WarehouseObject,
 };

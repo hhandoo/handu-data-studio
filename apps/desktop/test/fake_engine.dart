@@ -2211,6 +2211,431 @@ class FakeEngine implements Engine {
     gitAhead = 0;
     return const GitPushResultDto(pushed: true, findings: <GitFindingDto>[]);
   }
+
+  // ---- notebooks ----------------------------------------------------------------------
+
+  /// The base Python as the engine reports it.
+  PythonStatusDto python = const PythonStatusDto(
+    source: 'configured',
+    executable: '/opt/python/bin/python3',
+    version: '3.12.3',
+    ipykernel: '7.4.0',
+    pyarrow: '26.0.1',
+    pandas: '3.1.2',
+  );
+
+  /// Environments by name, with their packages.
+  final Map<String, List<PythonPackageDto>> pythonEnvsByName = <String, List<PythonPackageDto>>{};
+
+  /// Notebooks by project-relative path, as saved.
+  final Map<String, NotebookDocDto> notebookFiles = <String, NotebookDocDto>{};
+
+  /// Files [notebookImport] can read, by path.
+  final Map<String, List<NotebookCellDto>> importable = <String, List<NotebookCellDto>>{};
+
+  /// Running kernels: id → notebook path.
+  final Map<int, String> kernels = <int, String>{};
+  final Map<int, int> _kernelCounts = <int, int>{};
+  int _nextKernel = 1;
+
+  /// When set, [kernelExecute] waits for it before finishing a cell.
+  Completer<void>? kernelGate;
+
+  /// When set, [kernelStart] fails with this message.
+  String? kernelStartError;
+  Completer<String>? _inputReply;
+  bool _interrupted = false;
+
+  PythonEnvDto _env(String name) => PythonEnvDto(
+    name: name,
+    path: '/data/python-envs/$name',
+    version: python.version,
+    ipykernel: pythonEnvsByName[name]!.where((PythonPackageDto p) => p.name == 'ipykernel').firstOrNull?.version,
+  );
+
+  @override
+  Future<PythonStatusDto> pythonStatus() async => python;
+
+  @override
+  Future<PythonStatusDto> pythonSetInterpreter(String? path) async {
+    calls.add('pythonSetInterpreter:$path');
+    if (path == null) {
+      python = const PythonStatusDto(source: 'none', problem: 'No Python is set up. Choose a Python interpreter.');
+    } else if (!path.contains('python')) {
+      throw Exception('"$path" is not a Python interpreter');
+    } else {
+      python = PythonStatusDto(source: 'configured', executable: path, version: '3.12.3', ipykernel: '7.4.0', pyarrow: '26.0.1');
+    }
+    return python;
+  }
+
+  @override
+  Future<List<PythonEnvDto>> pythonEnvs() async => <PythonEnvDto>[for (final n in pythonEnvsByName.keys.toList()..sort()) _env(n)];
+
+  @override
+  Future<PythonEnvDto> pythonEnvCreate(String name, {required bool inherit}) async {
+    calls.add('pythonEnvCreate:$name:$inherit');
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$').hasMatch(name)) {
+      throw Exception('"$name" is not a valid environment name');
+    }
+    if (pythonEnvsByName.containsKey(name)) {
+      throw Exception('environment "$name" already exists');
+    }
+    pythonEnvsByName[name] = <PythonPackageDto>[
+      const PythonPackageDto(name: 'pip', version: '25.0', local: true),
+      if (inherit) const PythonPackageDto(name: 'ipykernel', version: '7.4.0', local: false),
+    ];
+    return _env(name);
+  }
+
+  @override
+  Future<List<PythonPackageDto>> pythonEnvPackages(String name) async {
+    final p = pythonEnvsByName[name];
+    if (p == null) {
+      throw Exception('environment "$name" was not found');
+    }
+    return List<PythonPackageDto>.of(p);
+  }
+
+  @override
+  Future<String> pythonEnvInstall(
+    String name, {
+    List<String> wheels = const <String>[],
+    String? requirements,
+    List<String> findLinks = const <String>[],
+  }) async {
+    calls.add('pythonEnvInstall:$name:${wheels.join(',')}:$requirements:${findLinks.join(',')}');
+    final p = pythonEnvsByName[name];
+    if (p == null) {
+      throw Exception('environment "$name" was not found');
+    }
+    for (final w in wheels) {
+      if (!w.endsWith('.whl')) {
+        throw Exception('"$w" is not a wheel file');
+      }
+      final parts = w.split('/').last.split('-');
+      p.add(PythonPackageDto(name: parts.first, version: parts.length > 1 ? parts[1] : '0', local: true));
+    }
+    return 'Successfully installed ${wheels.length} package(s)';
+  }
+
+  @override
+  Future<void> pythonEnvUninstall(String name, String package) async {
+    calls.add('pythonEnvUninstall:$name:$package');
+    pythonEnvsByName[name]?.removeWhere((PythonPackageDto p) => p.name == package);
+  }
+
+  @override
+  Future<void> pythonEnvExport(String name, String path) async {
+    calls.add('pythonEnvExport:$name:$path');
+    written[path] = pythonEnvsByName[name]?.length ?? 0;
+  }
+
+  @override
+  Future<String> pythonEnvRetire(String name) async {
+    calls.add('pythonEnvRetire:$name');
+    if (pythonEnvsByName.remove(name) == null) {
+      throw Exception('environment "$name" was not found');
+    }
+    return '/data/python-envs/.deleted/$name-20261219-120000';
+  }
+
+  void _needNotebookProject() {
+    if (project == null) {
+      throw Exception('open a project first');
+    }
+  }
+
+  @override
+  Future<List<NotebookSummaryDto>> notebooksList() async {
+    _needNotebookProject();
+    final paths = notebookFiles.keys.toList()..sort();
+    return <NotebookSummaryDto>[
+      for (final p in paths)
+        NotebookSummaryDto(
+          path: p,
+          name: p.split('/').last.replaceAll('.ipynb', ''),
+          cells: notebookFiles[p]!.cells.length,
+          modified: '2026-12-19T12:00:00Z',
+        ),
+    ];
+  }
+
+  /// Adds a notebook file to the project, as if written outside the app.
+  NotebookDocDto addNotebook(String name, List<NotebookCellDto> cells, {bool trusted = true}) {
+    final d = NotebookDocDto(path: 'notebooks/$name.ipynb', cells: cells, metadataJson: '{}', trusted: trusted);
+    notebookFiles[d.path] = d;
+    return d;
+  }
+
+  @override
+  Future<NotebookDocDto> notebookCreate(String name) async {
+    calls.add('notebookCreate:$name');
+    _needNotebookProject();
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$').hasMatch(name)) {
+      throw Exception('"$name" is not a valid notebook name');
+    }
+    if (notebookFiles.containsKey('notebooks/$name.ipynb')) {
+      throw Exception('a notebook named "$name" already exists');
+    }
+    return addNotebook(name, <NotebookCellDto>[
+      const NotebookCellDto(id: 'first-cell', cellType: 'code', source: '', outputsJson: '[]', metadataJson: '{}'),
+    ]);
+  }
+
+  @override
+  Future<NotebookDocDto> notebookOpen(String path) async {
+    calls.add('notebookOpen:$path');
+    final d = notebookFiles[path];
+    if (d == null) {
+      throw Exception('notebook "$path" was not found');
+    }
+    return d;
+  }
+
+  @override
+  Future<bool> notebookSave(NotebookDocDto notebook) async {
+    calls.add('notebookSave:${notebook.path}');
+    final old = notebookFiles[notebook.path];
+    if (old == null) {
+      throw Exception('notebook "${notebook.path}" was not found');
+    }
+    notebookFiles[notebook.path] = NotebookDocDto(
+      path: notebook.path,
+      cells: notebook.cells,
+      metadataJson: notebook.metadataJson,
+      trusted: old.trusted,
+      warehouse: notebook.warehouse,
+      environment: notebook.environment,
+    );
+    return old.trusted;
+  }
+
+  @override
+  Future<void> notebookTrust(String path) async {
+    calls.add('notebookTrust:$path');
+    final d = await notebookOpen(path);
+    notebookFiles[path] = NotebookDocDto(
+      path: d.path,
+      cells: d.cells,
+      metadataJson: d.metadataJson,
+      trusted: true,
+      warehouse: d.warehouse,
+      environment: d.environment,
+    );
+  }
+
+  @override
+  Future<NotebookDocDto> notebookImport(String source) async {
+    calls.add('notebookImport:$source');
+    _needNotebookProject();
+    final cells = importable[source];
+    if (cells == null) {
+      throw Exception('"$source" is not a notebook');
+    }
+    final base = source.split('/').last.replaceAll('.ipynb', '');
+    var name = base;
+    for (var i = 2; notebookFiles.containsKey('notebooks/$name.ipynb'); i++) {
+      name = '$base $i';
+    }
+    return addNotebook(name, cells, trusted: false);
+  }
+
+  @override
+  Future<String> notebookDelete(String path) async {
+    calls.add('notebookDelete:$path');
+    if (notebookFiles.remove(path) == null) {
+      throw Exception('notebook "$path" was not found');
+    }
+    return 'notebooks/.history/${path.split('/').last}.20261219-120000';
+  }
+
+  @override
+  Future<KernelDto> kernelStart(String notebook, {String? environment}) async {
+    calls.add('kernelStart:$notebook:$environment');
+    if (kernelStartError != null) {
+      throw Exception(kernelStartError);
+    }
+    if (python.problem != null) {
+      throw Exception(python.problem);
+    }
+    final id = _nextKernel++;
+    kernels[id] = notebook;
+    _kernelCounts[id] = 0;
+    return KernelDto(
+      id: id,
+      notebook: notebook,
+      environment: environment,
+      python: python.executable!,
+      pythonVersion: python.version!,
+      pid: 4000 + id,
+    );
+  }
+
+  @override
+  Future<KernelDto> kernelRestart(int id) async {
+    calls.add('kernelRestart:$id');
+    final nb = kernels.remove(id);
+    if (nb == null) {
+      throw Exception('kernel $id is not running');
+    }
+    return kernelStart(nb);
+  }
+
+  @override
+  Future<void> kernelInterrupt(int id) async {
+    calls.add('kernelInterrupt:$id');
+    _interrupted = true;
+    final g = kernelGate;
+    if (g != null && !g.isCompleted) {
+      g.complete();
+    }
+  }
+
+  @override
+  Future<void> kernelShutdown(int id) async {
+    calls.add('kernelShutdown:$id');
+    kernels.remove(id);
+  }
+
+  @override
+  Future<bool> kernelAlive(int id) async => kernels.containsKey(id);
+
+  @override
+  Future<void> kernelInputReply(int id, String value) async {
+    calls.add('kernelInputReply:$id');
+    _inputReply?.complete(value);
+  }
+
+  /// A fake kernel: `print("…")` writes its text, `raise` fails,
+  /// `input("…")` asks for a value, `hds.output(…)` records `{"rows": 3}`,
+  /// `os._exit` stops the kernel, and any other code echoes its last line.
+  @override
+  Stream<CellEventDto> kernelExecute(int id, String code, {String? warehouse, String paramsJson = '{}'}) async* {
+    calls.add('kernelExecute:$id:$warehouse');
+    if (!kernels.containsKey(id)) {
+      throw Exception('kernel $id is not running');
+    }
+    _interrupted = false;
+    final count = _kernelCounts[id] = (_kernelCounts[id] ?? 0) + 1;
+    final out = StringBuffer();
+    final outputs = <Map<String, Object?>>[];
+    String collected() => jsonEncode(<Map<String, Object?>>[
+      if (out.isNotEmpty) <String, Object?>{'output_type': 'stream', 'name': 'stdout', 'text': out.toString()},
+      ...outputs,
+    ]);
+    for (final m in RegExp(r'print\("(.*?)"\)').allMatches(code)) {
+      out.writeln(m.group(1));
+    }
+    if (out.isNotEmpty) {
+      yield CellEventDto(kind: 'outputs', outputsJson: collected(), password: false);
+    }
+    final ask = RegExp(r'input\("(.*?)"\)').firstMatch(code);
+    if (ask != null) {
+      final reply = _inputReply = Completer<String>();
+      yield CellEventDto(kind: 'input', prompt: ask.group(1), password: code.contains('getpass'), outputsJson: collected());
+      final v = await reply.future;
+      _inputReply = null;
+      out.writeln('got $v');
+    }
+    final gate = kernelGate;
+    if (gate != null) {
+      await gate.future;
+    }
+    if (code.contains('os._exit')) {
+      kernels.remove(id);
+      yield CellEventDto(
+        kind: 'done',
+        outputsJson: collected(),
+        password: false,
+        status: 'error',
+        executionCount: count,
+        elapsedMs: 5,
+        message: 'The kernel stopped (exit code 3). Restart it to go on.',
+      );
+      return;
+    }
+    var status = 'ok';
+    if (_interrupted) {
+      status = 'error';
+      outputs.add(<String, Object?>{
+        'output_type': 'error',
+        'ename': 'KeyboardInterrupt',
+        'evalue': '',
+        'traceback': <String>['KeyboardInterrupt'],
+      });
+    } else if (code.contains('raise')) {
+      status = 'error';
+      outputs.add(<String, Object?>{
+        'output_type': 'error',
+        'ename': 'ValueError',
+        'evalue': 'bad value',
+        'traceback': <String>['\u001b[0;31mValueError\u001b[0m: bad value'],
+      });
+    } else if (code.trim().isNotEmpty && out.isEmpty) {
+      outputs.add(<String, Object?>{
+        'output_type': 'execute_result',
+        'execution_count': count,
+        'data': <String, Object?>{'text/plain': code.trim().split('\n').last},
+        'metadata': <String, Object?>{},
+      });
+    }
+    yield CellEventDto(
+      kind: 'done',
+      outputsJson: collected(),
+      password: false,
+      status: status,
+      executionCount: count,
+      elapsedMs: 12,
+      runOutputsJson: code.contains('hds.output(') ? '{"rows":3}' : '{}',
+    );
+  }
+
+  @override
+  Future<SqlCellResultDto> notebookRunSql(String notebook, String? warehouse, String sql) async {
+    calls.add('notebookRunSql:$notebook:$warehouse');
+    if (!(notebookFiles[notebook]?.trusted ?? false)) {
+      throw Exception('this notebook is not trusted');
+    }
+    if (warehouse == null) {
+      return SqlCellResultDto(
+        outputsJson: jsonEncode(<Map<String, Object?>>[
+          <String, Object?>{
+            'output_type': 'error',
+            'ename': 'NoWarehouse',
+            'evalue': 'Choose a warehouse for SQL cells',
+            'traceback': <String>[],
+          },
+        ]),
+        ok: false,
+        elapsedMs: 1,
+      );
+    }
+    final table = <String, Object?>{
+      'schema': <String, Object?>{
+        'fields': <Map<String, Object?>>[
+          <String, Object?>{'name': 'id', 'type': 'integer'},
+          <String, Object?>{'name': 'name', 'type': 'string'},
+        ],
+      },
+      'data': <Map<String, Object?>>[
+        <String, Object?>{'id': 1, 'name': 'ada'},
+        <String, Object?>{'id': 2, 'name': null},
+      ],
+    };
+    return SqlCellResultDto(
+      outputsJson: jsonEncode(<Map<String, Object?>>[
+        <String, Object?>{
+          'output_type': 'execute_result',
+          'execution_count': null,
+          'data': <String, Object?>{'text/plain': 'id | name\n1 | ada\n2 | NULL', 'application/vnd.dataresource+json': table},
+          'metadata': <String, Object?>{},
+        },
+      ]),
+      ok: true,
+      elapsedMs: 3,
+    );
+  }
 }
 
 /// One object of a [FakeWarehouse].

@@ -67,6 +67,19 @@ Unreleased; developed and tested locally. See [docs/architecture/source-control.
 | Source Control workspace: changes with stage/unstage/discard, commit box, diff viewer (text and notebook cells), conflict view with resolution, history, branches, stashes, remotes with tokens, push review dialog, offline refusal | ✅ 8 widget tests and an end-to-end test pass (Linux, 2026-12-19; see TEST_REPORT.md) |
 | OAuth device flow, SSH remotes, LFS, submodules, rebase, jobs pinned to commits | ⏳ |
 
+### Phase 4: Python and notebooks (IMPLEMENTATION_PLAN numbering)
+
+Unreleased; developed and tested locally on Linux with a separately installed Python 3.13 (no bundled Python yet). See [docs/architecture/notebooks.md](docs/architecture/notebooks.md) and ADR-0025.
+
+| Item | Status |
+| --- | --- |
+| Kernel manager (`hds-kernel`): Jupyter protocol over ZeroMQ on 127.0.0.1 with HMAC-SHA256 signing, start with handshake and crash detection, execute with streamed outputs and `input()`, interrupt, restart, shutdown, heartbeat | ✅ 15 unit tests and 5 real-kernel tests pass (Linux, Python 3.13, ipykernel 7.4, 2026-12-19); interrupt is not supported on Windows (HDS-041) |
+| Python discovery (chosen file, bundled folder, `HDS_PYTHON`; never a system search), offline environments (venv + pip `--no-index --only-binary :all:`), wheel and requirements installs, export, removal to `.deleted` | ✅ tests pass (Linux, 2026-12-19); uv (D7) not bundled |
+| Notebook files (`.ipynb` nbformat 4 in `notebooks/`, atomic stable saves, 64 MB limit), trust by code fingerprint, import untrusted, removal to `.history` | ✅ tests pass (Linux, 2026-12-19) |
+| `hds` SDK: `table`, `sql`, `write`, `params`, `output` through the app; SQL cells in a warehouse | ✅ bridge test and an end-to-end test with a real kernel pass (Linux, 2026-12-19); `connection`, `secret`, `emit` ⏳ |
+| Notebooks workspace (Ctrl+9): cells (Python, SQL, Markdown, raw), run/run all/interrupt/restart, counts and timings, outputs per D9, input prompts, parameters, environment and warehouse pickers, autosave, trust banner, Python and environment panels | ✅ 13 widget tests and an end-to-end test pass (Linux, 2026-12-19; see TEST_REPORT.md) |
+| Bundled Python and the packaging spike, resource limits and network enforcement (D14), headless runs (nbclient), notebook activities, SQL cells on connections, outline, environment duplication | ⏳ |
+
 ### Phase 7: warehouse (IMPLEMENTATION_PLAN numbering)
 
 Unreleased; developed and tested locally. See [docs/architecture/warehouse.md](docs/architecture/warehouse.md) and ADR-0024. Spark (D10) is not built.
@@ -101,7 +114,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 1 | Stabilisation | ✅ suite passes on Linux (2026-12-18); Windows/macOS through CI at release |
 | 2 | Shell and design system | ✅ passes 1–2 (see above) |
 | 3 | SQL Studio, Data Modeler, Data Preparation | ✅ released in 0.1.0-alpha.4; later additions unreleased |
-| 4 | Python and Notebook Studio | ⏳ |
+| 4 | Python and Notebook Studio | 🟡 kernels, environments, notebooks and the SDK built (unreleased, see above); bundled Python, D14 limits and headless runs not built; verified on Linux only |
 | 5 | Pipelines and the execution engine | 🟡 runtime library and Pipelines workspace (unreleased); more activity kinds pending |
 | 6 | Background runtime and scheduler | 🟡 scheduler core library only |
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
@@ -163,6 +176,7 @@ No platform beyond Linux is claimed as supported until built and tested.
 - Restored tabs keep their text and targets but not results, filters, sort order or scroll position. A SQL Studio tab restored from a saved query is no longer linked to it. Restored tabs on a database connection wait until the user connects.
 - Data Preparation: previews show the first rows of a step, not a random sample; after unordered steps (remove duplicates, group, join) those rows can differ between runs, though counts and full runs agree. Sources are files only. A custom SQL step can read any local file the user can read, so treat custom SQL in a recipe from someone else like a query from them.
 - Data Modeler: generated DDL only creates tables; changing existing tables goes through Compare with database. That diff does not detect renames (a drop plus an add), does not change primary keys, and leaves SQLite column changes for a manual table rebuild. DuckDB cannot alter tables that other tables' foreign keys refer to. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
+- Notebooks: you choose the Python (3.9+ with ipykernel; pyarrow and pandas for the `hds` data calls), because no Python is bundled yet. Kernel code runs with your permissions and is not network-restricted, even in offline mode (D14 is not built). Interrupt is unavailable on Windows (HDS-041). SQL cells run only in warehouses, show at most 1,000 rows, and table outputs show 200 rows.
 
 ## Next milestones
 

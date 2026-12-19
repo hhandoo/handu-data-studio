@@ -628,3 +628,161 @@ New widget tests (`test/warehouse_test.dart`, fake engine):
 End-to-end (`engine_e2e_test.dart`, real engine), all through the UI: a warehouse is created; an incremental load from a CSV file creates the table and a second file adds only the newer row; a merge from a query updates one row and inserts one; SCD2 keeps the old version; the SQL tab writes a Parquet file that is registered as an external table; a backup is taken, rows are deleted and the backup is restored; removing the warehouse moves its folder aside.
 
 Not verified: Windows and macOS (no CI run, by instruction); warehouses larger than 10 M rows; Spark (D10), which is not built.
+
+## Notebooks and Python (Phase 4, unreleased, 2026-12-19)
+
+Environment:
+
+- Linux x86_64, Rust stable, Rust 1.89 (MSRV), Flutter 3.50.3 and the bundled DuckDB 2.0.1.
+- Local PostgreSQL and MariaDB servers (`HDS_TEST_PG`, `HDS_TEST_MYSQL`).
+- A Python for kernels (`HDS_TEST_PYTHON`): a virtual environment made with uv, holding CPython 3.13.18, ipykernel 7.4.0, pyarrow 26.0.1 and pandas 3.1.2. No Python is bundled with the app yet.
+
+Nothing was pushed and nothing ran on GitHub. ADR-0025.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass (the `zeromq` crate needs 1.89) |
+| `cargo test --workspace --locked` with `HDS_TEST_PYTHON` set | pass: 272 passed, 0 failed, 7 ignored (servers and HTTPS needing setup, and the warehouse benchmark). New: 22, listed below. Without `HDS_TEST_PYTHON`, the kernel and notebook bridge tests print a note and check nothing |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 150 tests. New: `test/notebook_test.dart` (15). The four golden images were updated for the new sidebar entry; the diff image was checked, and only the sidebar changed |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 9 tests, including the new notebook test below |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` with `HDS_TEST_PYTHON` | pass. The tour creates a notebook that reads the warehouse through `hds.table` and runs a SQL cell, in light, dark and at 1280×720. The screenshots were looked at |
+
+Found and fixed while testing (before any release):
+
+- HDS-042: the editor toolbar overflowed at 1600 px. It is now two toolbars with shrinking pickers.
+- HDS-043: the packages dialog notified the controller during a build.
+- The notebook list kept the cell count from when the list was loaded, and said "1 cells". It now follows saves and says "1 cell".
+- Markdown cells showed `**bold**` literally. Inline bold, italic, code and links (shown, never opened) are now rendered.
+- In the Rust tests:
+  - `input()` hung until the shell and stdin sockets shared one ZeroMQ identity;
+  - `pip freeze` listed direct wheel installs as `name @ file://…`, so export now uses `pip list --local --format=freeze`;
+  - the output cap test took 12 s before a byte-length fast path was added.
+
+Also changed without a failing test: the parameters dialog owns its text controller, so it is not disposed during the closing animation.
+
+### New Rust tests
+
+Unit tests in `crates/kernel` (15):
+
+- message signing round trip, with tampering refused, and a known HMAC-SHA256 vector;
+- outputs:
+  - streams join and `clear_output` applies;
+  - display updates by id;
+  - the cap keeps the tail with a note;
+  - ANSI codes are removed;
+- nbformat:
+  - older 4.x files are read (line-list sources, missing ids added, SQL cells recognised by `hds.language`) and written as 4.5 with a one-space indent, and a round trip keeps everything;
+  - nbformat 3, non-JSON and repeated cell ids are refused or repaired;
+  - writes are atomic;
+- the code fingerprint ignores Markdown and outputs;
+- trust follows the code: Markdown changes keep it, code changes lose it, and it does not carry to another path. Forgetting works, and a damaged trust file is an error rather than trust;
+- SDK prompts are recognised and replies encoded, and the module is installed;
+- environment names are plain folder names, and a missing environment root lists nothing.
+
+Real kernels, `crates/kernel/tests/kernel.rs` (5):
+
+- **a kernel runs cells, keeps state and reports errors:**
+  - the heartbeat answers;
+  - printed text and results are returned, state is kept, and counts rise;
+  - `ZeroDivisionError` comes back as an error output;
+  - Markdown display data and updates by display id work;
+  - `input()` goes to the handler and its answer comes back;
+  - pandas DataFrames come with display data;
+  - no message failed its signature check;
+  - shutdown removes the connection file;
+- **interrupt and crash (Unix):**
+  - a `time.sleep` cell is interrupted within 20 s and the kernel stays usable;
+  - a process that exits during a cell is reported as died, not waited on;
+- **the SDK:**
+  - `write`, `table`, `sql`, `params` and `output` reach the handler;
+  - an error from the app is raised in Python;
+  - the planned calls say they are not available;
+- **missing pieces are reported:**
+  - a missing interpreter fails the probe;
+  - a virtual environment without ipykernel starts no kernel and says why;
+- **environments are offline only:**
+  - bad and duplicate names are refused;
+  - a wheel built in the test installs and is listed and exported;
+  - a package that would need an index fails;
+  - a requirements file with a wheel folder reinstalls;
+  - a package name with shell text is refused;
+  - removal moves the folder aside.
+
+Other crates:
+
+- `crates/warehouse/tests/scenario.rs`: `tables_and_queries_export_to_parquet`, the exchange format of the SDK.
+- `crates/bridge/tests/notebooks.rs`, with a real app state and kernel:
+  - the interpreter is chosen and checked;
+  - notebooks need a project, names and paths are validated, and paths outside `notebooks/` are refused;
+  - a created notebook is trusted;
+  - a cell reads a query with `hds.sql`, writes a table with `hds.write`, records `hds.output` and reads `hds.params`, and the table is in the warehouse;
+  - without a warehouse the SDK says what to do;
+  - `input()` waits for the UI's answer;
+  - SQL cells return a data resource, report errors, and need a warehouse;
+  - saving keeps trust and outputs;
+  - a code change made on disk takes trust away, so both kernel runs and SQL are refused;
+  - saving an untrusted notebook does not trust it, and trusting allows runs again;
+  - imports start untrusted with de-duplicated names;
+  - restart forgets variables, and shutdown stops the process;
+  - removal moves the file to `.history`;
+  - environments are made from the chosen Python.
+
+### New widget tests
+
+`test/notebook_test.dart` (15), on the fake engine:
+
+- without a project the workspace asks for one, and Ctrl+9 opens it;
+- a new notebook:
+  - runs Python and keeps the execution count;
+  - Shift+Enter runs and advances;
+  - saves itself;
+  - leaving the project shuts the kernel down;
+- an imported notebook is read-only until trusted:
+  - Ctrl+Enter is refused;
+  - saving does not trust it;
+  - Trust asks first;
+  - a second import gets a new name;
+- SQL cells need a warehouse and show their result as a table;
+- `input()` is answered in the cell, and Run All stops at the first error. Errors are shown without colour codes;
+- kernel lifecycle:
+  - a long cell is interrupted;
+  - restart asks first;
+  - a crashed kernel is shown stopped and the next run starts a new one;
+  - shut down;
+- a kernel that cannot start is reported;
+- the Python interpreter is chosen by file, refused when it is not Python, and cleared;
+- environments:
+  - are created;
+  - get a wheel, then a requirements file with a folder of wheels;
+  - export;
+  - uninstall a package after confirmation;
+  - are used by the notebook's kernel;
+  - are moved aside, which stops the kernel and returns the notebook to the base Python;
+- parameters must be a JSON object, are kept in the notebook metadata, and `hds.output` values are shown;
+- cells are added, retyped, moved and deleted. The list's cell count follows. Removing a notebook asks first;
+- HTML outputs are never rendered;
+- the editor fits a 1280×720 window with long names;
+- inline Markdown: bold, italic, code and inert links, with underscores left alone;
+- a Markdown cell is rendered when not selected and edited when selected.
+
+### End to end
+
+`engine_e2e_test.dart`, with the real engine and a real kernel:
+
+1. A notebook is created through the UI.
+2. A Python cell reads a warehouse table with `hds.table`, writes a doubled copy with `hds.write`, records `hds.output(total=200)`, and asks for `input()`, which is answered in the cell.
+3. A SQL cell sums the written table (200).
+4. A failing cell keeps the kernel and its variables.
+5. A `time.sleep(60)` cell is interrupted.
+6. The saved file is nbformat 4, with the execution count and warehouse.
+7. A copy imported from outside the project is untrusted and shows the trust banner, and opening it stopped the kernel.
+
+### Not verified
+
+- Windows and macOS (no CI run, by instruction). Interrupt is known not to work on Windows (HDS-041).
+- A bundled Python and the packaging spike.
+- Pythons other than 3.13.
+- Large outputs in the UI beyond the unit-tested caps.

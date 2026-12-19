@@ -32,6 +32,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Notebooks workspace (Ctrl+9, ADR-0025): Jupyter notebooks in the project's `notebooks` folder, run by a local Python kernel.
+  - Python, SQL, Markdown and raw cells, with run, run all (stops at the first error), interrupt, restart and shut down, execution counts and timings. Shift+Enter runs a cell and moves to the next.
+  - Outputs: text, errors, tables, PNG images and Markdown. HTML, JavaScript and SVG are never rendered.
+  - `input()` prompts are answered in the cell.
+  - SQL cells run in a chosen warehouse.
+  - The `hds` module reads warehouse tables (`hds.table`, `hds.sql`), writes DataFrames back (`hds.write`), and reads parameters (`hds.params`). `hds.output` records values.
+  - Notebooks made elsewhere are imported untrusted and cannot run until you review and trust them.
+  - The app never searches for or downloads Python: you choose an interpreter. Environments are created in the app's data folder and get packages only from wheel files you pick, offline.
+  - Interrupting a kernel is not available on Windows yet; restart instead.
 - Warehouse workspace (Ctrl+8, ADR-0024): local DuckDB warehouses in the app's data folder.
   - An explorer of schemas, tables, views and external tables, with columns and the first 500 rows, and a SQL tab.
   - Loads from a local file or a query, each in one transaction that rolls back completely on any error:

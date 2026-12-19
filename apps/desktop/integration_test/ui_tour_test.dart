@@ -308,6 +308,36 @@ void main() {
     await shot('07k-warehouse-storage');
     wh.setTab(WarehouseTab.data);
 
+    // Notebooks: one reading the warehouse; it runs when a test Python is given.
+    final notebooks = scope.notebooks;
+    scope.app.setWorkspace(Workspace.notebooks);
+    final python = Platform.environment['HDS_TEST_PYTHON'];
+    if (python != null && python.isNotEmpty) {
+      await notebooks.setInterpreter(python);
+    }
+    await notebooks.refresh();
+    await notebooks.create('Revenue by status');
+    notebooks.setWarehouse('sales');
+    final intro = notebooks.cells.first.id;
+    notebooks.setCellType(intro, 'markdown');
+    notebooks.setSource(intro, '# Revenue by status\nReads **orders** from the *sales* warehouse.');
+    final pyCell = notebooks.addCell('code', after: intro);
+    notebooks.setSource(
+      pyCell,
+      'import hds\norders = hds.table("orders")\nprint(len(orders), "orders")\norders.groupby("status")["amount"].sum()',
+    );
+    final sqlCell = notebooks.addCell('sql', after: pyCell);
+    notebooks.setSource(
+      sqlCell,
+      'SELECT status, count(*) AS orders, sum(amount) AS revenue\nFROM orders GROUP BY status ORDER BY revenue DESC',
+    );
+    notebooks.select(pyCell);
+    if (notebooks.pythonReady) {
+      await notebooks.runAll();
+      expect(notebooks.cell(sqlCell)!.status, 'ok');
+    }
+    await shot('07l-notebook');
+
     scope.app.setWorkspace(Workspace.settings);
     await shot('08-settings');
 
@@ -323,6 +353,7 @@ void main() {
       ('17-dark-pipelines', Workspace.pipelines),
       ('18-dark-source-control', Workspace.sourceControl),
       ('19-dark-warehouse', Workspace.warehouse),
+      ('20-dark-notebook', Workspace.notebooks),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);
@@ -338,6 +369,7 @@ void main() {
       ('24-small-pipelines', Workspace.pipelines),
       ('25-small-source-control', Workspace.sourceControl),
       ('26-small-warehouse', Workspace.warehouse),
+      ('27-small-notebook', Workspace.notebooks),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);

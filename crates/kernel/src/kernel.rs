@@ -1,0 +1,616 @@
+//! A Jupyter kernel process (`python -m ipykernel_launcher -f conn.json`)
+//! and the client side of its five channels, on 127.0.0.1 ports only.
+//!
+//! Each kernel has its own small Tokio runtime. Reader tasks decode and
+//! verify every message from the shell, iopub, stdin and control channels
+//! into one queue; `execute` takes the messages that answer its request.
+//! Public methods are blocking, for the bridge's worker threads.
+
+use std::fs;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio::runtime::Runtime;
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
+use zeromq::util::PeerIdentity;
+use zeromq::{
+    DealerSendHalf, DealerSocket, ReqSocket, Socket, SocketOptions, SocketRecv, SocketSend,
+    SubSocket, ZmqMessage,
+};
+
+use crate::error::{KernelError, KernelResult};
+use crate::output::Output;
+use crate::wire::{self, Message, Signer};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Shell,
+    IoPub,
+    Stdin,
+    Control,
+}
+
+/// How to start a kernel.
+#[derive(Debug, Clone)]
+pub struct KernelSpec {
+    pub python: PathBuf,
+    /// The kernel's working folder (the notebook's folder).
+    pub cwd: PathBuf,
+    /// Where the connection file, the kernel log and IPython's settings go.
+    pub runtime_dir: PathBuf,
+    /// Extra environment variables.
+    pub env: Vec<(String, String)>,
+    /// Folders put on `PYTHONPATH` (the hds SDK).
+    pub pythonpath: Vec<PathBuf>,
+    pub startup_timeout: Duration,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ConnectionInfo {
+    ip: String,
+    transport: String,
+    signature_scheme: String,
+    key: String,
+    shell_port: u16,
+    iopub_port: u16,
+    stdin_port: u16,
+    control_port: u16,
+    hb_port: u16,
+    kernel_name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecStatus {
+    Ok,
+    Error,
+    /// Not run, because an earlier request failed or the kernel was interrupted.
+    Aborted,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExecuteOutcome {
+    pub status: ExecStatus,
+    pub execution_count: Option<i64>,
+    pub elapsed: Duration,
+}
+
+/// Receives what a running cell produces.
+pub trait ExecuteHandler {
+    fn output(&mut self, output: Output);
+    /// The cell asked for input (`input()`, or an hds SDK call). The answer
+    /// is sent back to the kernel.
+    fn input(&mut self, prompt: &str, password: bool) -> String;
+}
+
+pub struct Kernel {
+    spec: KernelSpec,
+    rt: Runtime,
+    child: parking_lot::Mutex<Child>,
+    session: String,
+    signer: Signer,
+    conn: ConnectionInfo,
+    conn_file: PathBuf,
+    shell: AsyncMutex<DealerSendHalf>,
+    stdin: AsyncMutex<DealerSendHalf>,
+    control: AsyncMutex<DealerSendHalf>,
+    inbox: AsyncMutex<mpsc::UnboundedReceiver<(Channel, Message)>>,
+    exec_lock: parking_lot::Mutex<()>,
+    refused: std::sync::Arc<AtomicU64>,
+    info: Value,
+}
+
+fn free_ports(n: usize) -> KernelResult<Vec<u16>> {
+    // Hold every listener until all ports are chosen, so they differ.
+    let listeners = (0..n)
+        .map(|_| TcpListener::bind(("127.0.0.1", 0)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| KernelError::Start(format!("no free local port: {e}")))?;
+    listeners
+        .iter()
+        .map(|l| {
+            l.local_addr()
+                .map(|a| a.port())
+                .map_err(|e| KernelError::Start(e.to_string()))
+        })
+        .collect()
+}
+
+fn write_private(path: &Path, text: &str) -> KernelResult<()> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    use std::io::Write;
+    let mut f = opts.open(path).map_err(|e| KernelError::io(path, e))?;
+    f.write_all(text.as_bytes())
+        .map_err(|e| KernelError::io(path, e))
+}
+
+fn to_zmq(frames: Vec<bytes::Bytes>) -> KernelResult<ZmqMessage> {
+    ZmqMessage::try_from(frames).map_err(|e| KernelError::Protocol(e.to_string()))
+}
+
+fn spawn_reader<S>(
+    mut socket: S,
+    channel: Channel,
+    signer: Signer,
+    tx: mpsc::UnboundedSender<(Channel, Message)>,
+    refused: std::sync::Arc<AtomicU64>,
+) where
+    S: SocketRecv + Send + 'static,
+{
+    tokio::spawn(async move {
+        while let Ok(m) = socket.recv().await {
+            match wire::decode(&m.into_vec(), &signer) {
+                Ok(msg) => {
+                    if tx.send((channel, msg)).is_err() {
+                        break;
+                    }
+                }
+                // Unsigned or malformed messages are refused, and counted.
+                Err(_) => {
+                    refused.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    });
+}
+
+fn log_tail(path: &Path) -> String {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    lines[lines.len().saturating_sub(10)..].join("\n")
+}
+
+impl Kernel {
+    pub fn start(spec: KernelSpec) -> KernelResult<Kernel> {
+        fs::create_dir_all(&spec.runtime_dir).map_err(|e| KernelError::io(&spec.runtime_dir, e))?;
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let ports = free_ports(5)?;
+        let conn = ConnectionInfo {
+            ip: "127.0.0.1".into(),
+            transport: "tcp".into(),
+            signature_scheme: "hmac-sha256".into(),
+            key: format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            ),
+            shell_port: ports[0],
+            iopub_port: ports[1],
+            stdin_port: ports[2],
+            control_port: ports[3],
+            hb_port: ports[4],
+            kernel_name: String::new(),
+        };
+        let conn_file = spec.runtime_dir.join(format!("kernel-{id}.json"));
+        let text = serde_json::to_string(&conn).map_err(|e| KernelError::Start(e.to_string()))?;
+        write_private(&conn_file, &text)?;
+        let log_path = spec.runtime_dir.join(format!("kernel-{id}.log"));
+        let log = fs::File::create(&log_path).map_err(|e| KernelError::io(&log_path, e))?;
+        let log_err = log.try_clone().map_err(|e| KernelError::io(&log_path, e))?;
+
+        let mut cmd = Command::new(&spec.python);
+        cmd.arg("-m")
+            .arg("ipykernel_launcher")
+            .arg("-f")
+            .arg(&conn_file)
+            .current_dir(&spec.cwd)
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log_err)
+            .env_remove("PYTHONHOME")
+            .env_remove("PYTHONSTARTUP")
+            // The kernel exits if the app does.
+            .env("JPY_PARENT_PID", std::process::id().to_string())
+            // IPython profile and startup scripts of the app's own, not ~/.ipython.
+            .env("IPYTHONDIR", spec.runtime_dir.join("ipython"))
+            .env("PYTHONUNBUFFERED", "1");
+        let pythonpath = std::env::join_paths(&spec.pythonpath)
+            .map_err(|e| KernelError::Start(e.to_string()))?;
+        cmd.env("PYTHONPATH", pythonpath);
+        for (k, v) in &spec.env {
+            cmd.env(k, v);
+        }
+        let child = cmd.spawn().map_err(|e| {
+            let _ = fs::remove_file(&conn_file);
+            KernelError::Start(format!("could not run {}: {e}", spec.python.display()))
+        })?;
+        let child = parking_lot::Mutex::new(child);
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("hds-kernel")
+            .enable_all()
+            .build()
+            .map_err(|e| KernelError::Start(e.to_string()))?;
+        let signer = Signer::new(&conn.key);
+        let session = uuid::Uuid::new_v4().simple().to_string();
+        let refused = std::sync::Arc::new(AtomicU64::new(0));
+        let deadline = Instant::now() + spec.startup_timeout;
+
+        let exited = |child: &parking_lot::Mutex<Child>| -> Option<String> {
+            match child.lock().try_wait() {
+                Ok(Some(st)) => Some(st.to_string()),
+                Ok(None) => None,
+                Err(e) => Some(e.to_string()),
+            }
+        };
+
+        let connected = rt.block_on(async {
+            let connect_all = async {
+                let opts = || {
+                    let mut o = SocketOptions::default();
+                    o.connect_timeout(spec.startup_timeout);
+                    o
+                };
+                // The kernel sends input requests to the identity that made
+                // the shell request, so shell and stdin share one identity.
+                let identity: PeerIdentity = session
+                    .parse()
+                    .map_err(|e: zeromq::ZmqError| KernelError::Start(e.to_string()))?;
+                let with_identity = || {
+                    let mut o = opts();
+                    o.peer_identity(identity.clone());
+                    o
+                };
+                let ep = |p: u16| format!("tcp://127.0.0.1:{p}");
+                let mut shell = DealerSocket::with_options(with_identity());
+                shell.connect(&ep(conn.shell_port)).await?;
+                let mut stdin = DealerSocket::with_options(with_identity());
+                stdin.connect(&ep(conn.stdin_port)).await?;
+                let mut control = DealerSocket::with_options(opts());
+                control.connect(&ep(conn.control_port)).await?;
+                let mut iopub = SubSocket::with_options(opts());
+                iopub.connect(&ep(conn.iopub_port)).await?;
+                iopub.subscribe("").await?;
+                Ok::<_, KernelError>((shell, stdin, control, iopub))
+            };
+            let watch = async {
+                loop {
+                    if let Some(code) = exited(&child) {
+                        return code;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            };
+            tokio::select! {
+                r = connect_all => r,
+                code = watch => Err(KernelError::Start(format!("Python exited ({code}): {}", log_tail(&log_path)))),
+            }
+        });
+        let fail = |e: KernelError, child: &parking_lot::Mutex<Child>| {
+            let mut c = child.lock();
+            // It may have exited already; either way it must not linger.
+            let _ = c.kill();
+            let _ = c.wait();
+            let _ = fs::remove_file(&conn_file);
+            e
+        };
+        let (shell, stdin, control, iopub) = match connected {
+            Ok(s) => s,
+            Err(e) => return Err(fail(e, &child)),
+        };
+
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (shell_tx, shell_rx) = shell.split();
+        let (stdin_tx, stdin_rx) = stdin.split();
+        let (control_tx, control_rx) = control.split();
+        rt.block_on(async {
+            spawn_reader(
+                shell_rx,
+                Channel::Shell,
+                signer.clone(),
+                tx.clone(),
+                refused.clone(),
+            );
+            spawn_reader(
+                stdin_rx,
+                Channel::Stdin,
+                signer.clone(),
+                tx.clone(),
+                refused.clone(),
+            );
+            spawn_reader(
+                control_rx,
+                Channel::Control,
+                signer.clone(),
+                tx.clone(),
+                refused.clone(),
+            );
+            spawn_reader(iopub, Channel::IoPub, signer.clone(), tx, refused.clone());
+        });
+
+        let mut kernel = Kernel {
+            spec,
+            rt,
+            child,
+            session,
+            signer,
+            conn,
+            conn_file,
+            shell: AsyncMutex::new(shell_tx),
+            stdin: AsyncMutex::new(stdin_tx),
+            control: AsyncMutex::new(control_tx),
+            inbox: AsyncMutex::new(rx),
+            exec_lock: parking_lot::Mutex::new(()),
+            refused,
+            info: Value::Null,
+        };
+        match kernel.handshake(deadline) {
+            Ok(info) => {
+                kernel.info = info;
+                // The log is only kept for start-up failures.
+                let _ = fs::remove_file(&log_path);
+                Ok(kernel)
+            }
+            Err(e) => {
+                let tail = log_tail(&log_path);
+                let e = match e {
+                    KernelError::Died(code) => {
+                        KernelError::Start(format!("Python exited ({code}): {tail}"))
+                    }
+                    other => other,
+                };
+                Err(e)
+            }
+        }
+    }
+
+    fn rt(&self) -> &Runtime {
+        &self.rt
+    }
+
+    /// Ask for kernel_info until it answers on the shell channel and iopub
+    /// is known to be subscribed (a status message has arrived).
+    fn handshake(&self, deadline: Instant) -> KernelResult<Value> {
+        self.rt().block_on(async {
+            let mut inbox = self.inbox.lock().await;
+            let mut info = None;
+            let mut iopub_seen = false;
+            while Instant::now() < deadline {
+                let req = Message::new(&self.session, "kernel_info_request", json!({}));
+                self.send(Channel::Shell, &req).await?;
+                let round = Instant::now() + Duration::from_millis(1000);
+                while Instant::now() < round {
+                    match tokio::time::timeout(Duration::from_millis(100), inbox.recv()).await {
+                        Ok(Some((ch, m))) => {
+                            if ch == Channel::IoPub {
+                                iopub_seen = true;
+                            }
+                            if ch == Channel::Shell && m.msg_type() == "kernel_info_reply" {
+                                info = Some(m.content);
+                            }
+                        }
+                        Ok(None) => return Err(KernelError::Protocol("channels closed".into())),
+                        Err(_) => {
+                            if let Some(code) = self.exit_status() {
+                                return Err(KernelError::Died(code));
+                            }
+                        }
+                    }
+                    if let (Some(i), true) = (&info, iopub_seen) {
+                        return Ok(i.clone());
+                    }
+                }
+            }
+            Err(KernelError::Timeout(format!(
+                "after {} s waiting for the kernel to answer",
+                self.spec.startup_timeout.as_secs()
+            )))
+        })
+    }
+
+    async fn send(&self, channel: Channel, msg: &Message) -> KernelResult<()> {
+        let frames = to_zmq(wire::encode(msg, &self.signer)?)?;
+        match channel {
+            Channel::Shell => self.shell.lock().await.send(frames).await?,
+            Channel::Stdin => self.stdin.lock().await.send(frames).await?,
+            Channel::Control => self.control.lock().await.send(frames).await?,
+            Channel::IoPub => {
+                return Err(KernelError::Protocol("iopub is receive-only".into()));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn spec(&self) -> &KernelSpec {
+        &self.spec
+    }
+
+    /// The kernel's `kernel_info_reply` (language, versions).
+    pub fn info(&self) -> &Value {
+        &self.info
+    }
+
+    /// Messages refused because their signature did not verify.
+    pub fn refused_messages(&self) -> u64 {
+        self.refused.load(Ordering::Relaxed)
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.child.lock().id()
+    }
+
+    /// The exit status if the process has ended.
+    pub fn exit_status(&self) -> Option<String> {
+        match self.child.lock().try_wait() {
+            Ok(Some(st)) => Some(st.to_string()),
+            Ok(None) => None,
+            Err(e) => Some(e.to_string()),
+        }
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.exit_status().is_none()
+    }
+
+    /// Run `code` and wait until the kernel is idle again.
+    pub fn execute(
+        &self,
+        code: &str,
+        handler: &mut dyn ExecuteHandler,
+    ) -> KernelResult<ExecuteOutcome> {
+        if let Some(code) = self.exit_status() {
+            return Err(KernelError::Died(code));
+        }
+        let _one_at_a_time = self.exec_lock.lock();
+        let started = Instant::now();
+        self.rt().block_on(async {
+            let req = Message::new(
+                &self.session,
+                "execute_request",
+                json!({
+                    "code": code,
+                    "silent": false,
+                    "store_history": true,
+                    "user_expressions": {},
+                    "allow_stdin": true,
+                    "stop_on_error": true,
+                }),
+            );
+            let id = req.msg_id().to_string();
+            let mut inbox = self.inbox.lock().await;
+            self.send(Channel::Shell, &req).await?;
+            let mut idle = false;
+            let mut reply: Option<Value> = None;
+            while !(idle && reply.is_some()) {
+                let (ch, m) =
+                    match tokio::time::timeout(Duration::from_millis(250), inbox.recv()).await {
+                        Ok(Some(x)) => x,
+                        Ok(None) => return Err(KernelError::Protocol("channels closed".into())),
+                        Err(_) => {
+                            if let Some(code) = self.exit_status() {
+                                return Err(KernelError::Died(code));
+                            }
+                            continue;
+                        }
+                    };
+                if m.parent_id() != id {
+                    continue;
+                }
+                match (ch, m.msg_type()) {
+                    (Channel::IoPub, "status") => {
+                        if m.content.get("execution_state").and_then(Value::as_str) == Some("idle")
+                        {
+                            idle = true;
+                        }
+                    }
+                    (Channel::IoPub, t) => {
+                        if let Some(o) = Output::from_message(t, &m.content) {
+                            handler.output(o);
+                        }
+                    }
+                    (Channel::Shell, "execute_reply") => reply = Some(m.content),
+                    (Channel::Stdin, "input_request") => {
+                        let prompt = m
+                            .content
+                            .get("prompt")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let password = m
+                            .content
+                            .get("password")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let value = handler.input(prompt, password);
+                        let r = Message::reply_to(
+                            &m,
+                            &self.session,
+                            "input_reply",
+                            json!({ "value": value }),
+                        );
+                        self.send(Channel::Stdin, &r).await?;
+                    }
+                    _ => {}
+                }
+            }
+            let reply = reply.unwrap_or(Value::Null);
+            let status = match reply.get("status").and_then(Value::as_str) {
+                Some("ok") => ExecStatus::Ok,
+                Some("aborted") => ExecStatus::Aborted,
+                _ => ExecStatus::Error,
+            };
+            Ok(ExecuteOutcome {
+                status,
+                execution_count: reply.get("execution_count").and_then(Value::as_i64),
+                elapsed: started.elapsed(),
+            })
+        })
+    }
+
+    /// Interrupt the running cell (`interrupt_request` on the control
+    /// channel). ipykernel does not support this message on Windows.
+    pub fn interrupt(&self) -> KernelResult<()> {
+        if cfg!(windows) {
+            return Err(KernelError::Unsupported(
+                "interrupting a cell is not available on Windows yet; restart the kernel instead"
+                    .into(),
+            ));
+        }
+        if !self.is_alive() {
+            return Err(KernelError::NotRunning);
+        }
+        let req = Message::new(&self.session, "interrupt_request", json!({}));
+        self.rt().block_on(self.send(Channel::Control, &req))
+    }
+
+    /// Send a heartbeat and wait for the echo.
+    pub fn heartbeat(&self, timeout: Duration) -> bool {
+        if !self.is_alive() {
+            return false;
+        }
+        let port = self.conn.hb_port;
+        self.rt().block_on(async move {
+            let ping = async {
+                let mut opts = SocketOptions::default();
+                opts.connect_timeout(timeout);
+                let mut s = ReqSocket::with_options(opts);
+                s.connect(&format!("tcp://127.0.0.1:{port}")).await?;
+                s.send(ZmqMessage::from("ping")).await?;
+                let back = s.recv().await?;
+                Ok::<_, KernelError>(back.get(0).map(|b| b.as_ref() == b"ping").unwrap_or(false))
+            };
+            matches!(tokio::time::timeout(timeout, ping).await, Ok(Ok(true)))
+        })
+    }
+
+    /// Ask the kernel to exit, then stop the process if it has not within
+    /// `grace`.
+    pub fn shutdown(&self, grace: Duration) {
+        if self.is_alive() {
+            let req = Message::new(&self.session, "shutdown_request", json!({"restart": false}));
+            // If the request cannot be sent, the process is stopped below.
+            let _ = self.rt().block_on(self.send(Channel::Control, &req));
+            let until = Instant::now() + grace;
+            while self.is_alive() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        self.kill();
+    }
+
+    fn kill(&self) {
+        let mut c = self.child.lock();
+        if matches!(c.try_wait(), Ok(None)) {
+            // Exiting already is the outcome wanted.
+            let _ = c.kill();
+        }
+        let _ = c.wait();
+        let _ = fs::remove_file(&self.conn_file);
+    }
+}
+
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}

@@ -79,6 +79,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Environment manager UI over `uv` (D7): list packages, create, duplicate, import requirements or wheels offline, export lock files.
 - `hds` Python SDK (`hds.connection(name)`, `hds.table(name)`, `hds.write(df, name)`, `hds.params()`, `hds.secret(name)` as a redacted handle, `hds.emit(event)`, `hds.output(**values)`).
 - **Exit:** the notebook scenarios in the brief (items 1–12 and 21), run in CI against the real bundled Python on all three OSes.
+  - **Progress (unreleased, 2026-12-19):** the kernel manager, offline environments, notebook files with trust, the `hds` SDK (`table`, `sql`, `write`, `params`, `output`) and the Notebooks workspace are built (ADR-0025, `docs/architecture/notebooks.md`). They are tested on Linux with a separately installed Python 3.13, including an end-to-end run with a real kernel. Environments use pip in offline mode instead of uv (deviation from D7, see the ADR). Not built: the packaging spike and bundled Python, per-kernel resource limits (D14), headless runs, `hds.connection`/`secret`/`emit`, SQL cells on connections, an outline, environment duplication, and interrupt on Windows. The exit (bundled Python on three OSes in CI) is not met.
 
 ### Phase 5: Pipelines and the unified execution engine
 - `crates/runtime` (D2–D4) as a library first, hosted in-process for debug runs, with the same code later run by the service.

@@ -8,7 +8,7 @@ import 'explorer.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `backup`, `clean_list`, `file_format`, `info`, `kind_token`, `object_dto`, `open`, `source`, `store`, `user_error`
+// These functions are ignored because they are not marked as `pub`: `backup`, `clean_list`, `file_format`, `info`, `kind_token`, `object_dto`, `open_warehouse`, `open`, `source`, `store`, `user_error`
 
 Future<List<WarehouseInfoDto>> warehouseList() =>
     RustLib.instance.api.crateApiWarehouseWarehouseList();

@@ -3,6 +3,7 @@ pub mod connections;
 pub mod explorer;
 pub mod git;
 pub mod modeler;
+pub mod notebooks;
 pub mod pipelines;
 pub mod prep;
 pub mod projects;

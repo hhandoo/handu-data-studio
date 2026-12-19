@@ -1,5 +1,6 @@
 // End-to-end tests through the real Rust engine (flutter_rust_bridge).
 // Run: flutter test integration_test -d linux   (under xvfb-run on CI)
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:data_grid/data_grid.dart';
@@ -10,6 +11,7 @@ import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
 import 'package:handu_data_studio/src/modeler/model_doc.dart';
+import 'package:handu_data_studio/src/notebooks/notebook_controller.dart';
 import 'package:handu_data_studio/src/rust/frb_generated.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:handu_data_studio/src/source_control/source_control_controller.dart';
@@ -935,6 +937,153 @@ void main() {
     expect(retired, hasLength(1));
     expect(File('${retired.single.path}/warehouse.duckdb').existsSync(), isTrue);
     expect(File(pq).existsSync(), isTrue, reason: 'external files are never touched');
+  });
+
+  testWidgets('real engine: a notebook runs Python with the hds SDK, SQL cells, input and interrupt', (WidgetTester tester) async {
+    final python = Platform.environment['HDS_TEST_PYTHON'];
+    if (python == null || python.isEmpty) {
+      markTestSkipped('HDS_TEST_PYTHON is not set: no Python with ipykernel to run a kernel');
+      return;
+    }
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-nb',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final nb = scope.notebooks;
+    ValueKey<String> k(String s) => ValueKey<String>(s);
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> waitFor(String what, bool Function() ok, {int seconds = 90}) async {
+      final end = DateTime.now().add(Duration(seconds: seconds));
+      while (!ok()) {
+        if (DateTime.now().isAfter(end)) {
+          fail('timed out waiting for $what');
+        }
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump();
+      }
+      await settle();
+    }
+
+    final projects = Directory('${tmp.path}/nb-projects')..createSync();
+    await scope.app.createProject(projects.path, 'Analysis');
+    await scope.engine.warehouseCreate('sales');
+    await scope.engine.warehouseQuery(
+      'sales',
+      'CREATE TABLE orders AS SELECT range AS id, range * 10 AS amount FROM range(5); SELECT 1',
+      1,
+    );
+    scope.app.setWorkspace(Workspace.notebooks);
+    await settle();
+    await nb.setInterpreter(python);
+    await settle();
+    expect(nb.pythonReady, isTrue, reason: nb.python?.problem ?? '');
+    expect(find.text('Python ${nb.python!.version}'), findsOneWidget);
+
+    await tester.tap(find.byKey(k('nb-new-empty')));
+    await settle();
+    await tester.enterText(find.byKey(k('field-Name')), 'report');
+    await tester.tap(find.byKey(k('fields-confirm')));
+    await settle();
+    final file = projects.listSync(recursive: true).whereType<File>().where((File f) => f.path.endsWith('report.ipynb')).single;
+    expect(nb.trusted, isTrue);
+    nb.setWarehouse('sales');
+
+    // Python: read a table, write one back, record an output, and ask for input.
+    final first = nb.cells.single.id;
+    await tester.enterText(
+      find.byKey(k('nb-editor-$first')),
+      'import hds\n'
+      'df = hds.table("orders")\n'
+      'print("rows", len(df))\n'
+      'df["amount"] = df["amount"] * 2\n'
+      'hds.write(df, "orders_doubled")\n'
+      'hds.output(total=int(df["amount"].sum()))\n'
+      'name = input("Name: ")\n'
+      'print("hello", name)',
+    );
+    await tester.tap(find.byKey(k('nb-run-$first')));
+    await waitFor('the input prompt', () => nb.pendingInput != null);
+    expect(find.text('Name: '), findsOneWidget);
+    expect(nb.kernelState, KernelState.busy);
+    await tester.enterText(find.byKey(k('nb-input-field')), 'Ada');
+    await tester.tap(find.byKey(k('nb-input-send')));
+    await waitFor('the first cell', () => !nb.running);
+    expect(nb.cell(first)!.status, 'ok');
+    expect(find.textContaining('rows 5'), findsOneWidget);
+    expect(find.textContaining('hello Ada'), findsOneWidget);
+    expect(nb.runOutputs['total'], 200);
+    expect(await scope.engine.warehouseCount('sales', 'main', 'orders_doubled'), 5);
+
+    // SQL cell in the same warehouse.
+    final sqlCell = nb.addCell('sql');
+    await settle();
+    await tester.enterText(find.byKey(k('nb-editor-$sqlCell')), 'SELECT sum(amount) AS total FROM orders_doubled');
+    await tester.tap(find.byKey(k('nb-run-$sqlCell')));
+    await waitFor('the SQL cell', () => !nb.running);
+    expect(nb.cell(sqlCell)!.status, 'ok');
+    expect(find.descendant(of: find.byKey(k('nb-output-$sqlCell')), matching: find.text('200')), findsOneWidget);
+
+    // An error keeps the kernel and its variables.
+    final bad = nb.addCell('code');
+    await settle();
+    await tester.enterText(find.byKey(k('nb-editor-$bad')), 'print("still", len(df))\n1/0');
+    await tester.tap(find.byKey(k('nb-run-$bad')));
+    await waitFor('the failing cell', () => !nb.running);
+    expect(nb.cell(bad)!.status, 'error');
+    expect(find.textContaining('still 5'), findsOneWidget);
+    expect(find.textContaining('ZeroDivisionError'), findsWidgets);
+    expect(nb.kernelState, KernelState.idle);
+
+    if (!Platform.isWindows) {
+      final slow = nb.addCell('code');
+      await settle();
+      await tester.scrollUntilVisible(
+        find.byKey(k('nb-editor-$slow')),
+        200,
+        scrollable: find.descendant(of: find.byKey(k('nb-cells')), matching: find.byType(Scrollable)).first,
+      );
+      await tester.enterText(find.byKey(k('nb-editor-$slow')), 'import time\ntime.sleep(60)');
+      await tester.tap(find.byKey(k('nb-run-$slow')));
+      await waitFor('the slow cell to start', () => nb.kernelState == KernelState.busy);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500)));
+      await tester.tap(find.byKey(k('nb-interrupt')));
+      await waitFor('the interrupt', () => !nb.running, seconds: 30);
+      expect(nb.cell(slow)!.status, 'error');
+      expect(find.textContaining('KeyboardInterrupt'), findsWidgets);
+    }
+
+    // The file is standard nbformat with the outputs and the warehouse.
+    await nb.save();
+    final saved = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+    expect(saved['nbformat'], 4);
+    final cells = (saved['cells']! as List<Object?>).cast<Map<String, Object?>>();
+    expect(cells.first['execution_count'], 1);
+    expect(((saved['metadata']! as Map<String, Object?>)['hds']! as Map<String, Object?>)['warehouse'], 'sales');
+
+    // A copy from outside the project is imported untrusted and cannot run.
+    final outside = file.copySync('${tmp.path}/shared.ipynb');
+    await nb.importFile(outside.path);
+    await settle();
+    expect(nb.path, 'notebooks/shared.ipynb');
+    expect(nb.trusted, isFalse);
+    expect(find.byKey(k('nb-trust-banner')), findsOneWidget);
+    expect(nb.kernel, isNull, reason: 'opening another notebook stops the kernel');
+
+    await scope.app.closeProject();
+    await settle();
+    expect(nb.kernel, isNull);
   });
 
   testWidgets('real engine: SQL Studio runs scripts, plans, completes, history and saved queries', (WidgetTester tester) async {

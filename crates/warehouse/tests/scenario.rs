@@ -526,3 +526,43 @@ fn safety_rules() {
     assert!(ro.create_schema("x").is_err());
     assert!(ro.query("CREATE TABLE t AS SELECT 1", 1).is_err());
 }
+
+#[test]
+fn tables_and_queries_export_to_parquet() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = WarehouseStore::new(dir.path().join("wh"));
+    let w = store.create("nb").expect("create");
+    w.create_table_as("main", "t", "SELECT range AS id FROM range(10)")
+        .expect("table");
+    let out = dir.path().join("t.parquet");
+    let source = hds_warehouse::ExportSource::Table {
+        schema: "main".into(),
+        name: "t".into(),
+        limit: Some(4),
+    };
+    assert_eq!(w.export_parquet(&source, &out).expect("export"), 4);
+    let back = cell(
+        &w,
+        &format!("SELECT count(*) FROM read_parquet({})", quote(&out)),
+    );
+    assert_eq!(back, "4");
+
+    let q = hds_warehouse::ExportSource::Query("SELECT sum(id) AS s FROM t".into());
+    assert_eq!(w.export_parquet(&q, &out).expect("query"), 1);
+    // Not a single row-returning query, or a missing table: refused.
+    for bad in ["DROP TABLE t", "SELECT 1; SELECT 2"] {
+        let src = hds_warehouse::ExportSource::Query(bad.into());
+        assert!(w.export_parquet(&src, &out).is_err(), "{bad}");
+    }
+    let missing = hds_warehouse::ExportSource::Table {
+        schema: "main".into(),
+        name: "nope".into(),
+        limit: None,
+    };
+    assert!(w.export_parquet(&missing, &out).is_err());
+    assert_eq!(cell(&w, "SELECT count(*) FROM t"), "10");
+}
+
+fn quote(p: &Path) -> String {
+    format!("'{}'", p.display().to_string().replace('\'', "''"))
+}
