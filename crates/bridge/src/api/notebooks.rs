@@ -699,25 +699,26 @@ fn entry(id: i64) -> Result<Arc<KernelEntry>> {
         .ok_or_else(|| anyhow!("that kernel is no longer running"))
 }
 
-fn kernel_spec(notebook: &Path, environment: Option<&str>) -> Result<KernelSpec> {
-    let st = state::get()?;
-    let python = match environment {
-        Some(env) => env_store()?.interpreter(env)?,
-        None => require_base_python()?.executable,
-    };
-    let runtime_dir = st.paths.data_dir.join("kernels");
-    let sdk_dir = sdk::install(&st.paths.data_dir.join("python-sdk"))?;
-    Ok(KernelSpec {
-        python,
-        cwd: notebook
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| runtime_dir.clone()),
-        runtime_dir,
-        env: vec![],
-        pythonpath: vec![sdk_dir],
-        startup_timeout: Duration::from_secs(60),
+/// Where notebook runs (the editor's kernels and pipeline activities)
+/// find Python, the SDK and the trust records.
+pub(crate) fn notebook_setup() -> Result<hds_service::NotebookSetup> {
+    Ok(hds_service::NotebookSetup {
+        data_dir: state::get()?.paths.data_dir.clone(),
+        base_python: require_base_python()
+            .map(|p| p.executable)
+            .map_err(|e| e.to_string()),
     })
+}
+
+fn kernel_spec(notebook: &Path, environment: Option<&str>) -> Result<KernelSpec> {
+    let setup = notebook_setup()?;
+    if environment.is_none() {
+        // The base interpreter's own message (none set up, or unusable).
+        setup.base_python.clone().map_err(|e| anyhow!(e))?;
+    }
+    setup
+        .kernel_spec(notebook, environment)
+        .map_err(|e| anyhow!(e))
 }
 
 fn kernel_dto(id: i64, e: &KernelEntry) -> KernelDto {

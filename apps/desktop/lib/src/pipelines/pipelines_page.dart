@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:design_system/design_system.dart';
@@ -803,6 +804,7 @@ class _ActivityInspector extends StatefulWidget {
 class _ActivityInspectorState extends State<_ActivityInspector> {
   List<RecipeSummaryDto>? _recipes;
   List<QualityRuleDto>? _rules;
+  List<NotebookSummaryDto>? _notebooks;
 
   PipelinesController get _ctl => widget.controller;
 
@@ -815,6 +817,23 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     }
     if (type == 'data_quality') {
       unawaited(_loadRules());
+    }
+    if (type == 'notebook') {
+      unawaited(_loadNotebooks());
+    }
+  }
+
+  Future<void> _loadNotebooks() async {
+    try {
+      final list = await _ctl.engine.notebooksList();
+      if (mounted) {
+        setState(() => _notebooks = list);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _notebooks = const <NotebookSummaryDto>[]);
+      }
+      _ctl.app.notify('Could not list notebooks: ${describeError(e)}', isError: true);
     }
   }
 
@@ -1043,6 +1062,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       ],
       'run_recipe' => <Widget>[_recipe(a, k), gap(), dest(), gap(), format(), overwrite()],
       'data_quality' => _quality(context, a, k),
+      'notebook' => _notebook(context, a, k),
       'wait' => <Widget>[_number(k('seconds'), 'Seconds', a['seconds'], (int? n) => ctl.setField(id, 'seconds', n ?? 0))],
       'set_variable' => <Widget>[field('variable', 'Variable'), gap(), field('value', 'Value')],
       'fail' => <Widget>[field('message', 'Message', hint: 'Why the run stops here')],
@@ -1108,6 +1128,73 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       ],
       onChanged: (String? v) => v == null ? null : _ctl.setField(widget.id, 'recipe_id', v),
     );
+  }
+
+  List<Widget> _notebook(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
+    final c = context.hds;
+    final notebooks = _notebooks;
+    if (notebooks == null) {
+      return const <Widget>[LinearProgressIndicator(minHeight: 2)];
+    }
+    final id = widget.id;
+    final current = a['notebook'] as String? ?? '';
+    final known = notebooks.any((NotebookSummaryDto n) => n.path == current);
+    final params = a['parameters'] is Map ? a['parameters']! as Map<Object?, Object?> : const <Object?, Object?>{};
+    return <Widget>[
+      DropdownButtonFormField<String>(
+        key: k('notebook'),
+        initialValue: known ? current : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: 'Notebook',
+          isDense: true,
+          errorText: current.isEmpty || known ? null : 'The notebook "$current" is not in this project',
+          helperText: notebooks.isEmpty ? 'This project has no notebooks yet.' : null,
+        ),
+        items: <DropdownMenuItem<String>>[
+          for (final n in notebooks)
+            DropdownMenuItem<String>(
+              value: n.path,
+              child: Text(n.path, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (String? v) => v == null ? null : _ctl.setField(id, 'notebook', v),
+      ),
+      const SizedBox(height: HdsSpace.md),
+      CommitField(
+        key: k('parameters'),
+        label: 'Parameters',
+        hint: 'A JSON object; its values replace the notebook\'s own (hds.params())',
+        mono: true,
+        maxLines: 4,
+        value: params.isEmpty ? '' : const JsonEncoder.withIndent('  ').convert(params),
+        onCommit: (String v) {
+          final t = v.trim();
+          if (t.isEmpty) {
+            _ctl.setField(id, 'parameters', null);
+            return;
+          }
+          Object? parsed;
+          try {
+            parsed = jsonDecode(t);
+          } on FormatException {
+            parsed = null;
+          }
+          if (parsed is Map<String, Object?>) {
+            _ctl.setField(id, 'parameters', parsed.isEmpty ? null : parsed);
+          } else {
+            _ctl.app.notify('Parameters need a JSON object, such as {"day": "2026-12-20"}', isError: true);
+          }
+        },
+      ),
+      const SizedBox(height: HdsSpace.md),
+      Text(
+        'Only a notebook you trusted runs, in its own Python environment. The run stops at the first cell that fails, and '
+        'cell outputs are not saved to the file; values passed to hds.output() become the activity\'s output.',
+        style: context.text.bodySmall?.copyWith(color: c.textMuted),
+      ),
+    ];
   }
 
   List<Widget> _quality(BuildContext context, Map<String, Object?> a, Key Function(String) k) {

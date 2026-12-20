@@ -9,6 +9,8 @@ import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:handu_data_studio/src/engine/engine.dart';
+
 import 'fake_engine.dart';
 import 'prep_test.dart' show QueueDialogs, settle;
 import 'quality_test.dart' show rule;
@@ -205,6 +207,45 @@ void main() {
     await tester.tap(find.text('A rule of severity failure does not hold').last);
     await settle(tester);
     expect(activities(engine, id).single.containsKey('fail_on'), isFalse);
+  });
+
+  testWidgets('a notebook activity runs a project notebook with parameters', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    engine.addNotebook('daily', const <NotebookCellDto>[]);
+    engine.addNotebook('weekly', const <NotebookCellDto>[]);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[]);
+    await addActivity(tester, 'notebook');
+    expect(scope.pipelines.selected, 'notebook_1');
+    expect(activities(engine, id).single, containsPair('notebook', ''));
+    expect(find.text('Run a notebook'), findsWidgets);
+    expect(find.text('choose a notebook of the project (notebooks/….ipynb)'), findsWidgets);
+
+    await tester.tap(find.byKey(key('field-notebook_1-notebook')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('notebooks/weekly.ipynb').last);
+    await settle(tester);
+    expect(activities(engine, id).single['notebook'], 'notebooks/weekly.ipynb');
+    expect(find.text('Run weekly'), findsWidgets);
+    expect(find.byKey(key('pipeline-issues')), findsNothing);
+
+    // Parameters must be a JSON object; anything else is refused and kept out.
+    await enter(tester, 'field-notebook_1-parameters', '[1, 2]');
+    expect(find.textContaining('Parameters need a JSON object'), findsOneWidget);
+    expect(activities(engine, id).single.containsKey('parameters'), isFalse);
+    await enter(tester, 'field-notebook_1-parameters', '{"day": "2026-12-20", "limit": 5}');
+    expect(activities(engine, id).single['parameters'], <String, Object?>{'day': '2026-12-20', 'limit': 5});
+    expect(find.text('Run weekly with 2 parameters'), findsWidgets);
+    await enter(tester, 'field-notebook_1-parameters', '');
+    expect(activities(engine, id).single.containsKey('parameters'), isFalse);
+
+    // A notebook that left the project is pointed out.
+    engine.notebookFiles.remove('notebooks/weekly.ipynb');
+    scope.pipelines.select(null);
+    await settle(tester);
+    scope.pipelines.select('notebook_1');
+    await settle(tester);
+    expect(find.text('The notebook "notebooks/weekly.ipynb" is not in this project'), findsOneWidget);
   });
 
   testWidgets('rules a data-quality activity chose that no longer exist are pointed out and unticked', (WidgetTester tester) async {

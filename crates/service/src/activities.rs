@@ -1,5 +1,5 @@
-//! The activity host: carries out the SQL, Copy, Run-recipe and Data
-//! quality activities of one pipeline run. The app (debug runs, and
+//! The activity host: carries out the SQL, Copy, Run-recipe, Data
+//! quality and Notebook activities of one pipeline run. The app (debug runs, and
 //! scheduled runs while it leads) and the background runtime use the same
 //! host; they differ only in where database connections and warehouses
 //! come from ([`Connections`], [`Warehouses`]).
@@ -59,6 +59,8 @@ pub struct RunHost {
     /// The folder of the project the pipeline belongs to (its recipes and
     /// data-quality rules), or why there is none.
     project: Result<PathBuf, String>,
+    /// Where notebook activities find Python; `None` where they cannot run.
+    notebooks: Option<crate::notebook::NotebookSetup>,
     local: Mutex<Option<Arc<Local>>>,
 }
 
@@ -72,8 +74,15 @@ impl RunHost {
             connections,
             warehouses,
             project,
+            notebooks: None,
             local: Mutex::new(None),
         }
+    }
+
+    /// Let this host run notebook activities.
+    pub fn with_notebooks(mut self, setup: crate::notebook::NotebookSetup) -> Self {
+        self.notebooks = Some(setup);
+        self
     }
 
     fn project(&self) -> Result<&Path, String> {
@@ -378,6 +387,25 @@ impl ActivityHost for RunHost {
                 )?;
                 verdict(&checks, *fail_on)
             }
+            ActivityKind::Notebook {
+                notebook,
+                parameters,
+                notebook_fingerprint,
+            } => {
+                let setup = self
+                    .notebooks
+                    .as_ref()
+                    .ok_or("notebook activities cannot run here")?;
+                crate::notebook::NotebookRun {
+                    setup,
+                    project: self.project()?,
+                    notebook,
+                    parameters,
+                    fingerprint: notebook_fingerprint,
+                    warehouses: self.warehouses.clone(),
+                }
+                .run(ctx)
+            }
             ActivityKind::Wait { .. }
             | ActivityKind::SetVariable { .. }
             | ActivityKind::Fail { .. } => {
@@ -388,8 +416,9 @@ impl ActivityHost for RunHost {
 }
 
 /// Pin what a scheduled run of `pipeline` reads from the project: each
-/// recipe's SHA-256 goes into its activity, so the run refuses a recipe that
-/// changed after the schedule was saved. Called when a schedule is saved.
+/// recipe's SHA-256 and each notebook's code fingerprint go into its
+/// activity, so the run refuses a recipe or notebook that changed after the
+/// schedule was saved. Called when a schedule is saved.
 pub fn pin_inputs(pipeline: &Pipeline, project_root: &Path) -> Result<Pipeline, String> {
     let mut pinned = pipeline.clone();
     let dir = project_root.join("recipes");
@@ -404,6 +433,15 @@ pub fn pin_inputs(pipeline: &Pipeline, project_root: &Path) -> Result<Pipeline, 
                 .and_then(|p| hds_prep::load_recipe_with_digest(&p))
                 .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
             *recipe_sha256 = digest;
+        }
+        if let ActivityKind::Notebook {
+            notebook,
+            notebook_fingerprint,
+            ..
+        } = &mut activity.kind
+        {
+            let (_, nb) = crate::notebook::read_notebook(project_root, notebook)?;
+            *notebook_fingerprint = nb.code_fingerprint();
         }
     }
     Ok(pinned)

@@ -96,6 +96,10 @@ When a project is open, each `hds.table`, `hds.sql` and `hds.write` call, and ea
 - Trust is a SHA-256 over the code and SQL cells and the parameters (`metadata.hds.parameters`, which run as code). A change made outside the app needs trusting again. Saving in the app keeps trust only when the replaced file was trusted.
 - **Trust…** trusts the notebook as it was shown. If the file on disk changed since (a pull, another editor), trust is refused until the notebook is reopened and read again (HDS-085). Notebooks with parameters trusted by an earlier version need trusting once more.
 
+## In pipelines
+
+A pipeline's **Notebook** activity runs a trusted notebook cell by cell in a fresh kernel, in the app or the background runtime, without the editor ([pipelines.md](pipelines.md#notebook-activities), ADR-0035). It uses the trust above, pins the fingerprint when a schedule is saved, and never writes outputs back to the file.
+
 ## Outputs
 
 - Shown: streams, errors (without terminal colours), Table Schema tables (first 200 rows), PNG, Markdown and plain text.
@@ -107,6 +111,7 @@ When a project is open, each `hds.table`, `hds.sql` and `hds.write` call, and ea
 - `crates/kernel`: unit tests (wire signing, outputs, nbformat, trust, SDK parsing, environment names).
 - `crates/kernel/tests/kernel.rs`: real kernels covering state, errors, interrupt, a crash, the SDK round trip, a missing interpreter, and offline installs.
 - `crates/bridge/tests/notebooks.rs`: trust, the SDK through the bridge, and SQL cells.
+- `crates/service/tests/notebook.rs`: the Notebook activity with a real kernel: parameters, warehouse reads and writes, read-only warehouses, trust, pinning, project paths, a failing cell, `input()`, and cancelling.
 - `apps/desktop/test/notebook_test.dart`: the workspace against the fake engine.
 - `integration_test/engine_e2e_test.dart`: one notebook run end to end with a real kernel.
 

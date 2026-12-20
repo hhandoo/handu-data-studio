@@ -77,6 +77,19 @@ The **Pipelines** workspace (Ctrl+6) lists the project's pipelines (`pipelines/<
 
 SQL and Copy activities on a connection need that connection open in the Connection Manager; the run does not connect on its own. Local DuckDB activities run in a session that belongs to the run. Output files are not replaced unless Replace is on.
 
+### Notebook activities
+
+Decision record: [ADR-0035](../adr/0035-notebook-activity.md). `{ "type": "notebook", "notebook": "notebooks/daily.ipynb", "parameters": {"day": "2026-12-20"} }`.
+
+- Only a project notebook (`notebooks/….ipynb`, plain names, not in `.history`) that is trusted on this computer with its current code and parameters runs. Saving a schedule pins its fingerprint (`notebook_fingerprint`); a later change is refused until the schedule is saved again.
+- A fresh kernel starts in the notebook's environment (or the base Python) in the notebook's folder; each non-empty code cell runs in order; the kernel is shut down when the activity ends. Markdown and SQL cells do not run.
+- `hds.params()` returns the notebook's parameters with the activity's `parameters` over them. `hds.table`, `hds.sql` and `hds.write` use the run's warehouses: lent by the app, or opened read-only by the background runtime.
+- It fails at the first cell that raises (`cell 3 of notebooks/daily.ipynb failed: ValueError: …`), when a cell asks for typed input, or when the notebook is missing, untrusted or changed since it was pinned.
+- On success its output is `{cells, outputs}`: the number of cells run and the values passed to `hds.output()` (at most 64 KiB). Cell outputs are not written back to the file or kept.
+- Cancelling or a time-out shuts the kernel down.
+
+The inspector picks the notebook from the project's and takes the parameters as a JSON object. It points out a notebook that is no longer in the project.
+
 ### Data quality activities
 
 Decision record: [ADR-0032](../adr/0032-data-quality-activity-and-trigger.md). The activity checks the project's data-quality rules ([quality.md](quality.md)) and records the results like the Catalogue does, with `started_by = pipeline:<run id>:<pipeline id>`.

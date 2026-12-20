@@ -44,20 +44,23 @@ pub struct RuntimeHosts {
     store: Arc<Mutex<AppStore>>,
     os_vault: Arc<dyn SecretStore>,
     warehouses: Arc<RunWarehouses>,
+    data_dir: std::path::PathBuf,
     runs: Mutex<HashMap<i64, Arc<RunHost>>>,
 }
 
 impl RuntimeHosts {
-    /// `warehouses` is the folder of warehouses (`<data_dir>/warehouses`).
+    /// `data_dir` is the app's data folder (warehouses, Python
+    /// environments and notebook trust records live under it).
     pub fn new(
         store: Arc<Mutex<AppStore>>,
         os_vault: Arc<dyn SecretStore>,
-        warehouses: &std::path::Path,
+        data_dir: &std::path::Path,
     ) -> Self {
         Self {
             store,
             os_vault,
-            warehouses: Arc::new(RunWarehouses::new(warehouses)),
+            warehouses: Arc::new(RunWarehouses::new(data_dir.join("warehouses"))),
+            data_dir: data_dir.to_path_buf(),
             runs: Mutex::new(HashMap::new()),
         }
     }
@@ -70,7 +73,15 @@ impl JobHost for RuntimeHosts {
             self.os_vault.clone(),
         ));
         let project = Ok(std::path::PathBuf::from(&target.project_path));
-        let host = Arc::new(RunHost::new(conns, self.warehouses.clone(), project));
+        // The interpreter is read from the app's settings for each run.
+        let notebooks = crate::notebook::NotebookSetup::from_app_settings(
+            self.data_dir.clone(),
+            &self.store.lock(),
+            std::env::current_exe().ok().as_deref(),
+        );
+        let host = Arc::new(
+            RunHost::new(conns, self.warehouses.clone(), project).with_notebooks(notebooks),
+        );
         self.runs.lock().insert(run_id, host.clone());
         host
     }
@@ -186,11 +197,7 @@ pub fn run(paths: &AppPaths, os_vault: Arc<dyn SecretStore>, stop: Arc<AtomicBoo
         store,
         Arc::new(SystemClock),
         holder.clone(),
-        Arc::new(RuntimeHosts::new(
-            app_store,
-            os_vault,
-            &paths.data_dir.join("warehouses"),
-        )),
+        Arc::new(RuntimeHosts::new(app_store, os_vault, &paths.data_dir)),
         Arc::new(ThreadSleeper),
         DEFAULT_GLOBAL_LIMIT,
     ));

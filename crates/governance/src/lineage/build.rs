@@ -570,6 +570,13 @@ impl<'a> Builder<'a> {
                 };
                 self.edge(key, &file, evidence, note, ran);
             }
+            // What a notebook reads and writes is observed when its cells
+            // call the hds SDK, under the notebook's own node.
+            ActivityKind::Notebook { notebook, .. } => {
+                let via = label("Notebook");
+                let nb = keys::notebook(notebook);
+                self.edge(&nb, key, Evidence::Declared, format!("{via} runs it"), ran);
+            }
             // Quality checks only read: no data moves, so no edge.
             ActivityKind::DataQuality { .. }
             | ActivityKind::Wait { .. }

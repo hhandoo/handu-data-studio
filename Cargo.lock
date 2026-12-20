@@ -1942,6 +1942,7 @@ dependencies = [
  "hds-credentials",
  "hds-file-engine",
  "hds-governance",
+ "hds-kernel",
  "hds-metadata",
  "hds-prep",
  "hds-project",

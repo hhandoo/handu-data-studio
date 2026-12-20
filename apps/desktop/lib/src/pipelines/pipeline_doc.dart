@@ -131,6 +131,13 @@ final List<ActivityType> activityTypes = <ActivityType>[
     'Check the project\'s data-quality rules; fail when they do not hold',
     () => <String, Object?>{},
   ),
+  ActivityType(
+    'notebook',
+    'Notebook',
+    Icons.menu_book_outlined,
+    'Run every code cell of a trusted notebook in a fresh kernel',
+    () => <String, Object?>{'notebook': ''},
+  ),
   ActivityType('wait', 'Wait', Icons.hourglass_empty, 'Wait a number of seconds', () => <String, Object?>{'seconds': 60}),
   ActivityType(
     'set_variable',
@@ -193,11 +200,22 @@ String describeActivity(Map<String, Object?> a, {String? Function(String id)? co
     'copy' => '${target()} → ${(a['dest'] as String? ?? '').isEmpty ? 'a file' : a['dest']}',
     'run_recipe' => 'Recipe → ${(a['dest'] as String? ?? '').isEmpty ? 'a file' : a['dest']}',
     'data_quality' => _describeQuality(a),
+    'notebook' => _describeNotebook(a),
     'wait' => 'Wait ${a['seconds']} s',
     'set_variable' => 'Set ${a['variable']}',
     'fail' => 'Fail: ${a['message']}',
     final Object? t => '$t',
   };
+}
+
+String _describeNotebook(Map<String, Object?> a) {
+  final path = a['notebook'] as String? ?? '';
+  if (path.isEmpty) {
+    return 'Run a notebook';
+  }
+  final name = path.split('/').last.replaceAll(RegExp(r'\.ipynb$'), '');
+  final params = (a['parameters'] as Map<Object?, Object?>? ?? const <Object?, Object?>{}).length;
+  return 'Run $name${params == 0 ? '' : ' with $params parameter${params == 1 ? '' : 's'}'}';
 }
 
 String _describeQuality(Map<String, Object?> a) {

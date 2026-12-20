@@ -124,8 +124,8 @@ impl Activity {
     }
 }
 
-/// What an activity does. `sql`, `copy`, `run_recipe` and `data_quality`
-/// are carried out by the host ([`crate::exec::ActivityHost`]), which owns
+/// What an activity does. `sql`, `copy`, `run_recipe`, `data_quality` and
+/// `notebook` are carried out by the host ([`crate::exec::ActivityHost`]), which owns
 /// connections, sessions and warehouses; `wait`, `set_variable` and `fail` are carried out by the
 /// executor itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -180,6 +180,22 @@ pub enum ActivityKind {
         #[serde(default, skip_serializing_if = "FailOn::is_default")]
         fail_on: FailOn,
     },
+    /// Run every code cell of a trusted project notebook, top to bottom,
+    /// in a fresh kernel that is stopped afterwards. The run fails at the
+    /// first cell that raises; outputs are not written back to the file.
+    Notebook {
+        /// The notebook's project-relative path (`notebooks/….ipynb`).
+        notebook: String,
+        /// Values that replace the notebook's own parameters
+        /// (`hds.params()`) for this run.
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        parameters: serde_json::Map<String, serde_json::Value>,
+        /// The notebook's code fingerprint when a schedule pinned this
+        /// pipeline: the run refuses a notebook that changed since. Empty
+        /// when the pipeline runs from the editor.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        notebook_fingerprint: String,
+    },
     /// Wait for a number of seconds (stops early when the run is cancelled).
     Wait { seconds: u64 },
     /// Set a run variable.
@@ -198,6 +214,7 @@ impl ActivityKind {
             Self::Copy { .. } => "copy",
             Self::RunRecipe { .. } => "run_recipe",
             Self::DataQuality { .. } => "data_quality",
+            Self::Notebook { .. } => "notebook",
             Self::Wait { .. } => "wait",
             Self::SetVariable { .. } => "set_variable",
             Self::Fail { .. } => "fail",

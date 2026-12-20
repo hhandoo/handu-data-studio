@@ -80,7 +80,7 @@ pub struct ActivityContext {
 }
 
 /// Carries out the activities that need connections, sessions or files
-/// (`sql`, `copy`, `run_recipe`, `data_quality`). The output is a small JSON value (rows
+/// (`sql`, `copy`, `run_recipe`, `data_quality`, `notebook`). The output is a small JSON value (rows
 /// written, statements run…), recorded with the attempt; never result rows.
 pub trait ActivityHost: Send + Sync {
     fn run(&self, activity: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String>;
@@ -575,7 +575,8 @@ fn attempt_once(
                 ActivityKind::Sql { .. }
                 | ActivityKind::Copy { .. }
                 | ActivityKind::RunRecipe { .. }
-                | ActivityKind::DataQuality { .. } => shared.host.run(&a, &ctx),
+                | ActivityKind::DataQuality { .. }
+                | ActivityKind::Notebook { .. } => shared.host.run(&a, &ctx),
             };
             let _ = tx.send(r);
         });

@@ -26,6 +26,7 @@ hds-prep.workspace = true
 hds-governance.workspace = true
 hds-warehouse.workspace = true
 hds-runtime.workspace = true
+hds-kernel.workspace = true
 hds-scheduler.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true

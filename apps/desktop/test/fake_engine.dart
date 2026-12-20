@@ -1085,6 +1085,9 @@ class FakeEngine implements Engine {
       for (final a in acts)
         if (a['type'] == 'data_quality' && !_qualityAssetOk(a['asset'] as String? ?? ''))
           PipelineIssueDto(activity: a['id']! as String, message: 'rules check warehouse or connection tables; choose one of those'),
+      for (final a in acts)
+        if (a['type'] == 'notebook' && !RegExp(r'^notebooks/[^\\]+\.ipynb$').hasMatch(a['notebook'] as String? ?? ''))
+          PipelineIssueDto(activity: a['id']! as String, message: 'choose a notebook of the project (notebooks/….ipynb)'),
     ];
   }
 

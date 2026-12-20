@@ -212,11 +212,7 @@ pub fn start_pipeline_run(pipeline_json: String, resume_from: Option<i64>) -> Re
     std::thread::Builder::new()
         .name(format!("pipeline-run-{run_id}"))
         .spawn(move || {
-            let host = Arc::new(RunHost::new(
-                Arc::new(OpenSessions),
-                Arc::new(AppWarehouses),
-                project,
-            ));
+            let host = Arc::new(app_host(project));
             let result = store.execute_prepared(
                 prepared,
                 host.clone(),
@@ -377,6 +373,16 @@ impl Warehouses for AppWarehouses {
 }
 
 /// Activity hosts for runs started by schedules while the app leads.
+/// The activity host of a run in the app: its open connections, its open
+/// warehouses, and notebooks when Python is set up.
+fn app_host(project: Result<PathBuf, String>) -> RunHost {
+    let host = RunHost::new(Arc::new(OpenSessions), Arc::new(AppWarehouses), project);
+    match crate::api::notebooks::notebook_setup() {
+        Ok(setup) => host.with_notebooks(setup),
+        Err(_) => host,
+    }
+}
+
 /// Recipes and data-quality rules are read from the project the trigger
 /// was saved in.
 #[derive(Default)]
@@ -386,11 +392,7 @@ pub(crate) struct ScheduledHosts {
 
 impl JobHost for ScheduledHosts {
     fn host_for(&self, run_id: i64, target: &TargetRow) -> Arc<dyn ActivityHost> {
-        let host = Arc::new(RunHost::new(
-            Arc::new(OpenSessions),
-            Arc::new(AppWarehouses),
-            Ok(PathBuf::from(&target.project_path)),
-        ));
+        let host = Arc::new(app_host(Ok(PathBuf::from(&target.project_path))));
         self.runs.lock().insert(run_id, host.clone());
         host
     }

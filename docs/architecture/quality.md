@@ -169,6 +169,8 @@ Decision record: [ADR-0032](../adr/0032-data-quality-activity-and-trigger.md).
 
 ## Not yet built
 
-- Remediation notebooks: pipelines have no Notebook activity yet, so a trigger starts pipelines only.
+(Remediation notebooks are built: a data-quality trigger starts a pipeline whose Notebook activity fixes the data, ADR-0035.)
+
+
 - Custom Python rules.
 - Checks of connection tables in the background runtime when the password is not in the OS vault (ADR-0028).

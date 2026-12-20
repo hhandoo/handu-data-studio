@@ -41,4 +41,4 @@ pub use pipeline::{
 pub use store::{
     AttemptRow, Recorder, RunRow, RunStore, Snapshot, StoreError, StoreResult, content_hash,
 };
-pub use validate::{Issue, validate};
+pub use validate::{Issue, notebook_path_ok, validate};

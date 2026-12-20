@@ -787,6 +787,30 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Notebook activity (Phases 4 and 5, ADR-0035, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3, `HDS_TEST_PYTHON` = Python 3.13.18 with ipykernel, pyarrow and pandas. Nothing was pushed and nothing ran on GitHub. No bridge API changed, so the bindings were not regenerated.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass (a first attempt stopped when the disk filled; build caches were cleared and it passed) |
+| `cargo test --locked -p hds_bridge -p hds-runtime -p hds-governance -p hds-service -p hds-kernel`, with `HDS_TEST_PYTHON` | pass: 127 passed, 0 failed (real kernels included) |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| `flutter test test/pipelines_test.dart test/golden_test.dart` | pass, 16 tests. New: 1 |
+
+### New tests
+
+- `crates/service/tests/notebook.rs` (3, real kernels):
+  - **a_trusted_notebook_runs_with_parameters_and_the_warehouse**: the activity's parameter replaces the notebook's and the other is kept; `hds.table` reads, `hds.write` creates a table that holds 2 rows; output `{cells: 3, outputs: {rows: 2, label: "default"}}`, where Markdown and empty cells did not run; the notebook file has no outputs afterwards; with read-only warehouses (the background runtime) the write fails as `cell 3 of notebooks/daily.ipynb failed: …`.
+  - **only_trusted_unchanged_notebooks_of_the_project_run**: an untrusted notebook is refused; `../outside.ipynb`, `notebooks/../x.ipynb`, `/etc/x.ipynb` and `notebooks/x.py` are refused; a schedule-pinned notebook runs, and after a change that was trusted again it is refused as changed since the schedule was saved.
+  - **a_failing_cell_input_and_cancelling_end_the_run**: `raise ValueError('bad\nrow')` gives exactly `cell 3 of notebooks/fails.ipynb failed: ValueError: bad row`; `input()` fails the activity; a 120-second cell cancelled after 3 s ends as `cancelled` well within 30 s; no `run-*` staging folder is left.
+- `crates/service/src/notebook.rs`: **a_failed_cell_is_told_in_one_bounded_line** (terminal colours and line breaks removed, 500-character limit).
+- `crates/runtime/tests/pipelines.rs`: **notebook_activities_round_trip_validate_and_reach_the_host** (the document form and its defaults; empty, `..`, absolute, `.history`, non-`.ipynb` and backslash paths and an unnamed parameter are reported; the host receives the activity).
+- `apps/desktop/test/pipelines_test.dart`: **a notebook activity runs a project notebook with parameters** (adding it reports the missing notebook; choosing one clears the issue and describes it; parameters that are not a JSON object are refused and not saved; an object is saved and described; clearing removes it; a notebook that left the project is pointed out).
+
+Not verified: the activity from a schedule in the background runtime process (the shared host is tested directly); Windows and macOS (interrupt is not used: the kernel is shut down).
+
 ## Audit log (Phase 9, ADR-0034, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. The bridge bindings were regenerated with `flutter_rust_bridge_codegen generate` for the new `api/audit.rs`.

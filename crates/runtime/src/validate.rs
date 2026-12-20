@@ -150,6 +150,20 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                     }
                 }
             }
+            ActivityKind::Notebook {
+                notebook,
+                parameters,
+                ..
+            } => {
+                if !notebook_path_ok(notebook) {
+                    issue("choose a notebook of the project (notebooks/….ipynb)".into());
+                }
+                for name in parameters.keys() {
+                    if name.trim().is_empty() {
+                        issue("a parameter has no name".into());
+                    }
+                }
+            }
             ActivityKind::Wait { seconds } if *seconds > MAX_TIMEOUT_SECS => {
                 issue("a wait must be at most seven days".into())
             }
@@ -167,6 +181,19 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
         });
     }
     issues
+}
+
+/// A project-relative notebook path: `notebooks/…/name.ipynb`, plain
+/// names only (no `..`, roots or drive prefixes), outside the history folder.
+pub fn notebook_path_ok(rel: &str) -> bool {
+    let p = std::path::Path::new(rel);
+    p.extension().is_some_and(|e| e == "ipynb")
+        && p.components().next() == Some(std::path::Component::Normal("notebooks".as_ref()))
+        && p.components().count() > 1
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        && !p.components().any(|c| c.as_os_str() == ".history")
+        && !rel.contains('\\')
 }
 
 /// A dependency loop, as the activity ids along it (first repeated last).

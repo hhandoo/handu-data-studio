@@ -4,6 +4,8 @@
 //! - [`activities`]: the activity host of one run, shared with the app.
 //! - [`quality`]: its data-quality activity, and the warehouses a run
 //!   reads.
+//! - [`notebook`]: its notebook activity (a trusted notebook in a fresh
+//!   kernel).
 //! - [`unattended`]: connections a run opens without the app (only those
 //!   the user allowed; passwords from the OS vault only).
 //! - [`ipc`]: the local socket and its JSON-RPC methods.
@@ -13,12 +15,14 @@
 pub mod activities;
 pub mod daemon;
 pub mod ipc;
+pub mod notebook;
 pub mod quality;
 pub mod systemd;
 pub mod unattended;
 
 pub use activities::{ConnWork, Connections, RunHost, pin_inputs};
 pub use ipc::{Client, IpcError, RuntimeDir};
+pub use notebook::NotebookSetup;
 pub use quality::{RunWarehouses, WarehouseHandle, WarehouseWork, Warehouses};
 pub use systemd::{ServiceStatus, StartMode, SystemdUser};
 pub use unattended::{

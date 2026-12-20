@@ -270,6 +270,76 @@ fn data_quality_activities_round_trip_validate_and_reach_the_host() {
     );
 }
 
+fn notebook(id: &str, path: &str, parameters: serde_json::Value) -> Activity {
+    let serde_json::Value::Object(parameters) = parameters else {
+        panic!("an object")
+    };
+    Activity::new(
+        id,
+        ActivityKind::Notebook {
+            notebook: path.into(),
+            parameters,
+            notebook_fingerprint: String::new(),
+        },
+    )
+}
+
+#[test]
+fn notebook_activities_round_trip_validate_and_reach_the_host() {
+    let plain = notebook("nb", "notebooks/daily.ipynb", json!({}));
+    assert_eq!(
+        serde_json::to_value(&plain).expect("json"),
+        json!({ "id": "nb", "name": "nb", "type": "notebook", "notebook": "notebooks/daily.ipynb" })
+    );
+    assert_eq!(plain.kind.type_name(), "notebook");
+    let with = notebook(
+        "nb2",
+        "notebooks/sub/x.ipynb",
+        json!({"day": "2026-12-20", "n": 3}),
+    );
+    let text = serde_json::to_string(&with).expect("json");
+    assert_eq!(
+        serde_json::from_str::<Activity>(&text).expect("parse"),
+        with
+    );
+
+    let p = pipeline(vec![
+        notebook("a", "", json!({})),
+        notebook("b", "notebooks/../secrets.ipynb", json!({})),
+        notebook("c", "/abs/notebooks/x.ipynb", json!({})),
+        notebook("d", "notebooks/.history/x.ipynb", json!({})),
+        notebook("e", "notebooks/x.py", json!({" ": 1})),
+        notebook("f", "notebooks\\x.ipynb", json!({})),
+        plain.clone(),
+        with,
+    ]);
+    let issues: Vec<String> = validate(&p).iter().map(ToString::to_string).collect();
+    let bad = "choose a notebook of the project (notebooks/….ipynb)";
+    assert_eq!(
+        issues,
+        vec![
+            format!("a: {bad}"),
+            format!("b: {bad}"),
+            format!("c: {bad}"),
+            format!("d: {bad}"),
+            format!("e: {bad}"),
+            "e: a parameter has no name".to_string(),
+            format!("f: {bad}"),
+        ]
+    );
+
+    let p = pipeline(vec![plain]);
+    let out = run(
+        &p,
+        host(|a, _| match &a.kind {
+            ActivityKind::Notebook { notebook, .. } => Ok(json!({ "ran": notebook })),
+            _ => Err("not a notebook".into()),
+        }),
+    );
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(status(&out, "nb"), ActivityStatus::Succeeded);
+}
+
 #[test]
 fn branches_run_in_parallel_up_to_the_limit() {
     // a → (b, c, d) → e
