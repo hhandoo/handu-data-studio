@@ -388,6 +388,17 @@ pub fn warehouse_create_schema(name: String, schema: String) -> Result<()> {
 }
 
 pub fn warehouse_drop_schema(name: String, schema: String) -> Result<()> {
+    let target = format!("{name}.{schema}");
+    crate::audit_log::record(
+        "warehouse",
+        "dropped a schema",
+        &target,
+        "",
+        warehouse_drop_schema_unaudited(name, schema),
+    )
+}
+
+fn warehouse_drop_schema_unaudited(name: String, schema: String) -> Result<()> {
     open(&name)?
         .warehouse
         .lock()
@@ -424,6 +435,17 @@ pub fn warehouse_create_view(
 /// Drop a table or view; for an external table only its definition. The UI
 /// asks for confirmation first. Returns the kind dropped.
 pub fn warehouse_drop_object(name: String, schema: String, object: String) -> Result<String> {
+    let target = format!("{name}.{schema}.{object}");
+    crate::audit_log::record(
+        "warehouse",
+        "dropped a table or view",
+        &target,
+        "",
+        warehouse_drop_object_unaudited(name, schema, object),
+    )
+}
+
+fn warehouse_drop_object_unaudited(name: String, schema: String, object: String) -> Result<String> {
     Ok(kind_token(
         open(&name)?
             .warehouse
@@ -583,6 +605,18 @@ pub fn warehouse_backups(name: String) -> Result<Vec<WarehouseBackupDto>> {
 /// Restore a backup; the current state is backed up first and returned.
 /// The UI asks for confirmation first.
 pub fn warehouse_restore(name: String, backup_id: String) -> Result<WarehouseBackupDto> {
+    let target = name.clone();
+    let detail = format!("backup {backup_id}");
+    crate::audit_log::record(
+        "warehouse",
+        "restored a backup",
+        &target,
+        detail,
+        warehouse_restore_unaudited(name, backup_id),
+    )
+}
+
+fn warehouse_restore_unaudited(name: String, backup_id: String) -> Result<WarehouseBackupDto> {
     Ok(backup(
         open(&name)?
             .warehouse
@@ -594,6 +628,18 @@ pub fn warehouse_restore(name: String, backup_id: String) -> Result<WarehouseBac
 
 /// Delete one backup file. The UI asks for confirmation first.
 pub fn warehouse_delete_backup(name: String, backup_id: String) -> Result<()> {
+    let target = name.clone();
+    let detail = format!("backup {backup_id}");
+    crate::audit_log::record(
+        "warehouse",
+        "deleted a backup",
+        &target,
+        detail,
+        warehouse_delete_backup_unaudited(name, backup_id),
+    )
+}
+
+fn warehouse_delete_backup_unaudited(name: String, backup_id: String) -> Result<()> {
     open(&name)?
         .warehouse
         .lock()

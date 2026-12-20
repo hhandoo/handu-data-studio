@@ -87,12 +87,46 @@ fn merge_types(a: &'static str, b: &'static str) -> &'static str {
     }
 }
 
+/// The most a workbook may declare it unpacks to. A sheet is held in memory
+/// whole while it is read, and a small, highly compressed workbook can
+/// declare gigabytes (HDS-094).
+pub const MAX_UNPACKED_WORKBOOK_BYTES: u128 = 1024 * 1024 * 1024;
+
+/// Refuse a zip-based workbook (`.xlsx`, `.xlsm`, `.ods`) whose entries
+/// declare more than [`MAX_UNPACKED_WORKBOOK_BYTES`]. Other formats (`.xls`)
+/// are not zip files and are left to the reader.
+fn check_unpacked_size(path: &Path) -> FileEngineResult<()> {
+    let file = std::fs::File::open(path).map_err(|e| FileEngineError::io(path, e))?;
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return Ok(());
+    };
+    // The central directory records every entry's size, also for entries
+    // written with a data descriptor.
+    let mut total: u128 = 0;
+    for i in 0..archive.len() {
+        let size = archive
+            .by_index_raw(i)
+            .map_err(|e| FileEngineError::Spreadsheet(e.to_string()))?
+            .size();
+        total = total.saturating_add(u128::from(size));
+    }
+    match total {
+        n if n <= MAX_UNPACKED_WORKBOOK_BYTES => Ok(()),
+        _ => Err(FileEngineError::Spreadsheet(format!(
+            "{} unpacks to more than {} MiB, more than the app reads",
+            path.display(),
+            MAX_UNPACKED_WORKBOOK_BYTES / (1024 * 1024)
+        ))),
+    }
+}
+
 impl Workbook {
     pub fn open(path: &Path) -> FileEngineResult<Self> {
         crate::format::check_local_path(path)?;
         if !path.exists() {
             return Err(FileEngineError::NotFound(path.display().to_string()));
         }
+        check_unpacked_size(path)?;
         let sheets =
             open_workbook_auto(path).map_err(|e| FileEngineError::Spreadsheet(e.to_string()))?;
         Ok(Self {
@@ -283,5 +317,66 @@ mod tests {
         assert_eq!(column_letter(26), "AA");
         assert_eq!(column_letter(701), "ZZ");
         assert_eq!(column_letter(702), "AAA");
+    }
+
+    /// A zip whose single entry declares `declared` unpacked bytes while
+    /// holding a few: what a compression bomb looks like to the size check.
+    fn zip_declaring(declared: u32) -> Vec<u8> {
+        let name = b"xl/worksheets/sheet1.xml";
+        let data = b"<x/>";
+        let crc = 0u32;
+        let mut z = Vec::new();
+        let header = |z: &mut Vec<u8>, central: bool| {
+            z.extend_from_slice(if central {
+                b"PK\x01\x02"
+            } else {
+                b"PK\x03\x04"
+            });
+            if central {
+                z.extend_from_slice(&20u16.to_le_bytes());
+            }
+            z.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            z.extend_from_slice(&0u16.to_le_bytes()); // flags
+            z.extend_from_slice(&8u16.to_le_bytes()); // deflate
+            z.extend_from_slice(&0u32.to_le_bytes()); // time, date
+            z.extend_from_slice(&crc.to_le_bytes());
+            z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            z.extend_from_slice(&declared.to_le_bytes());
+            z.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            z.extend_from_slice(&0u16.to_le_bytes()); // extra
+            if central {
+                z.extend_from_slice(&[0u8; 12]); // comment, disk, attributes
+                z.extend_from_slice(&0u32.to_le_bytes()); // local header offset
+            }
+            z.extend_from_slice(name);
+        };
+        header(&mut z, false);
+        z.extend_from_slice(data);
+        let cd_start = z.len() as u32;
+        header(&mut z, true);
+        let cd_len = z.len() as u32 - cd_start;
+        z.extend_from_slice(b"PK\x05\x06");
+        z.extend_from_slice(&[0u8; 4]);
+        z.extend_from_slice(&1u16.to_le_bytes());
+        z.extend_from_slice(&1u16.to_le_bytes());
+        z.extend_from_slice(&cd_len.to_le_bytes());
+        z.extend_from_slice(&cd_start.to_le_bytes());
+        z.extend_from_slice(&0u16.to_le_bytes());
+        z
+    }
+
+    #[test]
+    fn a_workbook_that_unpacks_to_too_much_is_refused_before_reading() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bomb = dir.path().join("bomb.xlsx");
+        std::fs::write(&bomb, zip_declaring(u32::MAX)).expect("write");
+        let e = Workbook::open(&bomb).err().expect("refused");
+        assert!(
+            e.to_string().contains("unpacks to more than 1024 MiB"),
+            "{e}"
+        );
+        let small = dir.path().join("small.xlsx");
+        std::fs::write(&small, zip_declaring(4)).expect("write");
+        check_unpacked_size(&small).expect("a small workbook passes the size check");
     }
 }

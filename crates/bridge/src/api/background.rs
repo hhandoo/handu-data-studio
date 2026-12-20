@@ -174,6 +174,16 @@ pub fn background_runtime_status() -> Result<BackgroundRuntimeDto> {
 /// Have the OS start the runtime (at login on Linux), and start it now.
 /// Once it answers, the app's scheduler defers to it.
 pub fn install_background_runtime() -> Result<BackgroundRuntimeDto> {
+    crate::audit_log::record(
+        "settings",
+        "installed the background runtime",
+        "",
+        "",
+        install_background_runtime_unaudited(),
+    )
+}
+
+fn install_background_runtime_unaudited() -> Result<BackgroundRuntimeDto> {
     let a = adapter().ok_or_else(|| {
         anyhow!(
             "starting the background runtime with the system is not available on this platform yet"
@@ -192,6 +202,16 @@ pub fn install_background_runtime() -> Result<BackgroundRuntimeDto> {
 /// Stop the runtime and remove its start-up entry. The app runs the
 /// schedules again while it is open.
 pub fn remove_background_runtime() -> Result<BackgroundRuntimeDto> {
+    crate::audit_log::record(
+        "settings",
+        "removed the background runtime",
+        "",
+        "",
+        remove_background_runtime_unaudited(),
+    )
+}
+
+fn remove_background_runtime_unaudited() -> Result<BackgroundRuntimeDto> {
     let a = adapter().ok_or_else(|| {
         anyhow!(
             "starting the background runtime with the system is not available on this platform yet"
@@ -243,6 +263,22 @@ pub fn unattended_connections() -> Result<Vec<String>> {
 /// Allow (or stop allowing) runs to open connection `id` without the app.
 /// Only its saved settings and a password saved in the OS vault are used.
 pub fn set_unattended_connection(id: String, allowed: bool) -> Result<()> {
+    let target = crate::audit_log::connection_name(&id);
+    let action = if allowed {
+        "allowed unattended use"
+    } else {
+        "withdrew unattended use"
+    };
+    crate::audit_log::record(
+        "connections",
+        action,
+        &target,
+        "",
+        set_unattended_connection_unaudited(id, allowed),
+    )
+}
+
+fn set_unattended_connection_unaudited(id: String, allowed: bool) -> Result<()> {
     let st = state::get()?;
     let store = st.store.lock();
     store.get_connection(&id)?;

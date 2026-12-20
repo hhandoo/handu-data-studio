@@ -263,6 +263,40 @@ pub fn scheduler_save_trigger(
     pipeline_id: String,
     max_concurrent: u32,
 ) -> Result<String> {
+    let target = name.clone();
+    let action = if id.is_none() {
+        "created a schedule"
+    } else {
+        "changed a schedule"
+    };
+    let detail = format!(
+        "pipeline {pipeline_id}; {}",
+        if enabled { "on" } else { "off" }
+    );
+    crate::audit_log::record(
+        "schedules",
+        action,
+        &target,
+        detail,
+        scheduler_save_trigger_unaudited(
+            id,
+            name,
+            definition_json,
+            enabled,
+            pipeline_id,
+            max_concurrent,
+        ),
+    )
+}
+
+fn scheduler_save_trigger_unaudited(
+    id: Option<String>,
+    name: String,
+    definition_json: String,
+    enabled: bool,
+    pipeline_id: String,
+    max_concurrent: u32,
+) -> Result<String> {
     let def = parse_definition(&definition_json)?;
     let path = files::pipeline_path(&pipelines_dir()?, &pipeline_id)?;
     let pipeline = files::load_pipeline(&path)
@@ -299,6 +333,22 @@ pub fn scheduler_save_trigger(
 }
 
 pub fn scheduler_set_enabled(id: String, enabled: bool) -> Result<()> {
+    let target = id.clone();
+    let action = if enabled {
+        "turned a schedule on"
+    } else {
+        "turned a schedule off"
+    };
+    crate::audit_log::record(
+        "schedules",
+        action,
+        &target,
+        "",
+        scheduler_set_enabled_unaudited(id, enabled),
+    )
+}
+
+fn scheduler_set_enabled_unaudited(id: String, enabled: bool) -> Result<()> {
     let s = service()?;
     s.set_enabled(&id, enabled)?;
     poke_scheduler();
@@ -308,6 +358,17 @@ pub fn scheduler_set_enabled(id: String, enabled: bool) -> Result<()> {
 /// Remove a trigger. Its queued runs and runs in progress are cancelled;
 /// its history is kept.
 pub fn scheduler_delete_trigger(id: String) -> Result<()> {
+    let target = id.clone();
+    crate::audit_log::record(
+        "schedules",
+        "deleted a schedule",
+        &target,
+        "",
+        scheduler_delete_trigger_unaudited(id),
+    )
+}
+
+fn scheduler_delete_trigger_unaudited(id: String) -> Result<()> {
     service()?.delete_trigger(&id)?;
     cancel_runtime_runs(&id);
     Ok(())
@@ -315,6 +376,17 @@ pub fn scheduler_delete_trigger(id: String) -> Result<()> {
 
 /// Queue a run of the trigger now. Returns the request id.
 pub fn scheduler_run_now(id: String) -> Result<i64> {
+    let target = id.clone();
+    crate::audit_log::record(
+        "schedules",
+        "ran a schedule now",
+        &target,
+        "",
+        scheduler_run_now_unaudited(id),
+    )
+}
+
+fn scheduler_run_now_unaudited(id: String) -> Result<i64> {
     let request = service()?.run_now(&id)?;
     poke_scheduler();
     Ok(request)

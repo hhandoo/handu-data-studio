@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `cancel_runtime_runs`, `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `poke_local`, `poke_scheduler`, `service`, `status_dto`, `time`
+// These functions are ignored because they are not marked as `pub`: `cancel_runtime_runs`, `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `poke_local`, `poke_scheduler`, `scheduler_delete_trigger_unaudited`, `scheduler_run_now_unaudited`, `scheduler_save_trigger_unaudited`, `scheduler_set_enabled_unaudited`, `service`, `status_dto`, `time`
 
 /// Start running schedules in this app (requests a previous run of the app
 /// left in progress are marked failed first).

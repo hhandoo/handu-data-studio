@@ -37,6 +37,8 @@ All notable changes to this project are documented here. The format follows [Kee
   Closing several SQL tabs with unsaved text asks once.
 
 ### Added
+
+- **Audit log** (ADR-0034): Settings → Audit log lists what was done in the app on this computer: connection changes and exports, data-changing SQL (statement kinds only), Git commits, pushes, pulls, merges and discards, schedules, quality rules and approvals, notebook trust, Python packages, warehouse drops and restores, update installation, network settings and the background runtime. Entries hold no SQL text, data or secrets, cannot be changed or removed in the app, and are hash-chained: **Check integrity** finds an entry changed, inserted or removed outside the app. **Export…** writes JSON Lines.
 - Data quality, a tab of the Catalogue (ADR-0031): rules about warehouse and connection tables, checked when you ask.
   - Thirteen checks: no missing values, unique keys, duplicate rows, value type, value range, allowed values, patterns, references to another table, freshness, the expected columns, row counts, row counts reconciled with another table, and your own SQL.
   - Each rule fails or warns, as you choose. Row checks take a threshold: a number of failing rows, a share of rows, or both.
@@ -177,6 +179,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Security: the text viewer reads files with bounded memory and stops at 100,000 lines (HDS-086); temporary files for project, notebook and trust writes get random names (HDS-087); network shares, device paths and URLs are refused as file and recipe sources (HDS-088); images over 64 MiB or 50 million pixels are not decoded (HDS-090).
 - Spreadsheet sources in Data Preparation were cut to their first 10,000 rows without a word; every row is now read (HDS-089).
 - Security: releases are built and signed only from `main`, the signing key is never present while code is compiled, and the AppImage tools are pinned by checksum (HDS-092). The updater cuts off a download larger than announced, installs an AppImage only from the copy it hashed, and refuses an offer that is not newer than the running version (HDS-093).
+- Security: workbooks that declare more than 1 GiB of unpacked data are refused before they are read (HDS-094), and the GitHub Actions in CI and release are pinned to commit SHAs (HDS-095).
 - A custom SQL step that starts with a comment holding a multi-byte character and then `WITH` no longer crashes (HDS-066).
 - Closing the window while something was animating could crash the app on its way out on Linux (HDS-062). No data was affected; the crash came after schedules had stopped.
 - Connection exports, pipeline Copy activities and recipes that read a connection table no longer shorten text longer than 4,096 characters or binary values longer than 32 bytes (HDS-058). The grid still shortens what it shows.

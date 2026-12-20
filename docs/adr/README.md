@@ -35,3 +35,4 @@
 | [0031](0031-data-quality.md) | Data quality: rules kept in the project, checks that only read, results kept per computer, custom SQL approved per computer, and examples never stored | Accepted |
 | [0032](0032-data-quality-activity-and-trigger.md) | Data quality in pipelines and schedules: a Data quality activity, a data-quality event trigger that starts remediation, a loop guard, and project databases read without migration | Accepted |
 | [0033](0033-app-drawn-window-frame.md) | An app-drawn window frame: no system title bar or buttons on Windows, Linux and macOS, through `window_manager`, with drag, resize and close kept, and `HDS_SYSTEM_FRAME=1` to keep the system frame | Accepted |
+| [0034](0034-audit-log.md) | A per-computer audit log in `app.sqlite`: consequential actions only, never SQL text, data or secrets; hash-chained and append-only; read, checked and exported in Settings | Accepted |

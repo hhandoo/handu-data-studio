@@ -2278,6 +2278,49 @@ class FakeEngine implements Engine {
   @override
   Future<BackgroundRuntimeDto> backgroundRuntimeStatus() async => _runtimeStatus();
 
+  // ---- audit log ---------------------------------------------------------------------------
+
+  /// Entries oldest first; tests add to it directly.
+  final List<AuditEntryDto> audit = <AuditEntryDto>[];
+  int? auditBrokenAt;
+
+  void addAudit(String category, String action, String target, {String outcome = 'ok', String detail = ''}) => audit.add(
+    AuditEntryDto(
+      id: audit.length + 1,
+      occurredAt: '2026-12-20T10:${(audit.length % 60).toString().padLeft(2, '0')}:00.000Z',
+      category: category,
+      action: action,
+      target: target,
+      outcome: outcome,
+      detail: detail,
+      actor: 'app',
+    ),
+  );
+
+  @override
+  Future<List<AuditEntryDto>> auditList({String? category, String? text, int? beforeId, int limit = 200}) async {
+    calls.add('auditList:${category ?? ''}:${text ?? ''}:${beforeId ?? ''}');
+    final t = text?.toLowerCase() ?? '';
+    return audit.reversed
+        .where((AuditEntryDto e) => category == null || e.category == category)
+        .where((AuditEntryDto e) => t.isEmpty || '${e.action} ${e.target} ${e.detail}'.toLowerCase().contains(t))
+        .where((AuditEntryDto e) => beforeId == null || e.id < beforeId)
+        .take(limit)
+        .toList();
+  }
+
+  @override
+  Future<AuditVerificationDto> auditVerify() async {
+    calls.add('auditVerify');
+    return AuditVerificationDto(entries: BigInt.from(audit.length), firstBrokenId: auditBrokenAt);
+  }
+
+  @override
+  Future<int> auditExport(String dest, {bool overwrite = false}) async {
+    calls.add('auditExport:$dest:$overwrite');
+    return audit.length;
+  }
+
   // ---- data catalogue --------------------------------------------------------------------
 
   /// What this computer's catalogue holds, by key.

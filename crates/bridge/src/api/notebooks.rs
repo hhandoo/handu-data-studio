@@ -288,6 +288,23 @@ pub fn python_env_install(
     requirements: Option<String>,
     find_links: Vec<String>,
 ) -> Result<String> {
+    let target = name.clone();
+    let detail = format!("{} files", wheels.len());
+    crate::audit_log::record(
+        "notebooks",
+        "installed Python packages",
+        &target,
+        detail,
+        python_env_install_unaudited(name, wheels, requirements, find_links),
+    )
+}
+
+fn python_env_install_unaudited(
+    name: String,
+    wheels: Vec<String>,
+    requirements: Option<String>,
+    find_links: Vec<String>,
+) -> Result<String> {
     let wheels: Vec<PathBuf> = wheels.into_iter().map(PathBuf::from).collect();
     let links: Vec<PathBuf> = find_links.into_iter().map(PathBuf::from).collect();
     Ok(env_store()?.install_offline(
@@ -299,6 +316,18 @@ pub fn python_env_install(
 }
 
 pub fn python_env_uninstall(name: String, package: String) -> Result<()> {
+    let target = name.clone();
+    let detail = package.clone();
+    crate::audit_log::record(
+        "notebooks",
+        "removed a Python package",
+        &target,
+        detail,
+        python_env_uninstall_unaudited(name, package),
+    )
+}
+
+fn python_env_uninstall_unaudited(name: String, package: String) -> Result<()> {
     Ok(env_store()?.uninstall(&name, &package)?)
 }
 
@@ -545,6 +574,17 @@ pub fn notebook_save(notebook: NotebookDocDto) -> Result<bool> {
 /// and parameters are the same, so a change that arrived meanwhile (a Git
 /// pull, another editor) is not trusted unseen.
 pub fn notebook_trust(notebook: NotebookDocDto) -> Result<()> {
+    let target = notebook.path.clone();
+    crate::audit_log::record(
+        "notebooks",
+        "trusted a notebook",
+        &target,
+        "",
+        notebook_trust_unaudited(notebook),
+    )
+}
+
+fn notebook_trust_unaudited(notebook: NotebookDocDto) -> Result<()> {
     let p = resolve(&notebook.path)?;
     let shown = from_doc(&notebook)?;
     let on_disk = Notebook::read(&p)?;
@@ -560,6 +600,17 @@ pub fn notebook_trust(notebook: NotebookDocDto) -> Result<()> {
 
 /// Copy an `.ipynb` file into the project. It is not trusted until reviewed.
 pub fn notebook_import(source: String) -> Result<NotebookDocDto> {
+    let target = crate::audit_log::file_name(&source);
+    crate::audit_log::record(
+        "notebooks",
+        "imported a notebook",
+        &target,
+        "",
+        notebook_import_unaudited(source),
+    )
+}
+
+fn notebook_import_unaudited(source: String) -> Result<NotebookDocDto> {
     let src = PathBuf::from(&source);
     let nb = Notebook::read(&src)?;
     let stem = src
@@ -597,6 +648,17 @@ pub fn notebook_import(source: String) -> Result<NotebookDocDto> {
 
 /// Move the notebook to `notebooks/.history/`; nothing is erased.
 pub fn notebook_delete(path: String) -> Result<String> {
+    let target = path.clone();
+    crate::audit_log::record(
+        "notebooks",
+        "deleted a notebook",
+        &target,
+        "",
+        notebook_delete_unaudited(path),
+    )
+}
+
+fn notebook_delete_unaudited(path: String) -> Result<String> {
     let p = resolve(&path)?;
     ensure!(p.is_file(), "{path} was not found");
     let root = project_root()?;

@@ -1,5 +1,7 @@
 import '../rust/api/app.dart';
 import '../rust/api/app.dart' as rust;
+import '../rust/api/audit.dart';
+import '../rust/api/audit.dart' as rust;
 import '../rust/api/connections.dart';
 import '../rust/api/connections.dart' as rust;
 import '../rust/api/explorer.dart';
@@ -32,6 +34,7 @@ import '../rust/api/warehouse.dart';
 import '../rust/api/warehouse.dart' as rust;
 
 export '../rust/api/app.dart';
+export '../rust/api/audit.dart';
 export '../rust/api/connections.dart';
 export '../rust/api/explorer.dart';
 export '../rust/api/git.dart';
@@ -464,6 +467,17 @@ abstract interface class Engine {
   // The background runtime (hds-runtime): runs schedules while the app is
   // closed. Its start mode is what the system reports.
   Future<BackgroundRuntimeDto> backgroundRuntimeStatus();
+
+  // ---- audit log --------------------------------------------------------------------------
+
+  /// Audit entries newest first; [beforeId] pages back.
+  Future<List<AuditEntryDto>> auditList({String? category, String? text, int? beforeId, int limit = 200});
+
+  /// Checks the whole chain of entries.
+  Future<AuditVerificationDto> auditVerify();
+
+  /// Writes every entry as JSON Lines; returns how many.
+  Future<int> auditExport(String dest, {bool overwrite = false});
 
   /// Has the system start the runtime (and starts it now).
   Future<BackgroundRuntimeDto> installBackgroundRuntime();
@@ -1130,6 +1144,17 @@ class BridgeEngine implements Engine {
 
   @override
   Future<BackgroundRuntimeDto> backgroundRuntimeStatus() => rust.backgroundRuntimeStatus();
+
+  @override
+  Future<List<AuditEntryDto>> auditList({String? category, String? text, int? beforeId, int limit = 200}) =>
+      rust.auditList(category: category, text: text, beforeId: beforeId, limit: limit);
+
+  @override
+  Future<AuditVerificationDto> auditVerify() => rust.auditVerify();
+
+  @override
+  Future<int> auditExport(String dest, {bool overwrite = false}) async =>
+      (await rust.auditExport(dest: dest, overwrite: overwrite)).toInt();
 
   @override
   Future<BackgroundRuntimeDto> installBackgroundRuntime() => rust.installBackgroundRuntime();

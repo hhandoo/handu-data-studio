@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `access_for`, `cell`, `change`, `commit_dto`, `delete_token`, `diff`, `err`, `finding`, `host_of`, `hunks`, `merge_dto`, `project_root`, `remote_url`, `repo`, `token_entries`, `token_for`
+// These functions are ignored because they are not marked as `pub`: `access_for`, `cell`, `change`, `commit_dto`, `delete_token`, `diff`, `err`, `finding`, `git_abort_merge_unaudited`, `git_checkout_unaudited`, `git_clone_unaudited`, `git_commit_unaudited`, `git_delete_branch_unaudited`, `git_discard_unaudited`, `git_forget_token_unaudited`, `git_merge_unaudited`, `git_pull_unaudited`, `git_push_unaudited`, `git_remove_remote_unaudited`, `git_resolve_unaudited`, `git_set_token_unaudited`, `git_stash_drop_unaudited`, `host_of`, `hunks`, `merge_dto`, `project_root`, `remote_url`, `repo`, `token_entries`, `token_for`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `TokenEntry`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`
 

@@ -501,6 +501,17 @@ pub fn git_unstage(paths: Vec<String>) -> Result<()> {
 /// Throw away unstaged changes to tracked files (the UI confirms first).
 /// Untracked files are never deleted.
 pub fn git_discard(paths: Vec<String>) -> Result<()> {
+    let target = format!("{} files", paths.len());
+    crate::audit_log::record(
+        "git",
+        "discarded changes",
+        &target,
+        "",
+        git_discard_unaudited(paths),
+    )
+}
+
+fn git_discard_unaudited(paths: Vec<String>) -> Result<()> {
     repo()?.discard(&paths).map_err(err)
 }
 
@@ -521,6 +532,21 @@ pub fn git_scan_staged() -> Result<Vec<GitFindingDto>> {
 /// Commit the staged files. Blocking findings stop the commit; warnings stop
 /// it unless `accept_warnings`. Either way the findings are returned.
 pub fn git_commit(message: String, accept_warnings: bool) -> Result<GitCommitResultDto> {
+    let detail = if accept_warnings {
+        "secret-scan warnings accepted"
+    } else {
+        ""
+    };
+    crate::audit_log::record(
+        "git",
+        "committed",
+        "",
+        detail,
+        git_commit_unaudited(message, accept_warnings),
+    )
+}
+
+fn git_commit_unaudited(message: String, accept_warnings: bool) -> Result<GitCommitResultDto> {
     match repo()?.commit(&message, accept_warnings) {
         Ok(c) => Ok(GitCommitResultDto {
             commit: Some(commit_dto(c)),
@@ -588,15 +614,43 @@ pub fn git_create_branch(name: String, from: Option<String>, checkout: bool) -> 
 
 /// Switch branch. Refused when it would overwrite uncommitted changes.
 pub fn git_checkout(name: String) -> Result<()> {
+    let target = name.clone();
+    crate::audit_log::record(
+        "git",
+        "checked out",
+        &target,
+        "",
+        git_checkout_unaudited(name),
+    )
+}
+
+fn git_checkout_unaudited(name: String) -> Result<()> {
     repo()?.checkout(&name).map_err(err)
 }
 
 /// Delete a local branch. Unmerged branches need `force` (the UI confirms).
 pub fn git_delete_branch(name: String, force: bool) -> Result<()> {
+    let target = name.clone();
+    let detail = if force { "forced" } else { "" };
+    crate::audit_log::record(
+        "git",
+        "deleted a branch",
+        &target,
+        detail,
+        git_delete_branch_unaudited(name, force),
+    )
+}
+
+fn git_delete_branch_unaudited(name: String, force: bool) -> Result<()> {
     repo()?.delete_branch(&name, force).map_err(err)
 }
 
 pub fn git_merge(branch: String) -> Result<GitMergeDto> {
+    let target = branch.clone();
+    crate::audit_log::record("git", "merged", &target, "", git_merge_unaudited(branch))
+}
+
+fn git_merge_unaudited(branch: String) -> Result<GitMergeDto> {
     Ok(merge_dto(repo()?.merge(&branch).map_err(err)?))
 }
 
@@ -613,6 +667,18 @@ pub fn git_conflict(path: String) -> Result<GitConflictDto> {
 
 /// Resolve a conflict: `ours`, `theirs`, or `working` (the file as edited).
 pub fn git_resolve(path: String, how: String) -> Result<()> {
+    let target = path.clone();
+    let detail = how.clone();
+    crate::audit_log::record(
+        "git",
+        "resolved a conflict",
+        &target,
+        detail,
+        git_resolve_unaudited(path, how),
+    )
+}
+
+fn git_resolve_unaudited(path: String, how: String) -> Result<()> {
     let how = match how.as_str() {
         "ours" => Resolution::Ours,
         "theirs" => Resolution::Theirs,
@@ -624,6 +690,16 @@ pub fn git_resolve(path: String, how: String) -> Result<()> {
 
 /// Give up a merge in progress (the UI confirms: merged changes are lost).
 pub fn git_abort_merge() -> Result<()> {
+    crate::audit_log::record(
+        "git",
+        "aborted a merge",
+        "",
+        "",
+        git_abort_merge_unaudited(),
+    )
+}
+
+fn git_abort_merge_unaudited() -> Result<()> {
     repo()?.abort_merge().map_err(err)
 }
 
@@ -652,6 +728,17 @@ pub fn git_stash_apply(index: u32, pop: bool) -> Result<()> {
 
 /// Delete a stash (the UI confirms).
 pub fn git_stash_drop(index: u32) -> Result<()> {
+    let target = format!("stash {index}");
+    crate::audit_log::record(
+        "git",
+        "dropped a stash",
+        &target,
+        "",
+        git_stash_drop_unaudited(index),
+    )
+}
+
+fn git_stash_drop_unaudited(index: u32) -> Result<()> {
     repo()?.stash_drop(index as usize).map_err(err)
 }
 
@@ -663,12 +750,35 @@ pub fn git_add_remote(name: String, url: String) -> Result<()> {
 }
 
 pub fn git_remove_remote(name: String) -> Result<()> {
+    let target = name.clone();
+    crate::audit_log::record(
+        "git",
+        "removed a remote",
+        &target,
+        "",
+        git_remove_remote_unaudited(name),
+    )
+}
+
+fn git_remove_remote_unaudited(name: String) -> Result<()> {
     repo()?.remove_remote(&name).map_err(err)
 }
 
 /// Save a token for the HTTPS host of `url` in `store` (`os` or `file`),
 /// replacing any earlier one. The token is never shown again.
 pub fn git_set_token(url: String, token: String, store: String) -> Result<()> {
+    let target = crate::audit_log::redact_url(&url);
+    let detail = store.clone();
+    crate::audit_log::record(
+        "git",
+        "saved an access token",
+        &target,
+        detail,
+        git_set_token_unaudited(url, token, store),
+    )
+}
+
+fn git_set_token_unaudited(url: String, token: String, store: String) -> Result<()> {
     let st = state::get()?;
     let host = host_of(&url).context("tokens are for https:// remotes")?;
     if token.trim().is_empty() {
@@ -695,6 +805,17 @@ pub fn git_set_token(url: String, token: String, store: String) -> Result<()> {
 
 /// Forget the token for the HTTPS host of `url`.
 pub fn git_forget_token(url: String) -> Result<()> {
+    let target = crate::audit_log::redact_url(&url);
+    crate::audit_log::record(
+        "git",
+        "removed an access token",
+        &target,
+        "",
+        git_forget_token_unaudited(url),
+    )
+}
+
+fn git_forget_token_unaudited(url: String) -> Result<()> {
     let st = state::get()?;
     let host = host_of(&url).context("tokens are for https:// remotes")?;
     let mut entries = token_entries(st)?;
@@ -718,6 +839,11 @@ fn delete_token(st: &AppState, e: &TokenEntry) {
 /// Copy a repository into `dest` (a new or empty folder). The caller opens
 /// it as a project afterwards.
 pub fn git_clone(url: String, dest: String) -> Result<String> {
+    let target = crate::audit_log::redact_url(&url);
+    crate::audit_log::record("git", "cloned", &target, "", git_clone_unaudited(url, dest))
+}
+
+fn git_clone_unaudited(url: String, dest: String) -> Result<String> {
     let access = access_for(&url)?;
     let dest = PathBuf::from(dest);
     Repository::clone_from(&url, &dest, &access).map_err(err)?;
@@ -732,6 +858,11 @@ pub fn git_fetch(remote: String) -> Result<()> {
 }
 
 pub fn git_pull(remote: String) -> Result<GitMergeDto> {
+    let target = remote.clone();
+    crate::audit_log::record("git", "pulled", &target, "", git_pull_unaudited(remote))
+}
+
+fn git_pull_unaudited(remote: String) -> Result<GitMergeDto> {
     let r = repo()?;
     let access = access_for(&remote_url(&r, &remote)?)?;
     let out = r.pull(&remote, &access).map_err(err)?;
@@ -766,6 +897,26 @@ pub fn git_push_preview(remote: String, branch: String) -> Result<GitPushPreview
 
 /// Push after the review. Findings stop it as for commits.
 pub fn git_push(remote: String, branch: String, accept_warnings: bool) -> Result<GitPushResultDto> {
+    let target = format!("{remote}/{branch}");
+    let detail = if accept_warnings {
+        "secret-scan warnings accepted"
+    } else {
+        ""
+    };
+    crate::audit_log::record(
+        "git",
+        "pushed",
+        &target,
+        detail,
+        git_push_unaudited(remote, branch, accept_warnings),
+    )
+}
+
+fn git_push_unaudited(
+    remote: String,
+    branch: String,
+    accept_warnings: bool,
+) -> Result<GitPushResultDto> {
     let r = repo()?;
     // The token is chosen by where the push goes, which can differ from
     // where fetches go (`pushurl`, `pushInsteadOf`).

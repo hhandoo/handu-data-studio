@@ -5,7 +5,7 @@
 | Threat | Mitigation |
 | --- | --- |
 | Malicious update (compromised CDN, MITM, tampered asset) | HTTPS-only to GitHub hosts; Ed25519-signed `SHA256SUMS`; the download is cut off past the announced size (1 GiB when none); SHA-256 check; only versions newer than the running one; re-verify before install, and for an AppImage the copy moved into place is the one hashed (HDS-093). The OS installers are not code-signed yet (see the release notes). |
-| Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only: the tool is built before the key is in the environment, the job runs only for `main` and in the `release` environment, and the AppImage tools are pinned by SHA-256 (HDS-092). |
+| Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only: the tool is built before the key is in the environment, the job runs only for `main` and in the `release` environment, the AppImage tools are pinned by SHA-256 and every action by commit SHA (HDS-092, HDS-095). |
 | Credential disclosure | OS vault storage; `CredentialRef` in projects; `Secret` (credentials crate) and the connectors' `Password` redact `Debug` and zero their buffers on drop (copies made by the UI layer, in Dart strings, are not zeroed); `Redacted<T>` for logging; never written to logs or exports. |
 | SQL injection via UI controls (sort/filter/search) | Column names validated against the schema and quoted; values bound as parameters or quoted with `quote_literal`; operators are enums. The SQL console intentionally runs user SQL — against local DuckDB only. |
 | Network exfiltration through SQL | DuckDB extension auto-install/auto-load disabled; `httpfs` not bundled; `INSTALL`/`LOAD` refused. |
@@ -46,11 +46,15 @@ Projects, recipes, notebooks and files often come from someone else, through Git
 - **Confirmation before destruction:** resolving a conflict by taking one side, and running data-changing SQL on a writable connection, are confirmed first (HDS-080, HDS-081).
 - **Unattended work is pinned:** a schedule stores the SHA-256 of each recipe it runs and refuses a changed one (HDS-083). Custom SQL rule approvals are an HMAC under a key that never leaves this computer (`approval.key` in the data folder, owner-only), so approvals cannot be copied in (HDS-084). Notebook trust covers the code and parameters the user was shown; a file changed on disk since then is refused (HDS-085).
 - **Local files only:** file and recipe sources must be on this computer's disks; Windows network shares (which would receive the user's sign-in hash), device paths and URLs are refused (HDS-088).
-- **Bounded reading:** the text viewer reads lines through a bounded reader, pages of at most 10,000 lines and 8 MiB, regular files only, and keeps at most 100,000 lines (HDS-086). Images are checked from their header first: over 64 MiB or 50 million pixels they are not decoded (HDS-090).
+- **Bounded reading:** the text viewer reads lines through a bounded reader, pages of at most 10,000 lines and 8 MiB, regular files only, and keeps at most 100,000 lines (HDS-086). Images are checked from their header first: over 64 MiB or 50 million pixels they are not decoded (HDS-090). Workbooks declaring more than 1 GiB unpacked are not read (HDS-094).
 - **Links:** release links must be pages of the configured repository, and the app opens only `https://github.com/` pages (HDS-082).
 - **Atomic writes** use randomly named temporary files created exclusively (HDS-087).
 
 Still open (HDS-091): spreadsheets are read a sheet at a time into memory; exports do not escape cell text that a spreadsheet program would read as a formula; slow bridge calls share one worker pool.
+
+## Audit log
+
+Consequential actions are recorded in `app.sqlite` (ADR-0034): category, action, target name, outcome and a short note, never SQL text, data, passwords, tokens or connection settings. The table refuses `UPDATE` and `DELETE`, and every entry carries the SHA-256 of the one before, so **Check integrity** finds an entry changed, inserted or removed by a tool that ignores the chain. It cannot stop someone in control of this user account from rewriting the whole chain or cutting off its end.
 
 ## Logging
 

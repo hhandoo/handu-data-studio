@@ -137,7 +137,7 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 
 ### Security review (unreleased, 2026-12-20)
 
-A review of the whole app in five parts (TEST_REPORT.md, "Security review, parts 1–6"; ISSUE_REGISTER HDS-063 to HDS-093; `docs/architecture/security.md`): SQL statement boundaries, Git repositories from other people, notebooks and Python environments, connections, credentials and logs, content from other people, files and links, and the updater and release workflow (part 6). Open items are listed in HDS-091 and the rows marked open.
+A review of the whole app in five parts (TEST_REPORT.md, "Security review, parts 1–6"; ISSUE_REGISTER HDS-063 to HDS-095; `docs/architecture/security.md`): SQL statement boundaries, Git repositories from other people, notebooks and Python environments, connections, credentials and logs, content from other people, files and links, and the updater and release workflow (part 6). Open items are listed in HDS-091 and the rows marked open.
 
 ## Phases (IMPLEMENTATION_PLAN numbering)
 
@@ -154,7 +154,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 6 | Background runtime and scheduler | 🟡 schedules hosted in the app, time-based and event triggers (app start, upstream completion, file arrival), the background runtime with a systemd user unit on Linux (unreleased, see above); Windows and macOS start-up adapters, installer packaging and the other event kinds not built |
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
-| 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); remediation notebooks, custom Python rules, audit log and worker network controls not built |
+| 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); the audit log built (ADR-0034, unreleased); remediation notebooks, custom Python rules and worker network controls not built |
 | 10 | Packaging | ⏳ |
 | 11 | Hardening | ⏳ |
 

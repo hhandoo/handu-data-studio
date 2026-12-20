@@ -562,6 +562,31 @@ pub fn connection_tree() -> Result<ConnectionTreeDto> {
 /// Create or update a profile. Settings are validated first; the password,
 /// when saved, goes to a vault and never to the metadata database.
 pub fn save_connection(request: SaveConnectionRequest) -> Result<ConnectionProfileDto> {
+    let target = request.name.clone();
+    let action = if request.id.is_none() {
+        "created"
+    } else {
+        "changed"
+    };
+    let detail = format!(
+        "{}; read-only {}",
+        request.settings.driver,
+        if request.settings.read_only {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    crate::audit_log::record(
+        "connections",
+        action,
+        &target,
+        detail,
+        save_connection_unaudited(request),
+    )
+}
+
+fn save_connection_unaudited(request: SaveConnectionRequest) -> Result<ConnectionProfileDto> {
     let st = state::get()?;
     let cfg = settings_from_dto(&request.settings)?;
     cfg.validate()?;
@@ -618,6 +643,17 @@ pub fn save_connection(request: SaveConnectionRequest) -> Result<ConnectionProfi
 
 /// Delete a profile and its saved password. Requires confirmation in the UI.
 pub fn delete_connection(id: String) -> Result<()> {
+    let target = crate::audit_log::connection_name(&id);
+    crate::audit_log::record(
+        "connections",
+        "deleted",
+        &target,
+        "",
+        delete_connection_unaudited(id),
+    )
+}
+
+fn delete_connection_unaudited(id: String) -> Result<()> {
     let st = state::get()?;
     disconnect(id.clone())?;
     let p = st.store.lock().get_connection(&id)?;
@@ -697,6 +733,17 @@ pub fn move_connection_folder(id: String, parent_id: Option<String>) -> Result<(
 
 /// Delete a folder; its connections and sub-folders move to its parent.
 pub fn delete_connection_folder(id: String) -> Result<()> {
+    let target = id.clone();
+    crate::audit_log::record(
+        "connections",
+        "deleted a folder",
+        &target,
+        "",
+        delete_connection_folder_unaudited(id),
+    )
+}
+
+fn delete_connection_folder_unaudited(id: String) -> Result<()> {
     state::get()?.store.lock().delete_connection_folder(&id)?;
     Ok(())
 }
@@ -1139,6 +1186,26 @@ pub fn execute_on_connection(
     sql: String,
     max_rows: u32,
 ) -> Result<QueryResultDto> {
+    let kinds = crate::audit_log::changing_kinds(&sql);
+    if kinds.is_empty() {
+        return execute_on_connection_unaudited(id, database, sql, max_rows);
+    }
+    let target = crate::audit_log::connection_name(&id);
+    crate::audit_log::record(
+        "sql",
+        "ran data-changing statements",
+        &target,
+        kinds,
+        execute_on_connection_unaudited(id, database, sql, max_rows),
+    )
+}
+
+fn execute_on_connection_unaudited(
+    id: String,
+    database: Option<String>,
+    sql: String,
+    max_rows: u32,
+) -> Result<QueryResultDto> {
     let started_at = chrono::Utc::now().to_rfc3339();
     let t0 = Instant::now();
     let out = with_conn(&id, |c, cfg| {
@@ -1238,6 +1305,27 @@ pub fn export_connections_file(
     passphrase: Option<String>,
     overwrite: bool,
 ) -> Result<ConnectionsExportResultDto> {
+    let target = crate::audit_log::file_name(&dest);
+    let detail = if passphrase.is_some() {
+        "passwords included, encrypted"
+    } else {
+        "without passwords"
+    };
+    crate::audit_log::record(
+        "connections",
+        "exported connections",
+        &target,
+        detail,
+        export_connections_file_unaudited(dest, ids, passphrase, overwrite),
+    )
+}
+
+fn export_connections_file_unaudited(
+    dest: String,
+    ids: Vec<String>,
+    passphrase: Option<String>,
+    overwrite: bool,
+) -> Result<ConnectionsExportResultDto> {
     let st = state::get()?;
     let dest_path = Path::new(&dest);
     let count_selected = |all: usize| if ids.is_empty() { all } else { ids.len() } as u32;
@@ -1320,6 +1408,21 @@ pub fn inspect_connections_file(path: String) -> Result<ConnectionsFileSummaryDt
 /// Import profiles as new entries. With `passphrase`, included passwords are
 /// decrypted and saved in `password_store`.
 pub fn import_connections_file(
+    path: String,
+    passphrase: Option<String>,
+    password_store: String,
+) -> Result<ImportReportDto> {
+    let target = crate::audit_log::file_name(&path);
+    crate::audit_log::record(
+        "connections",
+        "imported connections",
+        &target,
+        "",
+        import_connections_file_unaudited(path, passphrase, password_store),
+    )
+}
+
+fn import_connections_file_unaudited(
     path: String,
     passphrase: Option<String>,
     password_store: String,

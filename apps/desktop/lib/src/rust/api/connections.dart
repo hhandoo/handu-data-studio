@@ -8,7 +8,7 @@ import 'explorer.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `caps`, `close_if_changed`, `error_kind`, `failed`, `file_vault`, `forget_password`, `kind_token`, `now`, `path`, `profile_dto`, `put_password`, `read_bundle`, `same_endpoint`, `saved_password`, `session_info`, `session`, `settings_dto`, `settings_from_dto`, `status_of`, `store_for`, `with_conn`, `write_file_atomic`
+// These functions are ignored because they are not marked as `pub`: `caps`, `close_if_changed`, `delete_connection_folder_unaudited`, `delete_connection_unaudited`, `error_kind`, `execute_on_connection_unaudited`, `export_connections_file_unaudited`, `failed`, `file_vault`, `forget_password`, `import_connections_file_unaudited`, `kind_token`, `now`, `path`, `profile_dto`, `put_password`, `read_bundle`, `same_endpoint`, `save_connection_unaudited`, `saved_password`, `session_info`, `session`, `settings_dto`, `settings_from_dto`, `status_of`, `store_for`, `with_conn`, `write_file_atomic`
 
 /// Database types this build can connect to.
 Future<List<DriverInfoDto>> listDrivers() =>

@@ -1,4 +1,5 @@
 pub mod app;
+pub mod audit;
 pub mod background;
 pub mod catalog;
 pub mod connections;

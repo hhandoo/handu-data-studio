@@ -614,6 +614,22 @@ pub fn quality_rules(asset: Option<String>) -> Result<Vec<QualityRuleDto>> {
 /// Saves a rule (a new one when its id is empty). Custom SQL saved here is
 /// approved on this computer: the person wrote or read it to save it.
 pub fn quality_save_rule(rule: QualityRuleDto) -> Result<QualityRuleDto> {
+    let target = rule.name.clone();
+    let action = if rule.id.is_empty() {
+        "created a rule"
+    } else {
+        "changed a rule"
+    };
+    crate::audit_log::record(
+        "quality",
+        action,
+        &target,
+        "",
+        quality_save_rule_unaudited(rule),
+    )
+}
+
+fn quality_save_rule_unaudited(rule: QualityRuleDto) -> Result<QualityRuleDto> {
     let dialect = dialect_for(&rule.asset)?;
     let severity = Severity::from_token(&rule.severity)
         .ok_or_else(|| anyhow!("choose warning or failure as the severity"))?;
@@ -634,6 +650,17 @@ pub fn quality_save_rule(rule: QualityRuleDto) -> Result<QualityRuleDto> {
 
 /// Removes a rule and, on this computer, its results and approval.
 pub fn quality_delete_rule(id: String) -> Result<()> {
+    let target = id.clone();
+    crate::audit_log::record(
+        "quality",
+        "deleted a rule",
+        &target,
+        "",
+        quality_delete_rule_unaudited(id),
+    )
+}
+
+fn quality_delete_rule_unaudited(id: String) -> Result<()> {
     with_project(|p| {
         if !QualityFiles::new(p.root()).delete_rule(&id)? {
             bail!("there is no rule {id:?}");
@@ -645,6 +672,17 @@ pub fn quality_delete_rule(id: String) -> Result<()> {
 
 /// Approves a custom SQL rule's query, as it is now, on this computer.
 pub fn quality_approve(id: String) -> Result<QualityRuleDto> {
+    let target = id.clone();
+    crate::audit_log::record(
+        "quality",
+        "approved custom SQL",
+        &target,
+        "",
+        quality_approve_unaudited(id),
+    )
+}
+
+fn quality_approve_unaudited(id: String) -> Result<QualityRuleDto> {
     with_project(|p| {
         let rule = QualityFiles::new(p.root())
             .rule(&id)?

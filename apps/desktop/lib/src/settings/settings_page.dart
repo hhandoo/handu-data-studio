@@ -10,6 +10,7 @@ import '../engine/engine.dart';
 import '../scheduler/background_controller.dart';
 import '../shell/actions.dart';
 import '../updates/update_dialog.dart';
+import 'audit_log.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -38,6 +39,8 @@ class SettingsPage extends StatelessWidget {
                 _BackgroundRuntime(),
                 SizedBox(height: HdsSpace.xl),
                 _Updates(),
+                SizedBox(height: HdsSpace.xl),
+                _AuditLogCard(),
                 SizedBox(height: HdsSpace.xl),
                 _About(),
               ],
@@ -349,6 +352,33 @@ class _UpdatesState extends State<_Updates> {
       ],
     );
   }
+}
+
+class _AuditLogCard extends StatelessWidget {
+  const _AuditLogCard();
+
+  @override
+  Widget build(BuildContext context) => _Card(
+    title: 'Audit log',
+    icon: Icons.fact_check_outlined,
+    description:
+        'A record, kept on this computer, of consequential actions: connection changes, data-changing SQL, Git, schedules, '
+        'approvals, trust, warehouse changes, updates and settings. It holds no SQL text, data or secrets.',
+    children: <Widget>[
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: HdsSpace.sm),
+          child: OutlinedButton.icon(
+            key: const Key('settings.auditLog'),
+            onPressed: () => showAuditLog(context),
+            icon: const Icon(Icons.open_in_new, size: 18),
+            label: const Text('Open the audit log…'),
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 class _About extends StatelessWidget {

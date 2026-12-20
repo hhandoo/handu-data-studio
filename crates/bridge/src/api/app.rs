@@ -104,6 +104,30 @@ pub fn get_network_settings() -> Result<NetworkSettingsDto> {
 }
 
 pub fn set_network_settings(settings: NetworkSettingsDto) -> Result<()> {
+    let detail = format!(
+        "offline {}, database connections {}, update checks {}",
+        if settings.offline_mode { "on" } else { "off" },
+        if settings.block_database_connections {
+            "blocked"
+        } else {
+            "allowed"
+        },
+        if settings.update_checks_enabled {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    crate::audit_log::record(
+        "settings",
+        "changed network settings",
+        "",
+        detail,
+        set_network_settings_unaudited(settings),
+    )
+}
+
+fn set_network_settings_unaudited(settings: NetworkSettingsDto) -> Result<()> {
     let st = state::get()?;
     let s = NetworkSettings {
         offline_mode: settings.offline_mode,

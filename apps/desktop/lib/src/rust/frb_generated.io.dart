@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/app.dart';
+import 'api/audit.dart';
 import 'api/background.dart';
 import 'api/catalog.dart';
 import 'api/connections.dart';
@@ -73,6 +74,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AppInfo dco_decode_app_info(dynamic raw);
+
+  @protected
+  AuditEntryDto dco_decode_audit_entry_dto(dynamic raw);
+
+  @protected
+  AuditVerificationDto dco_decode_audit_verification_dto(dynamic raw);
 
   @protected
   BackgroundRuntimeDto dco_decode_background_runtime_dto(dynamic raw);
@@ -375,6 +382,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ActivityAttemptDto> dco_decode_list_activity_attempt_dto(dynamic raw);
+
+  @protected
+  List<AuditEntryDto> dco_decode_list_audit_entry_dto(dynamic raw);
 
   @protected
   List<CatalogAssetColumnDto> dco_decode_list_catalog_asset_column_dto(
@@ -932,6 +942,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppInfo sse_decode_app_info(SseDeserializer deserializer);
 
   @protected
+  AuditEntryDto sse_decode_audit_entry_dto(SseDeserializer deserializer);
+
+  @protected
+  AuditVerificationDto sse_decode_audit_verification_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BackgroundRuntimeDto sse_decode_background_runtime_dto(
     SseDeserializer deserializer,
   );
@@ -1284,6 +1302,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ActivityAttemptDto> sse_decode_list_activity_attempt_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<AuditEntryDto> sse_decode_list_audit_entry_dto(
     SseDeserializer deserializer,
   );
 
@@ -2023,6 +2046,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_app_info(AppInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_audit_entry_dto(AuditEntryDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_audit_verification_dto(
+    AuditVerificationDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_background_runtime_dto(
     BackgroundRuntimeDto self,
     SseSerializer serializer,
@@ -2490,6 +2522,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_activity_attempt_dto(
     List<ActivityAttemptDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_audit_entry_dto(
+    List<AuditEntryDto> self,
     SseSerializer serializer,
   );
 

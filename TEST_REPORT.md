@@ -787,6 +787,26 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Audit log (Phase 9, ADR-0034, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. The bridge bindings were regenerated with `flutter_rust_bridge_codegen generate` for the new `api/audit.rs`.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked` (no live servers, no `HDS_TEST_PYTHON`) | pass: 391 passed, 0 failed, 9 ignored |
+| App: `dart format -l 140` (hand-written files), `flutter analyze`, `flutter test` | pass, 204 tests. New: `test/audit_log_test.dart` (2) |
+
+Found and fixed while testing: the category list overflowed its 220-pixel field with "Data-changing SQL" in the test font; it now ellipsizes.
+
+### New tests
+
+- `crates/metadata/src/audit.rs` (5): **entries_chain_and_list_newest_first** (hash chain, paging with `before_id`, category and case-insensitive text filters, `%` searched literally); **the_log_cannot_be_changed_and_tampering_is_found** (UPDATE and DELETE are refused by triggers; an entry changed with the triggers dropped is found by `audit_verify`); **a_removed_entry_is_found**; **fields_are_one_bounded_line** (control and bidi characters, length limits); **upgrading_from_version_2_keeps_connections_and_preferences** (a store at schema 2 with a connection and a preference is migrated to 3, with a backup first, and both survive).
+- `crates/bridge/src/audit_log.rs` (2): **urls_lose_credentials** (user, password, query and fragment are removed from a recorded Git URL); **only_statement_kinds_are_kept** (only the kinds of data-changing statements are recorded, never their text or values).
+- `apps/desktop/test/audit_log_test.dart` (2): the Settings card opens the log; 253 entries page in 200s, newest first; the category filter and search reach the engine; Verify reports "All 253 entries are intact" and, for a changed entry, "Entry 7 was changed"; export asks where, then confirms "Exported 253 audit entries".
+
+Not verified: the wrappers' records through the real engine end to end (each wrapper calls the same `record` function, unit-tested above); Windows and macOS.
+
 ## Security review, part 6: updater and release workflow (unreleased, 2026-12-20)
 
 Defects HDS-092 and HDS-093. Environment as for part 1. Nothing was pushed and nothing ran on GitHub, so the workflow change is checked locally only. No new crate: `tempfile` moved from dev-dependency to dependency of `hds-updater`.
@@ -804,7 +824,9 @@ The two hashes were taken from the files served on 2026-12-20, not checked again
 - `crates/updater/src/download.rs`: **a_download_larger_than_announced_is_cut_off** (an announced size of 4 bytes stops a 14-byte stream, and nothing is left in the version folder); **an_offer_not_newer_than_this_build_is_refused** (0.0.1, the running version itself, and an unparseable version).
 - `crates/updater/src/install.rs`: **the_copy_moved_into_place_is_the_one_checked**: a file that no longer matches the verified hash is not installed, the old AppImage is untouched and no staged copy remains; with the right hash it is replaced.
 
-Not verified: the workflow on GitHub (branch rule, environment, pinned tools on the runner); Windows and macOS installers.
+Also in this part: **HDS-094**, `crates/file_engine/src/spreadsheet.rs`: **a_workbook_that_unpacks_to_too_much_is_refused_before_reading** (a hand-made zip declaring 4 GiB is refused; one declaring 4 bytes passes; the existing workbook tests, whose files use data descriptors, still open). **HDS-095**: the action SHAs were read with `git ls-remote` from github.com on 2026-12-20 (annotated tags resolved to their commits), and both workflows parse.
+
+Not verified: the workflow on GitHub (branch rule, environment, pinned tools and actions on the runner); Windows and macOS installers.
 
 ## Security review, part 5: content from other people, files and links (unreleased, 2026-12-20)
 
