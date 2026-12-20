@@ -807,6 +807,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
   List<QualityRuleDto>? _rules;
   List<NotebookSummaryDto>? _notebooks;
   List<ScriptSummaryDto>? _scripts;
+  List<String>? _warehouses;
   ScriptDocDto? _script;
   bool _trusting = false;
 
@@ -827,6 +828,23 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     }
     if (type == 'python') {
       unawaited(_loadScripts());
+    }
+    if (type == 'warehouse_load') {
+      unawaited(_loadWarehouses());
+    }
+  }
+
+  Future<void> _loadWarehouses() async {
+    try {
+      final list = await _ctl.engine.warehouseList();
+      if (mounted) {
+        setState(() => _warehouses = <String>[for (final w in list) w.name]);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _warehouses = const <String>[]);
+      }
+      _ctl.app.notify('Could not list warehouses: ${describeError(e)}', isError: true);
     }
   }
 
@@ -926,6 +944,20 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     );
     if (path != null && mounted) {
       _ctl.setField(widget.id, 'dest', path);
+    }
+  }
+
+  Future<void> _browseSource() async {
+    final a = _ctl.pipeline?.activity(widget.id);
+    final format = a?['format'] as String? ?? 'csv';
+    final path = await AppScope.of(context).dialogs.openLocation(
+      label: pipelineFormats.where(((String, String) f) => f.$1 == format).firstOrNull?.$2 ?? format,
+      extensions: <String>[
+        if (format == 'jsonl') ...<String>['jsonl', 'json'] else format,
+      ],
+    );
+    if (path != null && mounted) {
+      _ctl.setField(widget.id, 'source', path);
     }
   }
 
@@ -1115,6 +1147,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
         overwrite(),
       ],
       'run_recipe' => <Widget>[_recipe(a, k), gap(), dest(), gap(), format(), overwrite()],
+      'warehouse_load' => _warehouseLoad(context, a, k, field, gap),
       'data_quality' => _quality(context, a, k),
       'notebook' => _notebook(context, a, k),
       'python' => _python(context, a, k),
@@ -1570,6 +1603,103 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
         'cell outputs are not saved to the file; values passed to hds.output() become the activity\'s output.',
         style: context.text.bodySmall?.copyWith(color: c.textMuted),
       ),
+    ];
+  }
+
+  List<Widget> _warehouseLoad(
+    BuildContext context,
+    Map<String, Object?> a,
+    Key Function(String) k,
+    Widget Function(String key, String label, {String? hint, bool mono, int maxLines}) field,
+    Widget Function() gap,
+  ) {
+    final warehouses = _warehouses;
+    if (warehouses == null) {
+      return const <Widget>[LinearProgressIndicator(minHeight: 2)];
+    }
+    final id = widget.id;
+    final current = a['warehouse'] as String? ?? '';
+    final known = current.isEmpty || warehouses.contains(current);
+    final mode = a['mode'] as String? ?? 'replace';
+    final keys = <String>[for (final x in a['keys'] as List<Object?>? ?? const <Object?>[]) '$x'];
+    return <Widget>[
+      DropdownButtonFormField<String>(
+        key: k('warehouse'),
+        initialValue: current.isNotEmpty && known ? current : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: 'Warehouse',
+          isDense: true,
+          errorText: known ? null : 'There is no warehouse $current any more',
+          helperText: warehouses.isEmpty ? 'There are no warehouses yet; create one in Warehouse.' : null,
+          helperMaxLines: 2,
+        ),
+        items: <DropdownMenuItem<String>>[for (final w in warehouses) DropdownMenuItem<String>(value: w, child: Text(w))],
+        onChanged: (String? v) => v == null ? null : _ctl.setField(id, 'warehouse', v),
+      ),
+      gap(),
+      field('schema', 'Schema', hint: 'main'),
+      gap(),
+      field('table', 'Table', hint: 'Created on the first load'),
+      gap(),
+      CommitField(
+        key: k('source'),
+        label: 'File',
+        hint: 'A file or a pattern such as /data/orders-*.csv',
+        value: a['source'] as String? ?? '',
+        onCommit: (String v) => _ctl.setField(id, 'source', v.trim()),
+        suffix: IconButton(tooltip: 'Choose…', icon: const Icon(Icons.folder_open, size: 18), onPressed: () => _browseSource()),
+      ),
+      gap(),
+      DropdownButtonFormField<String>(
+        key: k('format'),
+        initialValue: pipelineFormats.any(((String, String) f) => f.$1 == a['format']) ? a['format']! as String : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Format', isDense: true),
+        items: <DropdownMenuItem<String>>[for (final f in pipelineFormats) DropdownMenuItem<String>(value: f.$1, child: Text(f.$2))],
+        onChanged: (String? v) => v == null ? null : _ctl.setField(id, 'format', v),
+      ),
+      gap(),
+      DropdownButtonFormField<String>(
+        key: k('mode'),
+        initialValue: warehouseLoadModes.any(((String, String) m) => m.$1 == mode) ? mode : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Load', isDense: true),
+        items: <DropdownMenuItem<String>>[for (final m in warehouseLoadModes) DropdownMenuItem<String>(value: m.$1, child: Text(m.$2))],
+        onChanged: (String? v) => v == null ? null : _ctl.setField(id, 'mode', v),
+      ),
+      if (mode == 'incremental') ...<Widget>[
+        gap(),
+        field('watermark', 'Watermark column', hint: 'A column that only grows, such as updated_at'),
+      ],
+      if (mode == 'merge') ...<Widget>[
+        gap(),
+        CommitField(
+          key: k('keys'),
+          label: 'Key columns',
+          hint: 'Comma-separated, such as id',
+          value: keys.join(', '),
+          onCommit: (String v) {
+            final list = <String>[
+              for (final x in v.split(','))
+                if (x.trim().isNotEmpty) x.trim(),
+            ];
+            _ctl.setField(id, 'keys', list.isEmpty ? null : list);
+          },
+        ),
+        CheckboxListTile(
+          key: k('delete_missing'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: const Text('Delete rows whose key is not in the file'),
+          value: a['delete_missing'] == true,
+          onChanged: (bool? v) => _ctl.setField(id, 'delete_missing', v == true ? true : null),
+        ),
+      ],
     ];
   }
 

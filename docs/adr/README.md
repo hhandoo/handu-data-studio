@@ -42,3 +42,4 @@
 | [0038](0038-foreach-until.md) | ForEach and Until run another pipeline of the project as the loop body, reusing Execute pipeline's child runs, pinning and loop checks; lists and tests are references, as for If | Accepted |
 | [0039](0039-python-script-activity.md) | Python script activity: project `scripts/*.py` files trusted per fingerprint like notebooks, reviewed in the inspector, run as one cell in a fresh kernel with the `hds` SDK, pinned into schedules | Accepted |
 | [0040](0040-kernel-resource-limits.md) | Kernel memory and processor-time limits: set as hard limits by a bootstrap before ipykernel starts on Unix; not enforced on Windows yet, and said so | Accepted |
+| [0041](0041-warehouse-load-activity.md) | Load to warehouse activity; activities running at the same time share one open warehouse | Accepted |

@@ -124,8 +124,8 @@ impl Activity {
     }
 }
 
-/// What an activity does. `sql`, `copy`, `run_recipe`, `data_quality`,
-/// `notebook` and `python` are carried out by the host ([`crate::exec::ActivityHost`]), which owns
+/// What an activity does. `sql`, `copy`, `run_recipe`, `warehouse_load`,
+/// `data_quality`, `notebook` and `python` are carried out by the host ([`crate::exec::ActivityHost`]), which owns
 /// connections, sessions and warehouses; `if`, `execute_pipeline`, `for_each`, `until`, `wait`, `set_variable` and `fail` are carried out by the
 /// executor itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -166,6 +166,30 @@ pub enum ActivityKind {
         /// Empty when the pipeline runs from the editor.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         recipe_sha256: String,
+    },
+    /// Load a local file into a table of a warehouse, as the Warehouse
+    /// view's Load does: replace, append, incremental (by a watermark
+    /// column) or merge (by key columns).
+    WarehouseLoad {
+        warehouse: String,
+        #[serde(default = "main_schema")]
+        schema: String,
+        table: String,
+        /// A local file or glob (CSV, JSON Lines or Parquet).
+        source: String,
+        format: String,
+        /// `replace`, `append`, `incremental` or `merge`.
+        #[serde(default = "replace_mode")]
+        mode: String,
+        /// Incremental loads: the column that only grows.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        watermark: String,
+        /// Merge loads: the columns that identify a row.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<String>,
+        /// Merge loads: delete rows whose key is not in the file.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        delete_missing: bool,
     },
     /// Check the project's data-quality rules and record the results, as
     /// the Quality view does. Fails when a rule fails (or warns, with
@@ -299,6 +323,7 @@ impl ActivityKind {
             Self::Copy { .. } => "copy",
             Self::RunRecipe { .. } => "run_recipe",
             Self::DataQuality { .. } => "data_quality",
+            Self::WarehouseLoad { .. } => "warehouse_load",
             Self::Notebook { .. } => "notebook",
             Self::Python { .. } => "python",
             Self::If { .. } => "if",
@@ -310,6 +335,14 @@ impl ActivityKind {
             Self::Fail { .. } => "fail",
         }
     }
+}
+
+fn main_schema() -> String {
+    "main".into()
+}
+
+fn replace_mode() -> String {
+    "replace".into()
 }
 
 fn one_u32() -> u32 {

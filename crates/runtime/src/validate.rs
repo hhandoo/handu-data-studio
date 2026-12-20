@@ -149,6 +149,46 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                     ));
                 }
             }
+            ActivityKind::WarehouseLoad {
+                warehouse,
+                schema,
+                table,
+                source,
+                format,
+                mode,
+                watermark,
+                keys,
+                ..
+            } => {
+                if warehouse.trim().is_empty() {
+                    issue("choose a warehouse".into());
+                }
+                if schema.trim().is_empty() || table.trim().is_empty() {
+                    issue("name the table to load".into());
+                }
+                if source.trim().is_empty() {
+                    issue("choose a file to load".into());
+                }
+                if !matches!(format.as_str(), "csv" | "jsonl" | "parquet") {
+                    issue(format!(
+                        "\"{format}\" is not a file format (csv, jsonl or parquet)"
+                    ));
+                }
+                match mode.as_str() {
+                    "replace" | "append" => {}
+                    "incremental" if watermark.trim().is_empty() => {
+                        issue("an incremental load needs its watermark column".into())
+                    }
+                    "incremental" => {}
+                    "merge" if keys.iter().all(|k| k.trim().is_empty()) => {
+                        issue("a merge load needs its key columns".into())
+                    }
+                    "merge" => {}
+                    other => issue(format!(
+                        "\"{other}\" is not a load mode (replace, append, incremental or merge)"
+                    )),
+                }
+            }
             ActivityKind::DataQuality {
                 asset, rule_ids, ..
             } => {

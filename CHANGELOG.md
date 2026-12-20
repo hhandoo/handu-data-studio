@@ -38,6 +38,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Load to warehouse activity** (ADR-0041): pipelines load a CSV, JSON Lines or Parquet file into a warehouse table, replacing it, appending, appending rows past a watermark, or merging on key columns. The rows inserted, updated and deleted are the activity's output, so an If activity can act on them. Scenario A (SQLite and PostgreSQL sources, loads, data-quality checks and a conditional summary) now runs end to end as a test.
 - **Kernel limits** (ADR-0040): Notebooks > Python sets the most memory and processor time a kernel may use, for notebooks and Notebook and Python script activities. Linux enforces them; the app says when the operating system does not. Starting several kernels at once no longer fails now and then with a reset connection.
 - **Python script activity** (ADR-0039): runs a Python file from the project's `scripts` folder in a fresh kernel, with the same `hds` SDK as notebooks. A script runs only after you review its code in the activity and choose Trust; any later change needs a new review, and schedules refuse a script that changed since they were saved.
 - **For each and Until activities** (ADR-0038): For each runs another pipeline once for each item of a list (a variable or an earlier output), up to 8 at once; Until runs one again, with the variables it ended with, until a test of how it ended holds, at most a set number of times. Both are pinned into schedules like Run pipeline.
@@ -168,6 +169,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
+- Two activities of one background run that used the same warehouse at the same time each opened their own copy, and one load's rows could be lost without an error (HDS-096). They now share one open warehouse.
 - Security: a recipe from a shared project could run hidden DuckDB statements when opened, by hiding them in a nested comment or an `E'…'` string (HDS-063). DuckDB's own parser now decides what one statement is before anything runs.
 - Security: read-only PostgreSQL and MySQL/MariaDB connections could be made to write with backslash-escaped strings (HDS-064). Each engine's SQL is now split by its own rules, and the server prepares each statement before it runs on a read-only connection.
 - Security: a Data Modeler default such as `0, DROP COLUMN x`, or a model name with a line break, could add statements to the DDL that **Apply** runs (HDS-065).

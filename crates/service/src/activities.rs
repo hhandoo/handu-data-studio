@@ -24,6 +24,7 @@ use hds_file_engine::export::{ExportFormat, ExportOutcome};
 use hds_file_engine::stage::Stager;
 use hds_prep::{PrepError, Recipe, TableReader, TableSource};
 use hds_runtime::{Activity, ActivityContext, ActivityHost, ActivityKind, Pipeline};
+use hds_warehouse::{FileFormat as WhFormat, LoadMode, LoadRequest, LoadSource};
 use parking_lot::Mutex;
 
 use crate::quality::{InUse, RunSources, Warehouses, run_checks, verdict};
@@ -390,6 +391,66 @@ impl ActivityHost for RunHost {
                     },
                 )?;
                 verdict(&checks, *fail_on)
+            }
+            ActivityKind::WarehouseLoad {
+                warehouse,
+                schema,
+                table,
+                source,
+                format,
+                mode,
+                watermark,
+                keys,
+                delete_missing,
+            } => {
+                let mode = match mode.as_str() {
+                    "replace" => LoadMode::Replace,
+                    "append" => LoadMode::Append,
+                    "incremental" => LoadMode::Incremental {
+                        watermark: watermark.clone(),
+                    },
+                    "merge" => LoadMode::Merge {
+                        keys: keys.clone(),
+                        delete_missing: *delete_missing,
+                    },
+                    other => return Err(format!("\"{other}\" is not a load mode")),
+                };
+                let format = match format.as_str() {
+                    "csv" => WhFormat::Csv,
+                    "jsonl" => WhFormat::Json,
+                    "parquet" => WhFormat::Parquet,
+                    other => return Err(format!("\"{other}\" is not a file format")),
+                };
+                let req = LoadRequest {
+                    schema: schema.clone(),
+                    table: table.clone(),
+                    source: LoadSource::File {
+                        path: source.clone(),
+                        format,
+                    },
+                    mode,
+                    create_if_missing: true,
+                };
+                let handle = self.warehouses.open_writable(warehouse)?;
+                let mut report = None;
+                let h = handle.clone();
+                watched(
+                    ctx,
+                    move || h.interrupt(),
+                    || {
+                        handle.with(&mut |w| {
+                            report = Some(w.load(&req).map_err(|e| e.to_string())?);
+                            Ok(())
+                        })
+                    },
+                )?;
+                let r = report.ok_or("the load did not report")?;
+                Ok(serde_json::json!({
+                    "rows_inserted": r.rows_inserted,
+                    "rows_updated": r.rows_updated,
+                    "rows_deleted": r.rows_deleted,
+                    "created": r.created,
+                }))
             }
             ActivityKind::Notebook {
                 notebook,

@@ -1095,6 +1095,19 @@ class FakeEngine implements Engine {
         if (a['type'] == 'python' && !RegExp(r'^scripts/([^/.][^/]*/)*[^/]+\.py$').hasMatch(a['script'] as String? ?? ''))
           PipelineIssueDto(activity: a['id']! as String, message: 'choose a Python script of the project (scripts/….py)'),
       for (final a in acts)
+        if (a['type'] == 'warehouse_load') ...<PipelineIssueDto>[
+          if ((a['warehouse'] as String? ?? '').trim().isEmpty)
+            PipelineIssueDto(activity: a['id']! as String, message: 'choose a warehouse'),
+          if ((a['table'] as String? ?? '').trim().isEmpty)
+            PipelineIssueDto(activity: a['id']! as String, message: 'name the table to load'),
+          if ((a['source'] as String? ?? '').trim().isEmpty)
+            PipelineIssueDto(activity: a['id']! as String, message: 'choose a file to load'),
+          if (a['mode'] == 'incremental' && (a['watermark'] as String? ?? '').trim().isEmpty)
+            PipelineIssueDto(activity: a['id']! as String, message: 'an incremental load needs its watermark column'),
+          if (a['mode'] == 'merge' && (a['keys'] as List<Object?>? ?? const <Object?>[]).isEmpty)
+            PipelineIssueDto(activity: a['id']! as String, message: 'a merge load needs its key columns'),
+        ],
+      for (final a in acts)
         if (a['type'] == 'for_each' && (a['items'] as String? ?? '').isEmpty)
           PipelineIssueDto(activity: a['id']! as String, message: 'choose the list to go through'),
       for (final a in acts)

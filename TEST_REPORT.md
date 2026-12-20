@@ -806,6 +806,37 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Load to warehouse activity and Scenario A (Phase 5 exit, ADR-0041, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3, local PostgreSQL 16 (`HDS_TEST_PG`) and MariaDB (`HDS_TEST_MYSQL`), Python 3.13 with ipykernel (`HDS_TEST_PYTHON`). Nothing was pushed and nothing ran on GitHub. No bridge change.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-runtime -p hds-governance -p hds-service -p hds_bridge -p hds-warehouse` with the variables above | pass: 126 passed, 0 failed |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| App: `flutter test` (all) | pass, 211 tests. New: 1 |
+
+The first Scenario A run failed: the customers table was missing when the rules were checked, although both loads reported success. Two loads ran in parallel on two DuckDB instances of one file in one process, and one load's writes were lost (HDS-096). After the fix, the scenario passes.
+
+### New tests
+
+- `crates/service/tests/scenario_a.rs`: **scenario_a_sqlite_and_postgres_into_the_warehouse_with_checks**. A published pipeline, run through the run store as a schedule runs it, with the connections the background runtime may open, does the following:
+  - copies orders from SQLite and customers from PostgreSQL to files;
+  - merges and replaces them into a warehouse;
+  - checks three data-quality rules there;
+  - writes a summary only when the merge inserted rows.
+
+  A second run after source changes updates one order and adds one. A third run with no new rows skips the summary. A NULL amount fails the run at the check.
+- `crates/service/src/quality.rs`: **activities_at_the_same_time_share_one_open_warehouse**.
+- `crates/runtime/tests/pipelines.rs`: **warehouse_load_activities_round_trip_and_validate_their_mode**.
+- `apps/desktop/test/pipelines_test.dart`: **a Load to warehouse activity loads a file into a table, merge keys included**.
+
+Not verified:
+- Scenario A in CI (paused by the owner);
+- the hds-runtime process itself (the test uses the same host and warehouses in-process);
+- Windows and macOS.
+
 ## Kernel limits (Phase 4/9, D14, ADR-0040, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3, Python 3.13 with ipykernel, pyarrow and pandas (`HDS_TEST_PYTHON`). Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`python_set_limits`, limit fields on `PythonStatusDto`).

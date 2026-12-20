@@ -570,6 +570,29 @@ impl<'a> Builder<'a> {
                 };
                 self.edge(key, &file, evidence, note, ran);
             }
+            // The table it writes is observed from the warehouse's own load
+            // record once it has run; the file it reads is declared here.
+            ActivityKind::WarehouseLoad { source, .. } => {
+                let via = label("Load to warehouse");
+                let file = self.file_key(source);
+                let name = Path::new(source)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| source.clone());
+                let shown = project_path(self.inputs.project_root, Path::new(source));
+                self.node(&file, || Seed {
+                    kind: "file",
+                    name,
+                    location: shown,
+                });
+                self.edge(
+                    &file,
+                    key,
+                    Evidence::Declared,
+                    format!("{via} reads it"),
+                    ran,
+                );
+            }
             // What a notebook reads and writes is observed when its cells
             // call the hds SDK, under the notebook's own node.
             ActivityKind::Notebook { notebook, .. } => {

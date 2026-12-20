@@ -209,6 +209,45 @@ void main() {
     expect(activities(engine, id).single.containsKey('fail_on'), isFalse);
   });
 
+  testWidgets('a Load to warehouse activity loads a file into a table, merge keys included', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    engine.warehouses['sales'] = FakeWarehouse();
+    final scope = await pumpPipelines(tester, engine);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[]);
+    await addActivity(tester, 'warehouse_load');
+    expect(scope.pipelines.selected, 'warehouse_load_1');
+    expect(activities(engine, id).single, containsPair('mode', 'replace'));
+    expect(find.text('Load a file into a warehouse'), findsWidgets);
+    for (final m in <String>['choose a warehouse', 'name the table to load', 'choose a file to load']) {
+      expect(find.text(m), findsWidgets, reason: m);
+    }
+
+    await tester.tap(find.byKey(key('field-warehouse_load_1-warehouse')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('sales').last);
+    await settle(tester);
+    await enter(tester, 'field-warehouse_load_1-table', 'orders');
+    await enter(tester, 'field-warehouse_load_1-source', ' /data/orders.csv ');
+    expect(activities(engine, id).single['source'], '/data/orders.csv');
+    expect(find.text('orders.csv → replace sales.orders'), findsWidgets);
+    expect(find.byKey(key('pipeline-issues')), findsNothing);
+
+    // A merge needs its keys; the delete option only shows for merges.
+    expect(find.byKey(key('field-warehouse_load_1-keys')), findsNothing);
+    await tester.tap(find.byKey(key('field-warehouse_load_1-mode')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Merge on key columns').last);
+    await settle(tester);
+    expect(find.text('a merge load needs its key columns'), findsWidgets);
+    await enter(tester, 'field-warehouse_load_1-keys', 'id, region ,');
+    expect(activities(engine, id).single['keys'], <Object?>['id', 'region']);
+    await tester.tap(find.byKey(key('field-warehouse_load_1-delete_missing')));
+    await settle(tester);
+    expect(activities(engine, id).single['delete_missing'], isTrue);
+    expect(find.text('orders.csv → merge into sales.orders'), findsWidgets);
+    expect(find.byKey(key('pipeline-issues')), findsNothing);
+  });
+
   testWidgets('a Python script activity shows the script for review and trusts exactly what was shown', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpPipelines(tester, engine);

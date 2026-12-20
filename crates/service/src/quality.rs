@@ -43,13 +43,25 @@ pub trait Warehouses: Send + Sync {
     /// Warehouse `name`, for one activity. The message of an error names
     /// the warehouse and what to do.
     fn open(&self, name: &str) -> Result<Arc<dyn WarehouseHandle>, String>;
+
+    /// Warehouse `name`, for an activity that writes to it (a load). The
+    /// app's open warehouses are writable already.
+    fn open_writable(&self, name: &str) -> Result<Arc<dyn WarehouseHandle>, String> {
+        self.open(name)
+    }
 }
 
-/// Warehouses the background runtime opens itself, read-only, under the
-/// app's data folder. Each is let go when the activity that opened it
-/// ends, so the app can open it again.
+/// Warehouses the background runtime opens itself under the app's data
+/// folder: read-only for queries and checks, writable for loads. Each is let
+/// go when the last activity using it ends, so the app can open it again.
+///
+/// Activities running at the same time share one open warehouse: two
+/// DuckDB instances of one file in one process do not see each other's
+/// writes, and the later checkpoint would silently drop the earlier load
+/// (ISSUE_REGISTER S-14).
 pub struct RunWarehouses {
     store: WarehouseStore,
+    open: Mutex<HashMap<String, std::sync::Weak<Opened>>>,
 }
 
 impl RunWarehouses {
@@ -57,13 +69,53 @@ impl RunWarehouses {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             store: WarehouseStore::new(root),
+            open: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn shared(&self, name: &str, writable: bool) -> Result<Arc<dyn WarehouseHandle>, String> {
+        let mut open = self.open.lock();
+        open.retain(|_, w| w.strong_count() > 0);
+        if let Some(live) = open.get(name).and_then(std::sync::Weak::upgrade) {
+            if writable && !live.writable {
+                return Err(format!(
+                    "the warehouse {name} is being read by another activity of this run, so it \
+                     cannot be loaded at the same time; make the load wait for that activity"
+                ));
+            }
+            return Ok(live);
+        }
+        let opened = if writable {
+            self.store.open(name).map_err(|e| {
+                format!(
+                    "the warehouse {name} could not be opened for this load: {e}. The \
+                     background runtime cannot write to a warehouse while the app has it \
+                     open; close it in the app or run the pipeline from the app"
+                )
+            })?
+        } else {
+            self.store.open_read_only(name).map_err(|e| {
+                format!(
+                    "the warehouse {name} could not be opened for this run: {e}. The \
+                     background runtime cannot read a warehouse while the app has it open; \
+                     close it in the app or run the pipeline from the app"
+                )
+            })?
+        };
+        let handle = Arc::new(Opened {
+            interrupter: opened.interrupter(),
+            warehouse: Mutex::new(opened),
+            writable,
+        });
+        open.insert(name.to_string(), Arc::downgrade(&handle));
+        Ok(handle)
     }
 }
 
 struct Opened {
     warehouse: Mutex<Warehouse>,
     interrupter: Interrupter,
+    writable: bool,
 }
 
 impl WarehouseHandle for Opened {
@@ -77,18 +129,12 @@ impl WarehouseHandle for Opened {
 }
 
 impl Warehouses for RunWarehouses {
+    fn open_writable(&self, name: &str) -> Result<Arc<dyn WarehouseHandle>, String> {
+        self.shared(name, true)
+    }
+
     fn open(&self, name: &str) -> Result<Arc<dyn WarehouseHandle>, String> {
-        let w = self.store.open_read_only(name).map_err(|e| {
-            format!(
-                "the warehouse {name} could not be opened for this run: {e}. The background \
-                 runtime cannot read a warehouse while the app has it open; close it in the \
-                 app or run the pipeline from the app"
-            )
-        })?;
-        Ok(Arc::new(Opened {
-            interrupter: w.interrupter(),
-            warehouse: Mutex::new(w),
-        }))
+        self.shared(name, false)
     }
 }
 
@@ -335,6 +381,45 @@ pub(crate) fn run_checks(
 mod tests {
     use super::*;
     use hds_governance::quality::{Counts, NotPassed};
+
+    #[test]
+    fn activities_at_the_same_time_share_one_open_warehouse() {
+        let dir = tempfile::tempdir().expect("dir");
+        let root = dir.path().join("warehouses");
+        drop(WarehouseStore::new(&root).create("sales").expect("create"));
+        let run = RunWarehouses::new(&root);
+
+        // Two loads at once get the same instance, so neither write is lost.
+        let a = run.open_writable("sales").expect("a");
+        let b = run.open_writable("sales").expect("b");
+        a.with(&mut |w| {
+            w.query("CREATE TABLE t (x INTEGER)", 1)
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .expect("create table");
+        b.with(&mut |w| {
+            w.query("INSERT INTO t VALUES (1)", 1)
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .expect("insert through the other handle");
+        // A check while the load is open reads the same instance.
+        let c = run.open("sales").expect("read");
+        c.with(&mut |w| {
+            assert_eq!(w.count_rows("main", "t").map_err(|e| e.to_string())?, 1);
+            Ok(())
+        })
+        .expect("count");
+        drop((a, b, c));
+
+        // Once all are let go, a read-only open blocks a load until it ends.
+        let reader = run.open("sales").expect("read only");
+        let e = run.open_writable("sales").err().expect("refused");
+        assert!(e.contains("being read by another activity"), "{e}");
+        drop(reader);
+        assert!(run.open_writable("sales").is_ok());
+    }
 
     fn checks(statuses: &[Status]) -> PipelineChecks {
         let mut counts = Counts::default();

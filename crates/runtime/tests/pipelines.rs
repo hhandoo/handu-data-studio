@@ -1733,3 +1733,84 @@ fn python_script_activities_round_trip_and_validate_their_path() {
         .collect();
     assert_eq!(issues, ["py: the environment name has spaces around it"]);
 }
+
+#[test]
+fn warehouse_load_activities_round_trip_and_validate_their_mode() {
+    let load = |mode: &str, watermark: &str, keys: &[&str], format: &str| {
+        Activity::new(
+            "load",
+            ActivityKind::WarehouseLoad {
+                warehouse: "sales".into(),
+                schema: "main".into(),
+                table: "orders".into(),
+                source: "/data/orders.csv".into(),
+                format: format.into(),
+                mode: mode.into(),
+                watermark: watermark.into(),
+                keys: keys.iter().map(|k| (*k).to_string()).collect(),
+                delete_missing: false,
+            },
+        )
+    };
+    let a = load("replace", "", &[], "csv");
+    let text = serde_json::to_string(&a).expect("json");
+    assert_eq!(
+        text,
+        r#"{"id":"load","name":"load","type":"warehouse_load","warehouse":"sales","schema":"main","table":"orders","source":"/data/orders.csv","format":"csv","mode":"replace"}"#
+    );
+    assert_eq!(serde_json::from_str::<Activity>(&text).expect("back"), a);
+    // Schema and mode default when left out.
+    let short: Activity = serde_json::from_str(
+        r#"{"id":"load","name":"load","type":"warehouse_load","warehouse":"sales","table":"orders","source":"/data/orders.csv","format":"csv"}"#,
+    )
+    .expect("short");
+    assert_eq!(short.kind, a.kind);
+    for good in [
+        load("append", "", &[], "parquet"),
+        load("incremental", "updated_at", &[], "jsonl"),
+        load("merge", "", &["id"], "csv"),
+    ] {
+        assert!(validate(&pipeline(vec![good])).is_empty());
+    }
+    let issues = |a: Activity| -> Vec<String> {
+        validate(&pipeline(vec![a]))
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(
+        issues(load("incremental", " ", &[], "csv")),
+        ["load: an incremental load needs its watermark column"]
+    );
+    assert_eq!(
+        issues(load("merge", "", &[" "], "csv")),
+        ["load: a merge load needs its key columns"]
+    );
+    assert_eq!(
+        issues(load("upsert", "", &[], "xlsx")),
+        [
+            "load: \"xlsx\" is not a file format (csv, jsonl or parquet)",
+            "load: \"upsert\" is not a load mode (replace, append, incremental or merge)"
+        ]
+    );
+    let mut empty = load("replace", "", &[], "csv");
+    if let ActivityKind::WarehouseLoad {
+        warehouse,
+        table,
+        source,
+        ..
+    } = &mut empty.kind
+    {
+        warehouse.clear();
+        table.clear();
+        source.clear();
+    }
+    assert_eq!(
+        issues(empty),
+        [
+            "load: choose a warehouse",
+            "load: name the table to load",
+            "load: choose a file to load"
+        ]
+    );
+}

@@ -125,6 +125,13 @@ final List<ActivityType> activityTypes = <ActivityType>[
     () => <String, Object?>{'recipe_id': '', 'dest': '', 'format': 'csv', 'overwrite': false},
   ),
   ActivityType(
+    'warehouse_load',
+    'Load to warehouse',
+    Icons.warehouse_outlined,
+    'Load a CSV, JSON Lines or Parquet file into a warehouse table',
+    () => <String, Object?>{'warehouse': '', 'schema': 'main', 'table': '', 'source': '', 'format': 'csv', 'mode': 'replace'},
+  ),
+  ActivityType(
     'data_quality',
     'Data quality',
     Icons.fact_check_outlined,
@@ -249,6 +256,14 @@ String conditionLabel(Object? c) =>
     '$c';
 
 /// Output formats of Copy and Run recipe.
+/// How a Load to warehouse activity writes the table, with how the UI names it.
+const List<(String, String)> warehouseLoadModes = <(String, String)>[
+  ('replace', 'Replace the table'),
+  ('append', 'Append every row'),
+  ('incremental', 'Append rows newer than the watermark'),
+  ('merge', 'Merge on key columns'),
+];
+
 const List<(String, String)> pipelineFormats = <(String, String)>[('csv', 'CSV'), ('jsonl', 'JSON Lines'), ('parquet', 'Parquet')];
 
 /// What makes a data-quality activity fail, with how the UI names it.
@@ -286,6 +301,7 @@ String describeActivity(Map<String, Object?> a, {String? Function(String id)? co
     'sql' => firstLine(a['sql']).isEmpty ? 'SQL on ${target()}' : '${target()}: ${firstLine(a['sql'])}',
     'copy' => '${target()} → ${(a['dest'] as String? ?? '').isEmpty ? 'a file' : a['dest']}',
     'run_recipe' => 'Recipe → ${(a['dest'] as String? ?? '').isEmpty ? 'a file' : a['dest']}',
+    'warehouse_load' => describeWarehouseLoad(a),
     'data_quality' => _describeQuality(a),
     'notebook' => _describeNotebook(a),
     'python' => _describeScript(a),
@@ -331,6 +347,25 @@ String _describeNotebook(Map<String, Object?> a) {
   final name = path.split('/').last.replaceAll(RegExp(r'\.ipynb$'), '');
   final params = (a['parameters'] as Map<Object?, Object?>? ?? const <Object?, Object?>{}).length;
   return 'Run $name${params == 0 ? '' : ' with $params parameter${params == 1 ? '' : 's'}'}';
+}
+
+/// A one-line description of a Load to warehouse activity.
+String describeWarehouseLoad(Map<String, Object?> a) {
+  final warehouse = a['warehouse'] as String? ?? '';
+  final table = a['table'] as String? ?? '';
+  final source = a['source'] as String? ?? '';
+  if (warehouse.isEmpty || table.isEmpty) {
+    return 'Load a file into a warehouse';
+  }
+  final schema = a['schema'] as String? ?? 'main';
+  final file = source.isEmpty ? 'a file' : source.split(RegExp(r'[/\\]')).last;
+  final how = switch (a['mode'] ?? 'replace') {
+    'append' => 'append to',
+    'incremental' => 'append new rows to',
+    'merge' => 'merge into',
+    _ => 'replace',
+  };
+  return '$file → $how $warehouse.${schema == 'main' ? '' : '$schema.'}$table';
 }
 
 String _describeQuality(Map<String, Object?> a) {

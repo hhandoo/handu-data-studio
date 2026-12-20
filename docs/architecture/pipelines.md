@@ -87,6 +87,14 @@ Decision record: [ADR-0037](../adr/0037-execute-pipeline.md). `{ "type": "execut
 - From the editor the child is read from the project; a saved schedule carries a pinned copy (`pinned`) of every child, recursively, and never reads the file.
 - A pipeline cannot run itself, directly or through others (checked when a schedule is saved and at run time); nesting stops at 8 levels. Child activities are not listed as attempts of their own.
 
+### Load to warehouse activities
+
+Decision record: [ADR-0041](../adr/0041-warehouse-load-activity.md). `{ "type": "warehouse_load", "warehouse": "sales", "schema": "main", "table": "orders", "source": "/data/orders.csv", "format": "csv", "mode": "merge", "keys": ["id"], "delete_missing": false }`.
+
+- Loads a local file or pattern (CSV, JSON Lines or Parquet) with the warehouse's own load: `replace` (the default), `append`, `incremental` (needs `watermark`) or `merge` (needs `keys`; `delete_missing` removes rows whose key is not in the file). History and lineage are recorded as in the Warehouse workspace.
+- Output: `{rows_inserted, rows_updated, rows_deleted, created}`; an If activity can test `activities.<id>.output.rows_inserted`.
+- In the app the warehouse is the one the app has open. The background runtime opens it writable and fails with a message when the app has it open. Activities running at the same time share one open warehouse; a load cannot start while another activity is reading the same warehouse.
+
 ### Python script activities
 
 Decision record: [ADR-0039](../adr/0039-python-script-activity.md). `{ "type": "python", "script": "scripts/clean.py", "parameters": {"day": "2026-12-20"}, "warehouse": "sales", "environment": "etl" }`.
