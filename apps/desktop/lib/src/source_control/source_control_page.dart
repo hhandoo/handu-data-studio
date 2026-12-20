@@ -667,12 +667,12 @@ class _ChangeDetail extends StatelessWidget {
               if (conflict != null) ...<Widget>[
                 TextButton(
                   key: const ValueKey<String>('scm-resolve-ours'),
-                  onPressed: idle ? () => ctl.resolve(path, 'ours') : null,
+                  onPressed: idle ? () => _confirmResolve(context, ctl, path, 'ours') : null,
                   child: const Text('Keep Ours'),
                 ),
                 TextButton(
                   key: const ValueKey<String>('scm-resolve-theirs'),
-                  onPressed: idle ? () => ctl.resolve(path, 'theirs') : null,
+                  onPressed: idle ? () => _confirmResolve(context, ctl, path, 'theirs') : null,
                   child: const Text('Take Theirs'),
                 ),
                 Tooltip(
@@ -1150,5 +1150,22 @@ class _RemotesList extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Keep Ours and Take Theirs replace the file in the working folder,
+/// discarding the other side's changes and any edits made to the file.
+Future<void> _confirmResolve(BuildContext context, SourceControlController ctl, String path, String side) async {
+  final ours = side == 'ours';
+  final ok = await confirmAction(
+    context,
+    title: ours ? 'Keep your version?' : 'Take their version?',
+    message: ours
+        ? '"$path" is replaced with your version. Their changes to it, and any edits you made while resolving, are discarded.'
+        : '"$path" is replaced with their version. Your changes to it, and any edits you made while resolving, are discarded.',
+    confirm: ours ? 'Keep Ours' : 'Take Theirs',
+  );
+  if (ok && context.mounted) {
+    await ctl.resolve(path, side);
   }
 }

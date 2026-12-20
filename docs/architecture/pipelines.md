@@ -25,11 +25,13 @@ A pipeline is a set of activities connected by dependencies. The runtime library
 | --- | --- | --- |
 | `sql` | host | `connection_id` (empty: Local DuckDB), `database`, `sql` |
 | `copy` | host | `connection_id`, `database`, `sql`, `dest`, `format` (`csv`, `jsonl`; `parquet` on Local DuckDB only), `overwrite` |
-| `run_recipe` | host | `recipe_id`, `dest`, `format`, `overwrite` |
+| `run_recipe` | host | `recipe_id`, `dest`, `format`, `overwrite`; `recipe_sha256`, set when a schedule is saved (see below) |
 | `data_quality` | host | `asset` (a warehouse or connection table key; empty: every table with rules), `rule_ids` (empty: every rule turned on), `fail_on` (`failure`, default, or `warning`) |
 | `wait` | executor | `seconds` |
 | `set_variable` | executor | `variable` (declared in `variables`), `value` |
 | `fail` | executor | `message` |
+
+A schedule's pipeline is saved with each `run_recipe` activity pinned to the SHA-256 of its recipe file. When the schedule fires, a recipe that changed since (for example by a Git pull) fails the activity with "changed since this schedule was saved"; saving the schedule again pins the new version (HDS-083). Pipelines run by hand are not pinned.
 
 ## Dependency conditions
 

@@ -230,6 +230,8 @@ pub fn stage_sources(
                 continue;
             }
             let path = Path::new(&source.path);
+            hds_file_engine::check_local_path(path)
+                .map_err(|e| PrepError::Engine(format!("{}: {e}", source.name)))?;
             let meta = std::fs::metadata(path)
                 .map_err(|e| PrepError::Engine(format!("{}: {e}", source.name)))?;
             let modified = meta
@@ -282,6 +284,8 @@ fn stage_sheet<'a>(
             source.sheet
         )));
     };
+    // A page holds at most 10,000 rows: read every page, so a large sheet is
+    // never cut short without a word (HDS-089).
     let page = book.page(&sheet, 0, u32::MAX, true)?;
     let columns: Vec<ColumnMeta> = page
         .headers
@@ -301,6 +305,17 @@ fn stage_sheet<'a>(
     stager.columns(&columns)?;
     for row in &page.rows {
         stager.row(row)?;
+    }
+    let mut offset = page.rows.len() as u64;
+    while offset < page.total_rows {
+        let next = book.page(&sheet, offset, u32::MAX, true)?;
+        if next.rows.is_empty() {
+            break;
+        }
+        for row in &next.rows {
+            stager.row(row)?;
+        }
+        offset += next.rows.len() as u64;
     }
     Ok(stager)
 }

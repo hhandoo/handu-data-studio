@@ -140,7 +140,11 @@ pub fn check_for_updates(
     let url = source.releases_api()?;
     let body = http.get_bytes(&url, "application/vnd.github+json")?;
     let releases = parse_releases(&body)?;
-    evaluate(&releases, req)
+    let mut outcome = evaluate(&releases, req)?;
+    if let CheckOutcome::Available(offer) = &mut outcome {
+        offer.release_url = source.release_link(&offer.release_url);
+    }
+    Ok(outcome)
 }
 
 /// Fetch the release list for the "release history" view.
@@ -154,6 +158,10 @@ pub fn fetch_release_history(
     let mut releases: Vec<GhRelease> = parse_releases(&body)?
         .into_iter()
         .filter(|r| !r.draft && parse_tag(&r.tag_name).is_ok())
+        .map(|mut r| {
+            r.html_url = source.release_link(&r.html_url);
+            r
+        })
         .collect();
     releases.sort_by(|a, b| {
         parse_tag(&b.tag_name)

@@ -540,11 +540,21 @@ pub fn notebook_save(notebook: NotebookDocDto) -> Result<bool> {
     Ok(was_trusted)
 }
 
-/// The user reviewed the notebook's code and allows it to run.
-pub fn notebook_trust(path: String) -> Result<()> {
-    let p = resolve(&path)?;
-    let nb = Notebook::read(&p)?;
-    trust_store()?.trust(&p, &nb)?;
+/// The user reviewed the notebook's code and allows it to run. `notebook`
+/// is what was shown to them: the file on disk is trusted only if its code
+/// and parameters are the same, so a change that arrived meanwhile (a Git
+/// pull, another editor) is not trusted unseen.
+pub fn notebook_trust(notebook: NotebookDocDto) -> Result<()> {
+    let p = resolve(&notebook.path)?;
+    let shown = from_doc(&notebook)?;
+    let on_disk = Notebook::read(&p)?;
+    if shown.code_fingerprint() != on_disk.code_fingerprint() {
+        bail!(
+            "the notebook changed on disk since it was shown: reopen it and review it again \
+             before trusting it"
+        );
+    }
+    trust_store()?.trust(&p, &on_disk)?;
     Ok(())
 }
 

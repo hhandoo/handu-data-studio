@@ -3478,7 +3478,8 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<void> notebookTrust(String path) async {
+  Future<void> notebookTrust(NotebookDocDto notebook) async {
+    final path = notebook.path;
     calls.add('notebookTrust:$path');
     final d = await notebookOpen(path);
     notebookFiles[path] = NotebookDocDto(

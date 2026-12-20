@@ -160,6 +160,10 @@ impl Handler for RuntimeHandler {
 #[cfg(unix)]
 pub fn run(paths: &AppPaths, os_vault: Arc<dyn SecretStore>, stop: Arc<AtomicBool>) -> Result<()> {
     paths.ensure().context("creating the data folders")?;
+    hds_governance::quality::store::set_approval_key(
+        hds_core::paths::load_or_create_key(&paths.approval_key_file())
+            .context("reading this computer's approval key")?,
+    );
     let rt = RuntimeDir::new(&paths.data_dir);
     // The lock first: a second runtime stops here, before touching data.
     let server = crate::ipc::Server::bind(&rt)?;

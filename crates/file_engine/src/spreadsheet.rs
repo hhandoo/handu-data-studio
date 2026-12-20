@@ -89,6 +89,7 @@ fn merge_types(a: &'static str, b: &'static str) -> &'static str {
 
 impl Workbook {
     pub fn open(path: &Path) -> FileEngineResult<Self> {
+        crate::format::check_local_path(path)?;
         if !path.exists() {
             return Err(FileEngineError::NotFound(path.display().to_string()));
         }

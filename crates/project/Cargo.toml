@@ -9,6 +9,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+tempfile.workspace = true
 hds-core.workspace = true
 hds-metadata.workspace = true
 rusqlite.workspace = true
@@ -20,7 +21,6 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

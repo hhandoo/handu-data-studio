@@ -83,9 +83,12 @@ Future<NotebookDocDto> notebookOpen({required String path}) =>
 Future<bool> notebookSave({required NotebookDocDto notebook}) =>
     RustLib.instance.api.crateApiNotebooksNotebookSave(notebook: notebook);
 
-/// The user reviewed the notebook's code and allows it to run.
-Future<void> notebookTrust({required String path}) =>
-    RustLib.instance.api.crateApiNotebooksNotebookTrust(path: path);
+/// The user reviewed the notebook's code and allows it to run. `notebook`
+/// is what was shown to them: the file on disk is trusted only if its code
+/// and parameters are the same, so a change that arrived meanwhile (a Git
+/// pull, another editor) is not trusted unseen.
+Future<void> notebookTrust({required NotebookDocDto notebook}) =>
+    RustLib.instance.api.crateApiNotebooksNotebookTrust(notebook: notebook);
 
 /// Copy an `.ipynb` file into the project. It is not trusted until reviewed.
 Future<NotebookDocDto> notebookImport({required String source}) =>

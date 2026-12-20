@@ -132,6 +132,7 @@ fn runs_open_only_allowed_connections_with_passwords_from_the_os_vault() {
             dest: dir.path().join("r.csv").display().to_string(),
             format: "csv".into(),
             overwrite: true,
+            recipe_sha256: String::new(),
         },
     );
     assert_eq!(
@@ -466,4 +467,72 @@ fn the_runtime_process_leads_runs_and_stops_while_the_app_defers() {
     assert!(killed.success());
     assert!(wait_exit(&mut child, 30).success());
     assert!(!rt.socket().exists());
+}
+
+#[test]
+fn a_scheduled_recipe_runs_only_as_it_was_when_the_schedule_was_saved() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let project = dir.path().join("project");
+    let csv = dir.path().join("orders.csv");
+    std::fs::write(&csv, "id,amount\n1,10\n2,20\n").expect("csv");
+    let recipes = project.join("recipes");
+    let mut recipe = hds_prep::Recipe::new(
+        "r1",
+        "Orders",
+        hds_prep::Source {
+            id: "in".into(),
+            name: "orders".into(),
+            path: csv.display().to_string(),
+            ..Default::default()
+        },
+    );
+    hds_prep::save_recipe(&recipes, &recipe).expect("save recipe");
+
+    let mut pipeline = Pipeline::new("p1", "Nightly");
+    pipeline.activities.push(Activity::new(
+        "r",
+        ActivityKind::RunRecipe {
+            recipe_id: "r1".into(),
+            dest: dir.path().join("out.csv").display().to_string(),
+            format: "csv".into(),
+            overwrite: true,
+            // A pipeline file cannot choose its own pin: saving replaces it.
+            recipe_sha256: "0".repeat(64),
+        },
+    ));
+    let pinned = hds_service::pin_inputs(&pipeline, &project).expect("pin");
+    let ActivityKind::RunRecipe { recipe_sha256, .. } = &pinned.activities[0].kind else {
+        panic!("not a recipe activity");
+    };
+    assert_eq!(recipe_sha256.len(), 64);
+    assert_ne!(*recipe_sha256, "0".repeat(64));
+
+    let (store, _) =
+        AppStore::open(&dir.path().join("app.sqlite"), &dir.path().join("b")).expect("store");
+    let store = Arc::new(Mutex::new(store));
+    let host = RunHost::new(
+        Arc::new(UnattendedConnections::new(
+            store,
+            Arc::new(SessionVault::default()),
+        )),
+        Arc::new(RunWarehouses::new(dir.path().join("warehouses"))),
+        Ok(project.clone()),
+    );
+    let out = host
+        .run(&pinned.activities[0], &ctx())
+        .expect("the saved recipe runs");
+    assert_eq!(out["rows"], json!(2));
+
+    // A pull (or anyone) changes the recipe: the scheduled run refuses it.
+    recipe.name = "Orders, changed".into();
+    hds_prep::save_recipe(&recipes, &recipe).expect("change recipe");
+    let e = host
+        .run(&pinned.activities[0], &ctx())
+        .expect_err("a changed recipe must not run unattended");
+    assert!(e.contains("changed since this schedule was saved"), "{e}");
+    // Saving the schedule again pins the new version.
+    let repinned = hds_service::pin_inputs(&pipeline, &project).expect("pin");
+    host.run(&repinned.activities[0], &ctx())
+        .expect("the re-saved schedule runs");
+    host.close();
 }

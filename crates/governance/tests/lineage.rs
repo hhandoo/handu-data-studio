@@ -246,6 +246,7 @@ fn fixture() -> Fixture {
                 dest: out.join("clean.csv").display().to_string(),
                 format: "csv".into(),
                 overwrite: true,
+                recipe_sha256: String::new(),
             },
         ),
         {

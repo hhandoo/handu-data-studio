@@ -135,6 +135,10 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Close through the app's exit handler (schedules stopped first), without the exit crash (HDS-062) | ✅ Linux | 12 of 12 clicks and 20 of 20 system closes exited with status 0 |
 | `HDS_SYSTEM_FRAME=1` keeps the system frame | ✅ Linux | Real app: window decorated |
 
+### Security review (unreleased, 2026-12-20)
+
+A review of the whole app in five parts (TEST_REPORT.md, "Security review, parts 1–5"; ISSUE_REGISTER HDS-063 to HDS-091; `docs/architecture/security.md`): SQL statement boundaries, Git repositories from other people, notebooks and Python environments, connections, credentials and logs, and content from other people, files and links. Open items are listed in HDS-091 and the rows marked open. The updater and release workflow are reviewed next.
+
 ## Phases (IMPLEMENTATION_PLAN numbering)
 
 The earlier table here used the original Phase 0 numbering and no longer matched the plan; it is replaced by this one.

@@ -39,6 +39,19 @@ New server connections use TLS "verify full": the certificate chain and host nam
 
 Connection exports with passwords need a passphrase of at least 8 characters, typed twice; they are sealed with Argon2id at 64 MiB and 3 passes, and written owner-only. A sealed file from elsewhere may ask for at most 256 MiB, 8 passes and 4 lanes (HDS-077).
 
+## Content from other people
+
+Projects, recipes, notebooks and files often come from someone else, through Git or a shared folder. What they can make the app do without a person's review is limited (security review part 5):
+
+- **Confirmation before destruction:** resolving a conflict by taking one side, and running data-changing SQL on a writable connection, are confirmed first (HDS-080, HDS-081).
+- **Unattended work is pinned:** a schedule stores the SHA-256 of each recipe it runs and refuses a changed one (HDS-083). Custom SQL rule approvals are an HMAC under a key that never leaves this computer (`approval.key` in the data folder, owner-only), so approvals cannot be copied in (HDS-084). Notebook trust covers the code and parameters the user was shown; a file changed on disk since then is refused (HDS-085).
+- **Local files only:** file and recipe sources must be on this computer's disks; Windows network shares (which would receive the user's sign-in hash), device paths and URLs are refused (HDS-088).
+- **Bounded reading:** the text viewer reads lines through a bounded reader, pages of at most 10,000 lines and 8 MiB, regular files only, and keeps at most 100,000 lines (HDS-086). Images are checked from their header first: over 64 MiB or 50 million pixels they are not decoded (HDS-090).
+- **Links:** release links must be pages of the configured repository, and the app opens only `https://github.com/` pages (HDS-082).
+- **Atomic writes** use randomly named temporary files created exclusively (HDS-087).
+
+Still open (HDS-091): spreadsheets are read a sheet at a time into memory; exports do not escape cell text that a spreadsheet program would read as a formula; slow bridge calls share one worker pool.
+
 ## Logging
 
 Logs are local, JSON, rotated daily (14 files). Default level `info`, adjustable with `HDS_LOG`. Query text and cell values are not logged; secrets are never logged. Libraries that could log SQL, server notices, hosts or headers (`tokio-postgres`, `mysql`, `rustls`, `ureq`, `hyper`, `git2`, `duckdb`, `rusqlite`, ZeroMQ) write warnings and errors only, whatever `HDS_LOG` says (HDS-078). The data, log and cache folders are the user's alone (0700 on Unix). There is no upload mechanism.

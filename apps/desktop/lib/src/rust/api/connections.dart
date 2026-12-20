@@ -8,7 +8,7 @@ import 'explorer.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `caps`, `error_kind`, `failed`, `file_vault`, `forget_password`, `kind_token`, `now`, `path`, `profile_dto`, `put_password`, `read_bundle`, `saved_password`, `session_info`, `session`, `settings_dto`, `settings_from_dto`, `status_of`, `store_for`, `with_conn`, `write_file_atomic`
+// These functions are ignored because they are not marked as `pub`: `caps`, `close_if_changed`, `error_kind`, `failed`, `file_vault`, `forget_password`, `kind_token`, `now`, `path`, `profile_dto`, `put_password`, `read_bundle`, `same_endpoint`, `saved_password`, `session_info`, `session`, `settings_dto`, `settings_from_dto`, `status_of`, `store_for`, `with_conn`, `write_file_atomic`
 
 /// Database types this build can connect to.
 Future<List<DriverInfoDto>> listDrivers() =>
@@ -131,7 +131,8 @@ Future<void> disconnect({required String id}) =>
     RustLib.instance.api.crateApiConnectionsDisconnect(id: id);
 
 /// Re-open a session with the same settings and password (for example after
-/// the server restarted or the network dropped).
+/// the server restarted or the network dropped). A session whose saved
+/// settings changed is closed instead: connect again to use them.
 Future<SessionInfoDto> reconnect({required String id}) =>
     RustLib.instance.api.crateApiConnectionsReconnect(id: id);
 

@@ -91,14 +91,21 @@ fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>
 }
 
 pub fn load_recipe(path: &Path) -> StoreResult<Recipe> {
+    Ok(load_recipe_with_digest(path)?.0)
+}
+
+/// [`load_recipe`], with the SHA-256 (hex) of the exact bytes it parsed.
+pub fn load_recipe_with_digest(path: &Path) -> StoreResult<(Recipe, String)> {
+    use sha2::Digest;
     let bytes = read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(StoreError::TooLarge)?;
+    let digest = hex::encode(sha2::Sha256::digest(&bytes));
     let recipe: Recipe =
         serde_json::from_slice(&bytes).map_err(|e| StoreError::Format(e.to_string()))?;
     if recipe.format > RECIPE_FORMAT_VERSION {
         return Err(StoreError::TooNew(recipe.format));
     }
     check_id(&recipe.id)?;
-    Ok(recipe)
+    Ok((recipe, digest))
 }
 
 /// Write `value` via a temporary file in the same directory, so a crash

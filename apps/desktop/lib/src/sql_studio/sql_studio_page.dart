@@ -25,14 +25,31 @@ class SqlStudioPage extends StatefulWidget {
 
 class _SqlStudioPageState extends State<SqlStudioPage> {
   bool _loaded = false;
+  SqlStudioController? _ctl;
+
+  Future<bool> _confirm(String title, String message) async {
+    if (!mounted) {
+      return false;
+    }
+    return confirmAction(context, title: title, message: message, confirm: 'Run');
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_loaded) {
       _loaded = true;
-      unawaited(AppScope.of(context).sqlStudio.loadLibrary());
+      _ctl = AppScope.of(context).sqlStudio..confirmChanges = _confirm;
+      unawaited(_ctl!.loadLibrary());
     }
+  }
+
+  @override
+  void dispose() {
+    if (_ctl?.confirmChanges == _confirm) {
+      _ctl!.confirmChanges = null;
+    }
+    super.dispose();
   }
 
   @override

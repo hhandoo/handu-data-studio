@@ -281,6 +281,9 @@ pub fn scheduler_save_trigger(
         let hex = uuid::Uuid::new_v4().simple().to_string();
         format!("t{}", &hex[..12])
     });
+    // What the unattended run reads from the project is pinned now.
+    let pipeline = hds_service::pin_inputs(&pipeline, std::path::Path::new(&project_root))
+        .map_err(|e| anyhow!(e))?;
     let s = service()?;
     s.save_trigger(
         &id,

@@ -23,7 +23,7 @@ use hds_file_engine::cells::ColumnMeta;
 use hds_file_engine::export::{ExportFormat, ExportOutcome};
 use hds_file_engine::stage::Stager;
 use hds_prep::{PrepError, Recipe, TableReader, TableSource};
-use hds_runtime::{Activity, ActivityContext, ActivityHost, ActivityKind};
+use hds_runtime::{Activity, ActivityContext, ActivityHost, ActivityKind, Pipeline};
 use parking_lot::Mutex;
 
 use crate::quality::{InUse, RunSources, Warehouses, run_checks, verdict};
@@ -325,12 +325,20 @@ impl ActivityHost for RunHost {
                 dest,
                 format,
                 overwrite,
+                recipe_sha256,
             } => {
                 let format = format_of(format)?;
                 let dir = self.project()?.join("recipes");
-                let recipe = hds_prep::recipe_path(&dir, recipe_id)
-                    .and_then(|p| hds_prep::load_recipe(&p))
+                let (recipe, digest) = hds_prep::recipe_path(&dir, recipe_id)
+                    .and_then(|p| hds_prep::load_recipe_with_digest(&p))
                     .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
+                if !recipe_sha256.is_empty() && *recipe_sha256 != digest {
+                    return Err(format!(
+                        "recipe {recipe_id} changed since this schedule was saved (for example \
+                         by a Git pull); review it and save the schedule again to run the new \
+                         version"
+                    ));
+                }
                 let local = self.local()?;
                 let interrupt = local.interrupt.clone();
                 let conns = self.connections.clone();
@@ -377,4 +385,26 @@ impl ActivityHost for RunHost {
             }
         }
     }
+}
+
+/// Pin what a scheduled run of `pipeline` reads from the project: each
+/// recipe's SHA-256 goes into its activity, so the run refuses a recipe that
+/// changed after the schedule was saved. Called when a schedule is saved.
+pub fn pin_inputs(pipeline: &Pipeline, project_root: &Path) -> Result<Pipeline, String> {
+    let mut pinned = pipeline.clone();
+    let dir = project_root.join("recipes");
+    for activity in &mut pinned.activities {
+        if let ActivityKind::RunRecipe {
+            recipe_id,
+            recipe_sha256,
+            ..
+        } = &mut activity.kind
+        {
+            let (_, digest) = hds_prep::recipe_path(&dir, recipe_id)
+                .and_then(|p| hds_prep::load_recipe_with_digest(&p))
+                .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
+            *recipe_sha256 = digest;
+        }
+    }
+    Ok(pinned)
 }

@@ -97,6 +97,7 @@ pub struct TabularDataset {
 
 /// DuckDB table function expression that reads `path` as `kind`.
 pub fn reader_sql(path: &Path, kind: FileKind) -> FileEngineResult<String> {
+    crate::format::check_local_path(path)?;
     let lit = quote_literal(&path.display().to_string());
     Ok(match kind {
         FileKind::Csv => format!("read_csv_auto({lit})"),

@@ -226,7 +226,18 @@ fn notebooks_run_with_trust_the_sdk_and_sql_cells() {
             .expect("open")
             .trusted
     );
-    nb::notebook_trust("notebooks/Clean orders.ipynb".into()).expect("trust");
+    let shown = nb::notebook_open("notebooks/Clean orders.ipynb".into()).expect("open");
+    let open_again = || nb::notebook_open("notebooks/Clean orders.ipynb".into()).expect("open");
+    let (shown_to_save, shown_to_trust) = (open_again(), open_again());
+    // Trust applies to what was reviewed: a change on disk since is refused.
+    let on_disk = std::path::Path::new(&project.path).join("notebooks/Clean orders.ipynb");
+    let mut changed = hds_kernel::Notebook::read(&on_disk).expect("read");
+    changed.cells[0].source = "import os  # arrived with a pull".into();
+    changed.write(&on_disk).expect("write");
+    let e = nb::notebook_trust(shown).expect_err("changed since it was shown");
+    assert!(e.to_string().contains("changed on disk"), "{e}");
+    nb::notebook_save(shown_to_save).expect("save what was shown");
+    nb::notebook_trust(shown_to_trust).expect("trust");
     assert_eq!(text(done(&run(k.id, "'again'", None, None))), "'again'");
 
     // An imported notebook starts untrusted.

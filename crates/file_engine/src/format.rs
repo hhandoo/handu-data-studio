@@ -200,7 +200,42 @@ fn by_magic(head: &[u8], ext_kind: FileKind) -> Option<FileKind> {
 }
 
 /// Detect the kind of a file and the viewer to use.
+/// Refuse paths that would reach beyond this computer's own disks: Windows
+/// network shares (`\\server\share`, `//server/share`), device and
+/// verbatim paths (`\\?\`, `\\.\`) and URLs (`scheme://`). Opening a
+/// share makes Windows send the user's sign-in hash to that server, so a
+/// recipe or query pulled from someone else's repository must not be able to
+/// name one (HDS-088).
+pub fn check_local_path(path: &Path) -> FileEngineResult<()> {
+    let text = path.to_string_lossy();
+    let refuse = |what: &str| {
+        Err(FileEngineError::Unsupported(format!(
+            "{} is {what}; only files on this computer's own disks can be opened",
+            path.display()
+        )))
+    };
+    if text.starts_with("\\\\")
+        || text.starts_with("//")
+        || text.starts_with("\\/")
+        || text.starts_with("/\\")
+    {
+        return refuse("a network or device path");
+    }
+    if let Some((scheme, _)) = text.split_once("://") {
+        // One letter is a Windows drive (`C://data`), not a scheme.
+        if scheme.len() > 1
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+        {
+            return refuse("a URL");
+        }
+    }
+    Ok(())
+}
+
 pub fn detect(path: &Path) -> FileEngineResult<Detection> {
+    check_local_path(path)?;
     let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => FileEngineError::NotFound(path.display().to_string()),
         _ => FileEngineError::io(path, e),
@@ -231,6 +266,36 @@ pub fn detect(path: &Path) -> FileEngineResult<Detection> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_local_paths_are_opened() {
+        for bad in [
+            r"\\attacker\share\orders.csv",
+            r"\\?\C:\data\orders.csv",
+            r"\\.\pipe\x",
+            "//attacker/share/orders.csv",
+            r"\/attacker/share",
+            "http://example.com/orders.csv",
+            "s3://bucket/orders.parquet",
+        ] {
+            let e = check_local_path(Path::new(bad)).expect_err(bad);
+            assert!(
+                e.to_string().contains("only files on this computer"),
+                "{bad}: {e}"
+            );
+            assert!(detect(Path::new(bad)).is_err(), "{bad}");
+        }
+        for good in [
+            "/data/orders.csv",
+            r"C:\data\orders.csv",
+            "C://data/orders.csv",
+            "orders.csv",
+            "a:b.csv",
+        ] {
+            check_local_path(Path::new(good)).expect(good);
+        }
+    }
+
     use super::*;
 
     fn write(dir: &Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {

@@ -160,6 +160,12 @@ pub enum ActivityKind {
         format: String,
         #[serde(default)]
         overwrite: bool,
+        /// SHA-256 of the recipe file when a schedule pinned this pipeline:
+        /// the run refuses a recipe that changed since (for example by a
+        /// Git pull), so an unattended run never does what nobody saved.
+        /// Empty when the pipeline runs from the editor.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        recipe_sha256: String,
     },
     /// Check the project's data-quality rules and record the results, as
     /// the Quality view does. Fails when a rule fails (or warns, with

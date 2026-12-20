@@ -3,10 +3,10 @@ import 'dart:io';
 import 'package:design_system/design_system.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_controller.dart';
 import '../app/scope.dart';
+import '../platform/links.dart';
 import '../updates/update_dialog.dart';
 
 bool get _isDesktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
@@ -162,8 +162,13 @@ class AppActions {
     }
   }
 
+  /// Opens a GitHub page in the browser (see [openGithubPage]).
   Future<void> openUrl(String url) async {
-    final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    if (!isOpenableGithubPage(url)) {
+      _scope.app.notify('Not opened: only GitHub pages are opened from the app.', isError: true);
+      return;
+    }
+    final ok = await openGithubPage(url);
     if (!ok) {
       _scope.app.notify('Could not open $url', isError: true);
     }

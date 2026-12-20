@@ -33,4 +33,4 @@ pub mod tabular;
 pub mod text;
 
 pub use error::{FileEngineError, FileEngineResult};
-pub use format::{FileKind, ViewerKind, detect};
+pub use format::{FileKind, ViewerKind, check_local_path, detect};

@@ -787,6 +787,36 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Security review, part 5: content from other people, files and links (unreleased, 2026-12-20)
+
+Defects HDS-080 to HDS-090 fixed; HDS-091 records what is still open. Environment as for part 1; `HDS_TEST_PYTHON` is Python 3.13.18 with ipykernel. Nothing was pushed and nothing ran on GitHub. No new crate in the build: `tempfile` (already used) moved from dev-dependency to dependency of `hds-project` and `hds-kernel`; `hmac`, `getrandom`, `sha2` and `hex` (already in the lock file) were added to `hds-governance`, `hds-core` and `hds-prep`. The bridge bindings were regenerated with `flutter_rust_bridge_codegen generate` for the new `notebook_trust` signature.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test -p hds_bridge -p hds-service -p hds-runtime -p hds-governance -p hds-core -p hds-updater` (real Python kernels) | pass, 0 failed |
+| `cargo test -p hds-file-engine -p hds-prep -p hds-project -p hds-kernel` | pass, 0 failed |
+| `a_sheet_longer_than_one_page_is_read_whole` with the fix stashed | fails: 10,000 rows staged instead of 25,000 |
+| `flutter analyze` (app) | no issues |
+| `flutter test` connections, links, notebook, safe_image, source_control, sql_studio | 56 passed |
+
+### New tests
+
+- `crates/file_engine/src/text.rs`: **a_huge_line_is_cut_without_being_read_into_memory**, **pages_are_bounded_and_only_regular_files_are_read**.
+- `crates/file_engine/src/format.rs`: **only_local_paths_are_opened**: UNC, verbatim, device, `//` and URL paths are refused by the check and by detection; drive paths (also `C://`), relative paths and names with a colon are accepted.
+- `crates/prep/tests/recipes.rs`: **a_sheet_longer_than_one_page_is_read_whole** (25,000-row workbook).
+- `crates/service/tests/runtime.rs`: **a_scheduled_recipe_runs_only_as_it_was_when_the_schedule_was_saved**: a pinned recipe runs; after the file changes the run fails with "changed since this schedule was saved"; pinning again runs the new version.
+- `crates/governance/tests/quality.rs`: **approvals_do_not_travel_with_a_copied_project_database**; `crates/core/src/paths.rs`: **the_computer_key_is_created_once_and_kept**.
+- `crates/updater/src/config.rs`: **release_links_stay_on_this_repository**; `apps/desktop/test/links_test.dart`: only GitHub pages over HTTPS are opened.
+- `crates/bridge/tests/notebooks.rs`: trusting a notebook changed on disk since it was shown is refused; `crates/kernel/src/notebook.rs`: `fingerprint_counts_only_code` covers parameters.
+- `apps/desktop/test/safe_image_test.dart`: a valid 10,000 × 6,000 PNG of a few kilobytes is refused before decoding, a 200 × 100 one is accepted, oversized and non-image bytes are reported.
+- `apps/desktop/test/source_control_test.dart` and `sql_studio_test.dart`: taking one side of a conflict and running an `UPDATE` are confirmed, and cancelling runs nothing; `destructive statements are recognised past comments and WITH`.
+
+Not verified:
+
+- Windows: that a network path would have sent the sign-in hash (the paths are refused before any file call, which the test checks on Linux), and the image check with Windows codecs.
+- Upgrading a real project: approvals and parameter-notebook trust made by an earlier version are expected to need giving again (documented), not tested against an old project.
+
 ## Security review, part 4: connections, credentials and logs (unreleased, 2026-12-20)
 
 Defects HDS-075 to HDS-079. Environment as for part 1. PostgreSQL 16.15 and MariaDB 10.11.14 ran locally (`HDS_TEST_PG`, `HDS_TEST_MYSQL`). Nothing was pushed and nothing ran on GitHub. No new crate in the build: `tempfile` (already a dev-dependency) is now a dependency of the bridge; `log` and `tracing-log` (already in the lock file) are dev-dependencies of `hds-core`.

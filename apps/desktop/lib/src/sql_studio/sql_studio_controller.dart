@@ -257,6 +257,31 @@ class SqlStudioTab extends ChangeNotifier {
     return at == null ? const <(String, int)>[] : <(String, int)>[(at.text, at.start)];
   }
 
+  /// On a writable server connection, statements that drop, empty or change
+  /// data or structure are run only after the user confirms them. With no
+  /// page to ask (`confirmChanges` unset) they are refused.
+  bool _needsConfirmation(List<(String, int)> statements) =>
+      _target is ConnectionTarget && !(session?.readOnly ?? true) && statements.any(((String, int) s) => destructiveKeyword(s.$1) != null);
+
+  Future<bool> _confirmChanges(List<(String, int)> statements) async {
+    final kinds = <String>{
+      for (final s in statements)
+        if (destructiveKeyword(s.$1) case final String k) k,
+    };
+    final confirm = _owner.confirmChanges;
+    if (confirm == null) {
+      _owner.app.notify('Statements that change the database need confirmation; open SQL Studio to run them.', isError: true);
+      return false;
+    }
+    final n = statements.length;
+    final ok = await confirm(
+      'Change the database?',
+      '${n == 1 ? 'This statement' : 'These $n statements'} will run on $targetLabel and include ${(kinds.toList()..sort()).join(', ')}. '
+          'This cannot be undone from here.',
+    );
+    return ok && !_closed;
+  }
+
   /// Runs statements one by one in the target's session, stopping at the
   /// first error. Each statement gets its own result.
   Future<void> run([RunScope scope = RunScope.current]) => _execute(statementsFor(scope), plan: false);
@@ -284,6 +309,9 @@ class SqlStudioTab extends ChangeNotifier {
     final reason = unavailableReason;
     if (reason != null) {
       _owner.app.notify(reason, isError: true);
+      return;
+    }
+    if (!plan && _needsConfirmation(statements) && !await _confirmChanges(statements)) {
       return;
     }
     for (final r in runs) {
@@ -638,6 +666,39 @@ class SqlStudioTab extends ChangeNotifier {
 
 /// SQL Studio: editor tabs against Local DuckDB or open connections, plus
 /// the project's query history and saved queries.
+/// The keyword of a statement that drops, empties or changes data or
+/// structure (`DELETE`, `DROP`…), or null. Leading comments are skipped; a
+/// `WITH` statement counts by the data-changing keyword it holds.
+String? destructiveKeyword(String sql) {
+  const words = <String>{'DELETE', 'DROP', 'TRUNCATE', 'ALTER', 'UPDATE', 'RENAME', 'GRANT', 'REVOKE', 'MERGE', 'REPLACE'};
+  var s = sql;
+  for (;;) {
+    s = s.trimLeft();
+    if (s.startsWith('--') || s.startsWith('#')) {
+      final nl = s.indexOf('\n');
+      s = nl < 0 ? '' : s.substring(nl + 1);
+    } else if (s.startsWith('/*')) {
+      final end = s.indexOf('*/', 2);
+      s = end < 0 ? '' : s.substring(end + 2);
+    } else {
+      break;
+    }
+  }
+  final first = RegExp(r'^[A-Za-z]+').stringMatch(s)?.toUpperCase();
+  if (first == null) {
+    return null;
+  }
+  if (words.contains(first)) {
+    return first;
+  }
+  if (first == 'WITH') {
+    for (final m in RegExp(r'\b(DELETE|UPDATE|MERGE)\b', caseSensitive: false).allMatches(s)) {
+      return m.group(1)!.toUpperCase();
+    }
+  }
+  return null;
+}
+
 class SqlStudioController extends ChangeNotifier {
   SqlStudioController(this.engine, this.app, this.connections) {
     app.addListener(_onApp);
@@ -648,6 +709,10 @@ class SqlStudioController extends ChangeNotifier {
   final Engine engine;
   final AppController app;
   final ConnectionsController connections;
+
+  /// Asks the user to confirm statements that change a server database;
+  /// set by the SQL Studio page while it is shown.
+  Future<bool> Function(String title, String message)? confirmChanges;
 
   final List<SqlStudioTab> tabs = <SqlStudioTab>[];
   int _active = -1;

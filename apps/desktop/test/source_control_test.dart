@@ -229,7 +229,16 @@ void main() {
     await tester.pump();
     expect(tester.widget<FilledButton>(find.byKey(key('scm-commit'))).onPressed, isNull);
 
+    // Taking a side discards the other one: it is confirmed first.
     await tester.tap(find.byKey(key('scm-resolve-theirs')));
+    await settle(tester);
+    expect(find.text('Take their version?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(engine.calls, isNot(contains('gitResolve:models/sales.json:theirs')));
+    await tester.tap(find.byKey(key('scm-resolve-theirs')));
+    await settle(tester);
+    await tester.tap(find.text('Take Theirs').last);
     await settle(tester);
     expect(engine.calls, contains('gitResolve:models/sales.json:theirs'));
     expect(find.textContaining('all conflicts are resolved'), findsOneWidget);

@@ -337,7 +337,10 @@ abstract interface class Engine {
 
   /// Returns whether the notebook is (still) trusted.
   Future<bool> notebookSave(NotebookDocDto notebook);
-  Future<void> notebookTrust(String path);
+
+  /// Trusts the notebook on disk if its code and parameters are those of
+  /// [notebook], the document that was shown.
+  Future<void> notebookTrust(NotebookDocDto notebook);
   Future<NotebookDocDto> notebookImport(String source);
 
   /// Moves the notebook into the project history; returns where it went.
@@ -1044,7 +1047,7 @@ class BridgeEngine implements Engine {
   @override
   Future<bool> notebookSave(NotebookDocDto notebook) => rust.notebookSave(notebook: notebook);
   @override
-  Future<void> notebookTrust(String path) => rust.notebookTrust(path: path);
+  Future<void> notebookTrust(NotebookDocDto notebook) => rust.notebookTrust(notebook: notebook);
   @override
   Future<NotebookDocDto> notebookImport(String source) => rust.notebookImport(source: source);
   @override

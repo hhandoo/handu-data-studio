@@ -5531,12 +5531,13 @@ fn wire__crate__api__notebooks__notebook_trust_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_notebook =
+                <crate::api::notebooks::NotebookDocDto>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::notebooks::notebook_trust(api_path)?;
+                        let output_ok = crate::api::notebooks::notebook_trust(api_notebook)?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )

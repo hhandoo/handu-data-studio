@@ -198,8 +198,52 @@ pub fn trend(
     Ok(out)
 }
 
-fn sql_hash(sql: &str) -> String {
-    hex::encode(Sha256::digest(sql.trim().as_bytes()))
+static APPROVAL_KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+
+/// Set this computer's approval key (`hds_core::paths::load_or_create_key`)
+/// once, at start-up, before any approval is read or written. Without it a
+/// random key for this process is used, so approvals last until it exits.
+pub fn set_approval_key(key: [u8; 32]) {
+    let _ = APPROVAL_KEY.set(key);
+}
+
+fn approval_key() -> &'static [u8; 32] {
+    APPROVAL_KEY.get_or_init(|| {
+        let mut k = [0u8; 32];
+        if getrandom::fill(&mut k).is_err() {
+            // Never a key shared by every computer: fall back to this
+            // process's identity and start time.
+            let seed = format!("{}:{:?}", std::process::id(), std::time::SystemTime::now());
+            k.copy_from_slice(&Sha256::digest(seed.as_bytes()));
+        }
+        k
+    })
+}
+
+/// The stored mark of an approval: an HMAC, under this computer's key, of
+/// the project's database path, the rule and its SQL. A `metadata.sqlite`
+/// that arrives with a project (a copy, an old commit) carries marks made
+/// under another key or for another place, which never match here.
+fn sql_hash(db: &Connection, rule_id: &str, sql: &str) -> String {
+    use hmac::{KeyInit, Mac};
+    let place = db
+        .path()
+        .map(|p| {
+            std::fs::canonicalize(p)
+                .map(|c| c.display().to_string())
+                .unwrap_or_else(|_| p.to_string())
+        })
+        .unwrap_or_default();
+    // HMAC pads a short key with zeros to the block size: the same MAC as
+    // the 32-byte key, without a fallible constructor.
+    let mut block = [0u8; 64];
+    block[..32].copy_from_slice(approval_key());
+    let mut mac = <hmac::Hmac<Sha256> as KeyInit>::new(&block.into());
+    for part in [place.as_str(), rule_id, sql.trim()] {
+        mac.update(&(part.len() as u64).to_le_bytes());
+        mac.update(part.as_bytes());
+    }
+    format!("v2:{}", hex::encode(mac.finalize().into_bytes()))
 }
 
 /// Approves the custom SQL `sql` of rule `rule_id` on this computer.
@@ -212,7 +256,7 @@ pub fn approve(
     db.execute(
         "INSERT INTO quality_approvals (rule_id, sql_sha256, approved_at) VALUES (?1, ?2, ?3) \
          ON CONFLICT (rule_id) DO UPDATE SET sql_sha256 = excluded.sql_sha256, approved_at = excluded.approved_at",
-        params![rule_id, sql_hash(sql), now.to_rfc3339_opts(SecondsFormat::Secs, true)],
+        params![rule_id, sql_hash(db, rule_id, sql), now.to_rfc3339_opts(SecondsFormat::Secs, true)],
     )?;
     Ok(())
 }
@@ -226,7 +270,7 @@ pub fn is_approved(db: &Connection, rule_id: &str, sql: &str) -> GovernanceResul
             |r| r.get(0),
         )
         .optional()?;
-    Ok(stored.is_some_and(|h| h == sql_hash(sql)))
+    Ok(stored.is_some_and(|h| h == sql_hash(db, rule_id, sql)))
 }
 
 /// The ids of the custom SQL rules among `rules` whose SQL, as it is now,

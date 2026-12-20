@@ -301,24 +301,21 @@ impl Notebook {
             .parent()
             .ok_or_else(|| KernelError::Invalid("the notebook path has no folder".into()))?;
         fs::create_dir_all(dir).map_err(|e| KernelError::io(dir, e))?;
-        let tmp = dir.join(format!(
-            ".{}.tmp-{}",
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("notebook"),
-            std::process::id()
-        ));
-        {
-            let mut f = fs::File::create(&tmp).map_err(|e| KernelError::io(&tmp, e))?;
-            f.write_all(text.as_bytes())
-                .and_then(|_| f.sync_all())
-                .map_err(|e| KernelError::io(&tmp, e))?;
-        }
-        fs::rename(&tmp, path).map_err(|e| KernelError::io(path, e))
+        // Randomly named and created exclusively, never a guessable name
+        // that could already exist as a link (HDS-087).
+        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| KernelError::io(dir, e))?;
+        tmp.write_all(text.as_bytes())
+            .and_then(|_| tmp.as_file().sync_all())
+            .map_err(|e| KernelError::io(tmp.path(), e))?;
+        tmp.persist(path)
+            .map(|_| ())
+            .map_err(|e| KernelError::io(path, e.error))
     }
 
     /// A hash of what can run: the type and source of every code and SQL
-    /// cell, in order. Outputs, markdown and metadata do not count.
+    /// cell, in order, and the notebook's parameters (`hds.params()`), which
+    /// trusted code reads. Outputs, markdown and other metadata do not
+    /// count.
     pub fn code_fingerprint(&self) -> String {
         let mut h = Sha256::new();
         for c in self.cells.iter().filter(|c| c.cell_type.runs()) {
@@ -326,6 +323,12 @@ impl Notebook {
             h.update([0]);
             h.update((c.source.len() as u64).to_le_bytes());
             h.update(c.source.as_bytes());
+        }
+        if let Some(p) = self.metadata.get("hds").and_then(|m| m.get("parameters")) {
+            let canonical = sort_keys(p.clone()).to_string();
+            h.update(b"parameters\0");
+            h.update((canonical.len() as u64).to_le_bytes());
+            h.update(canonical.as_bytes());
         }
         hex::encode(h.finalize())
     }
@@ -449,6 +452,26 @@ mod tests {
         assert_eq!(nb.code_fingerprint(), f);
         nb.cells[2].source = "select 2".into();
         assert_ne!(nb.code_fingerprint(), f);
+        // Parameters change what trusted code does; other metadata does not.
+        let f = nb.code_fingerprint();
+        nb.metadata.insert("title".into(), json!("anything"));
+        assert_eq!(nb.code_fingerprint(), f);
+        nb.metadata.insert(
+            "hds".into(),
+            json!({"parameters": {"table": "orders", "days": 7}}),
+        );
+        let with = nb.code_fingerprint();
+        assert_ne!(with, f);
+        nb.metadata.insert(
+            "hds".into(),
+            json!({"parameters": {"days": 7, "table": "orders"}}),
+        );
+        assert_eq!(nb.code_fingerprint(), with, "key order does not matter");
+        nb.metadata.insert(
+            "hds".into(),
+            json!({"parameters": {"table": "customers", "days": 7}}),
+        );
+        assert_ne!(nb.code_fingerprint(), with);
     }
 
     #[test]

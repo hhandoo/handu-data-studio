@@ -22,5 +22,5 @@ pub use exec::{
 pub use recipe::{RECIPE_FORMAT_VERSION, Recipe, Source, Step, StepKind, TableSource};
 pub use store::{
     RecipeSummary, StoreError, delete_recipe, export_recipe, import_recipe, is_safe_id,
-    list_recipes, load_recipe, recipe_path, save_recipe,
+    list_recipes, load_recipe, load_recipe_with_digest, recipe_path, save_recipe,
 };

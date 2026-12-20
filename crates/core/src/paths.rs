@@ -66,6 +66,11 @@ impl AppPaths {
         self.cache_dir.join("updates")
     }
 
+    /// This computer's secret key for approvals (see [`load_or_create_key`]).
+    pub fn approval_key_file(&self) -> PathBuf {
+        self.data_dir.join("approval.key")
+    }
+
     /// Create every directory if missing. Never deletes anything. The data,
     /// log and cache folders are the user's alone (mode 0700 on Unix, also
     /// when an earlier version created them more open): they hold
@@ -78,6 +83,56 @@ impl AppPaths {
             std::fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
         }
         Ok(())
+    }
+}
+
+/// Read the 32-byte secret in `path`, or create it (random, owner-only) when
+/// there is none. It never leaves this computer: what it signs (approvals of
+/// custom SQL) is therefore valid here only, whatever files arrive with a
+/// project.
+pub fn load_or_create_key(path: &Path) -> CoreResult<[u8; 32]> {
+    use std::io::{Read, Write};
+    match std::fs::OpenOptions::new().read(true).open(path) {
+        Ok(mut f) => {
+            let mut key = [0u8; 32];
+            let mut extra = [0u8; 1];
+            let ok = f.metadata().map(|m| m.is_file()).unwrap_or(false)
+                && f.read_exact(&mut key).is_ok()
+                && matches!(f.read(&mut extra), Ok(0));
+            if ok {
+                Ok(key)
+            } else {
+                Err(CoreError::io(
+                    path,
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "not a 32-byte key file; remove it to create a new one",
+                    ),
+                ))
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut key = [0u8; 32];
+            getrandom::fill(&mut key).map_err(|e| {
+                CoreError::io(
+                    path,
+                    std::io::Error::other(format!("no random source: {e}")),
+                )
+            })?;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts.open(path).map_err(|e| CoreError::io(path, e))?;
+            f.write_all(&key)
+                .and_then(|()| f.sync_all())
+                .map_err(|e| CoreError::io(path, e))?;
+            Ok(key)
+        }
+        Err(e) => Err(CoreError::io(path, e)),
     }
 }
 
@@ -98,6 +153,28 @@ pub fn create_private_dir(dir: &Path) -> CoreResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_computer_key_is_created_once_and_kept() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let p = AppPaths::rooted_at(tmp.path());
+        p.ensure().expect("ensure");
+        let a = load_or_create_key(&p.approval_key_file()).expect("create");
+        let b = load_or_create_key(&p.approval_key_file()).expect("read");
+        assert_eq!(a, b);
+        assert_ne!(a, [0u8; 32]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(p.approval_key_file())
+                .expect("meta")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::write(p.approval_key_file(), b"short").expect("write");
+        assert!(load_or_create_key(&p.approval_key_file()).is_err());
+    }
 
     #[test]
     fn rooted_layout_is_created() {

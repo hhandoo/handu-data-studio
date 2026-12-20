@@ -628,7 +628,9 @@ abstract class RustLibApi extends BaseApi {
     required NotebookDocDto notebook,
   });
 
-  Future<void> crateApiNotebooksNotebookTrust({required String path});
+  Future<void> crateApiNotebooksNotebookTrust({
+    required NotebookDocDto notebook,
+  });
 
   Future<List<NotebookSummaryDto>> crateApiNotebooksNotebooksList();
 
@@ -5813,12 +5815,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "notebook_save", argNames: ["notebook"]);
 
   @override
-  Future<void> crateApiNotebooksNotebookTrust({required String path}) {
+  Future<void> crateApiNotebooksNotebookTrust({
+    required NotebookDocDto notebook,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(path, serializer);
+          sse_encode_box_autoadd_notebook_doc_dto(notebook, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -5831,14 +5835,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNotebooksNotebookTrustConstMeta,
-        argValues: [path],
+        argValues: [notebook],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiNotebooksNotebookTrustConstMeta =>
-      const TaskConstMeta(debugName: "notebook_trust", argNames: ["path"]);
+      const TaskConstMeta(debugName: "notebook_trust", argNames: ["notebook"]);
 
   @override
   Future<List<NotebookSummaryDto>> crateApiNotebooksNotebooksList() {

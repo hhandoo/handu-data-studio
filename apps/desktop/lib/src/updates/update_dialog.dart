@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app/scope.dart';
 import '../app/shutdown.dart';
 import '../engine/engine.dart';
+import '../platform/links.dart';
 import 'update_controller.dart';
 
 String formatBytes(int bytes) {
@@ -111,9 +111,7 @@ class _UpdateDialog extends StatelessWidget {
                 ]
               : <Widget>[
                   TextButton(
-                    onPressed: s.releaseUrl == null
-                        ? null
-                        : () => launchUrl(Uri.parse(s.releaseUrl!), mode: LaunchMode.externalApplication),
+                    onPressed: s.releaseUrl == null ? null : () => openGithubPage(s.releaseUrl!),
                     child: const Text('View Release Notes'),
                   ),
                   TextButton(

@@ -202,8 +202,19 @@ void main() {
     expect(tab.target, ConnectionTarget(profile.id));
     expect(find.text('app · postgres'), findsOneWidget);
 
+    // A statement that changes a server database is confirmed first.
+    final sent = engine.executed.length;
     await typeSql(tester, scope, 'UPDATE users SET active = true');
-    await tab.run();
+    unawaited(tab.run());
+    await tester.pumpAndSettle();
+    expect(find.text('Change the database?'), findsOneWidget);
+    expect(find.textContaining('include UPDATE'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.executed, hasLength(sent), reason: 'cancelled: nothing is sent');
+    unawaited(tab.run());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run').last);
     await tester.pumpAndSettle();
     expect(engine.executed.last, (profile.id, 'app', 'UPDATE users SET active = true'));
     expect(find.text('2 rows affected'), findsOneWidget);
@@ -552,5 +563,15 @@ void main() {
     await scope.sqlStudio.active!.run();
     await tester.pumpAndSettle();
     expect(find.text('answer'), findsOneWidget);
+  });
+
+  test('destructive statements are recognised past comments and WITH', () {
+    expect(destructiveKeyword('DROP TABLE t'), 'DROP');
+    expect(destructiveKeyword('  -- note\n/* c */ delete from t'), 'DELETE');
+    expect(destructiveKeyword('WITH x AS (SELECT 1) UPDATE t SET a = 1'), 'UPDATE');
+    expect(destructiveKeyword('truncate t'), 'TRUNCATE');
+    expect(destructiveKeyword('SELECT * FROM deleted_rows'), isNull);
+    expect(destructiveKeyword('INSERT INTO t VALUES (1)'), isNull);
+    expect(destructiveKeyword('WITH x AS (SELECT 1) SELECT * FROM x'), isNull);
   });
 }

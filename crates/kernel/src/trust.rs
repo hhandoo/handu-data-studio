@@ -47,11 +47,16 @@ impl TrustStore {
             .parent()
             .ok_or_else(|| KernelError::Invalid("the trust file has no folder".into()))?;
         fs::create_dir_all(dir).map_err(|e| KernelError::io(dir, e))?;
-        let tmp = self.file.with_extension("tmp");
         let text =
             serde_json::to_string_pretty(map).map_err(|e| KernelError::Invalid(e.to_string()))?;
-        fs::write(&tmp, text).map_err(|e| KernelError::io(&tmp, e))?;
-        fs::rename(&tmp, &self.file).map_err(|e| KernelError::io(&self.file, e))
+        // Randomly named, created exclusively with owner-only permissions (HDS-087).
+        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| KernelError::io(dir, e))?;
+        std::io::Write::write_all(&mut tmp, text.as_bytes())
+            .and_then(|_| tmp.as_file().sync_all())
+            .map_err(|e| KernelError::io(tmp.path(), e))?;
+        tmp.persist(&self.file)
+            .map(|_| ())
+            .map_err(|e| KernelError::io(&self.file, e.error))
     }
 
     pub fn is_trusted(&self, path: &Path, nb: &Notebook) -> KernelResult<bool> {

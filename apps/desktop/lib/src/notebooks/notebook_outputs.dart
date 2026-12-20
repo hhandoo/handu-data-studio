@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../platform/safe_image.dart';
+
 /// ANSI colour codes, as in tracebacks.
 final RegExp _ansi = RegExp(r'\x1B\[[0-9;]*[A-Za-z]');
 
@@ -77,7 +79,7 @@ class CellOutputs extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 480),
-            child: Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true),
+            child: SafeImage.memory(bytes, fit: BoxFit.contain),
           ),
         );
       } on FormatException {

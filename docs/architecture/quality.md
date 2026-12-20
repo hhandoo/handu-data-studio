@@ -17,7 +17,7 @@ The Quality tab of the Catalogue workspace keeps rules about warehouse and conne
 | --- | --- | --- |
 | Rules | `<project>/catalog/quality.json` | Yes: committed with the project |
 | Results of each run (counts and words) | `<project>/metadata.sqlite`: `quality_runs`, `quality_results` (migration 4) | No: this computer's |
-| Approvals of custom SQL (SHA-256 of the query) | `<project>/metadata.sqlite`: `quality_approvals` | No: this computer's |
+| Approvals of custom SQL (HMAC-SHA256 under this computer's key) | `<project>/metadata.sqlite`: `quality_approvals` | No: this computer's |
 | Examples of failing rows | the app's memory, until the next run or until the project closes | Never written anywhere |
 
 The newest 500 runs are kept. Deleting a rule removes this computer's results and approval for it.
@@ -118,7 +118,8 @@ The newest 500 runs are kept. Deleting a rule removes this computer's results an
 - It runs as `SELECT COUNT(*) FROM (…)`. When rows come back, `SELECT * FROM (…) LIMIT 20` fetches the examples.
 - Saving a rule in the app approves its query on this computer.
 - A query that arrives another way, for example a pull, or that changed since it was approved, is skipped until someone opens **Review and Approve…**, reads it and approves it.
-- The approval is kept as a SHA-256 of the query, by rule id.
+- The approval is kept by rule id as an HMAC-SHA256 over the project database's path, the rule id and the query, under a random key kept in this computer's data folder (`approval.key`, owner-only). A project database copied from elsewhere cannot carry approvals that count here (HDS-084).
+- Approvals made by versions before this one were plain SHA-256 and are no longer valid: each custom SQL rule is approved once more.
 
 ## Where checks read
 

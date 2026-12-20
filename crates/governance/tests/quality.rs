@@ -1382,3 +1382,46 @@ fn triggers_read_recorded_runs_with_the_tables_that_broke() {
         .expect_err("older");
     assert!(e.contains("open it in the application once"), "{e}");
 }
+
+/// An approval belongs to this computer and this project's place: a
+/// `metadata.sqlite` copied with a project (or committed by someone else)
+/// arrives with no approval that counts.
+#[test]
+fn approvals_do_not_travel_with_a_copied_project_database() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let here = dir.path().join("here.sqlite");
+    let make = |path: &std::path::Path| {
+        let db = rusqlite::Connection::open(path).expect("open");
+        db.execute_batch(
+            "CREATE TABLE quality_approvals (rule_id TEXT PRIMARY KEY, sql_sha256 TEXT NOT NULL, \
+             approved_at TEXT NOT NULL)",
+        )
+        .expect("table");
+        db
+    };
+    let sql = "SELECT * FROM orders WHERE amount < 0";
+    let db = make(&here);
+    store::approve(&db, "r1", sql, Utc::now()).expect("approve");
+    assert!(store::is_approved(&db, "r1", sql).expect("read"));
+    assert!(!store::is_approved(&db, "r1", "SELECT 1").expect("read"));
+    assert!(!store::is_approved(&db, "r2", sql).expect("read"));
+    drop(db);
+
+    // The same file in another place: the mark does not match there.
+    let copy = dir.path().join("copied.sqlite");
+    std::fs::copy(&here, &copy).expect("copy");
+    let copied = rusqlite::Connection::open(&copy).expect("open copy");
+    assert!(!store::is_approved(&copied, "r1", sql).expect("read"));
+
+    // An unkeyed SHA-256 of the SQL (what an earlier version stored, and
+    // what anyone can compute) is not an approval either.
+    use sha2::Digest;
+    let plain = hex::encode(sha2::Sha256::digest(sql.as_bytes()));
+    copied
+        .execute(
+            "UPDATE quality_approvals SET sql_sha256 = ?1 WHERE rule_id = 'r1'",
+            [plain],
+        )
+        .expect("forge");
+    assert!(!store::is_approved(&copied, "r1", sql).expect("read"));
+}

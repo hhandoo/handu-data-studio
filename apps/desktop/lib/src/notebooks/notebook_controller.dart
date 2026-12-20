@@ -436,7 +436,7 @@ class NotebookController extends ChangeNotifier {
     if (dirty) {
       await save();
     }
-    final ok = await _runOk('Trusting…', () => engine.notebookTrust(p), done: 'This notebook may now run');
+    final ok = await _runOk('Trusting…', () => engine.notebookTrust(_doc()), done: 'This notebook may now run');
     if (ok) {
       final d = await engine.notebookOpen(p);
       if (path == p) {

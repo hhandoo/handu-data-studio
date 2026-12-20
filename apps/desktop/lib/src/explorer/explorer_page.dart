@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:data_grid/data_grid.dart';
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app/app_controller.dart';
 import '../app/scope.dart';
 import '../engine/engine.dart';
+import '../platform/safe_image.dart';
 import '../shell/actions.dart';
 import '../updates/update_dialog.dart' show formatBytes;
 import 'explorer_controller.dart';
@@ -667,7 +666,11 @@ class _TextView extends StatelessWidget {
         ),
         _InfoLine(
           parts: <String>[
-            '${_n(tab.lines.length)} lines loaded${tab.hasMore ? ' (more available — scroll to load)' : ''}',
+            '${_n(tab.lines.length)} lines loaded${tab.hasMore
+                ? ' (more available — scroll to load)'
+                : tab.capped
+                ? ' (viewer limit reached — open the file in another editor to see the rest)'
+                : ''}',
             formatBytes(tab.fileSize),
             if (tab.truncatedLines > 0) '${tab.truncatedLines} very long lines truncated for display',
             tab.filePath,
@@ -687,22 +690,11 @@ class _ImageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.hds;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Expanded(
-          child: InteractiveViewer(
-            maxScale: 16,
-            child: Center(
-              child: Image.file(
-                File(tab.filePath),
-                filterQuality: FilterQuality.medium,
-                errorBuilder: (BuildContext context, Object e, StackTrace? _) =>
-                    Text('This image could not be decoded: $e', style: TextStyle(color: c.danger)),
-              ),
-            ),
-          ),
+          child: InteractiveViewer(maxScale: 16, child: Center(child: SafeImage.file(tab.filePath))),
         ),
         _InfoLine(parts: <String>['Scroll or pinch to zoom', tab.filePath]),
       ],

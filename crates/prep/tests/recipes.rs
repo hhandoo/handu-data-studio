@@ -1303,3 +1303,31 @@ fn a_recipe_that_is_not_a_regular_file_is_refused() {
     .unwrap();
     assert!(load_recipe(&big).is_err());
 }
+
+#[test]
+fn a_sheet_longer_than_one_page_is_read_whole() {
+    use rust_xlsxwriter::Workbook as XlsxWriter;
+    let f = fixture();
+    let mut wb = XlsxWriter::new();
+    let sheet = wb.add_worksheet().set_name("big").unwrap();
+    sheet.write_string(0, 0, "n").unwrap();
+    for r in 1..=25_000u32 {
+        sheet.write_number(r, 0, f64::from(r)).unwrap();
+    }
+    let path = f.root.join("big.xlsx");
+    wb.save(&path).unwrap();
+    let s = session();
+    let r = Recipe::new(
+        "big",
+        "Big",
+        Source {
+            id: "in".into(),
+            name: "big sheet".into(),
+            path: path.display().to_string(),
+            sheet: "big".into(),
+            ..Default::default()
+        },
+    );
+    let loaded = stage_sources(&s, &r, &mut FakeTables { reads: 0 }, false).unwrap();
+    assert_eq!(loaded[0].rows, 25_000, "every row of the sheet is staged");
+}

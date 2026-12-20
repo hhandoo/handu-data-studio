@@ -17,7 +17,7 @@ pub mod quality;
 pub mod systemd;
 pub mod unattended;
 
-pub use activities::{ConnWork, Connections, RunHost};
+pub use activities::{ConnWork, Connections, RunHost, pin_inputs};
 pub use ipc::{Client, IpcError, RuntimeDir};
 pub use quality::{RunWarehouses, WarehouseHandle, WarehouseWork, Warehouses};
 pub use systemd::{ServiceStatus, StartMode, SystemdUser};

@@ -357,10 +357,15 @@ class TextTab extends ExplorerTab {
   @override
   String get path => filePath;
 
-  bool get hasMore => nextOffset != null;
+  /// Lines kept in memory at most; past this the viewer stops loading and
+  /// says so, so a huge log can't exhaust memory (HDS-086).
+  static const int maxLoadedLines = 100000;
+
+  bool get capped => lines.length >= maxLoadedLines;
+  bool get hasMore => nextOffset != null && !capped;
 
   Future<void> loadMore() async {
-    if (loading || nextOffset == null) {
+    if (loading || !hasMore) {
       return;
     }
     loading = true;

@@ -200,6 +200,10 @@ pub fn init(paths: AppPaths) -> Result<&'static AppState> {
     paths
         .ensure()
         .context("creating application data directories")?;
+    hds_governance::quality::store::set_approval_key(
+        hds_core::paths::load_or_create_key(&paths.approval_key_file())
+            .context("reading this computer's approval key")?,
+    );
     // Logging failure must not stop the app from starting.
     if let Err(e) = hds_core::logging::init_file_logging(&paths.log_dir) {
         eprintln!("local logging unavailable: {e}");
