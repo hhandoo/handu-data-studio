@@ -579,6 +579,7 @@ impl<'a> Builder<'a> {
             }
             // Quality checks only read: no data moves, so no edge.
             ActivityKind::DataQuality { .. }
+            | ActivityKind::If { .. }
             | ActivityKind::Wait { .. }
             | ActivityKind::SetVariable { .. }
             | ActivityKind::Fail { .. } => {}

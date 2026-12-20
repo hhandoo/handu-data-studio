@@ -78,6 +78,7 @@ Unreleased; developed and tested locally on Linux with a separately installed Py
 | Notebook files (`.ipynb` nbformat 4 in `notebooks/`, atomic stable saves, 64 MB limit), trust by code fingerprint, import untrusted, removal to `.history` | ✅ tests pass (Linux, 2026-12-19) |
 | `hds` SDK: `table`, `sql`, `write`, `params`, `output` through the app; SQL cells in a warehouse | ✅ bridge test and an end-to-end test with a real kernel pass (Linux, 2026-12-19); `connection`, `secret`, `emit` ⏳ |
 | Notebooks workspace (Ctrl+9): cells (Python, SQL, Markdown, raw), run/run all/interrupt/restart, counts and timings, outputs per D9, input prompts, parameters, environment and warehouse pickers, autosave, trust banner, Python and environment panels | ✅ 13 widget tests and an end-to-end test pass (Linux, 2026-12-19; see TEST_REPORT.md) |
+| If activity and `when true`/`when false` dependencies (ADR-0036) | ✅ unreleased |
 | Notebook pipeline activity (ADR-0035): a trusted notebook run cell by cell in a fresh kernel, in the app and the background runtime, fingerprint pinned by schedules; tested with a real kernel on Linux | ✅ unreleased |
 | Bundled Python and the packaging spike, resource limits and network enforcement (D14), a Python script activity, SQL cells on connections, outline, environment duplication | ⏳ |
 

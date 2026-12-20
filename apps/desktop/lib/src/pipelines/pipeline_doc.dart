@@ -138,6 +138,13 @@ final List<ActivityType> activityTypes = <ActivityType>[
     'Run every code cell of a trusted notebook in a fresh kernel',
     () => <String, Object?>{'notebook': ''},
   ),
+  ActivityType(
+    'if',
+    'If',
+    Icons.call_split,
+    'Test a variable or an earlier output; later activities run when it is true or false',
+    () => <String, Object?>{'reference': '', 'op': 'eq'},
+  ),
   ActivityType('wait', 'Wait', Icons.hourglass_empty, 'Wait a number of seconds', () => <String, Object?>{'seconds': 60}),
   ActivityType(
     'set_variable',
@@ -159,7 +166,28 @@ const List<(String, String)> dependencyConditions = <(String, String)>[
   ('skipped', 'when skipped'),
 ];
 
-String conditionLabel(Object? c) => dependencyConditions.where(((String, String) e) => e.$1 == (c ?? 'succeeded')).firstOrNull?.$2 ?? '$c';
+/// Extra conditions on a dependency to an If activity.
+const List<(String, String)> ifConditions = <(String, String)>[('true', 'when true'), ('false', 'when false')];
+
+/// The comparisons of an If activity, with how the UI names them.
+const List<(String, String)> ifOperators = <(String, String)>[
+  ('eq', 'equals'),
+  ('ne', 'does not equal'),
+  ('gt', 'is greater than'),
+  ('ge', 'is at least'),
+  ('lt', 'is less than'),
+  ('le', 'is at most'),
+  ('contains', 'contains'),
+  ('empty', 'is empty'),
+  ('not_empty', 'is not empty'),
+];
+
+String conditionLabel(Object? c) =>
+    <(String, String)>[
+      ...dependencyConditions,
+      ...ifConditions,
+    ].where(((String, String) e) => e.$1 == (c ?? 'succeeded')).firstOrNull?.$2 ??
+    '$c';
 
 /// Output formats of Copy and Run recipe.
 const List<(String, String)> pipelineFormats = <(String, String)>[('csv', 'CSV'), ('jsonl', 'JSON Lines'), ('parquet', 'Parquet')];
@@ -201,11 +229,22 @@ String describeActivity(Map<String, Object?> a, {String? Function(String id)? co
     'run_recipe' => 'Recipe → ${(a['dest'] as String? ?? '').isEmpty ? 'a file' : a['dest']}',
     'data_quality' => _describeQuality(a),
     'notebook' => _describeNotebook(a),
+    'if' => _describeIf(a),
     'wait' => 'Wait ${a['seconds']} s',
     'set_variable' => 'Set ${a['variable']}',
     'fail' => 'Fail: ${a['message']}',
     final Object? t => '$t',
   };
+}
+
+String _describeIf(Map<String, Object?> a) {
+  final ref = a['reference'] as String? ?? '';
+  if (ref.isEmpty) {
+    return 'If …';
+  }
+  final op = ifOperators.where(((String, String) o) => o.$1 == (a['op'] ?? 'eq')).firstOrNull?.$2 ?? '${a['op']}';
+  final takesValue = a['op'] != 'empty' && a['op'] != 'not_empty';
+  return 'If $ref $op${takesValue ? ' ${jsonEncode(a['value'])}' : ''}';
 }
 
 String _describeNotebook(Map<String, Object?> a) {

@@ -162,6 +162,8 @@ impl ActivityStatus {
             Condition::Failed => self.failed(),
             Condition::Completed => self.succeeded() || self.failed(),
             Condition::Skipped => self == Self::Skipped,
+            // Decided with the output, in `readiness`.
+            Condition::True | Condition::False => self.succeeded(),
         }
     }
 }
@@ -377,6 +379,22 @@ pub fn execute(
                     r.status = ActivityStatus::Running;
                 }
                 running += 1;
+                if let ActivityKind::If {
+                    reference,
+                    op,
+                    value,
+                } = &a.kind
+                {
+                    // Decided here, from what the run knows now: no thread.
+                    let outputs: BTreeMap<String, serde_json::Value> = results
+                        .iter()
+                        .filter(|(_, r)| r.status.succeeded())
+                        .map(|(k, r)| (k.clone(), r.output.clone()))
+                        .collect();
+                    let r = test_if(&shared, a, reference, *op, value, &variables, &outputs);
+                    let _ = tx.send((a.id.clone(), r));
+                    continue;
+                }
                 let (shared, tx, activity, vars, cancel) = (
                     shared.clone(),
                     tx.clone(),
@@ -457,6 +475,25 @@ fn readiness(a: &Activity, results: &BTreeMap<String, ActivityResult>) -> Readin
             .unwrap_or(ActivityStatus::Pending);
         if !status.is_terminal() {
             waiting = true;
+        } else if let (Condition::True | Condition::False, true) = (d.condition, status.succeeded())
+        {
+            let want = d.condition == Condition::True;
+            let found = results
+                .get(&d.activity)
+                .and_then(|r| r.output.get("result"))
+                .and_then(serde_json::Value::as_bool);
+            if found != Some(want) {
+                return Readiness::Skip(match found {
+                    Some(b) => format!(
+                        "\"{}\" found its test {b}, and this activity runs when it is {want}",
+                        d.activity
+                    ),
+                    None => format!(
+                        "\"{}\" did not test anything (it is disabled), and this activity runs when it is {want}",
+                        d.activity
+                    ),
+                });
+            }
         } else if !status.satisfies(d.condition) {
             return Readiness::Skip(format!(
                 "\"{}\" ended {}, and this activity runs when it has {}",
@@ -467,6 +504,8 @@ fn readiness(a: &Activity, results: &BTreeMap<String, ActivityResult>) -> Readin
                     Condition::Failed => "failed",
                     Condition::Completed => "completed",
                     Condition::Skipped => "been skipped",
+                    Condition::True => "found its test true",
+                    Condition::False => "found its test false",
                 }
             ));
         }
@@ -475,6 +514,47 @@ fn readiness(a: &Activity, results: &BTreeMap<String, ActivityResult>) -> Readin
         Readiness::Wait
     } else {
         Readiness::Ready
+    }
+}
+
+/// The one attempt of an If activity.
+fn test_if(
+    shared: &Shared,
+    a: &Activity,
+    reference: &str,
+    op: crate::condition::CompareOp,
+    value: &serde_json::Value,
+    variables: &BTreeMap<String, serde_json::Value>,
+    outputs: &BTreeMap<String, serde_json::Value>,
+) -> ActivityResult {
+    shared.observer.event(&RunEvent::AttemptStarted {
+        activity: a.id.clone(),
+        attempt: 1,
+    });
+    let outcome = crate::condition::parse_reference(reference).and_then(|r| {
+        let left = crate::condition::resolve(&r, variables, outputs);
+        crate::condition::compare(left, op, value)
+    });
+    let (status, message, output) = match outcome {
+        Ok(b) => (
+            ActivityStatus::Succeeded,
+            format!("the test is {b}"),
+            serde_json::json!({ "result": b }),
+        ),
+        Err(e) => (ActivityStatus::Failed, e, serde_json::Value::Null),
+    };
+    shared.observer.event(&RunEvent::AttemptFinished {
+        activity: a.id.clone(),
+        attempt: 1,
+        status,
+        message: message.clone(),
+        output: output.clone(),
+    });
+    ActivityResult {
+        status,
+        attempts: 1,
+        message,
+        output,
     }
 }
 
@@ -572,6 +652,7 @@ fn attempt_once(
                 }
                 ActivityKind::SetVariable { value, .. } => Ok(value.clone()),
                 ActivityKind::Fail { message } => Err(message.clone()),
+                ActivityKind::If { .. } => Err("an If activity is decided by the run".into()),
                 ActivityKind::Sql { .. }
                 | ActivityKind::Copy { .. }
                 | ActivityKind::RunRecipe { .. }

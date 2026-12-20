@@ -41,6 +41,7 @@ A schedule's pipeline is saved with each `run_recipe` activity pinned to the SHA
 | `failed` | failed or timed out |
 | `completed` | succeeded or failed |
 | `skipped` | was skipped |
+| `true` / `false` | is an If activity that succeeded with that result (ADR-0036) |
 
 An activity runs once every condition holds. It is skipped as soon as one cannot hold, with the reason recorded. A run **fails** if an activity failed and nothing depends on it with `failed` or `completed`, and is **cancelled** if it was cancelled before finishing.
 
@@ -76,6 +77,16 @@ The **Pipelines** workspace (Ctrl+6) lists the project's pipelines (`pipelines/<
 - **Run monitor:** the pipeline's runs; for the shown run, each attempt with its status, duration, message and a timeline bar.
 
 SQL and Copy activities on a connection need that connection open in the Connection Manager; the run does not connect on its own. Local DuckDB activities run in a session that belongs to the run. Output files are not replaced unless Replace is on.
+
+### If activities
+
+Decision record: [ADR-0036](../adr/0036-if-activity.md). `{ "type": "if", "reference": "activities.load.output.rows", "op": "ge", "value": 100 }`.
+
+- `reference` is `variables.<name>[.path]` or `activities.<id>.output[.path]`; the activity must be upstream of the If. `op` is one of `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `contains`, `empty`, `not_empty`; `value` is any JSON value (none for `empty` and `not_empty`).
+- The executor decides it and records output `{"result": true|false}`. A dependency on it with condition `true` or `false` runs on that branch only; the other branch is skipped, and so is everything that depends on it on success.
+- A missing value (except with `empty`, `not_empty`, `ne`) or values that cannot be compared fail it; its branches are skipped.
+
+The inspector edits the test, the comparison and the value (JSON, or a plain word as text). "when true" and "when false" are offered only on a dependency to an If.
 
 ### Notebook activities
 

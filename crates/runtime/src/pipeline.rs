@@ -126,7 +126,7 @@ impl Activity {
 
 /// What an activity does. `sql`, `copy`, `run_recipe`, `data_quality` and
 /// `notebook` are carried out by the host ([`crate::exec::ActivityHost`]), which owns
-/// connections, sessions and warehouses; `wait`, `set_variable` and `fail` are carried out by the
+/// connections, sessions and warehouses; `if`, `wait`, `set_variable` and `fail` are carried out by the
 /// executor itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -196,6 +196,19 @@ pub enum ActivityKind {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         notebook_fingerprint: String,
     },
+    /// Test one value of the run against a constant. It succeeds with
+    /// output `{"result": true|false}`; activities that depend on it
+    /// `when true` or `when false` run on one branch and are skipped on
+    /// the other. A reference that cannot be compared fails it.
+    If {
+        /// `variables.<name>[.path]` or `activities.<id>.output[.path]`;
+        /// the activity must be one this one depends on, directly or not.
+        reference: String,
+        #[serde(default)]
+        op: crate::condition::CompareOp,
+        #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+        value: serde_json::Value,
+    },
     /// Wait for a number of seconds (stops early when the run is cancelled).
     Wait { seconds: u64 },
     /// Set a run variable.
@@ -215,6 +228,7 @@ impl ActivityKind {
             Self::RunRecipe { .. } => "run_recipe",
             Self::DataQuality { .. } => "data_quality",
             Self::Notebook { .. } => "notebook",
+            Self::If { .. } => "if",
             Self::Wait { .. } => "wait",
             Self::SetVariable { .. } => "set_variable",
             Self::Fail { .. } => "fail",
@@ -270,6 +284,10 @@ pub enum Condition {
     Completed,
     /// The dependency was skipped.
     Skipped,
+    /// The dependency is an If activity that found its test true.
+    True,
+    /// The dependency is an If activity that found its test false.
+    False,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

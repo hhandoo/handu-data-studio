@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::pipeline::{ActivityKind, Pipeline};
+use crate::pipeline::{ActivityKind, Condition, Pipeline};
 
 /// The longest retry count and timeout accepted.
 pub const MAX_RETRIES: u32 = 100;
@@ -81,6 +81,16 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                 ));
             } else if !deps.insert(d.activity.as_str()) {
                 issue(format!("depends on \"{}\" more than once", d.activity));
+            } else if matches!(d.condition, Condition::True | Condition::False)
+                && !matches!(
+                    p.activity(&d.activity).map(|x| &x.kind),
+                    Some(ActivityKind::If { .. })
+                )
+            {
+                issue(format!(
+                    "runs when \"{}\" is true or false, but that is not an If activity",
+                    d.activity
+                ));
             }
         }
         match &a.kind {
@@ -164,6 +174,31 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                     }
                 }
             }
+            ActivityKind::If {
+                reference,
+                op,
+                value,
+            } => {
+                match crate::condition::parse_reference(reference) {
+                    Err(e) => issue(e),
+                    Ok(crate::condition::Reference::Variable { name, .. }) => {
+                        if !p.variables.contains_key(name) {
+                            issue(format!("there is no variable \"{name}\""));
+                        }
+                    }
+                    Ok(crate::condition::Reference::Output { activity, .. }) => {
+                        if !upstream(p, &a.id).contains(activity) {
+                            issue(format!(
+                                "tests the output of \"{activity}\", which this activity does not depend on"
+                            ));
+                        }
+                    }
+                }
+                use crate::condition::CompareOp as Op;
+                if matches!(op, Op::Empty | Op::NotEmpty) && !value.is_null() {
+                    issue("\"is empty\" and \"is not empty\" take no value".into());
+                }
+            }
             ActivityKind::Wait { seconds } if *seconds > MAX_TIMEOUT_SECS => {
                 issue("a wait must be at most seven days".into())
             }
@@ -181,6 +216,23 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
         });
     }
     issues
+}
+
+/// The activities `id` depends on, directly or through others.
+fn upstream<'a>(p: &'a Pipeline, id: &str) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    let mut todo: Vec<&str> = p
+        .activity(id)
+        .map(|a| a.depends_on.iter().map(|d| d.activity.as_str()).collect())
+        .unwrap_or_default();
+    while let Some(next) = todo.pop() {
+        if let Some(a) = p.activities.iter().find(|a| a.id == next)
+            && seen.insert(a.id.as_str())
+        {
+            todo.extend(a.depends_on.iter().map(|d| d.activity.as_str()));
+        }
+    }
+    seen
 }
 
 /// A project-relative notebook path: `notebooks/…/name.ipynb`, plain

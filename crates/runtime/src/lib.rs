@@ -18,6 +18,7 @@
 //! `copy`, `run_recipe`, `data_quality`) are carried out by an [`ActivityHost`] the caller
 //! provides; this crate holds no connection or credential.
 
+pub mod condition;
 pub mod exec;
 pub mod files;
 pub mod jobs;
@@ -26,6 +27,7 @@ pub mod store;
 pub mod validate;
 pub mod watch;
 
+pub use condition::CompareOp;
 pub use exec::{
     ActivityContext, ActivityHost, ActivityResult, ActivityStatus, CancelToken, NoObserver,
     RunEvent, RunObserver, RunOptions, RunOutcome, RunStatus, Sleeper, ThreadSleeper, execute,

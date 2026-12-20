@@ -248,6 +248,66 @@ void main() {
     expect(find.text('The notebook "notebooks/weekly.ipynb" is not in this project'), findsOneWidget);
   });
 
+  testWidgets('an If activity tests a value and later activities run when it is true or false', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[
+      <String, Object?>{'id': 'load', 'name': 'load', 'type': 'sql', 'sql': 'SELECT 1'},
+      <String, Object?>{'id': 'publish', 'name': 'publish', 'type': 'wait', 'seconds': 1},
+    ]);
+    await addActivity(tester, 'if');
+    expect(scope.pipelines.selected, 'if_1');
+    expect(activities(engine, id).last, containsPair('op', 'eq'));
+    expect(find.text('If …'), findsWidgets);
+
+    await enter(tester, 'field-if_1-reference', ' activities.load.output.rows ');
+    await enter(tester, 'field-if_1-value', '100');
+    await tester.tap(find.byKey(key('field-if_1-op')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('is at least').last);
+    await settle(tester);
+    var a = activities(engine, id).last;
+    expect(a['reference'], 'activities.load.output.rows');
+    expect(a['op'], 'ge');
+    expect(a['value'], 100);
+    expect(find.text('If activities.load.output.rows is at least 100'), findsWidgets);
+
+    // A plain word is kept as text; "is empty" takes no value.
+    await enter(tester, 'field-if_1-value', 'full');
+    expect(activities(engine, id).last['value'], 'full');
+    await tester.tap(find.byKey(key('field-if_1-op')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('is empty').last);
+    await settle(tester);
+    a = activities(engine, id).last;
+    expect(a['op'], 'empty');
+    expect(a.containsKey('value'), isFalse);
+    expect(find.byKey(key('field-if_1-value')), findsNothing);
+
+    // "when true" is offered only on a dependency to an If activity.
+    scope.pipelines.select('publish');
+    await settle(tester);
+    await tester.tap(find.byKey(key('add-dependency-publish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(key('depend-on-load')));
+    await settle(tester);
+    await tester.tap(find.byKey(key('dep-condition-publish-load')));
+    await tester.pumpAndSettle();
+    expect(find.text('when true'), findsNothing);
+    await tester.tap(find.text('on success').last);
+    await settle(tester);
+    await tester.tap(find.byKey(key('add-dependency-publish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(key('depend-on-if_1')));
+    await settle(tester);
+    await tester.tap(find.byKey(key('dep-condition-publish-if_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('when true').last);
+    await settle(tester);
+    final deps = (activities(engine, id)[1]['depends_on']! as List<Object?>).cast<Map<String, Object?>>();
+    expect(deps.last, <String, Object?>{'activity': 'if_1', 'condition': 'true'});
+  });
+
   testWidgets('rules a data-quality activity chose that no longer exist are pointed out and unticked', (WidgetTester tester) async {
     final engine = FakeEngine();
     engine.qualityRuleMap['email'] = rule('email', 'warehouse:sales/main/orders', 'Every order has an email', 'not_null', column: 'email');

@@ -340,6 +340,116 @@ fn notebook_activities_round_trip_validate_and_reach_the_host() {
     assert_eq!(status(&out, "nb"), ActivityStatus::Succeeded);
 }
 
+fn test_if(id: &str, reference: &str, op: CompareOp, value: serde_json::Value) -> Activity {
+    Activity::new(
+        id,
+        ActivityKind::If {
+            reference: reference.into(),
+            op,
+            value,
+        },
+    )
+}
+
+#[test]
+fn if_activities_choose_a_branch() {
+    let check = test_if(
+        "enough",
+        "activities.load.output.rows",
+        CompareOp::Ge,
+        json!(100),
+    );
+    assert_eq!(
+        serde_json::to_value(&check).expect("json"),
+        json!({"id": "enough", "name": "enough", "type": "if",
+               "reference": "activities.load.output.rows", "op": "ge", "value": 100})
+    );
+    let text =
+        serde_json::to_string(&check.clone().after("load", Condition::Succeeded)).expect("json");
+    assert_eq!(
+        serde_json::from_str::<Activity>(&text).expect("parse"),
+        check.clone().after("load", Condition::Succeeded)
+    );
+
+    let branches = |rows: i64| {
+        let p = pipeline(vec![
+            sql("load"),
+            check.clone().after("load", Condition::Succeeded),
+            sql("publish").after("enough", Condition::True),
+            sql("alert").after("enough", Condition::False),
+            sql("after_publish").after("publish", Condition::Succeeded),
+        ]);
+        run(
+            &p,
+            host(move |a, _| {
+                Ok(if a.id == "load" {
+                    json!({ "rows": rows })
+                } else {
+                    json!(null)
+                })
+            }),
+        )
+    };
+    let out = branches(250);
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(out.activities["enough"].output, json!({"result": true}));
+    assert_eq!(status(&out, "publish"), ActivityStatus::Succeeded);
+    assert_eq!(status(&out, "after_publish"), ActivityStatus::Succeeded);
+    assert_eq!(status(&out, "alert"), ActivityStatus::Skipped);
+    assert_eq!(
+        out.activities["alert"].message,
+        "\"enough\" found its test true, and this activity runs when it is false"
+    );
+    let out = branches(3);
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(status(&out, "publish"), ActivityStatus::Skipped);
+    assert_eq!(status(&out, "after_publish"), ActivityStatus::Skipped);
+    assert_eq!(status(&out, "alert"), ActivityStatus::Succeeded);
+
+    // Variables are tested too; a value that cannot be compared fails the
+    // run instead of choosing a branch.
+    let mut p = pipeline(vec![
+        test_if("is_full", "variables.mode", CompareOp::Eq, json!("full")),
+        sql("full").after("is_full", Condition::True),
+        test_if("bad", "variables.mode", CompareOp::Gt, json!(3)),
+        sql("never").after("bad", Condition::True),
+    ]);
+    p.variables.insert("mode".into(), json!("full"));
+    let out = run(&p, host(|_, _| Ok(json!(null))));
+    assert_eq!(status(&out, "full"), ActivityStatus::Succeeded);
+    assert_eq!(status(&out, "bad"), ActivityStatus::Failed);
+    assert_eq!(status(&out, "never"), ActivityStatus::Skipped);
+    assert_eq!(out.status, RunStatus::Failed);
+    assert!(
+        out.message
+            .starts_with("bad: a text and a number cannot be ordered"),
+        "{}",
+        out.message
+    );
+
+    // What validation refuses.
+    let p = pipeline(vec![
+        sql("load"),
+        test_if("a", "rows", CompareOp::Eq, json!(1)),
+        test_if("b", "variables.nope", CompareOp::Eq, json!(1)),
+        test_if("c", "activities.load.output.rows", CompareOp::Eq, json!(1)),
+        test_if("d", "activities.load.output", CompareOp::Empty, json!(1))
+            .after("load", Condition::Succeeded),
+        sql("e").after("load", Condition::True),
+    ]);
+    let issues: Vec<String> = validate(&p).iter().map(ToString::to_string).collect();
+    assert_eq!(
+        issues,
+        vec![
+            "a: \"rows\" is not a reference: use variables.<name> or activities.<id>.output",
+            "b: there is no variable \"nope\"",
+            "c: tests the output of \"load\", which this activity does not depend on",
+            "d: \"is empty\" and \"is not empty\" take no value",
+            "e: runs when \"load\" is true or false, but that is not an If activity",
+        ]
+    );
+}
+
 #[test]
 fn branches_run_in_parallel_up_to_the_limit() {
     // a → (b, c, d) → e

@@ -787,6 +787,23 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## If activity (Phase 5, ADR-0036, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-runtime -p hds-governance -p hds-service -p hds_bridge` | pass: 107 passed, 0 failed |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| `flutter test test/pipelines_test.dart test/golden_test.dart` | pass, 17 tests. New: 1 |
+
+### New tests
+
+- `crates/runtime/src/condition.rs` (2): **references_are_dotted_paths_of_two_kinds** (eight malformed references refused); **comparisons** (numbers by value, ordering, text and list `contains`, list indexes in paths, `empty`/`not_empty` on missing values, `ne` on a missing value, and errors for a missing value with `eq`, a number ordered against a text, and `contains` on a number).
+- `crates/runtime/tests/pipelines.rs`: **if_activities_choose_a_branch** (the document form round-trips; with 250 rows the true branch and what follows it run and the false branch is skipped with its reason; with 3 rows the reverse; a variable test; a test that cannot be made fails the activity, skips its branch and fails the run; validation reports a bad reference, a missing variable, an output not upstream, a value given to "is empty", and `when true` on a non-If).
+- `apps/desktop/test/pipelines_test.dart`: **an If activity tests a value and later activities run when it is true or false** (reference trimmed; JSON and plain-word values; "is empty" removes the value and its field; "when true" is offered only on a dependency to an If and is saved as condition `true`).
+
 ## Notebook activity (Phases 4 and 5, ADR-0035, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3, `HDS_TEST_PYTHON` = Python 3.13.18 with ipykernel, pyarrow and pandas. Nothing was pushed and nothing ran on GitHub. No bridge API changed, so the bindings were not regenerated.

@@ -406,7 +406,8 @@ impl ActivityHost for RunHost {
                 }
                 .run(ctx)
             }
-            ActivityKind::Wait { .. }
+            ActivityKind::If { .. }
+            | ActivityKind::Wait { .. }
             | ActivityKind::SetVariable { .. }
             | ActivityKind::Fail { .. } => {
                 Err("this activity is carried out by the executor".into())

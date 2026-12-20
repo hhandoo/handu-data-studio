@@ -37,3 +37,4 @@
 | [0033](0033-app-drawn-window-frame.md) | An app-drawn window frame: no system title bar or buttons on Windows, Linux and macOS, through `window_manager`, with drag, resize and close kept, and `HDS_SYSTEM_FRAME=1` to keep the system frame | Accepted |
 | [0034](0034-audit-log.md) | A per-computer audit log in `app.sqlite`: consequential actions only, never SQL text, data or secrets; hash-chained and append-only; read, checked and exported in Settings | Accepted |
 | [0035](0035-notebook-activity.md) | The Notebook pipeline activity: a trusted, fingerprint-pinned notebook run cell by cell in a fresh kernel by the engine's own client, parameters through `hds.params()`, no outputs written back | Accepted |
+| [0036](0036-if-activity.md) | Branching: an If activity compares a variable or an upstream output with a constant (fixed operators, no expressions), and dependencies `when true` or `when false` choose the branch | Accepted |

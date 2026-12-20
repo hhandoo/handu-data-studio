@@ -1063,6 +1063,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       'run_recipe' => <Widget>[_recipe(a, k), gap(), dest(), gap(), format(), overwrite()],
       'data_quality' => _quality(context, a, k),
       'notebook' => _notebook(context, a, k),
+      'if' => _if(context, a, k),
       'wait' => <Widget>[_number(k('seconds'), 'Seconds', a['seconds'], (int? n) => ctl.setField(id, 'seconds', n ?? 0))],
       'set_variable' => <Widget>[field('variable', 'Variable'), gap(), field('value', 'Value')],
       'fail' => <Widget>[field('message', 'Message', hint: 'Why the run stops here')],
@@ -1128,6 +1129,70 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       ],
       onChanged: (String? v) => v == null ? null : _ctl.setField(widget.id, 'recipe_id', v),
     );
+  }
+
+  List<Widget> _if(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
+    final c = context.hds;
+    final id = widget.id;
+    final op = a['op'] as String? ?? 'eq';
+    final takesValue = op != 'empty' && op != 'not_empty';
+    return <Widget>[
+      CommitField(
+        key: k('reference'),
+        label: 'Test',
+        hint: 'variables.<name> or activities.<id>.output.<field>',
+        mono: true,
+        value: a['reference'] as String? ?? '',
+        onCommit: (String v) => _ctl.setField(id, 'reference', v.trim()),
+      ),
+      const SizedBox(height: HdsSpace.md),
+      DropdownButtonFormField<String>(
+        key: k('op'),
+        initialValue: ifOperators.any(((String, String) o) => o.$1 == op) ? op : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Comparison', isDense: true),
+        items: <DropdownMenuItem<String>>[for (final o in ifOperators) DropdownMenuItem<String>(value: o.$1, child: Text(o.$2))],
+        onChanged: (String? v) {
+          if (v == null) {
+            return;
+          }
+          _ctl.setField(id, 'op', v);
+          if (v == 'empty' || v == 'not_empty') {
+            _ctl.setField(id, 'value', null);
+          }
+        },
+      ),
+      if (takesValue) ...<Widget>[
+        const SizedBox(height: HdsSpace.md),
+        CommitField(
+          key: k('value'),
+          label: 'Value',
+          hint: 'JSON: 100, "full", true, ["a", "b"]',
+          mono: true,
+          value: a['value'] == null ? '' : jsonEncode(a['value']),
+          onCommit: (String v) {
+            final t = v.trim();
+            if (t.isEmpty) {
+              _ctl.setField(id, 'value', null);
+              return;
+            }
+            try {
+              _ctl.setField(id, 'value', jsonDecode(t));
+            } on FormatException {
+              // Plain words are taken as text.
+              _ctl.setField(id, 'value', t);
+            }
+          },
+        ),
+      ],
+      const SizedBox(height: HdsSpace.md),
+      Text(
+        'Activities that depend on this one "when true" or "when false" run on one branch; the others are skipped. '
+        'An output can be tested only from an activity this one runs after.',
+        style: context.text.bodySmall?.copyWith(color: c.textMuted),
+      ),
+    ];
   }
 
   List<Widget> _notebook(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
@@ -1348,6 +1413,8 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
                   isExpanded: true,
                   items: <DropdownMenuItem<String>>[
                     for (final cond in dependencyConditions) DropdownMenuItem<String>(value: cond.$1, child: Text(cond.$2)),
+                    if (p.activity('${d['activity']}')?['type'] == 'if')
+                      for (final cond in ifConditions) DropdownMenuItem<String>(value: cond.$1, child: Text(cond.$2)),
                   ],
                   onChanged: (String? v) => v == null ? null : ctl.setDependencyCondition(id, d['activity']! as String, v),
                 ),
