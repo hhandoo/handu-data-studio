@@ -60,8 +60,19 @@ pub fn validate_name(name: &str) -> KernelResult<()> {
 /// pip with no index, no configuration files and no version check.
 fn pip(python: &Path) -> Command {
     let mut c = Command::new(python);
-    c.args(["-I", "-m", "pip"])
+    // `--isolated`: pip ignores PIP_* variables and user configuration
+    // (an inherited PIP_INDEX_URL or PIP_FIND_LINKS). Any connection it
+    // tries anyway goes to a proxy address where nothing listens.
+    c.args(["-I", "-m", "pip", "--isolated"])
         .env("PIP_NO_INDEX", "1")
+        .env("HTTP_PROXY", DEAD_PROXY)
+        .env("HTTPS_PROXY", DEAD_PROXY)
+        .env("ALL_PROXY", DEAD_PROXY)
+        .env("http_proxy", DEAD_PROXY)
+        .env("https_proxy", DEAD_PROXY)
+        .env("all_proxy", DEAD_PROXY)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env(
             "PIP_CONFIG_FILE",
             if cfg!(windows) { "NUL" } else { "/dev/null" },
@@ -69,6 +80,72 @@ fn pip(python: &Path) -> Command {
         .env("PIP_DISABLE_PIP_VERSION_CHECK", "1")
         .env("PIP_NO_INPUT", "1");
     c
+}
+
+/// Port 9 (discard) on loopback: nothing answers.
+const DEAD_PROXY: &str = "http://127.0.0.1:9";
+
+/// Check a requirements file for an offline install: each line is a
+/// package name with optional extras, version specifiers, environment
+/// markers and `--hash` options. Anything pip could fetch or build from
+/// elsewhere is refused: options (`-r`, `-c`, `-e`, `--find-links`,
+/// `--index-url`, `--no-binary`…), URLs, `name @ url` references and paths.
+pub fn check_requirements(text: &str) -> KernelResult<()> {
+    let joined = text.replace("\\\r\n", " ").replace("\\\n", " ");
+    for (n, raw) in joined.lines().enumerate() {
+        // A comment starts at `#` at the start or after white space.
+        let line = match raw.find(" #").or_else(|| raw.starts_with('#').then_some(0)) {
+            Some(i) => &raw[..i],
+            None => raw,
+        }
+        .trim();
+        if line.is_empty() {
+            continue;
+        }
+        let bad = |why: &str| {
+            Err(KernelError::Invalid(format!(
+                "requirements line {}: {why}; only package names with versions can be installed offline",
+                n + 1
+            )))
+        };
+        let (requirement, options) = match line.find(" --") {
+            Some(i) => (line[..i].trim(), line[i..].trim()),
+            None => (line, ""),
+        };
+        for option in options.split_whitespace() {
+            let ok = option
+                .strip_prefix("--hash=")
+                .and_then(|h| h.split_once(':'))
+                .is_some_and(|(algo, hex)| {
+                    algo.chars().all(|c| c.is_ascii_alphanumeric())
+                        && !hex.is_empty()
+                        && hex.chars().all(|c| c.is_ascii_hexdigit())
+                });
+            if !ok {
+                return bad("pip options are not allowed");
+            }
+        }
+        if requirement.contains("://") || requirement.contains('@') {
+            return bad("addresses and direct references are not allowed");
+        }
+        if !requirement.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+            return bad("options and paths are not allowed");
+        }
+        if !requirement
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ._-[],<>=!~;'\"*+()".contains(c))
+        {
+            return bad("unexpected characters");
+        }
+        let lower = requirement.to_ascii_lowercase();
+        if [".whl", ".zip", ".tar.gz", ".tgz"]
+            .iter()
+            .any(|e| lower.contains(e))
+        {
+            return bad("file names are not allowed; choose wheel files instead");
+        }
+    }
+    Ok(())
 }
 
 const LIST: &str = r#"
@@ -221,12 +298,14 @@ impl EnvStore {
             }
         }
         if let Some(r) = requirements {
-            if !r.is_file() {
+            if !fs::metadata(r).is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024) {
                 return Err(KernelError::Invalid(format!(
-                    "{} is not a file",
+                    "{} is not a requirements file",
                     r.display()
                 )));
             }
+            let text = fs::read_to_string(r).map_err(|e| KernelError::io(r, e))?;
+            check_requirements(&text)?;
             cmd.arg("-r").arg(r);
         }
         cmd.args(wheels);
@@ -327,5 +406,41 @@ mod tests {
         assert!(s.list().expect("list").is_empty());
         assert!(s.interpreter("x").is_err());
         assert!(s.retire("x").is_err());
+    }
+}
+
+#[cfg(test)]
+mod requirement_tests {
+    use super::check_requirements;
+
+    /// Security review 2026-12-20 (HDS-072): a requirements file from a
+    /// shared project must not make an "offline" install fetch or build.
+    #[test]
+    fn requirements_name_packages_only() {
+        let ok = "# data stack\n\
+                  pandas==2.2.3\n\
+                  pyarrow >= 15, < 20  # columnar\n\
+                  requests[socks]~=2.32 ; python_version >= \"3.9\"\n\
+                  numpy==2.1.0 --hash=sha256:0123abcd\n\
+                  scipy \\\n  ==1.14\n\n";
+        check_requirements(ok).expect("plain requirements");
+        for bad in [
+            "--find-links https://example.com/wheels\npandas",
+            "-r https://example.com/more.txt",
+            "-e git+https://example.com/x.git#egg=x",
+            "--index-url https://pypi.example/simple",
+            "--extra-index-url https://pypi.example/simple",
+            "--no-binary :all:\npandas",
+            "pkg @ https://example.com/pkg-1.0.whl",
+            "pkg@file:///tmp/pkg.whl",
+            "https://example.com/pkg-1.0.tar.gz",
+            "./local/pkg",
+            "/abs/path/pkg-1.0-py3-none-any.whl",
+            "pkg-1.0-py3-none-any.whl",
+            "pandas --trusted-host example.com",
+            "pandas==1.0 --hash=sha256:zz",
+        ] {
+            assert!(check_requirements(bad).is_err(), "accepted {bad:?}");
+        }
     }
 }

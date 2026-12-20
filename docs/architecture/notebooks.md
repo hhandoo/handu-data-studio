@@ -20,10 +20,11 @@ The Notebooks workspace (Ctrl+9, under Work) edits and runs Jupyter notebooks ke
     etl/                      # a virtual environment (python -m venv)
     .deleted/                 # removed environments, moved here
   python-sdk/hds/__init__.py  # the hds SDK, rewritten on each kernel start
-  kernels/
+  kernels/                    # mode 0700 on Unix; the kernel process starts here
     kernel-<id>.json          # connection file (mode 0600), removed at shutdown
-    stage-<id>/               # Parquet staging for hds.table / hds.write
+    stage-<id>/               # Parquet staging for hds.table / hds.write (0700)
     ipython/                  # IPYTHONDIR, so user profiles are not loaded
+      profile_default/startup/00-hds-workdir.py   # moves the kernel to the notebook folder
 ```
 
 ## Python
@@ -40,7 +41,8 @@ Environments:
 
 - are created with `venv`, optionally seeing the base Python's packages;
 - get packages from wheel files, or from a requirements file plus folders of wheels;
-- run pip with `--no-index --only-binary :all:` and no user pip configuration;
+- run pip with `--isolated --no-index --only-binary :all:`, no user pip configuration or `PIP_*` variables, and proxy variables pointing at a loopback port where nothing listens;
+- accept a requirements file only if every line is a package name with extras, version specifiers, markers and `--hash` options: options (`-r`, `-e`, `--find-links`, `--index-url`…), addresses, `name @ url` and paths are refused;
 - export `pip list --local --format=freeze`.
 
 ## Cells and files
@@ -58,6 +60,8 @@ Environments:
 - Shift+Enter runs a cell and selects the next; Ctrl+Enter runs it.
 
 ## Kernels
+
+A kernel starts only for a trusted notebook. The Python process starts in the app's private `kernels/` folder with `PYTHONSAFEPATH=1`, so a file planted beside a notebook in a shared project (`ipykernel_launcher.py`, `json.py`) is never imported while Python and IPython start. The startup file then removes the start folder from `sys.path`, changes to the notebook's folder and adds it at the end of `sys.path`: relative paths work and the notebook's own modules import, but the standard library and installed packages win over files of the same name. Kernel sockets are on loopback TCP and every message is signed with the connection file's key; another user of the same computer could still read output messages (see ISSUE_REGISTER HDS-071).
 
 `Kernel::start` writes a connection file, starts `python -m ipykernel_launcher -f <file>`, connects the five channels on 127.0.0.1, and waits for a `kernel_info_reply` and iopub traffic, for at most 60 seconds. If the process exits first, the error shows the last lines of its log.
 

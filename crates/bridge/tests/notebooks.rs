@@ -237,6 +237,12 @@ fn notebooks_run_with_trust_the_sdk_and_sql_cells() {
     assert!(!imported.trusted);
     let again = nb::notebook_import(outside.display().to_string()).expect("import");
     assert_eq!(again.path, "notebooks/shared 2.ipynb");
+    // No kernel starts for it before it is trusted (HDS-071): starting one
+    // would import from the notebook's folder.
+    let e = nb::kernel_start(imported.path.clone(), None)
+        .err()
+        .expect("untrusted");
+    assert!(e.to_string().contains("Trust"), "{e}");
 
     // Restart forgets variables; shutdown stops the process.
     run(k.id, "kept = 1", None, None);

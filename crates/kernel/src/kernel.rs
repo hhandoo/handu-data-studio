@@ -39,7 +39,8 @@ pub enum Channel {
 #[derive(Debug, Clone)]
 pub struct KernelSpec {
     pub python: PathBuf,
-    /// The kernel's working folder (the notebook's folder).
+    /// The kernel's working folder (the notebook's folder). The process
+    /// starts elsewhere and moves here once IPython has started.
     pub cwd: PathBuf,
     /// Where the connection file, the kernel log and IPython's settings go.
     pub runtime_dir: PathBuf,
@@ -134,6 +135,37 @@ fn write_private(path: &Path, text: &str) -> KernelResult<()> {
         .map_err(|e| KernelError::io(path, e))
 }
 
+/// Create `dir` (and its parents) readable by this user only on Unix:
+/// connection files, logs and staged data of kernels live there.
+pub fn create_private_dir(dir: &Path) -> KernelResult<()> {
+    fs::create_dir_all(dir).map_err(|e| KernelError::io(dir, e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| KernelError::io(dir, e))?;
+    }
+    Ok(())
+}
+
+/// The IPython startup file that moves a fresh kernel into the notebook's
+/// folder. The kernel process starts in the app's private runtime folder,
+/// so nothing in the notebook's folder (a planted `ipykernel_launcher.py`,
+/// `json.py` or `pandas.py` in a shared project) is imported while Python
+/// and IPython start, before the notebook is trusted. Afterwards the folder
+/// is the working folder, for relative paths, and is searched for imports
+/// last, after the standard library and installed packages.
+const STARTUP_SCRIPT: &str = r#"# Written by handu Data Studio at every kernel start.
+import os as _hds_os, sys as _hds_sys
+_hds_dir = _hds_os.environ.pop("HDS_NOTEBOOK_DIR", None)
+_hds_here = _hds_os.getcwd()
+_hds_sys.path[:] = [p for p in _hds_sys.path if p not in ("", ".", _hds_here)]
+if _hds_dir:
+    _hds_os.chdir(_hds_dir)
+    _hds_sys.path.append(_hds_dir)
+del _hds_os, _hds_sys, _hds_dir, _hds_here
+"#;
+
 fn to_zmq(frames: Vec<bytes::Bytes>) -> KernelResult<ZmqMessage> {
     ZmqMessage::try_from(frames).map_err(|e| KernelError::Protocol(e.to_string()))
 }
@@ -172,7 +204,10 @@ fn log_tail(path: &Path) -> String {
 
 impl Kernel {
     pub fn start(spec: KernelSpec) -> KernelResult<Kernel> {
-        fs::create_dir_all(&spec.runtime_dir).map_err(|e| KernelError::io(&spec.runtime_dir, e))?;
+        create_private_dir(&spec.runtime_dir)?;
+        let startup = spec.runtime_dir.join("ipython/profile_default/startup");
+        fs::create_dir_all(&startup).map_err(|e| KernelError::io(&startup, e))?;
+        write_private(&startup.join("00-hds-workdir.py"), STARTUP_SCRIPT)?;
         let id = uuid::Uuid::new_v4().simple().to_string();
         let ports = free_ports(5)?;
         let conn = ConnectionInfo {
@@ -203,7 +238,8 @@ impl Kernel {
             .arg("ipykernel_launcher")
             .arg("-f")
             .arg(&conn_file)
-            .current_dir(&spec.cwd)
+            // Not the notebook's folder: see STARTUP_SCRIPT.
+            .current_dir(&spec.runtime_dir)
             .stdin(Stdio::null())
             .stdout(log)
             .stderr(log_err)
@@ -213,7 +249,10 @@ impl Kernel {
             .env("JPY_PARENT_PID", std::process::id().to_string())
             // IPython profile and startup scripts of the app's own, not ~/.ipython.
             .env("IPYTHONDIR", spec.runtime_dir.join("ipython"))
-            .env("PYTHONUNBUFFERED", "1");
+            .env("PYTHONUNBUFFERED", "1")
+            // Python 3.11+: not even the runtime folder goes on sys.path.
+            .env("PYTHONSAFEPATH", "1")
+            .env("HDS_NOTEBOOK_DIR", &spec.cwd);
         let pythonpath = std::env::join_paths(&spec.pythonpath)
             .map_err(|e| KernelError::Start(e.to_string()))?;
         cmd.env("PYTHONPATH", pythonpath);

@@ -232,16 +232,16 @@ impl Notebook {
     }
 
     pub fn read(path: &Path) -> KernelResult<Self> {
-        let len = fs::metadata(path)
+        let bytes = read_regular_bounded(path, MAX_FILE_BYTES)
             .map_err(|e| KernelError::io(path, e))?
-            .len();
-        if len > MAX_FILE_BYTES {
-            return Err(KernelError::Notebook(format!(
-                "the file is larger than {} MB",
-                MAX_FILE_BYTES / 1024 / 1024
-            )));
-        }
-        let text = fs::read_to_string(path).map_err(|e| KernelError::io(path, e))?;
+            .ok_or_else(|| {
+                KernelError::Notebook(format!(
+                    "the file is larger than {} MB",
+                    MAX_FILE_BYTES / 1024 / 1024
+                ))
+            })?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| KernelError::Notebook("the file is not UTF-8 text".into()))?;
         Self::parse(&text)
     }
 
@@ -358,8 +358,37 @@ fn sort_keys(v: Value) -> Value {
     }
 }
 
+/// Read at most `max` bytes of a regular file (`None` when it is larger).
+/// A symlink to a device or a pipe (`/dev/zero`, a FIFO) in a shared project
+/// is refused instead of read without end.
+fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    if !fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(max.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= max).then_some(bytes))
+}
+
 #[cfg(test)]
 mod tests {
+
+    /// HDS-073: a notebook that is a symlink to a device is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_notebook_that_is_not_a_regular_file_is_refused() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let link = dir.path().join("zero.ipynb");
+        std::os::unix::fs::symlink("/dev/zero", &link).expect("link");
+        assert!(Notebook::read(&link).is_err());
+    }
+
     use super::*;
 
     const OLD: &str = r##"{

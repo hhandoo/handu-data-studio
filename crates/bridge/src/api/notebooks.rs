@@ -679,6 +679,8 @@ fn start_error(e: KernelError) -> anyhow::Error {
 /// Start a kernel for the notebook, in `environment` or the base Python.
 pub fn kernel_start(notebook: String, environment: Option<String>) -> Result<KernelDto> {
     let path = resolve(&notebook)?;
+    // A kernel runs code from the notebook's folder; only for trusted ones.
+    notebook_trusted(&notebook)?;
     let spec = kernel_spec(&path, environment.as_deref())?;
     let kernel = Kernel::start(spec).map_err(start_error)?;
     let st = state::get()?;
@@ -688,7 +690,7 @@ pub fn kernel_start(notebook: String, environment: Option<String>) -> Result<Ker
         .data_dir
         .join("kernels")
         .join(format!("stage-{id}"));
-    std::fs::create_dir_all(&stage)?;
+    hds_kernel::create_private_dir(&stage).map_err(|e| anyhow!(e.to_string()))?;
     let e = Arc::new(KernelEntry {
         notebook,
         environment,

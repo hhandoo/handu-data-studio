@@ -787,6 +787,31 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Security review, part 3: notebooks, Python environments and project files (unreleased, 2026-12-20)
+
+Defects HDS-071 to HDS-074. Environment as for part 1; `HDS_TEST_PYTHON` is Python 3.13.18 with ipykernel, pyarrow and pandas. Nothing was pushed and nothing ran on GitHub. No new dependency.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test -p hds-kernel -p hds-prep -p hds-runtime -p hds_bridge --locked` (real Python kernels) | pass, 0 failed. New: 5 (below) |
+| Kernel test on the code before the fix (`git stash` of `crates/kernel/src`) | fails: "Python exited (exit status: 0)", because the planted `ipykernel_launcher.py` ran in place of the kernel |
+| App and integration tests | not run for this part: no Dart change. They run in the next full verification |
+
+### New tests
+
+- `crates/kernel/tests/kernel.rs`: **files_beside_the_notebook_do_not_run_at_kernel_start**: `ipykernel_launcher.py`, `json.py`, `traitlets.py` and `asyncio.py` planted beside the notebook do not run; the working folder is the notebook's, `json` is the standard library's, `helper.py` beside the notebook still imports; `kernels/` is mode 0700.
+- `crates/kernel/src/env.rs`: **requirements_name_packages_only**: plain requirements (comments, extras, specifiers, markers, hashes, line continuations) pass; 14 forms that fetch, build or name files are refused.
+- `crates/kernel/src/notebook.rs`: **a_notebook_that_is_not_a_regular_file_is_refused** (a symlink to `/dev/zero`).
+- `crates/prep/tests/recipes.rs`: **a_recipe_that_is_not_a_regular_file_is_refused** (a symlink to `/dev/zero`, and a file one byte over the limit).
+- `crates/bridge/tests/notebooks.rs`: an imported, untrusted notebook gets no kernel ("Trust").
+
+Not verified:
+
+- Python 3.9 and 3.10 (no `PYTHONSAFEPATH`; the private start folder is what protects them): only 3.13 ran here.
+- Windows and macOS kernels.
+- A release build ignoring the background runtime's test variables (it is a `cfg!(debug_assertions)` check; no release build ran).
+
 ## Security review, part 2: Git repositories from other people (unreleased, 2026-12-20)
 
 Defects HDS-067 to HDS-070. Environment as for part 1, plus `git-http-backend` 2.43, OpenSSL and the local TLS Git server of `docs/development/git-https-test.md` (throwaway CA, 127.0.0.1:8443). Nothing was pushed and nothing ran on GitHub. No new dependency.

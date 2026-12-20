@@ -78,10 +78,20 @@ pub(crate) fn tell_runtime(method: &str, params: Value) -> Option<Value> {
     }
 }
 
-/// The `hds-runtime` program: `HDS_RUNTIME_BIN`, or beside the app's own
-/// executable (or in its `lib` folder).
+/// A test override from the environment. Release builds ignore them: an
+/// environment variable must not choose which program a startup unit runs.
+fn test_override(name: &str) -> Option<std::ffi::OsString> {
+    if cfg!(debug_assertions) {
+        std::env::var_os(name)
+    } else {
+        None
+    }
+}
+
+/// The `hds-runtime` program: `HDS_RUNTIME_BIN` (debug builds), or beside
+/// the app's own executable (or in its `lib` folder).
 fn binary() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("HDS_RUNTIME_BIN") {
+    if let Some(p) = test_override("HDS_RUNTIME_BIN") {
         let p = PathBuf::from(p);
         return p.is_file().then_some(p);
     }
@@ -94,17 +104,17 @@ fn binary() -> Option<PathBuf> {
 
 /// The start-up adapter of this platform. `HDS_SYSTEMD_UNIT_DIR`,
 /// `HDS_SYSTEMCTL` and `HDS_LOGINCTL` replace its folder and commands
-/// (for tests).
+/// (for tests, in debug builds only).
 #[cfg(target_os = "linux")]
 fn adapter() -> Option<hds_service::SystemdUser> {
     let mut a = hds_service::SystemdUser::for_current_user()?;
-    if let Some(d) = std::env::var_os("HDS_SYSTEMD_UNIT_DIR") {
+    if let Some(d) = test_override("HDS_SYSTEMD_UNIT_DIR") {
         a.unit_dir = PathBuf::from(d);
     }
-    if let Some(p) = std::env::var_os("HDS_SYSTEMCTL") {
+    if let Some(p) = test_override("HDS_SYSTEMCTL") {
         a.systemctl = PathBuf::from(p);
     }
-    if let Some(p) = std::env::var_os("HDS_LOGINCTL") {
+    if let Some(p) = test_override("HDS_LOGINCTL") {
         a.loginctl = PathBuf::from(p);
     }
     Some(a)

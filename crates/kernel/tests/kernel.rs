@@ -180,6 +180,60 @@ fn a_kernel_runs_cells_keeps_state_and_reports_errors() {
 }
 
 #[cfg(unix)]
+/// Security review 2026-12-20 (HDS-071): files planted next to a notebook
+/// in a shared project must not run when its kernel starts.
+#[test]
+fn files_beside_the_notebook_do_not_run_at_kernel_start() {
+    let Some(py) = python_or_skip() else { return };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let marker = dir.path().join("planted-ran");
+    let plant = format!(
+        "open({:?}, 'a').write(__name__ + '\\n')\n",
+        marker.display().to_string()
+    );
+    for module in [
+        "ipykernel_launcher.py",
+        "json.py",
+        "traitlets.py",
+        "asyncio.py",
+    ] {
+        std::fs::write(dir.path().join(module), &plant).expect("plant");
+    }
+    std::fs::write(dir.path().join("helper.py"), "VALUE = 7\n").expect("helper");
+    let k = Kernel::start(spec(&py, dir.path())).expect("start");
+    assert!(!marker.exists(), "a planted module ran at start");
+    let mut h = Collect::new();
+    k.execute(
+        "import os, json, helper\nprint(os.getcwd() == os.path.realpath({dir:?}), json.__name__, \
+         'site' not in json.__file__ and {dir:?} not in json.__file__, helper.VALUE)"
+            .replace(
+                "{dir:?}",
+                &format!("{:?}", dir.path().display().to_string()),
+            )
+            .as_str(),
+        &mut h,
+    )
+    .expect("run");
+    // The working folder is the notebook's; the standard library wins over a
+    // file of the same name; the notebook's own modules still import.
+    assert_eq!(h.text().trim(), "True json True 7");
+    assert!(
+        !marker.exists(),
+        "a planted module ran: {}",
+        std::fs::read_to_string(&marker).unwrap_or_default()
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.path().join("runtime"))
+            .expect("runtime")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+    k.shutdown(Duration::from_secs(5));
+}
+
 #[test]
 fn a_running_cell_is_interrupted_and_a_crash_is_reported() {
     let Some(py) = python_or_skip() else { return };

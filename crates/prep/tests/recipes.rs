@@ -1285,3 +1285,21 @@ fn new_sources_need_format_2_and_older_recipes_stay_format_1() {
     std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
     assert!(load_recipe(&path).is_err());
 }
+
+/// Security review 2026-12-20 (HDS-073): a recipe file that is a symlink to
+/// a device is refused, not read without end.
+#[cfg(unix)]
+#[test]
+fn a_recipe_that_is_not_a_regular_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("zero.hdr.json");
+    std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+    assert!(load_recipe(&link).is_err());
+    let big = dir.path().join("big.hdr.json");
+    std::fs::write(
+        &big,
+        vec![b' '; (hds_prep::store::MAX_FILE_BYTES + 1) as usize],
+    )
+    .unwrap();
+    assert!(load_recipe(&big).is_err());
+}

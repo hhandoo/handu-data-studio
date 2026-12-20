@@ -64,12 +64,28 @@ pub fn pipeline_path(dir: &Path, id: &str) -> FileResult<PathBuf> {
     Ok(dir.join(format!("{id}{EXTENSION}")))
 }
 
-pub fn load_pipeline(path: &Path) -> FileResult<Pipeline> {
-    if fs::metadata(path)?.len() > MAX_FILE_BYTES {
-        return Err(FileError::TooLarge);
+/// Read at most `max` bytes of a regular file (`None` when it is larger).
+/// A symlink to a device or a pipe (`/dev/zero`, a FIFO) in a shared project
+/// is refused instead of read without end.
+fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    if !fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
     }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(max.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= max).then_some(bytes))
+}
+
+pub fn load_pipeline(path: &Path) -> FileResult<Pipeline> {
+    let bytes = read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(FileError::TooLarge)?;
     let p: Pipeline =
-        serde_json::from_slice(&fs::read(path)?).map_err(|e| FileError::Format(e.to_string()))?;
+        serde_json::from_slice(&bytes).map_err(|e| FileError::Format(e.to_string()))?;
     if p.format > PIPELINE_FORMAT_VERSION {
         return Err(FileError::TooNew(p.format));
     }
