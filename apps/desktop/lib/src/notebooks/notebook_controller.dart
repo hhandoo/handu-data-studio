@@ -247,6 +247,21 @@ class NotebookController extends ChangeNotifier {
     }
   }
 
+  Future<void> setLimits({int? memoryMb, int? cpuSecs}) async {
+    final r = await _run<PythonStatusDto>(
+      'Saving kernel limits…',
+      () => engine.pythonSetLimits(
+        memoryMb: memoryMb == null ? null : BigInt.from(memoryMb),
+        cpuSecs: cpuSecs == null ? null : BigInt.from(cpuSecs),
+      ),
+      done: (PythonStatusDto s) => 'Kernel limits saved; they apply to kernels started from now on',
+    );
+    if (r != null) {
+      python = r;
+      _notify();
+    }
+  }
+
   Future<void> createEnv(String name, {required bool inherit}) async {
     final r = await _run<PythonEnvDto>(
       'Creating environment…',

@@ -37,6 +37,7 @@ fn spec(python: &Path, dir: &Path) -> KernelSpec {
         env: vec![],
         pythonpath: vec![sdk::install(&dir.join("sdk")).expect("sdk")],
         startup_timeout: Duration::from_secs(60),
+        limits: Default::default(),
     }
 }
 
@@ -457,4 +458,68 @@ fn environments_install_offline_only() {
     let moved = store.retire("work").expect("retire");
     assert!(moved.is_dir());
     assert!(store.list().expect("list").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn kernels_run_within_their_memory_and_processor_limits() {
+    let Some(py) = python_or_skip() else { return };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut s = spec(&py, dir.path());
+    s.limits = hds_kernel::KernelLimits {
+        memory_mb: Some(1024),
+        cpu_secs: Some(3),
+    };
+    let k = Kernel::start(s).expect("start");
+
+    // The limits are set as hard limits, so the kernel cannot raise them.
+    let mut h = Collect::new();
+    k.execute(
+        "import resource\nprint(resource.getrlimit(resource.RLIMIT_AS), resource.getrlimit(resource.RLIMIT_CPU))",
+        &mut h,
+    )
+    .expect("run");
+    let mb = 1024u64 * 1024 * 1024;
+    assert_eq!(h.text().trim(), format!("({mb}, {mb}) (3, 3)"));
+    let mut h = Collect::new();
+    let r = k
+        .execute(
+            "import resource\nresource.setrlimit(resource.RLIMIT_CPU, (100, 100))",
+            &mut h,
+        )
+        .expect("run");
+    assert_eq!(r.status, ExecStatus::Error);
+    assert!(
+        h.outputs
+            .outputs()
+            .iter()
+            .any(|o| o["ename"] == "ValueError"),
+        "{:?}",
+        h.outputs.outputs()
+    );
+
+    // Past the memory limit an allocation fails, and the kernel goes on.
+    let mut h = Collect::new();
+    let r = k
+        .execute("x = bytearray(2 * 1024 ** 3)", &mut h)
+        .expect("run");
+    assert_eq!(r.status, ExecStatus::Error);
+    assert!(
+        h.outputs
+            .outputs()
+            .iter()
+            .any(|o| o["ename"] == "MemoryError"),
+        "{:?}",
+        h.outputs.outputs()
+    );
+    let mut h = Collect::new();
+    k.execute("'still here'", &mut h).expect("run");
+    assert_eq!(h.text(), "'still here'");
+
+    // Past the processor time the system stops the kernel.
+    let mut h = Collect::new();
+    let e = k
+        .execute("while True:\n    pass", &mut h)
+        .expect_err("stopped by the system");
+    assert!(matches!(e, KernelError::Died(_)), "{e}");
 }

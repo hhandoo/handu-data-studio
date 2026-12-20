@@ -109,6 +109,7 @@ impl Fixture {
         let setup = NotebookSetup {
             data_dir: data.clone(),
             base_python: Ok(python),
+            limits: Default::default(),
         };
         Self {
             _dir: dir,

@@ -346,6 +346,35 @@ void main() {
     expect(engine.calls, contains('pythonSetInterpreter:null'));
   });
 
+  testWidgets('kernel memory and processor time limits are set, checked and cleared', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpNotebooks(tester, engine);
+    expect(find.text('Kernels have no memory or processor time limit'), findsOneWidget);
+
+    Future<void> setLimits(String memory, String cpu) async {
+      await tester.tap(find.byKey(key('nb-python-limits')));
+      await settle(tester);
+      await tester.enterText(find.byKey(key('nb-limit-memory')), memory);
+      await tester.enterText(find.byKey(key('nb-limit-cpu')), cpu);
+      await tester.tap(find.byKey(key('nb-limit-save')));
+      await settle(tester);
+    }
+
+    await setLimits('2048', '600');
+    expect(engine.calls, contains('pythonSetLimits:2048:600'));
+    expect(find.text('Kernel limits: memory 2048 MiB · processor time 600 s'), findsOneWidget);
+
+    await setLimits('lots', '');
+    expect(noticed(scope, 'Limits need whole numbers'), isTrue);
+    await setLimits('100', '');
+    expect(noticed(scope, 'between 512 MiB and 4 TiB'), isTrue);
+    expect(find.text('Kernel limits: memory 2048 MiB · processor time 600 s'), findsOneWidget);
+
+    await setLimits('', '');
+    expect(engine.calls, contains('pythonSetLimits:null:null'));
+    expect(find.text('Kernels have no memory or processor time limit'), findsOneWidget);
+  });
+
   testWidgets('environments are created, get offline packages, export and are moved aside', (WidgetTester tester) async {
     final engine = withNotebook(<NotebookCellDto>[code('a', '1')]);
     final dialogs = NbDialogs();

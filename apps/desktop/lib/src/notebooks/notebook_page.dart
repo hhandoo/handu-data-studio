@@ -194,6 +194,12 @@ class _PythonPanel extends StatelessWidget {
           title: 'Python',
           actions: <Widget>[
             ToolbarIconButton(
+              key: const ValueKey<String>('nb-python-limits'),
+              icon: Icons.speed,
+              tooltip: 'Kernel limits',
+              onPressed: idle && py != null ? () => _limits(context, py) : null,
+            ),
+            ToolbarIconButton(
               key: const ValueKey<String>('nb-python-choose'),
               icon: Icons.tune,
               tooltip: 'Choose the Python interpreter',
@@ -238,6 +244,15 @@ class _PythonPanel extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: HdsSpace.xs),
                   child: Text(py!.problem!, style: TextStyle(color: c.warning, fontSize: 12)),
+                ),
+              if (py != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: HdsSpace.xs),
+                  child: Text(
+                    limitsLabel(py),
+                    key: const ValueKey<String>('nb-python-limits-label'),
+                    style: TextStyle(color: py.limitsEnforced ? c.textMuted : c.warning, fontSize: 12),
+                  ),
                 ),
             ],
           ),
@@ -297,6 +312,24 @@ class _PythonPanel extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  Future<void> _limits(BuildContext context, PythonStatusDto py) async {
+    final v = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => _LimitsDialog(python: py),
+    );
+    if (v == null) {
+      return;
+    }
+    int? parse(String s) => s.trim().isEmpty ? null : int.tryParse(s.trim());
+    final memory = parse(v[0]);
+    final cpu = parse(v[1]);
+    if ((v[0].trim().isNotEmpty && memory == null) || (v[1].trim().isNotEmpty && cpu == null)) {
+      controller.app.notify('Limits need whole numbers', isError: true);
+      return;
+    }
+    await controller.setLimits(memoryMb: memory, cpuSecs: cpu);
   }
 
   Future<void> _choose(BuildContext context) async {
@@ -1037,4 +1070,79 @@ class _CellViewState extends State<_CellView> {
     _input.clear();
     unawaited(widget.controller.replyInput(v));
   }
+}
+
+/// How the kernel limits read under the Python status.
+String limitsLabel(PythonStatusDto py) {
+  final parts = <String>[
+    if (py.memoryLimitMb != null) 'memory ${py.memoryLimitMb} MiB',
+    if (py.cpuLimitSecs != null) 'processor time ${py.cpuLimitSecs} s',
+  ];
+  if (parts.isEmpty) {
+    return 'Kernels have no memory or processor time limit';
+  }
+  return 'Kernel limits: ${parts.join(' · ')}${py.limitsEnforced ? '' : ' (not enforced on this operating system)'}';
+}
+
+class _LimitsDialog extends StatefulWidget {
+  const _LimitsDialog({required this.python});
+
+  final PythonStatusDto python;
+
+  @override
+  State<_LimitsDialog> createState() => _LimitsDialogState();
+}
+
+class _LimitsDialogState extends State<_LimitsDialog> {
+  late final TextEditingController _memory = TextEditingController(text: widget.python.memoryLimitMb?.toString() ?? '');
+  late final TextEditingController _cpu = TextEditingController(text: widget.python.cpuLimitSecs?.toString() ?? '');
+
+  @override
+  void dispose() {
+    _memory.dispose();
+    _cpu.dispose();
+    super.dispose();
+  }
+
+  void _save() => Navigator.pop(context, <String>[_memory.text, _cpu.text]);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Kernel limits'),
+    content: SizedBox(
+      width: 460,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            'The operating system holds a kernel to these limits: memory beyond the limit cannot be allocated, and a kernel '
+            'that has used up its processor time is stopped. They apply to notebooks and to Notebook and Python script '
+            'activities, for kernels started from now on. Leave a field empty for no limit.'
+            '${widget.python.limitsEnforced ? '' : ' This operating system does not enforce them yet.'}',
+            style: TextStyle(color: context.hds.textMuted),
+          ),
+          const SizedBox(height: HdsSpace.lg),
+          TextField(
+            key: const ValueKey<String>('nb-limit-memory'),
+            controller: _memory,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Memory (MiB)', hintText: 'At least 512'),
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: HdsSpace.md),
+          TextField(
+            key: const ValueKey<String>('nb-limit-cpu'),
+            controller: _cpu,
+            decoration: const InputDecoration(labelText: 'Processor time (seconds)', hintText: 'At least 10'),
+            onSubmitted: (_) => _save(),
+          ),
+        ],
+      ),
+    ),
+    actions: <Widget>[
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(key: const ValueKey<String>('nb-limit-save'), onPressed: _save, child: const Text('Save')),
+    ],
+  );
 }

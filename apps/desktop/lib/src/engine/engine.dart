@@ -323,6 +323,9 @@ abstract interface class Engine {
 
   /// Use [path] as the base Python (checked first); null clears the choice.
   Future<PythonStatusDto> pythonSetInterpreter(String? path);
+
+  /// The most memory (MiB) and processor time (seconds) a kernel may use; null for no limit.
+  Future<PythonStatusDto> pythonSetLimits({BigInt? memoryMb, BigInt? cpuSecs});
   Future<List<PythonEnvDto>> pythonEnvs();
   Future<PythonEnvDto> pythonEnvCreate(String name, {required bool inherit});
   Future<List<PythonPackageDto>> pythonEnvPackages(String name);
@@ -1042,6 +1045,10 @@ class BridgeEngine implements Engine {
   Future<PythonStatusDto> pythonStatus() => rust.pythonStatus();
   @override
   Future<PythonStatusDto> pythonSetInterpreter(String? path) => rust.pythonSetInterpreter(path: path);
+
+  @override
+  Future<PythonStatusDto> pythonSetLimits({BigInt? memoryMb, BigInt? cpuSecs}) =>
+      rust.pythonSetLimits(memoryMb: memoryMb, cpuSecs: cpuSecs);
   @override
   Future<List<PythonEnvDto>> pythonEnvs() => rust.pythonEnvs();
   @override

@@ -806,6 +806,26 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Kernel limits (Phase 4/9, D14, ADR-0040, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3, Python 3.13 with ipykernel, pyarrow and pandas (`HDS_TEST_PYTHON`). Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`python_set_limits`, limit fields on `PythonStatusDto`).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-runtime -p hds-governance -p hds-service -p hds_bridge -p hds-kernel` with `HDS_TEST_PYTHON` | pass: 137 passed, 0 failed |
+| `cargo test -p hds-kernel --test kernel`, 20 runs in a row after the connection retry | 20 of 20 passed (before it, 1 of 4 runs failed at a kernel start with "Connection reset by peer") |
+| App: `dart format -l 140`, `flutter analyze` | pass |
+| App: `flutter test` (all) | pass, 210 tests. New: 1 |
+
+### New tests
+
+- `crates/kernel/tests/kernel.rs`: **kernels_run_within_their_memory_and_processor_limits** (real kernel: both limits are hard limits the kernel cannot raise; a 2 GiB allocation under a 1 GiB limit raises `MemoryError` and the kernel goes on; a busy loop past 3 s of processor time is stopped by the system and reported as a crash).
+- `crates/service/src/notebook.rs`: **kernel_limits_come_from_the_app_preferences**.
+- `apps/desktop/test/notebook_test.dart`: **kernel memory and processor time limits are set, checked and cleared**.
+
+Not verified: Windows (not enforced, by design for now) and macOS. The root cause of the reset connection was not proven; the retry made 20 consecutive runs pass.
+
 ## Python script activity (Phase 5, ADR-0039, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3, Python 3.13 with ipykernel, pyarrow and pandas (`HDS_TEST_PYTHON`). Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`scripts_list`, `script_open`, `script_trust`).

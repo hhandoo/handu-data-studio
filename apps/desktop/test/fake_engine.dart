@@ -3346,6 +3346,7 @@ class FakeEngine implements Engine {
     ipykernel: '7.4.0',
     pyarrow: '26.0.1',
     pandas: '3.1.2',
+    limitsEnforced: true,
   );
 
   /// Environments by name, with their packages.
@@ -3384,12 +3385,46 @@ class FakeEngine implements Engine {
   Future<PythonStatusDto> pythonSetInterpreter(String? path) async {
     calls.add('pythonSetInterpreter:$path');
     if (path == null) {
-      python = const PythonStatusDto(source: 'none', problem: 'No Python is set up. Choose a Python interpreter.');
+      python = const PythonStatusDto(source: 'none', problem: 'No Python is set up. Choose a Python interpreter.', limitsEnforced: true);
     } else if (!path.contains('python')) {
       throw Exception('"$path" is not a Python interpreter');
     } else {
-      python = PythonStatusDto(source: 'configured', executable: path, version: '3.12.3', ipykernel: '7.4.0', pyarrow: '26.0.1');
+      python = PythonStatusDto(
+        source: 'configured',
+        executable: path,
+        version: '3.12.3',
+        ipykernel: '7.4.0',
+        pyarrow: '26.0.1',
+        memoryLimitMb: python.memoryLimitMb,
+        cpuLimitSecs: python.cpuLimitSecs,
+        limitsEnforced: true,
+      );
     }
+    return python;
+  }
+
+  @override
+  Future<PythonStatusDto> pythonSetLimits({BigInt? memoryMb, BigInt? cpuSecs}) async {
+    calls.add('pythonSetLimits:$memoryMb:$cpuSecs');
+    if (memoryMb != null && memoryMb < BigInt.from(512)) {
+      throw Exception('a kernel memory limit must be between 512 MiB and 4 TiB');
+    }
+    if (cpuSecs != null && cpuSecs < BigInt.from(10)) {
+      throw Exception('a processor time limit must be between 10 seconds and 30 days');
+    }
+    final p = python;
+    python = PythonStatusDto(
+      source: p.source,
+      executable: p.executable,
+      version: p.version,
+      ipykernel: p.ipykernel,
+      pyarrow: p.pyarrow,
+      pandas: p.pandas,
+      problem: p.problem,
+      memoryLimitMb: memoryMb,
+      cpuLimitSecs: cpuSecs,
+      limitsEnforced: p.limitsEnforced,
+    );
     return python;
   }
 

@@ -7,13 +7,22 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `notebook_delete_unaudited`, `notebook_import_unaudited`, `notebook_setup`, `notebook_trust_unaudited`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `python_env_install_unaudited`, `python_env_uninstall_unaudited`, `relative`, `require_base_python`, `resolve`, `script_trust_unaudited`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
+// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `notebook_delete_unaudited`, `notebook_import_unaudited`, `notebook_setup`, `notebook_trust_unaudited`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `python_env_install_unaudited`, `python_env_uninstall_unaudited`, `python_set_limits_unaudited`, `relative`, `require_base_python`, `resolve`, `script_trust_unaudited`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CellRun`, `KernelEntry`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `input`, `output`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `kernel_execute_with`
 
 Future<PythonStatusDto> pythonStatus() =>
     RustLib.instance.api.crateApiNotebooksPythonStatus();
+
+/// The most memory (MiB) and processor time (seconds) a kernel may use;
+/// `None` for no limit. Applies to kernels started afterwards, in the
+/// editor and in pipeline runs.
+Future<PythonStatusDto> pythonSetLimits({BigInt? memoryMb, BigInt? cpuSecs}) =>
+    RustLib.instance.api.crateApiNotebooksPythonSetLimits(
+      memoryMb: memoryMb,
+      cpuSecs: cpuSecs,
+    );
 
 /// Use `path` as the base interpreter (checked first), or clear the choice.
 Future<PythonStatusDto> pythonSetInterpreter({String? path}) =>
@@ -470,6 +479,15 @@ class PythonStatusDto {
   /// Why notebooks cannot run, when they cannot.
   final String? problem;
 
+  /// The most memory a kernel may use, in MiB.
+  final BigInt? memoryLimitMb;
+
+  /// The most processor time a kernel may use, in seconds.
+  final BigInt? cpuLimitSecs;
+
+  /// Whether this operating system enforces those limits.
+  final bool limitsEnforced;
+
   const PythonStatusDto({
     required this.source,
     this.executable,
@@ -478,6 +496,9 @@ class PythonStatusDto {
     this.pyarrow,
     this.pandas,
     this.problem,
+    this.memoryLimitMb,
+    this.cpuLimitSecs,
+    required this.limitsEnforced,
   });
 
   @override
@@ -488,7 +509,10 @@ class PythonStatusDto {
       ipykernel.hashCode ^
       pyarrow.hashCode ^
       pandas.hashCode ^
-      problem.hashCode;
+      problem.hashCode ^
+      memoryLimitMb.hashCode ^
+      cpuLimitSecs.hashCode ^
+      limitsEnforced.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -501,7 +525,10 @@ class PythonStatusDto {
           ipykernel == other.ipykernel &&
           pyarrow == other.pyarrow &&
           pandas == other.pandas &&
-          problem == other.problem;
+          problem == other.problem &&
+          memoryLimitMb == other.memoryLimitMb &&
+          cpuLimitSecs == other.cpuLimitSecs &&
+          limitsEnforced == other.limitsEnforced;
 }
 
 /// A script's text as it is on disk, and whether it may run.

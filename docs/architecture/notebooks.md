@@ -116,3 +116,7 @@ A pipeline's **Notebook** activity runs a trusted notebook cell by cell in a fre
 - `integration_test/engine_e2e_test.dart`: one notebook run end to end with a real kernel.
 
 The kernel, bridge and end-to-end tests need `HDS_TEST_PYTHON`: a Python with ipykernel, pyarrow and pandas. Without it they print a note and check nothing, so a green run without it proves nothing about kernels.
+
+## Kernel limits
+
+Decision record: [ADR-0040](../adr/0040-kernel-resource-limits.md). Notebooks > Python > Kernel limits sets the most memory (MiB) and processor time (seconds) a kernel may use; empty fields mean no limit. On Unix the kernel starts through a small bootstrap that sets both as hard `setrlimit` limits and then runs `ipykernel_launcher`; a limit that cannot be set stops the start. Past the memory limit allocations raise `MemoryError`; past the processor time the system stops the kernel. The limits apply to kernels started afterwards, including Notebook and Python script activities in the background runtime. Windows does not apply them yet, and the status line says so.

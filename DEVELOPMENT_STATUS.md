@@ -80,7 +80,8 @@ Unreleased; developed and tested locally on Linux with a separately installed Py
 | Notebooks workspace (Ctrl+9): cells (Python, SQL, Markdown, raw), run/run all/interrupt/restart, counts and timings, outputs per D9, input prompts, parameters, environment and warehouse pickers, autosave, trust banner, Python and environment panels | ✅ 13 widget tests and an end-to-end test pass (Linux, 2026-12-19; see TEST_REPORT.md) |
 | If activity and `when true`/`when false` dependencies (ADR-0036); Run pipeline activity with pinned children (ADR-0037); For each and Until (ADR-0038); Python script activity (ADR-0039) | ✅ unreleased |
 | Notebook pipeline activity (ADR-0035): a trusted notebook run cell by cell in a fresh kernel, in the app and the background runtime, fingerprint pinned by schedules; tested with a real kernel on Linux | ✅ unreleased |
-| Bundled Python and the packaging spike, resource limits and network enforcement (D14), a Python script activity, SQL cells on connections, outline, environment duplication | ⏳ |
+| Kernel memory and processor-time limits on Linux (ADR-0040) | ✅ unreleased |
+| Bundled Python and the packaging spike, kernel limits on Windows and macOS, network enforcement (D14), SQL cells on connections, outline, environment duplication | ⏳ |
 
 ### Phase 7: warehouse (IMPLEMENTATION_PLAN numbering)
 

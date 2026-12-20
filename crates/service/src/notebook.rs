@@ -24,8 +24,8 @@ use std::time::Duration;
 use hds_kernel::env::EnvStore;
 use hds_kernel::sdk::{self, SdkRequest};
 use hds_kernel::{
-    CellType, ExecStatus, ExecuteHandler, Kernel, KernelSpec, Notebook, Output, OutputCollector,
-    TrustStore,
+    CellType, ExecStatus, ExecuteHandler, Kernel, KernelLimits, KernelSpec, Notebook, Output,
+    OutputCollector, TrustStore,
 };
 use hds_metadata::AppStore;
 use hds_runtime::{ActivityContext, notebook_path_ok, script_path_ok};
@@ -48,6 +48,21 @@ pub struct NotebookSetup {
     pub data_dir: PathBuf,
     /// The base interpreter, or why there is none.
     pub base_python: Result<PathBuf, String>,
+    /// Limits on every kernel (D14), set in Notebooks > Python.
+    pub limits: KernelLimits,
+}
+
+/// Preferences: kernel memory (MiB) and processor time (seconds) limits.
+pub const PREF_LIMIT_MEMORY: &str = "python.limit.memory_mb";
+pub const PREF_LIMIT_CPU: &str = "python.limit.cpu_secs";
+
+/// The limits kept in the app's preferences.
+pub fn kernel_limits(store: &AppStore) -> KernelLimits {
+    let read = |key: &str| store.get_pref::<u64>(key).ok().flatten().filter(|v| *v > 0);
+    KernelLimits {
+        memory_mb: read(PREF_LIMIT_MEMORY),
+        cpu_secs: read(PREF_LIMIT_CPU),
+    }
 }
 
 impl NotebookSetup {
@@ -76,6 +91,7 @@ impl NotebookSetup {
         Self {
             data_dir,
             base_python,
+            limits: kernel_limits(store),
         }
     }
 
@@ -107,6 +123,7 @@ impl NotebookSetup {
             env: vec![],
             pythonpath: vec![sdk_dir],
             startup_timeout: STARTUP,
+            limits: self.limits,
         })
     }
 }
@@ -560,6 +577,33 @@ impl ExecuteHandler for Headless {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kernel_limits_come_from_the_app_preferences() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = AppStore::open(&dir.path().join("app.sqlite"), &dir.path().join("b"))
+            .expect("store")
+            .0;
+        let setup = NotebookSetup::from_app_settings(dir.path().into(), &store, None);
+        assert!(setup.limits.is_none());
+        store.set_pref(PREF_LIMIT_MEMORY, &2048u64).expect("pref");
+        store.set_pref(PREF_LIMIT_CPU, &0u64).expect("pref");
+        let setup = NotebookSetup::from_app_settings(dir.path().into(), &store, None);
+        assert_eq!(
+            setup.limits,
+            KernelLimits {
+                memory_mb: Some(2048),
+                cpu_secs: None
+            }
+        );
+        let spec = NotebookSetup {
+            base_python: Ok(PathBuf::from("/usr/bin/python3")),
+            ..setup
+        }
+        .kernel_spec(&dir.path().join("n.ipynb"), None)
+        .expect("spec");
+        assert_eq!(spec.limits.memory_mb, Some(2048));
+    }
 
     #[test]
     fn a_failed_cell_is_told_in_one_bounded_line() {

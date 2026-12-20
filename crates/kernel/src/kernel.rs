@@ -49,7 +49,51 @@ pub struct KernelSpec {
     /// Folders put on `PYTHONPATH` (the hds SDK).
     pub pythonpath: Vec<PathBuf>,
     pub startup_timeout: Duration,
+    /// Operating-system limits on the kernel process (D14).
+    pub limits: KernelLimits,
 }
+
+/// Limits the operating system enforces on a kernel process. They are set
+/// as both the soft and the hard limit before ipykernel starts, so code in
+/// the kernel cannot raise them. Enforced on Linux and other Unix systems
+/// ([`LIMITS_ENFORCED`]); on Windows they are not applied.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KernelLimits {
+    /// The most memory (address space) the kernel may use, in MiB. Past it,
+    /// allocations fail with `MemoryError`.
+    pub memory_mb: Option<u64>,
+    /// The most processor time the kernel may use, in seconds. Past it, the
+    /// operating system stops the kernel.
+    pub cpu_secs: Option<u64>,
+}
+
+impl KernelLimits {
+    pub fn is_none(&self) -> bool {
+        self.memory_mb.is_none() && self.cpu_secs.is_none()
+    }
+}
+
+/// Whether [`KernelLimits`] are enforced on this platform.
+pub const LIMITS_ENFORCED: bool = cfg!(unix);
+
+/// Sets the limits, then runs ipykernel as `python -m ipykernel_launcher`
+/// would. A limit that cannot be set stops the start: a kernel never runs
+/// without the limits it was given.
+const LIMITS_BOOTSTRAP: &str = r#"import resource, runpy, sys
+def _hds_limit(kind, value):
+    soft, hard = resource.getrlimit(kind)
+    if hard != resource.RLIM_INFINITY:
+        value = min(value, hard)
+    resource.setrlimit(kind, (value, value))
+_hds_mem, _hds_cpu = int(sys.argv[1]), int(sys.argv[2])
+if _hds_mem:
+    _hds_limit(resource.RLIMIT_AS, _hds_mem * 1024 * 1024)
+if _hds_cpu:
+    _hds_limit(resource.RLIMIT_CPU, _hds_cpu)
+sys.argv = ["ipykernel_launcher"] + sys.argv[3:]
+del _hds_limit, _hds_mem, _hds_cpu
+runpy.run_module("ipykernel_launcher", run_name="__main__", alter_sys=True)
+"#;
 
 #[derive(Debug, Clone, Serialize)]
 struct ConnectionInfo {
@@ -234,9 +278,15 @@ impl Kernel {
         let log_err = log.try_clone().map_err(|e| KernelError::io(&log_path, e))?;
 
         let mut cmd = Command::new(&spec.python);
-        cmd.arg("-m")
-            .arg("ipykernel_launcher")
-            .arg("-f")
+        if LIMITS_ENFORCED && !spec.limits.is_none() {
+            cmd.arg("-c")
+                .arg(LIMITS_BOOTSTRAP)
+                .arg(spec.limits.memory_mb.unwrap_or(0).to_string())
+                .arg(spec.limits.cpu_secs.unwrap_or(0).to_string());
+        } else {
+            cmd.arg("-m").arg("ipykernel_launcher");
+        }
+        cmd.arg("-f")
             .arg(&conn_file)
             // Not the notebook's folder: see STARTUP_SCRIPT.
             .current_dir(&spec.runtime_dir)
@@ -285,7 +335,7 @@ impl Kernel {
         };
 
         let connected = rt.block_on(async {
-            let connect_all = async {
+            let connect_once = || async {
                 let opts = || {
                     let mut o = SocketOptions::default();
                     o.connect_timeout(spec.startup_timeout);
@@ -312,6 +362,19 @@ impl Kernel {
                 iopub.connect(&ep(conn.iopub_port)).await?;
                 iopub.subscribe("").await?;
                 Ok::<_, KernelError>((shell, stdin, control, iopub))
+            };
+            // A connection can be reset while the kernel is still binding
+            // its sockets (seen with several kernels starting at once):
+            // try again, with new sockets, until the start-up time is up.
+            let connect_all = async {
+                loop {
+                    match connect_once().await {
+                        Err(KernelError::Protocol(_)) if Instant::now() < deadline => {
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                        }
+                        other => return other,
+                    }
+                }
             };
             let watch = async {
                 loop {

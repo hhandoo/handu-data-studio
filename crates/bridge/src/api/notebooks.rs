@@ -51,6 +51,12 @@ pub struct PythonStatusDto {
     pub pandas: Option<String>,
     /// Why notebooks cannot run, when they cannot.
     pub problem: Option<String>,
+    /// The most memory a kernel may use, in MiB.
+    pub memory_limit_mb: Option<u64>,
+    /// The most processor time a kernel may use, in seconds.
+    pub cpu_limit_secs: Option<u64>,
+    /// Whether this operating system enforces those limits.
+    pub limits_enforced: bool,
 }
 
 pub struct PythonEnvDto {
@@ -191,7 +197,8 @@ fn require_base_python() -> Result<PythonInfo> {
 
 pub fn python_status() -> Result<PythonStatusDto> {
     let (source, probed) = base_python();
-    Ok(match probed {
+    let limits = hds_service::notebook::kernel_limits(&state::get()?.store.lock());
+    let mut status = match probed {
         None => PythonStatusDto {
             source,
             executable: None,
@@ -199,6 +206,9 @@ pub fn python_status() -> Result<PythonStatusDto> {
             ipykernel: None,
             pyarrow: None,
             pandas: None,
+            memory_limit_mb: None,
+            cpu_limit_secs: None,
+            limits_enforced: false,
             problem: Some(
                 "Python is not bundled with this build yet. Choose a Python 3 interpreter that has ipykernel installed."
                     .into(),
@@ -211,6 +221,9 @@ pub fn python_status() -> Result<PythonStatusDto> {
             ipykernel: None,
             pyarrow: None,
             pandas: None,
+            memory_limit_mb: None,
+            cpu_limit_secs: None,
+            limits_enforced: false,
             problem: Some(e),
         },
         Some(Ok(i)) => PythonStatusDto {
@@ -223,8 +236,63 @@ pub fn python_status() -> Result<PythonStatusDto> {
             ipykernel: i.ipykernel,
             pyarrow: i.pyarrow,
             pandas: i.pandas,
+            memory_limit_mb: None,
+            cpu_limit_secs: None,
+            limits_enforced: false,
         },
-    })
+    };
+    status.memory_limit_mb = limits.memory_mb;
+    status.cpu_limit_secs = limits.cpu_secs;
+    status.limits_enforced = hds_kernel::LIMITS_ENFORCED;
+    Ok(status)
+}
+
+/// The most memory (MiB) and processor time (seconds) a kernel may use;
+/// `None` for no limit. Applies to kernels started afterwards, in the
+/// editor and in pipeline runs.
+pub fn python_set_limits(memory_mb: Option<u64>, cpu_secs: Option<u64>) -> Result<PythonStatusDto> {
+    let detail = format!(
+        "memory {}, processor time {}",
+        memory_mb.map_or("none".into(), |m| format!("{m} MiB")),
+        cpu_secs.map_or("none".into(), |c| format!("{c} s"))
+    );
+    crate::audit_log::record(
+        "settings",
+        "changed the Python kernel limits",
+        "python",
+        &detail,
+        python_set_limits_unaudited(memory_mb, cpu_secs),
+    )
+}
+
+fn python_set_limits_unaudited(
+    memory_mb: Option<u64>,
+    cpu_secs: Option<u64>,
+) -> Result<PythonStatusDto> {
+    if let Some(m) = memory_mb {
+        ensure!(
+            (512..=4 * 1024 * 1024).contains(&m),
+            "a kernel memory limit must be between 512 MiB and 4 TiB"
+        );
+    }
+    if let Some(c) = cpu_secs {
+        ensure!(
+            (10..=30 * 24 * 3600).contains(&c),
+            "a processor time limit must be between 10 seconds and 30 days"
+        );
+    }
+    let st = state::get()?;
+    let store = st.store.lock();
+    store.set_pref(
+        hds_service::notebook::PREF_LIMIT_MEMORY,
+        &memory_mb.unwrap_or(0),
+    )?;
+    store.set_pref(
+        hds_service::notebook::PREF_LIMIT_CPU,
+        &cpu_secs.unwrap_or(0),
+    )?;
+    drop(store);
+    python_status()
 }
 
 /// Use `path` as the base interpreter (checked first), or clear the choice.
@@ -707,6 +775,7 @@ pub(crate) fn notebook_setup() -> Result<hds_service::NotebookSetup> {
         base_python: require_base_python()
             .map(|p| p.executable)
             .map_err(|e| e.to_string()),
+        limits: hds_service::notebook::kernel_limits(&state::get()?.store.lock()),
     })
 }
 

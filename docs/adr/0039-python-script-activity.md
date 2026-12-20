@@ -18,4 +18,4 @@ Phase 5's activity library includes a Python script. Python can do anything the 
 ## Consequences
 
 - One trust model for all Python the app runs.
-- Not built: per-kernel resource limits and network enforcement (D14), and lineage of what a script reads or writes.
+- Not built: network enforcement (D14) and lineage of what a script reads or writes. Kernel limits: ADR-0040.

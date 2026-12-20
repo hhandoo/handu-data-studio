@@ -38,6 +38,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Kernel limits** (ADR-0040): Notebooks > Python sets the most memory and processor time a kernel may use, for notebooks and Notebook and Python script activities. Linux enforces them; the app says when the operating system does not. Starting several kernels at once no longer fails now and then with a reset connection.
 - **Python script activity** (ADR-0039): runs a Python file from the project's `scripts` folder in a fresh kernel, with the same `hds` SDK as notebooks. A script runs only after you review its code in the activity and choose Trust; any later change needs a new review, and schedules refuse a script that changed since they were saved.
 - **For each and Until activities** (ADR-0038): For each runs another pipeline once for each item of a list (a variable or an earlier output), up to 8 at once; Until runs one again, with the variables it ended with, until a test of how it ended holds, at most a set number of times. Both are pinned into schedules like Run pipeline.
 - **Run pipeline activity** (ADR-0037): runs another pipeline of the project to the end as part of the run, setting its variables. It fails when the other pipeline fails. A schedule keeps a copy of every pipeline it calls as it was when the schedule was saved; a pipeline cannot run itself, directly or through others.
