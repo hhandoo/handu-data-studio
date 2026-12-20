@@ -31,24 +31,33 @@ use serde_json::{Value, json};
 
 use crate::activities::RunHost;
 use crate::ipc::{Handler, RpcError, RuntimeDir, codes};
+use crate::quality::RunWarehouses;
 use crate::unattended::UnattendedConnections;
 
 /// How long runs in progress get to stop when the runtime is asked to.
 pub const STOP_GRACE: Duration = Duration::from_secs(5);
 
 /// Activity hosts of runs the runtime starts: connections opened from
-/// saved profiles, recipes from the trigger's project.
+/// saved profiles, warehouses opened read-only from the app's data folder,
+/// recipes and data-quality rules from the trigger's project.
 pub struct RuntimeHosts {
     store: Arc<Mutex<AppStore>>,
     os_vault: Arc<dyn SecretStore>,
+    warehouses: Arc<RunWarehouses>,
     runs: Mutex<HashMap<i64, Arc<RunHost>>>,
 }
 
 impl RuntimeHosts {
-    pub fn new(store: Arc<Mutex<AppStore>>, os_vault: Arc<dyn SecretStore>) -> Self {
+    /// `warehouses` is the folder of warehouses (`<data_dir>/warehouses`).
+    pub fn new(
+        store: Arc<Mutex<AppStore>>,
+        os_vault: Arc<dyn SecretStore>,
+        warehouses: &std::path::Path,
+    ) -> Self {
         Self {
             store,
             os_vault,
+            warehouses: Arc::new(RunWarehouses::new(warehouses)),
             runs: Mutex::new(HashMap::new()),
         }
     }
@@ -60,8 +69,8 @@ impl JobHost for RuntimeHosts {
             self.store.clone(),
             self.os_vault.clone(),
         ));
-        let recipes = Ok(std::path::PathBuf::from(&target.project_path).join("recipes"));
-        let host = Arc::new(RunHost::new(conns, recipes));
+        let project = Ok(std::path::PathBuf::from(&target.project_path));
+        let host = Arc::new(RunHost::new(conns, self.warehouses.clone(), project));
         self.runs.lock().insert(run_id, host.clone());
         host
     }
@@ -173,11 +182,16 @@ pub fn run(paths: &AppPaths, os_vault: Arc<dyn SecretStore>, stop: Arc<AtomicBoo
         store,
         Arc::new(SystemClock),
         holder.clone(),
-        Arc::new(RuntimeHosts::new(app_store, os_vault)),
+        Arc::new(RuntimeHosts::new(
+            app_store,
+            os_vault,
+            &paths.data_dir.join("warehouses"),
+        )),
         Arc::new(ThreadSleeper),
         DEFAULT_GLOBAL_LIMIT,
     ));
     svc.set_counts_own_start(false);
+    svc.set_quality_runs(Some(Arc::new(hds_governance::quality::ProjectQualityRuns)));
     svc.start_loop().context("starting the scheduler")?;
     tracing::info!(
         version = hds_core::APP_VERSION,

@@ -124,6 +124,44 @@ fn backup_file_name(set: &str, path: &Path, from: u32) -> String {
     format!("{set}-{stem}-v{from}-{ts}.sqlite")
 }
 
+/// Open an existing database that is already at the latest version of
+/// `set`, without creating, migrating or backing it up: for a second writer
+/// (the background runtime) next to the process that owns migrations. A
+/// database at another version is refused and left as it is.
+pub fn open_current(path: &Path, set: &MigrationSet) -> MetadataResult<Connection> {
+    if !path.is_file() {
+        return Err(MetadataError::io(
+            path,
+            std::io::Error::new(std::io::ErrorKind::NotFound, "no such database"),
+        ));
+    }
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let found = user_version(&conn)?;
+    let latest = set.latest_version();
+    let (set_name, shown) = (set.name.to_string(), path.display().to_string());
+    if found > latest {
+        return Err(MetadataError::NewerSchema {
+            set: set_name,
+            path: shown,
+            found,
+            supported: latest,
+        });
+    }
+    if found < latest {
+        return Err(MetadataError::OlderSchema {
+            set: set_name,
+            path: shown,
+            found,
+            supported: latest,
+        });
+    }
+    configure(&conn)?;
+    Ok(conn)
+}
+
 /// Open (creating if needed) and migrate a database.
 pub fn open_and_migrate(
     path: &Path,
@@ -254,6 +292,42 @@ mod tests {
         assert_eq!((r.from_version, r.to_version), (0, 2));
         assert_eq!(r.applied.len(), 2);
         assert!(r.backup_path.is_none());
+    }
+
+    #[test]
+    fn open_current_opens_only_a_database_at_the_latest_version() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = dir.path().join("a.sqlite");
+        let missing = open_current(&db, &SET_V1).expect_err("missing");
+        assert!(matches!(missing, MetadataError::Io { .. }));
+        assert!(!db.exists(), "nothing is created");
+        {
+            let (c, _) = open_and_migrate(&db, &SET_V1, dir.path()).expect("v1");
+            c.execute("INSERT INTO items (name) VALUES ('kept')", [])
+                .expect("insert");
+        }
+        // Older than the build: refused, not migrated, no backup taken.
+        let older = open_current(&db, &SET_V2).expect_err("older");
+        assert!(matches!(older, MetadataError::OlderSchema { found: 1, .. }));
+        assert!(older.to_string().contains("open it in the application"));
+        let c = Connection::open(&db).expect("reopen");
+        assert_eq!(user_version(&c).expect("uv"), 1);
+        drop(c);
+        assert_eq!(
+            std::fs::read_dir(dir.path()).expect("dir").count(),
+            1 + usize::from(db.with_extension("sqlite-wal").exists())
+                + usize::from(db.with_extension("sqlite-shm").exists()),
+            "no backup or other file was written"
+        );
+        // Current: opened, readable and writable.
+        let c = open_current(&db, &SET_V1).expect("current");
+        c.execute("INSERT INTO items (name) VALUES ('more')", [])
+            .expect("write");
+        drop(c);
+        // Newer than the build: refused.
+        open_and_migrate(&db, &SET_V2, dir.path()).expect("v2");
+        let newer = open_current(&db, &SET_V1).expect_err("newer");
+        assert!(matches!(newer, MetadataError::NewerSchema { found: 2, .. }));
     }
 
     #[test]

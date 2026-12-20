@@ -114,6 +114,7 @@ fn service() -> Result<Arc<JobService>> {
         DEFAULT_GLOBAL_LIMIT,
     ));
     s.set_defer(Some(Box::new(runtime_answers)));
+    s.set_quality_runs(Some(Arc::new(hds_governance::quality::ProjectQualityRuns)));
     *guard = Some(s.clone());
     Ok(s)
 }

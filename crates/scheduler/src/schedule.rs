@@ -103,6 +103,27 @@ impl UpstreamOutcome {
     }
 }
 
+/// Which data-quality runs start a [`Schedule::QualityResult`] trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QualityOutcome {
+    /// Runs in which a rule of severity failure did not hold.
+    #[default]
+    Failed,
+    /// Runs in which any rule did not hold, warnings included.
+    Warning,
+}
+
+impl QualityOutcome {
+    /// The `quality_results.status` values this outcome matches.
+    pub fn statuses(self) -> &'static [&'static str] {
+        match self {
+            QualityOutcome::Failed => &["failed"],
+            QualityOutcome::Warning => &["failed", "warning"],
+        }
+    }
+}
+
 /// A time-based schedule, as stored in a trigger definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -156,6 +177,18 @@ pub enum Schedule {
         #[serde(default)]
         recursive: bool,
     },
+    /// Event: when data-quality checks of the trigger's project record
+    /// rules that do not hold (`on`), about the table `asset` (its
+    /// catalogue key) or, when empty, any table. Results recorded by runs
+    /// that a data-quality trigger started, directly or through
+    /// pipeline-finished triggers, do not count, so remediation cannot
+    /// loop.
+    QualityResult {
+        #[serde(default)]
+        asset: String,
+        #[serde(default)]
+        on: QualityOutcome,
+    },
 }
 
 impl Schedule {
@@ -164,7 +197,10 @@ impl Schedule {
     pub fn is_event(&self) -> bool {
         matches!(
             self,
-            Schedule::AppStart | Schedule::PipelineFinished { .. } | Schedule::FileArrival { .. }
+            Schedule::AppStart
+                | Schedule::PipelineFinished { .. }
+                | Schedule::FileArrival { .. }
+                | Schedule::QualityResult { .. }
         )
     }
 }
@@ -262,6 +298,17 @@ impl Schedule {
                 }
                 if *stable_secs > MAX_STABLE_SECS {
                     return Err(ScheduleError::TooLong("the wait for a file to settle"));
+                }
+                Compiled::Event
+            }
+            Schedule::QualityResult { asset, .. } => {
+                if !asset.is_empty()
+                    && (asset.trim() != asset
+                        || !(asset.starts_with("warehouse:") || asset.starts_with("connection:")))
+                {
+                    return Err(ScheduleError::Event(
+                        "choose a warehouse or connection table, or every table",
+                    ));
                 }
                 Compiled::Event
             }
@@ -576,6 +623,43 @@ mod tests {
             serde_json::from_str(r#"{"type":"cron","expression":"@daily","timezone":"UTC"}"#)
                 .expect("parses");
         assert!(matches!(defaults, Schedule::Cron { dst, .. } if dst == DstPolicy::default()));
+    }
+
+    #[test]
+    fn quality_triggers_are_events_about_a_table_or_all() {
+        let any: Schedule = serde_json::from_str(r#"{"type":"quality_result"}"#).expect("defaults");
+        assert_eq!(
+            any,
+            Schedule::QualityResult {
+                asset: String::new(),
+                on: QualityOutcome::Failed
+            }
+        );
+        assert!(any.is_event());
+        assert!(matches!(any.compile(), Ok(Compiled::Event)));
+        let one = Schedule::QualityResult {
+            asset: "warehouse:sales/main/orders".into(),
+            on: QualityOutcome::Warning,
+        };
+        let json = serde_json::to_string(&one).expect("json");
+        assert!(json.contains("\"on\":\"warning\""), "{json}");
+        assert_eq!(
+            serde_json::from_str::<Schedule>(&json).expect("parses"),
+            one
+        );
+        assert_eq!(QualityOutcome::Warning.statuses(), &["failed", "warning"]);
+        for bad in ["file:/a.csv", " warehouse:a/main/b", "orders"] {
+            let err = Schedule::QualityResult {
+                asset: bad.into(),
+                on: QualityOutcome::Failed,
+            }
+            .compile()
+            .expect_err(bad);
+            assert!(
+                err.to_string()
+                    .contains("choose a warehouse or connection table")
+            );
+        }
     }
 
     #[test]

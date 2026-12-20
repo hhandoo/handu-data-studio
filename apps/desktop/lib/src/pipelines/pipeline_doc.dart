@@ -124,6 +124,13 @@ final List<ActivityType> activityTypes = <ActivityType>[
     'Run a Data Preparation recipe of the project to a file',
     () => <String, Object?>{'recipe_id': '', 'dest': '', 'format': 'csv', 'overwrite': false},
   ),
+  ActivityType(
+    'data_quality',
+    'Data quality',
+    Icons.fact_check_outlined,
+    'Check the project\'s data-quality rules; fail when they do not hold',
+    () => <String, Object?>{},
+  ),
   ActivityType('wait', 'Wait', Icons.hourglass_empty, 'Wait a number of seconds', () => <String, Object?>{'seconds': 60}),
   ActivityType(
     'set_variable',
@@ -150,6 +157,29 @@ String conditionLabel(Object? c) => dependencyConditions.where(((String, String)
 /// Output formats of Copy and Run recipe.
 const List<(String, String)> pipelineFormats = <(String, String)>[('csv', 'CSV'), ('jsonl', 'JSON Lines'), ('parquet', 'Parquet')];
 
+/// What makes a data-quality activity fail, with how the UI names it.
+const List<(String, String)> qualityFailOn = <(String, String)>[
+  ('failure', 'A rule of severity failure does not hold'),
+  ('warning', 'Any rule does not hold, warnings included'),
+];
+
+/// A table's name and where it is, from its catalogue key
+/// (`warehouse:<warehouse>/<schema>/<table>` or
+/// `connection:<connection>/<database>/<schema>/<table>`).
+String qualityTableLabel(String key) {
+  final colon = key.indexOf(':');
+  if (colon < 0) {
+    return key;
+  }
+  final scheme = key.substring(0, colon);
+  final parts = key.substring(colon + 1).split('/').map((String s) => s.replaceAll('%2F', '/').replaceAll('%25', '%')).toList();
+  return switch (scheme) {
+    'warehouse' when parts.length == 3 => '${parts[2]} · warehouse ${parts[0]}',
+    'connection' when parts.length == 4 => '${parts[3]} · ${parts[0]}',
+    _ => key,
+  };
+}
+
 /// A one-line description of what an activity does.
 String describeActivity(Map<String, Object?> a, {String? Function(String id)? connectionName}) {
   String target() {
@@ -162,9 +192,18 @@ String describeActivity(Map<String, Object?> a, {String? Function(String id)? co
     'sql' => firstLine(a['sql']).isEmpty ? 'SQL on ${target()}' : '${target()}: ${firstLine(a['sql'])}',
     'copy' => '${target()} → ${(a['dest'] as String? ?? '').isEmpty ? 'a file' : a['dest']}',
     'run_recipe' => 'Recipe → ${(a['dest'] as String? ?? '').isEmpty ? 'a file' : a['dest']}',
+    'data_quality' => _describeQuality(a),
     'wait' => 'Wait ${a['seconds']} s',
     'set_variable' => 'Set ${a['variable']}',
     'fail' => 'Fail: ${a['message']}',
     final Object? t => '$t',
   };
+}
+
+String _describeQuality(Map<String, Object?> a) {
+  final asset = a['asset'] as String? ?? '';
+  final rules = (a['rule_ids'] as List<Object?>? ?? const <Object?>[]).length;
+  final what = rules == 0 ? 'Check rules' : 'Check $rules rule${rules == 1 ? '' : 's'}';
+  final where = asset.isEmpty ? 'of every table' : 'of ${qualityTableLabel(asset).split(' · ').first}';
+  return '$what $where${a['fail_on'] == 'warning' ? '; warnings fail' : ''}';
 }

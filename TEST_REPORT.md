@@ -787,6 +787,74 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Data quality in pipelines and schedules (Phase 9, unreleased, 2026-12-20)
+
+Environment: as for "Data quality" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB with `HDS_TEST_PG` and `HDS_TEST_MYSQL` set, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0032. No new dependency (`hds-service` now also uses `hds-governance` and `hds-warehouse`). `flutter_rust_bridge_codegen generate` changed only the comments that list ignored items; the API is unchanged.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 353 passed, 0 failed. New: 11, listed below. The PostgreSQL and MySQL quality tests ran against the local servers, and the notebook bridge test against a real Python kernel |
+| `cargo test -p hds-connectors --locked -- --include-ignored` (live PostgreSQL and MariaDB) | pass, 24 tests |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 187 tests. New: 4, listed below |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 13 tests. The data-quality test now also runs a pipeline, the trigger, the remediation and the loop guard (below) |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass |
+
+Found and fixed while building (before any commit):
+
+- A trigger's reason could name a table twice: its tables were de-duplicated without sorting first. Fixed before commit.
+- The new tests found nothing wrong in the earlier code.
+
+Not verified:
+
+- Windows and macOS (no CI run, by instruction).
+- The background runtime running a check or a data-quality trigger under a real systemd user session. The service test drives `RunHost` with `RunWarehouses` and allowed connections in-process.
+- A connection table checked by a pipeline in the background runtime against a database server: the service test uses a SQLite connection.
+- Loops through trigger kinds other than data quality and pipeline finished (ADR-0032 says they are not caught).
+
+### New Rust tests
+
+- `crates/metadata/src/migrate.rs`: **open_current opens only a database at the latest version**. A missing file is refused and not created. An older version is refused ("open it in the application…"), keeps its version and gets no backup or other file. The current version opens for reading and writing. A newer version is refused.
+- `crates/project/src/project.rs`: **the database alone is never migrated**. `Project::database_at` refuses a folder without a manifest, and a project database at an older version without taking a backup. Once the app opens the project (and migrates it), the database opens.
+- `crates/runtime/tests/pipelines.rs`: **data-quality activities round-trip, validate and reach the host**. Defaults are not written and are read back. A file key, a key with spaces, an empty rule id and a rule chosen twice are refused with their reasons. The host is told the pipeline's id, and a failed check runs the activity that depends on it `on failure`.
+- `crates/runtime/tests/events.rs`: **quality results start remediation that does not start itself again** (injected clock, fake source):
+  - without a source, the trigger's problem says results cannot be read;
+  - failed and warning outcomes, and the table filter, match as set;
+  - the run is started by `data quality: Fix data`, and the reason names the quality run and the table;
+  - a quality run recorded by that remediation is recorded as skipped, directly and through a pipeline-finished trigger after it;
+  - a debug run's checks count;
+  - a source error is a problem and the watermark waits; the next good read clears it;
+  - saving the trigger again starts from that moment.
+- `crates/scheduler/src/schedule.rs`: **quality triggers are events about a table or all**. JSON with and without defaults, the statuses each outcome matches, and refusal of a file key, a bare name and a key with a space in front.
+- `crates/governance/src/quality/pipeline.rs`: **started_by names the pipeline whatever its id**, including ids with colons and an empty one; other `started_by` texts name none.
+- `crates/governance/tests/quality.rs`:
+  - **a pipeline checks the rules it chose and records them**: every rule turned on is counted by status (custom SQL not approved here is skipped, the rule turned off is left out), the run is recorded as the pipeline's, chosen rules only, stopping between rules keeps what was checked, and the refusals (a rule that no longer exists, a table without rules, rules all turned off, a file key) record nothing;
+  - **triggers read recorded runs with the tables that broke**: runs after a time, in order, up to a limit, each with its tables' failed and warning statuses and the pipeline run that recorded it; a project database at an older version is reported ("open it in the application once…"), not changed.
+- `crates/service/src/quality.rs`: **warnings fail the activity only when asked**, and **failures, errors and skips fail it and are named** (at most five, then "and N more"; the approval hint when something was skipped).
+- `crates/service/tests/quality.rs`: **the runtime checks a project's rules on warehouses and allowed connections**, through `RunHost` with a real project and warehouse:
+  - a warning passes by default and fails with `fail_on: warning`;
+  - the warehouse is released after the activity (it reopens read-write);
+  - a connection table whose connection is not allowed is "could not be checked", with the reason recorded; once allowed, it passes;
+  - every rule of every table names the failing one; the record names the pipeline;
+  - a cancelled run says "cancelled"; no project, and a project database at an older version ("open it in the application once to upgrade it"), are refused.
+
+### New Dart tests
+
+- `test/pipelines_test.dart` (2):
+  - **a data-quality activity checks the rules of a table and says when to fail**: no fields written by default; the table narrows the rules; ticking saves `rule_ids`; fail on warnings saves `fail_on` and changes the box's description; back to failures removes it;
+  - **rules a data-quality activity chose that no longer exist are pointed out and unticked**.
+- `test/scheduler_test.dart` (2, and the event-kind unit test extended with both quality forms, the defaults and the descriptions):
+  - **a data-quality trigger watches a table with rules and says when results cannot be read**: the tables offered are those with rules, named once; the saved definition; the description in the list and facts; the explanation, including the loop guard; a problem shown as "Data-quality results cannot be read: …"; editing keeps a table that has no rules any more and says so;
+  - **a data-quality trigger without rules to list still saves for any table**.
+- `integration_test/engine_e2e_test.dart`, the data-quality test now goes on, through the real engine:
+  - a pipeline's Data quality activity checks every rule of the table: the failure fails it ("1 of 3 data-quality rules did not pass: \"Emails present\" failed (quality run …"), the warning does not, and the checks join the rule's history;
+  - a data-quality trigger saved before that run starts the fix pipeline (`data quality: Fix bad emails`, reason "quality run N found rules that do not hold on customers");
+  - the fix's own re-check fails its run, and is recorded as skipped with the loop-guard reason; the fix ran once.
+
 ## Data quality (Phase 9, unreleased, 2026-12-20)
 
 Environment: as for "Lineage" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB with `HDS_TEST_PG` and `HDS_TEST_MYSQL` set, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0031. No new dependency (`regex` is now also used by `hds-governance`).

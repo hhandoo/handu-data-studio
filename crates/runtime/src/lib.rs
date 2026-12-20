@@ -14,8 +14,8 @@
 //!   dispatch within limits, the background loop.
 //! - [`watch`]: folder scans for file-arrival triggers.
 //!
-//! Activities that need connections or sessions (`sql`, `copy`,
-//! `run_recipe`) are carried out by an [`ActivityHost`] the caller
+//! Activities that need connections, sessions or the project (`sql`,
+//! `copy`, `run_recipe`, `data_quality`) are carried out by an [`ActivityHost`] the caller
 //! provides; this crate holds no connection or credential.
 
 pub mod exec;
@@ -32,11 +32,11 @@ pub use exec::{
 };
 pub use jobs::{
     DEFAULT_GLOBAL_LIMIT, DeferCheck, FILE_POLL_SECS, JobError, JobHost, JobResult, JobService,
-    JobStatus, StepReport, TriggerInfo, next_due, preview,
+    JobStatus, QualityRun, QualityRuns, StepReport, TriggerInfo, next_due, preview,
 };
 pub use pipeline::{
-    Activity, ActivityKind, Condition, Dependency, PIPELINE_FORMAT_VERSION, Pipeline, Position,
-    RetryPolicy,
+    Activity, ActivityKind, Condition, Dependency, FailOn, PIPELINE_FORMAT_VERSION, Pipeline,
+    Position, RetryPolicy,
 };
 pub use store::{
     AttemptRow, Recorder, RunRow, RunStore, Snapshot, StoreError, StoreResult, content_hash,

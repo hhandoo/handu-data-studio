@@ -178,7 +178,7 @@ class _PipelineList extends StatelessWidget {
                     icon: Icons.account_tree_outlined,
                     title: ctl.listLoaded ? 'No pipelines yet' : 'Loading pipelines',
                     message:
-                        'A pipeline runs activities (SQL scripts, copies to files, recipes, waits) in dependency order, '
+                        'A pipeline runs activities (SQL scripts, copies to files, recipes, data-quality checks, waits) in dependency order, '
                         'with retries and timeouts, and keeps a history of every run.',
                     actions: <Widget>[
                       FilledButton(
@@ -802,6 +802,7 @@ class _ActivityInspector extends StatefulWidget {
 
 class _ActivityInspectorState extends State<_ActivityInspector> {
   List<RecipeSummaryDto>? _recipes;
+  List<QualityRuleDto>? _rules;
 
   PipelinesController get _ctl => widget.controller;
 
@@ -811,6 +812,23 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     final type = _ctl.pipeline?.activity(widget.id)?['type'];
     if (type == 'run_recipe') {
       unawaited(_loadRecipes());
+    }
+    if (type == 'data_quality') {
+      unawaited(_loadRules());
+    }
+  }
+
+  Future<void> _loadRules() async {
+    try {
+      final list = await _ctl.engine.qualityRules();
+      if (mounted) {
+        setState(() => _rules = list);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _rules = const <QualityRuleDto>[]);
+      }
+      _ctl.app.notify('Could not list data-quality rules: ${describeError(e)}', isError: true);
     }
   }
 
@@ -1024,6 +1042,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
         overwrite(),
       ],
       'run_recipe' => <Widget>[_recipe(a, k), gap(), dest(), gap(), format(), overwrite()],
+      'data_quality' => _quality(context, a, k),
       'wait' => <Widget>[_number(k('seconds'), 'Seconds', a['seconds'], (int? n) => ctl.setField(id, 'seconds', n ?? 0))],
       'set_variable' => <Widget>[field('variable', 'Variable'), gap(), field('value', 'Value')],
       'fail' => <Widget>[field('message', 'Message', hint: 'Why the run stops here')],
@@ -1089,6 +1108,128 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       ],
       onChanged: (String? v) => v == null ? null : _ctl.setField(widget.id, 'recipe_id', v),
     );
+  }
+
+  List<Widget> _quality(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
+    final c = context.hds;
+    final rules = _rules;
+    if (rules == null) {
+      return const <Widget>[LinearProgressIndicator(minHeight: 2)];
+    }
+    final id = widget.id;
+    final asset = a['asset'] as String? ?? '';
+    final chosen = <String>[for (final r in a['rule_ids'] as List<Object?>? ?? const <Object?>[]) '$r'];
+    final tables = <String>{for (final r in rules) r.asset}.toList()..sort();
+    final shown = <QualityRuleDto>[
+      for (final r in rules)
+        if (asset.isEmpty || r.asset == asset) r,
+    ];
+    final gone = chosen.where((String r) => !rules.any((QualityRuleDto x) => x.id == r)).length;
+    void setRules(List<String> ids) => _ctl.setField(id, 'rule_ids', ids.isEmpty ? null : ids);
+    final failOn = a['fail_on'] as String? ?? 'failure';
+    return <Widget>[
+      DropdownButtonFormField<String>(
+        key: k('asset'),
+        initialValue: asset.isEmpty || tables.contains(asset) ? asset : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: 'Table',
+          isDense: true,
+          errorText: asset.isEmpty || tables.contains(asset) ? null : 'No rule is about ${qualityTableLabel(asset)} any more',
+          helperText: rules.isEmpty ? 'This project has no data-quality rules yet; add them in Catalogue, Quality.' : null,
+          helperMaxLines: 2,
+        ),
+        items: <DropdownMenuItem<String>>[
+          const DropdownMenuItem<String>(value: '', child: Text('Every table with rules')),
+          for (final t in tables)
+            DropdownMenuItem<String>(
+              value: t,
+              child: Text(qualityTableLabel(t), overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (String? v) {
+          if (v == null) {
+            return;
+          }
+          _ctl.setField(id, 'asset', v.isEmpty ? null : v);
+          // Rules about other tables would never be checked.
+          setRules(<String>[
+            for (final r in chosen)
+              if (v.isEmpty || rules.any((QualityRuleDto x) => x.id == r && x.asset == v)) r,
+          ]);
+        },
+      ),
+      const SizedBox(height: HdsSpace.md),
+      Text('Rules', style: context.text.titleSmall),
+      Text(
+        chosen.isEmpty ? 'None ticked: every rule that is turned on is checked.' : 'Only the ticked rules are checked.',
+        style: context.text.bodySmall?.copyWith(color: c.textMuted),
+      ),
+      if (gone > 0)
+        Text(
+          '$gone chosen rule${gone == 1 ? ' no longer exists' : 's no longer exist'}; the run will fail until they are unticked.',
+          style: context.text.bodySmall?.copyWith(color: c.danger),
+        ),
+      if (gone > 0)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: k('forget-rules'),
+            onPressed: () => setRules(<String>[
+              for (final r in chosen)
+                if (rules.any((QualityRuleDto x) => x.id == r)) r,
+            ]),
+            child: const Text('Untick rules that no longer exist'),
+          ),
+        ),
+      for (final r in shown)
+        CheckboxListTile(
+          key: k('rule-${r.id}'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text(r.name, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+            <String>[
+              if (asset.isEmpty) qualityTableLabel(r.asset).split(' · ').first,
+              r.severity,
+              if (!r.enabled) 'turned off',
+              if (r.kind == 'custom_sql' && !r.approved) 'not approved on this computer',
+            ].join(' · '),
+            overflow: TextOverflow.ellipsis,
+          ),
+          value: chosen.contains(r.id),
+          onChanged: (bool? v) => setRules(<String>[
+            for (final x in chosen)
+              if (x != r.id) x,
+            if (v ?? false) r.id,
+          ]),
+        ),
+      const SizedBox(height: HdsSpace.md),
+      DropdownButtonFormField<String>(
+        key: k('fail-on'),
+        initialValue: qualityFailOn.any(((String, String) f) => f.$1 == failOn) ? failOn : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Fail the activity when', isDense: true),
+        items: <DropdownMenuItem<String>>[
+          for (final f in qualityFailOn)
+            DropdownMenuItem<String>(
+              value: f.$1,
+              child: Text(f.$2, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (String? v) => v == null ? null : _ctl.setField(id, 'fail_on', v == 'failure' ? null : v),
+      ),
+      const SizedBox(height: HdsSpace.sm),
+      Text(
+        'Results are recorded in Catalogue, Quality. A rule that cannot be checked, or custom SQL not approved on this computer, '
+        'also fails the activity. To remediate, add activities that depend on this one on failure. Warehouses are read as the app '
+        'has them; connection tables need their connection open (or, in the background runtime, allowed for runs without the app).',
+        style: context.text.bodySmall?.copyWith(color: c.textMuted),
+      ),
+    ];
   }
 
   List<Widget> _dependencies(BuildContext context, PipelineDoc p, Map<String, Object?> a) {

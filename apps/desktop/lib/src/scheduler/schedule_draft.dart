@@ -1,13 +1,17 @@
 import 'dart:convert';
 
 /// The kinds of schedule the editor offers. Daily, weekdays and weekly
-/// schedules are stored as cron expressions in a time zone. The last three
+/// schedules are stored as cron expressions in a time zone. The last four
 /// are event triggers: they run when something happens, not on the clock.
-enum ScheduleKind { minutes, hours, daily, weekdays, weekly, cron, once, window, appStart, pipelineFinished, fileArrival }
+enum ScheduleKind { minutes, hours, daily, weekdays, weekly, cron, once, window, appStart, pipelineFinished, fileArrival, qualityResult }
 
 /// Which finished runs of the upstream pipeline start a
 /// [ScheduleKind.pipelineFinished] trigger.
 enum UpstreamOn { succeeded, failed, completed }
+
+/// Which data-quality runs start a [ScheduleKind.qualityResult] trigger:
+/// those with a failed rule, or those with a failed or warning rule.
+enum QualityOn { failed, warning }
 
 const List<String> weekdayNames = <String>['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -45,6 +49,8 @@ class ScheduleDraft {
     this.pattern = '*.csv',
     this.stableSecs = 10,
     this.recursive = false,
+    this.qualityAsset = '',
+    this.qualityOn = QualityOn.failed,
   });
 
   ScheduleKind kind;
@@ -87,7 +93,15 @@ class ScheduleDraft {
   int stableSecs;
   bool recursive;
 
-  bool get isEvent => kind == ScheduleKind.appStart || kind == ScheduleKind.pipelineFinished || kind == ScheduleKind.fileArrival;
+  /// The catalogue key of the table whose results count (empty: any table).
+  String qualityAsset;
+  QualityOn qualityOn;
+
+  bool get isEvent =>
+      kind == ScheduleKind.appStart ||
+      kind == ScheduleKind.pipelineFinished ||
+      kind == ScheduleKind.fileArrival ||
+      kind == ScheduleKind.qualityResult;
 
   static final RegExp _daily = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* \*$');
   static final RegExp _weekdays = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* 1-5$');
@@ -163,6 +177,11 @@ class ScheduleDraft {
           ..pattern = (s['pattern'] as String?) ?? ''
           ..stableSecs = ((s['stable_secs'] as num?) ?? 10).toInt()
           ..recursive = s['recursive'] == true;
+      case 'quality_result':
+        d
+          ..kind = ScheduleKind.qualityResult
+          ..qualityAsset = (s['asset'] as String?) ?? ''
+          ..qualityOn = s['on'] == 'warning' ? QualityOn.warning : QualityOn.failed;
     }
     final missed = m['missed'] as Map<String, dynamic>?;
     switch (missed?['policy']) {
@@ -237,6 +256,8 @@ class ScheduleDraft {
         if (stableSecs < 0 || stableSecs > 86400) {
           return 'Wait between 0 and 86400 seconds for a file to settle.';
         }
+      case ScheduleKind.qualityResult:
+        break;
     }
     if (missed == MissedPolicy.runAll && (catchUpMax < 1 || catchUpMax > 1000)) {
       return 'Catch up between 1 and 1000 runs.';
@@ -278,6 +299,7 @@ class ScheduleDraft {
         'stable_secs': stableSecs,
         'recursive': recursive,
       },
+      ScheduleKind.qualityResult => <String, Object?>{'type': 'quality_result', 'asset': qualityAsset, 'on': qualityOn.name},
       _ => <String, Object?>{'type': 'cron', 'expression': cronExpression, 'timezone': timezone},
     };
     return jsonEncode(<String, Object?>{
@@ -303,8 +325,9 @@ String _local(DateTime t) {
 }
 
 /// A short description of a stored definition ("Daily at 09:00, Europe/Berlin").
-/// [pipelineName] names the pipeline an upstream trigger waits for.
-String describeSchedule(String definitionJson, {String Function(String id)? pipelineName}) {
+/// [pipelineName] names the pipeline an upstream trigger waits for, and
+/// [tableName] the table a data-quality trigger watches.
+String describeSchedule(String definitionJson, {String Function(String id)? pipelineName, String Function(String key)? tableName}) {
   final ScheduleDraft d;
   try {
     d = ScheduleDraft.fromJson(definitionJson);
@@ -324,6 +347,9 @@ String describeSchedule(String definitionJson, {String Function(String id)? pipe
     ScheduleKind.appStart => 'when the app starts',
     ScheduleKind.pipelineFinished => _describeUpstream(d, pipelineName),
     ScheduleKind.fileArrival => 'when ${d.pattern} arrives in ${d.folder}${d.recursive ? ' or its subfolders' : ''}',
+    ScheduleKind.qualityResult =>
+      'when data-quality rules ${d.qualityOn == QualityOn.failed ? 'fail' : 'fail or warn'}'
+          '${d.qualityAsset.isEmpty ? '' : ' on ${tableName?.call(d.qualityAsset) ?? d.qualityAsset}'}',
   };
   return text[0].toUpperCase() + text.substring(1);
 }

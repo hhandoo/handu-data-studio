@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_engine.dart';
 import 'prep_test.dart' show QueueDialogs, settle;
+import 'quality_test.dart' show rule;
 
 Future<AppScope> pumpPipelines(WidgetTester tester, FakeEngine engine, {bool project = true, QueueDialogs? dialogs}) async {
   tester.view.physicalSize = const Size(1600, 1000);
@@ -153,6 +154,80 @@ void main() {
     expect(activities(engine, id).map((Map<String, Object?> a) => a['id']), <Object?>['wait_1']);
     expect(activities(engine, id).single.containsKey('depends_on'), isFalse);
     expect(scope.pipelines.selected, isNull);
+  });
+
+  testWidgets('a data-quality activity checks the rules of a table and says when to fail', (WidgetTester tester) async {
+    const orders = 'warehouse:sales/main/orders';
+    const customers = 'connection:Prod/shop/public/customers';
+    final engine = FakeEngine();
+    engine.qualityRuleMap['email'] = rule('email', orders, 'Every order has an email', 'not_null', column: 'email');
+    engine.qualityRuleMap['ids'] = rule('ids', orders, 'Order ids are unique', 'unique', severity: 'warning');
+    engine.qualityRuleMap['names'] = rule('names', customers, 'Customers have names', 'not_null', column: 'name');
+    final scope = await pumpPipelines(tester, engine);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[]);
+    await addActivity(tester, 'data_quality');
+    expect(scope.pipelines.selected, 'data_quality_1');
+    expect(engine.calls, contains('qualityRules:*'));
+    // Nothing chosen: every rule of every table, failing on failures only.
+    expect(activities(engine, id).single['type'], 'data_quality');
+    for (final field in <String>['asset', 'rule_ids', 'fail_on']) {
+      expect(activities(engine, id).single.containsKey(field), isFalse, reason: field);
+    }
+    expect(find.text('Check rules of every table'), findsWidgets);
+    expect(find.text('None ticked: every rule that is turned on is checked.'), findsOneWidget);
+    for (final r in <String>['email', 'ids', 'names']) {
+      expect(find.byKey(key('field-data_quality_1-rule-$r')), findsOneWidget);
+    }
+
+    // A table narrows the rules offered; ticking one checks only it.
+    await tester.tap(find.byKey(key('field-data_quality_1-asset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('orders · warehouse sales').last);
+    await settle(tester);
+    expect(find.byKey(key('field-data_quality_1-rule-names')), findsNothing);
+    await tester.tap(find.byKey(key('field-data_quality_1-rule-ids')));
+    await settle(tester);
+    expect(activities(engine, id).single['asset'], orders);
+    expect(activities(engine, id).single['rule_ids'], <Object?>['ids']);
+    expect(find.text('Only the ticked rules are checked.'), findsOneWidget);
+
+    await tester.tap(find.byKey(key('field-data_quality_1-fail-on')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any rule does not hold, warnings included').last);
+    await settle(tester);
+    expect(activities(engine, id).single['fail_on'], 'warning');
+    expect(find.text('Check 1 rule of orders; warnings fail'), findsWidgets);
+    expect(find.byKey(key('pipeline-issues')), findsNothing);
+
+    // Back to every table keeps the ticked rule; failures only clears the field.
+    await tester.tap(find.byKey(key('field-data_quality_1-fail-on')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A rule of severity failure does not hold').last);
+    await settle(tester);
+    expect(activities(engine, id).single.containsKey('fail_on'), isFalse);
+  });
+
+  testWidgets('rules a data-quality activity chose that no longer exist are pointed out and unticked', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    engine.qualityRuleMap['email'] = rule('email', 'warehouse:sales/main/orders', 'Every order has an email', 'not_null', column: 'email');
+    final scope = await pumpPipelines(tester, engine);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[
+      <String, Object?>{
+        'id': 'dq',
+        'name': 'Check',
+        'type': 'data_quality',
+        'rule_ids': <Object?>['email', 'gone'],
+        'x': 40,
+        'y': 40,
+      },
+    ]);
+    scope.pipelines.select('dq');
+    await settle(tester);
+    expect(find.text('1 chosen rule no longer exists; the run will fail until they are unticked.'), findsOneWidget);
+    await tester.tap(find.byKey(key('field-dq-forget-rules')));
+    await settle(tester);
+    expect(activities(engine, id).single['rule_ids'], <Object?>['email']);
+    expect(find.byKey(key('field-dq-forget-rules')), findsNothing);
   });
 
   testWidgets('dragging a box moves it as one undo step', (WidgetTester tester) async {

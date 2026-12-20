@@ -33,6 +33,6 @@ pub use ledger::{
 };
 pub use policy::{MissedRunPolicy, Plan, TriggerDefinition, plan};
 pub use schedule::{
-    Compiled, DstPolicy, FoldPolicy, GapPolicy, MAX_STABLE_SECS, Occurrence, Schedule,
-    ScheduleError, UpstreamOutcome,
+    Compiled, DstPolicy, FoldPolicy, GapPolicy, MAX_STABLE_SECS, Occurrence, QualityOutcome,
+    Schedule, ScheduleError, UpstreamOutcome,
 };

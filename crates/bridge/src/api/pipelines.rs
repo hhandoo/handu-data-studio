@@ -2,11 +2,13 @@
 //! started from the app (debug runs), and their history in the app's
 //! `runtime.sqlite`. The executor is `hds_runtime` and the activity host
 //! `hds_service::RunHost`; in the app, activities on a connection use the
-//! connection's open session.
+//! connection's open session, and data-quality activities the warehouses
+//! the app has open.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use hds_runtime::files;
@@ -14,7 +16,7 @@ use hds_runtime::{
     ActivityHost, CancelToken, JobHost, NoObserver, Pipeline, RunStore, ThreadSleeper,
 };
 use hds_scheduler::{SystemClock, TargetRow};
-use hds_service::{ConnWork, Connections, RunHost};
+use hds_service::{ConnWork, Connections, RunHost, WarehouseHandle, WarehouseWork, Warehouses};
 use parking_lot::Mutex;
 
 use crate::state;
@@ -70,13 +72,13 @@ pub(crate) fn pipelines_dir() -> Result<PathBuf> {
     Ok(p.root().join("pipelines"))
 }
 
-fn open_project_recipes_dir() -> Result<PathBuf> {
+fn open_project_root() -> Result<PathBuf> {
     let st = state::get()?;
     let guard = st.project.lock();
     let p = guard
         .as_ref()
-        .context("open or create a project to run its recipes")?;
-    Ok(p.root().join("recipes"))
+        .context("open or create a project to run its recipes and data-quality rules")?;
+    Ok(p.root().to_path_buf())
 }
 
 fn parse(json: &str) -> Result<Pipeline> {
@@ -203,14 +205,18 @@ pub fn start_pipeline_run(pipeline_json: String, resume_from: Option<i64>) -> Re
     let snapshot = store.publish(&pipeline)?;
     let prepared = store.prepare_run(snapshot.id, "debug run", resume_from)?;
     let run_id = prepared.run_id;
-    // Recipes of a debug run come from the open project.
-    let recipes = open_project_recipes_dir().map_err(|e| format!("{e:#}"));
+    // Recipes and quality rules of a debug run come from the open project.
+    let project = open_project_root().map_err(|e| format!("{e:#}"));
     let cancel = CancelToken::new();
     active().lock().insert(run_id, cancel.clone());
     std::thread::Builder::new()
         .name(format!("pipeline-run-{run_id}"))
         .spawn(move || {
-            let host = Arc::new(RunHost::new(Arc::new(OpenSessions), recipes));
+            let host = Arc::new(RunHost::new(
+                Arc::new(OpenSessions),
+                Arc::new(AppWarehouses),
+                project,
+            ));
             let result = store.execute_prepared(
                 prepared,
                 host.clone(),
@@ -302,10 +308,77 @@ impl Connections for OpenSessions {
     fn cancel(&self, id: &str) {
         let _ = crate::api::connections::cancel_connection_work(id.to_string());
     }
+
+    fn id_named(&self, name: &str) -> Result<String, String> {
+        let ids: Vec<String> = crate::api::quality::profiles_named(name)
+            .map_err(|e| format!("{e:#}"))?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        let open: Vec<&String> = {
+            let st = state::get().map_err(|e| format!("{e:#}"))?;
+            let sessions = st.sessions.lock();
+            ids.iter().filter(|id| sessions.contains_key(*id)).collect()
+        };
+        match (open.as_slice(), ids.as_slice()) {
+            ([id], _) => Ok((*id).clone()),
+            ([], []) => Err(format!("there is no saved connection named \"{name}\"")),
+            ([], _) => Err(format!(
+                "connect to \"{name}\" before running the pipeline; the app checks only open connections"
+            )),
+            _ => Err(format!(
+                "more than one open connection is named \"{name}\"; close all but one"
+            )),
+        }
+    }
+}
+
+/// How long a data-quality activity waits for a warehouse busy with other
+/// work in the app.
+const WAREHOUSE_WAIT: Duration = Duration::from_secs(30);
+
+/// The warehouses the app has open (opened on first use, as when browsing).
+struct AppWarehouses;
+
+struct AppWarehouse {
+    name: String,
+    open: Arc<state::OpenWarehouse>,
+}
+
+impl WarehouseHandle for AppWarehouse {
+    fn with(&self, work: &mut WarehouseWork<'_>) -> Result<(), String> {
+        let wh = self
+            .open
+            .warehouse
+            .try_lock_for(WAREHOUSE_WAIT)
+            .ok_or_else(|| {
+                format!(
+                    "the warehouse {} is busy with other work; run the pipeline again later",
+                    self.name
+                )
+            })?;
+        work(&wh)
+    }
+
+    fn interrupt(&self) {
+        self.open.interrupter.interrupt();
+    }
+}
+
+impl Warehouses for AppWarehouses {
+    fn open(&self, name: &str) -> Result<Arc<dyn WarehouseHandle>, String> {
+        let open = crate::api::warehouse::open_warehouse(name)
+            .map_err(|e| format!("the warehouse {name} could not be opened: {e:#}"))?;
+        Ok(Arc::new(AppWarehouse {
+            name: name.to_string(),
+            open,
+        }))
+    }
 }
 
 /// Activity hosts for runs started by schedules while the app leads.
-/// Recipes are read from the project the trigger was saved in.
+/// Recipes and data-quality rules are read from the project the trigger
+/// was saved in.
 #[derive(Default)]
 pub(crate) struct ScheduledHosts {
     runs: Mutex<HashMap<i64, Arc<RunHost>>>,
@@ -315,7 +388,8 @@ impl JobHost for ScheduledHosts {
     fn host_for(&self, run_id: i64, target: &TargetRow) -> Arc<dyn ActivityHost> {
         let host = Arc::new(RunHost::new(
             Arc::new(OpenSessions),
-            Ok(PathBuf::from(&target.project_path).join("recipes")),
+            Arc::new(AppWarehouses),
+            Ok(PathBuf::from(&target.project_path)),
         ));
         self.runs.lock().insert(run_id, host.clone());
         host

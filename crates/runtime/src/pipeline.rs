@@ -124,9 +124,9 @@ impl Activity {
     }
 }
 
-/// What an activity does. `sql`, `copy` and `run_recipe` are carried out by
-/// the host ([`crate::exec::ActivityHost`]), which owns connections and
-/// sessions; `wait`, `set_variable` and `fail` are carried out by the
+/// What an activity does. `sql`, `copy`, `run_recipe` and `data_quality`
+/// are carried out by the host ([`crate::exec::ActivityHost`]), which owns
+/// connections, sessions and warehouses; `wait`, `set_variable` and `fail` are carried out by the
 /// executor itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -161,6 +161,19 @@ pub enum ActivityKind {
         #[serde(default)]
         overwrite: bool,
     },
+    /// Check the project's data-quality rules and record the results, as
+    /// the Quality view does. Fails when a rule fails (or warns, with
+    /// `fail_on: warning`), cannot be checked, or was skipped.
+    DataQuality {
+        /// The catalogue key of one table; empty for every table with rules.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        asset: String,
+        /// Only these rules; empty for every enabled rule (of `asset`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rule_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "FailOn::is_default")]
+        fail_on: FailOn,
+    },
     /// Wait for a number of seconds (stops early when the run is cancelled).
     Wait { seconds: u64 },
     /// Set a run variable.
@@ -178,9 +191,35 @@ impl ActivityKind {
             Self::Sql { .. } => "sql",
             Self::Copy { .. } => "copy",
             Self::RunRecipe { .. } => "run_recipe",
+            Self::DataQuality { .. } => "data_quality",
             Self::Wait { .. } => "wait",
             Self::SetVariable { .. } => "set_variable",
             Self::Fail { .. } => "fail",
+        }
+    }
+}
+
+/// What makes a data-quality activity fail, besides rules that could not
+/// be checked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailOn {
+    /// A rule of severity failure that does not hold.
+    #[default]
+    Failure,
+    /// Any rule that does not hold, warnings included.
+    Warning,
+}
+
+impl FailOn {
+    fn is_default(&self) -> bool {
+        *self == Self::Failure
+    }
+
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Failure => "failure",
+            Self::Warning => "warning",
         }
     }
 }

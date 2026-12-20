@@ -68,6 +68,8 @@ impl CancelToken {
 /// What an activity is given when it runs.
 #[derive(Debug, Clone)]
 pub struct ActivityContext {
+    /// The id of the pipeline being run.
+    pub pipeline_id: String,
     pub run_id: i64,
     pub attempt: u32,
     /// Cancelled when the run is cancelled or the attempt timed out; hosts
@@ -78,7 +80,7 @@ pub struct ActivityContext {
 }
 
 /// Carries out the activities that need connections, sessions or files
-/// (`sql`, `copy`, `run_recipe`). The output is a small JSON value (rows
+/// (`sql`, `copy`, `run_recipe`, `data_quality`). The output is a small JSON value (rows
 /// written, statements run…), recorded with the attempt; never result rows.
 pub trait ActivityHost: Send + Sync {
     fn run(&self, activity: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String>;
@@ -256,6 +258,7 @@ struct Shared {
     sleeper: Arc<dyn Sleeper>,
     observer: Arc<dyn RunObserver>,
     grace: Duration,
+    pipeline_id: String,
     run_id: i64,
 }
 
@@ -277,6 +280,7 @@ pub fn execute(
         sleeper,
         observer,
         grace: options.grace.unwrap_or(Duration::from_secs(5)),
+        pipeline_id: pipeline.id.clone(),
         run_id: options.run_id,
     });
     let mut variables = pipeline.variables.clone();
@@ -508,6 +512,7 @@ fn run_activity(
         });
         let token = run_cancel.child();
         let ctx = ActivityContext {
+            pipeline_id: shared.pipeline_id.clone(),
             run_id: shared.run_id,
             attempt,
             cancel: token.clone(),
@@ -569,7 +574,8 @@ fn attempt_once(
                 ActivityKind::Fail { message } => Err(message.clone()),
                 ActivityKind::Sql { .. }
                 | ActivityKind::Copy { .. }
-                | ActivityKind::RunRecipe { .. } => shared.host.run(&a, &ctx),
+                | ActivityKind::RunRecipe { .. }
+                | ActivityKind::DataQuality { .. } => shared.host.run(&a, &ctx),
             };
             let _ = tx.send(r);
         });

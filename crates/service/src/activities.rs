@@ -1,13 +1,14 @@
-//! The activity host: carries out the SQL, Copy and Run-recipe activities
-//! of one pipeline run. The app (debug runs, and scheduled runs while it
-//! leads) and the background runtime use the same host; they differ only
-//! in where database connections come from ([`Connections`]).
+//! The activity host: carries out the SQL, Copy, Run-recipe and Data
+//! quality activities of one pipeline run. The app (debug runs, and
+//! scheduled runs while it leads) and the background runtime use the same
+//! host; they differ only in where database connections and warehouses
+//! come from ([`Connections`], [`Warehouses`]).
 //!
 //! Activities on Local DuckDB share one DuckDB session for the run, created
 //! on first use and closed with the host. Cancelling the run interrupts the
 //! running DuckDB query or cancels the connection's running statement.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -25,6 +26,8 @@ use hds_prep::{PrepError, Recipe, TableReader, TableSource};
 use hds_runtime::{Activity, ActivityContext, ActivityHost, ActivityKind};
 use parking_lot::Mutex;
 
+use crate::quality::{InUse, RunSources, Warehouses, run_checks, verdict};
+
 /// Work to do on a connection's connector.
 pub type ConnWork<'a> =
     dyn FnMut(&mut dyn Connector, &ConnectionConfig) -> ConnectorResult<serde_json::Value> + 'a;
@@ -36,6 +39,9 @@ pub trait Connections: Send + Sync {
     fn with_conn(&self, id: &str, work: &mut ConnWork<'_>) -> Result<serde_json::Value, String>;
     /// Cancel what runs on connection `id` now (from another thread).
     fn cancel(&self, id: &str);
+    /// The id of the connection named `name` (data-quality rules name
+    /// their table's connection). The message of an error says what to do.
+    fn id_named(&self, name: &str) -> Result<String, String>;
     /// Close what the run opened (called once, when the run ends).
     fn close(&self) {}
 }
@@ -49,18 +55,29 @@ struct Local {
 /// Carries out the activities of one run.
 pub struct RunHost {
     connections: Arc<dyn Connections>,
-    /// `<project>/recipes`, or why recipes cannot be read.
-    recipes: Result<PathBuf, String>,
+    warehouses: Arc<dyn Warehouses>,
+    /// The folder of the project the pipeline belongs to (its recipes and
+    /// data-quality rules), or why there is none.
+    project: Result<PathBuf, String>,
     local: Mutex<Option<Arc<Local>>>,
 }
 
 impl RunHost {
-    pub fn new(connections: Arc<dyn Connections>, recipes: Result<PathBuf, String>) -> Self {
+    pub fn new(
+        connections: Arc<dyn Connections>,
+        warehouses: Arc<dyn Warehouses>,
+        project: Result<PathBuf, String>,
+    ) -> Self {
         Self {
             connections,
-            recipes,
+            warehouses,
+            project,
             local: Mutex::new(None),
         }
+    }
+
+    fn project(&self) -> Result<&Path, String> {
+        self.project.as_deref().map_err(Clone::clone)
     }
 
     /// Release the run's DuckDB session and connections. Interrupts a query
@@ -310,7 +327,7 @@ impl ActivityHost for RunHost {
                 overwrite,
             } => {
                 let format = format_of(format)?;
-                let dir = self.recipes.clone()?;
+                let dir = self.project()?.join("recipes");
                 let recipe = hds_prep::recipe_path(&dir, recipe_id)
                     .and_then(|p| hds_prep::load_recipe(&p))
                     .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
@@ -330,6 +347,28 @@ impl ActivityHost for RunHost {
                 )
                 .map_err(|e| e.to_string())?;
                 written(out)
+            }
+            ActivityKind::DataQuality {
+                asset,
+                rule_ids,
+                fail_on,
+            } => {
+                let root = self.project()?;
+                let in_use = Arc::new(InUse::default());
+                let (stop_in, conns) = (in_use.clone(), self.connections.clone());
+                let checks = watched(
+                    ctx,
+                    move || stop_in.interrupt(conns.as_ref()),
+                    || {
+                        let mut sources = RunSources::new(
+                            self.connections.clone(),
+                            self.warehouses.clone(),
+                            in_use,
+                        );
+                        run_checks(root, asset, rule_ids, &mut sources, ctx)
+                    },
+                )?;
+                verdict(&checks, *fail_on)
             }
             ActivityKind::Wait { .. }
             | ActivityKind::SetVariable { .. }

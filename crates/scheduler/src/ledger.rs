@@ -877,6 +877,22 @@ impl Ledger {
         Ok(out)
     }
 
+    /// What started pipeline run `run_id`: the trigger and the key of its
+    /// occurrence, or none for a run started by hand (or not found).
+    pub fn run_cause(&self, run_id: i64) -> LedgerResult<Option<(String, String)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT r.trigger_id, o.occurrence_key FROM pipeline_runs p
+                 JOIN execution_requests r ON r.id = p.request_id
+                 JOIN occurrences o ON o.id = r.occurrence_id
+                 WHERE p.id = ?1",
+                params![run_id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?)
+    }
+
     /// The occurrence keys of a trigger that start with `prefix`.
     pub fn occurrence_keys(
         &self,

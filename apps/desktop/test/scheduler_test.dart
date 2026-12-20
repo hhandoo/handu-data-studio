@@ -8,6 +8,7 @@ import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/app/shutdown.dart';
+import 'package:handu_data_studio/src/pipelines/pipeline_doc.dart' show qualityTableLabel;
 import 'package:handu_data_studio/src/scheduler/schedule_draft.dart';
 import 'package:handu_data_studio/src/scheduler/scheduler_page.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
@@ -15,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_engine.dart';
 import 'prep_test.dart' show QueueDialogs, settle;
+import 'quality_test.dart' show rule;
 
 ValueKey<String> key(String k) => ValueKey<String>(k);
 
@@ -114,6 +116,8 @@ void main() {
         ScheduleDraft(kind: ScheduleKind.appStart),
         ScheduleDraft(kind: ScheduleKind.pipelineFinished, upstreamPipelineId: 'p2', upstreamOn: UpstreamOn.failed, includeManual: true),
         ScheduleDraft(kind: ScheduleKind.fileArrival, folder: '/data/in', pattern: '*.csv; *.txt', stableSecs: 30, recursive: true),
+        ScheduleDraft(kind: ScheduleKind.qualityResult),
+        ScheduleDraft(kind: ScheduleKind.qualityResult, qualityAsset: 'warehouse:sales/main/orders', qualityOn: QualityOn.warning),
       ]) {
         final json = d.toJson();
         final back = ScheduleDraft.fromJson(json);
@@ -131,6 +135,14 @@ void main() {
         'recursive': false,
       });
       expect(ScheduleDraft(kind: ScheduleKind.daily).isEvent, isFalse);
+      expect((jsonDecode(ScheduleDraft(kind: ScheduleKind.qualityResult).toJson()) as Map<String, Object?>)['schedule'], <String, Object?>{
+        'type': 'quality_result',
+        'asset': '',
+        'on': 'failed',
+      });
+      // A definition written without the defaults reads as any table, failures only.
+      final bare = ScheduleDraft.fromJson('{"schedule":{"type":"quality_result"}}');
+      expect((bare.kind, bare.qualityAsset, bare.qualityOn), (ScheduleKind.qualityResult, '', QualityOn.failed));
 
       String describe(ScheduleDraft d) => describeSchedule(d.toJson(), pipelineName: (String id) => id == 'p2' ? 'Extract' : id);
       expect(describe(ScheduleDraft(kind: ScheduleKind.appStart)), 'When the app starts');
@@ -143,6 +155,19 @@ void main() {
         describe(ScheduleDraft(kind: ScheduleKind.fileArrival, folder: '/in', pattern: '*.csv', recursive: true)),
         'When *.csv arrives in /in or its subfolders',
       );
+      expect(describe(ScheduleDraft(kind: ScheduleKind.qualityResult)), 'When data-quality rules fail');
+      expect(
+        describeSchedule(
+          ScheduleDraft(
+            kind: ScheduleKind.qualityResult,
+            qualityAsset: 'warehouse:sales/main/orders',
+            qualityOn: QualityOn.warning,
+          ).toJson(),
+          tableName: qualityTableLabel,
+        ),
+        'When data-quality rules fail or warn on orders · warehouse sales',
+      );
+      expect(ScheduleDraft(kind: ScheduleKind.qualityResult).problem, isNull);
 
       expect(ScheduleDraft(kind: ScheduleKind.appStart).problem, isNull);
       expect(ScheduleDraft(kind: ScheduleKind.pipelineFinished).problem, contains('pipeline to wait for'));
@@ -319,6 +344,81 @@ void main() {
     expect(tester.widget<Text>(find.byKey(key('sch-save-error'))).data, contains('by its full path'));
     await tester.tap(find.text('Cancel'));
     await settle(tester);
+    await leave(tester, scope);
+  });
+
+  testWidgets('a data-quality trigger watches a table with rules and says when results cannot be read', (WidgetTester tester) async {
+    const orders = 'warehouse:sales/main/orders';
+    const customers = 'connection:Prod%2FEU/shop/public/customers';
+    final engine = withPipeline();
+    engine.qualityRuleMap['email'] = rule('email', orders, 'Every order has an email', 'not_null', column: 'email');
+    engine.qualityRuleMap['ids'] = rule('ids', orders, 'Order ids are unique', 'unique');
+    engine.qualityRuleMap['names'] = rule('names', customers, 'Customers have names', 'not_null', column: 'name');
+    final scope = await pumpSchedules(tester, engine);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'Fix orders');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'When data-quality rules fail');
+    expect(engine.calls, contains('qualityRules:*'));
+    // An event: no times to preview and no missed-run policy.
+    expect(find.byKey(key('sch-missed')), findsNothing);
+    expect(find.byKey(key('sch-problem')), findsNothing);
+    expect(find.textContaining('a rule of severity failure does not hold:'), findsOneWidget);
+    expect(find.textContaining('are noted, not run, so a fix that does not work does not start itself again'), findsOneWidget);
+
+    // The tables offered are those with rules, each named once.
+    await tester.tap(find.byKey(key('sch-quality-asset')));
+    await settle(tester);
+    expect(find.text('Any table').hitTestable(), findsWidgets);
+    expect(find.text('orders · warehouse sales').hitTestable(), findsOneWidget);
+    expect(find.text('customers · Prod/EU').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('orders · warehouse sales').last);
+    await settle(tester);
+    await choose<QualityOn>(tester, 'sch-quality-on', 'A rule fails or warns');
+    expect(find.textContaining('any rule about orders · warehouse sales does not hold, warnings included:'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    final def = jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>;
+    expect(def['schedule'], <String, Object?>{'type': 'quality_result', 'asset': orders, 'on': 'warning'});
+    const described = 'When data-quality rules fail or warn on orders · warehouse sales';
+    expect(find.text(described), findsNWidgets(2), reason: 'in the list and the facts');
+    expect(find.text('Next run'), findsNothing);
+    expect(find.text('checks from the Catalogue and from pipelines, not those of the runs it starts'), findsOneWidget);
+
+    // Results it cannot read are shown in the list and the detail.
+    engine.triggerProblems['t1'] = 'the project database cannot be opened';
+    await scope.scheduler.refresh();
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.descendant(of: find.byKey(key('sch-watch-problem')), matching: find.byType(Text))).data,
+      'Data-quality results cannot be read: the project database cannot be opened. They are read again every few seconds.',
+    );
+
+    // Editing keeps the table even when no rule is about it any more.
+    engine.qualityRuleMap.remove('email');
+    engine.qualityRuleMap.remove('ids');
+    await tester.tap(find.byKey(key('sch-edit')));
+    await settle(tester);
+    expect(find.byKey(key('sch-quality-gone')), findsOneWidget);
+    expect(tester.widget<DropdownButtonFormField<String>>(find.byKey(key('sch-quality-asset'))).initialValue, orders);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    await leave(tester, scope);
+  });
+
+  testWidgets('a data-quality trigger without rules to list still saves for any table', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'Any failure');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'When data-quality rules fail');
+    expect(find.byKey(key('sch-quality-none')), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    final def = jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>;
+    expect(def['schedule'], <String, Object?>{'type': 'quality_result', 'asset': '', 'on': 'failed'});
+    expect(find.text('When data-quality rules fail'), findsNWidgets(2));
     await leave(tester, scope);
   });
 

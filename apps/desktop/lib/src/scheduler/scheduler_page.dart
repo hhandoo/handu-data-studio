@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../app/app_controller.dart' show describeTime;
+import '../app/app_controller.dart' show describeError, describeTime;
 import '../app/scope.dart';
 import '../connections/connection_dialogs.dart' show confirmAction;
 import '../engine/engine.dart';
+import '../pipelines/pipeline_doc.dart' show qualityTableLabel;
 import 'schedule_draft.dart';
 import 'scheduler_controller.dart';
 
@@ -279,7 +280,7 @@ class _TriggerList extends StatelessWidget {
                   : t.problem != null
                   ? t.problem!
                   : _isEvent(t)
-                  ? describeSchedule(t.definitionJson, pipelineName: ctl.pipelineName)
+                  ? describeSchedule(t.definitionJson, pipelineName: ctl.pipelineName, tableName: qualityTableLabel)
                   : (t.nextRun == null ? 'No further runs' : 'Next ${describeTime(t.nextRun!)}'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -373,7 +374,7 @@ class _Detail extends StatelessWidget {
                 children: <Widget>[
                   _Fact(
                     event ? 'Runs' : 'Schedule',
-                    describeSchedule(t.definitionJson, pipelineName: ctl.pipelineName),
+                    describeSchedule(t.definitionJson, pipelineName: ctl.pipelineName, tableName: qualityTableLabel),
                     key: const ValueKey<String>('sch-fact-schedule'),
                   ),
                   if (!event) _Fact('Next run', t.enabled ? (t.nextRun == null ? 'none' : describeTime(t.nextRun!)) : 'off'),
@@ -381,6 +382,8 @@ class _Detail extends StatelessWidget {
                     _Fact('Counts once unchanged for', draft.stableSecs == 1 ? '1 second' : '${draft.stableSecs} seconds'),
                   if (draft.kind == ScheduleKind.pipelineFinished)
                     _Fact('Counts', draft.includeManual ? 'all its runs' : 'runs started by triggers'),
+                  if (draft.kind == ScheduleKind.qualityResult)
+                    const _Fact('Counts', 'checks from the Catalogue and from pipelines, not those of the runs it starts'),
                   _Fact(
                     'Pipeline',
                     t.pipelineId == null
@@ -406,7 +409,9 @@ class _Detail extends StatelessWidget {
                     const SizedBox(width: HdsSpace.sm),
                     Expanded(
                       child: Text(
-                        'The folder cannot be watched: ${t.problem}. It is checked again every few seconds.',
+                        draft.kind == ScheduleKind.qualityResult
+                            ? 'Data-quality results cannot be read: ${t.problem}. They are read again every few seconds.'
+                            : 'The folder cannot be watched: ${t.problem}. It is checked again every few seconds.',
                         style: TextStyle(color: c.danger),
                       ),
                     ),
@@ -599,6 +604,12 @@ class _TriggerDialogState extends State<TriggerDialog> {
   late bool _enabled = widget.trigger?.enabled ?? true;
 
   List<PreviewDto> _preview = <PreviewDto>[];
+
+  /// The project's data-quality rules, for the tables a quality trigger can
+  /// watch (null until listed).
+  List<QualityRuleDto>? _rules;
+  String? _rulesError;
+  bool _rulesAsked = false;
   String? _problem;
   String? _saveError;
   bool _saving = false;
@@ -634,6 +645,26 @@ class _TriggerDialogState extends State<TriggerDialog> {
         _changed();
       }
     });
+    if (_d.kind == ScheduleKind.qualityResult) {
+      unawaited(_loadRules());
+    }
+  }
+
+  Future<void> _loadRules() async {
+    if (_rulesAsked) {
+      return;
+    }
+    _rulesAsked = true;
+    try {
+      final list = await widget.controller.engine.qualityRules();
+      if (mounted) {
+        setState(() => _rules = list);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _rulesError = describeError(e));
+      }
+    }
   }
 
   @override
@@ -794,8 +825,86 @@ class _TriggerDialogState extends State<TriggerDialog> {
       'Runs once for each matching file, when it has not changed for ${d.stableSecs} second${d.stableSecs == 1 ? '' : 's'}. '
           'Files already there when the trigger starts watching (or is turned back on) are noted, not run. '
           'A file replaced with new content runs again. The folder is checked every few seconds; nothing is uploaded.',
+    ScheduleKind.qualityResult =>
+      'Runs once for each data-quality check of the project in which '
+          '${d.qualityOn == QualityOn.failed ? 'a rule of severity failure' : 'any rule'}'
+          '${d.qualityAsset.isEmpty ? '' : ' about ${qualityTableLabel(d.qualityAsset)}'} does not hold'
+          '${d.qualityOn == QualityOn.warning ? ', warnings included' : ''}: checks run from the Catalogue or by a pipeline\'s '
+          'Data quality activity. Checks that ended while the trigger was off do not count. Checks made by runs a data-quality '
+          'trigger started (directly, or through pipelines they finish) are noted, not run, so a fix that does not work does not '
+          'start itself again. Rules that could not be checked or were skipped do not count.',
     _ => '',
   };
+
+  /// The table and outcome a data-quality trigger watches for.
+  List<Widget> _qualityFields(ScheduleDraft d) {
+    final assets = <String>{for (final r in _rules ?? const <QualityRuleDto>[]) r.asset}.toList()
+      ..sort((String a, String b) => qualityTableLabel(a).compareTo(qualityTableLabel(b)));
+    final gone = d.qualityAsset.isNotEmpty && _rules != null && _rulesError == null && !assets.contains(d.qualityAsset);
+    if (d.qualityAsset.isNotEmpty && !assets.contains(d.qualityAsset)) {
+      assets.insert(0, d.qualityAsset);
+    }
+    return <Widget>[
+      SizedBox(
+        width: 300,
+        child: DropdownButtonFormField<String>(
+          key: const ValueKey<String>('sch-quality-asset'),
+          isExpanded: true,
+          initialValue: d.qualityAsset,
+          decoration: const InputDecoration(labelText: 'Table', isDense: true, border: OutlineInputBorder()),
+          items: <DropdownMenuItem<String>>[
+            const DropdownMenuItem<String>(value: '', child: Text('Any table')),
+            for (final a in assets)
+              DropdownMenuItem<String>(
+                value: a,
+                child: Text(qualityTableLabel(a), overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (String? v) {
+            d.qualityAsset = v ?? '';
+            _changed();
+          },
+        ),
+      ),
+      SizedBox(
+        width: 230,
+        child: DropdownButtonFormField<QualityOn>(
+          key: const ValueKey<String>('sch-quality-on'),
+          isExpanded: true,
+          initialValue: d.qualityOn,
+          decoration: const InputDecoration(labelText: 'When', isDense: true, border: OutlineInputBorder()),
+          items: const <DropdownMenuItem<QualityOn>>[
+            DropdownMenuItem<QualityOn>(value: QualityOn.failed, child: Text('A rule fails')),
+            DropdownMenuItem<QualityOn>(value: QualityOn.warning, child: Text('A rule fails or warns')),
+          ],
+          onChanged: (QualityOn? v) {
+            if (v != null) {
+              d.qualityOn = v;
+              _changed();
+            }
+          },
+        ),
+      ),
+      if (_rulesError != null)
+        Text(
+          'The rules could not be listed ($_rulesError); a trigger for any table still works.',
+          key: const ValueKey<String>('sch-quality-rules-error'),
+          style: TextStyle(color: context.hds.textMuted, fontSize: 12),
+        )
+      else if (gone)
+        Text(
+          'The project has no rules about this table now; the trigger runs again once it has.',
+          key: const ValueKey<String>('sch-quality-gone'),
+          style: TextStyle(color: context.hds.textMuted, fontSize: 12),
+        )
+      else if (_rules != null && _rules!.isEmpty)
+        Text(
+          'This project has no data-quality rules yet; add them in the Catalogue, Quality.',
+          key: const ValueKey<String>('sch-quality-none'),
+          style: TextStyle(color: context.hds.textMuted, fontSize: 12),
+        ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -865,10 +974,14 @@ class _TriggerDialogState extends State<TriggerDialog> {
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.appStart, child: Text('When the app starts')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.pipelineFinished, child: Text('When a pipeline finishes')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.fileArrival, child: Text('When a file arrives')),
+                        DropdownMenuItem<ScheduleKind>(value: ScheduleKind.qualityResult, child: Text('When data-quality rules fail')),
                       ],
                       onChanged: (ScheduleKind? v) {
                         if (v != null) {
                           d.kind = v;
+                          if (v == ScheduleKind.qualityResult) {
+                            unawaited(_loadRules());
+                          }
                           _changed();
                         }
                       },
@@ -1013,6 +1126,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
                       ),
                     ),
                   ],
+                  if (d.kind == ScheduleKind.qualityResult) ..._qualityFields(d),
                 ],
               ),
               const SizedBox(height: HdsSpace.lg),

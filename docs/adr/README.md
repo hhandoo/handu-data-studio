@@ -33,3 +33,4 @@
 | [0029](0029-data-catalogue.md) | The data catalogue: notes kept in the project as JSON, an inventory kept per computer, connections read only on request, and drift recorded, never acted on | Accepted |
 | [0030](0030-lineage.md) | Lineage: a graph built from what the project already holds, every link labelled observed, declared or inferred, and SQL read only by a parser | Accepted |
 | [0031](0031-data-quality.md) | Data quality: rules kept in the project, checks that only read, results kept per computer, custom SQL approved per computer, and examples never stored | Accepted |
+| [0032](0032-data-quality-activity-and-trigger.md) | Data quality in pipelines and schedules: a Data quality activity, a data-quality event trigger that starts remediation, a loop guard, and project databases read without migration | Accepted |

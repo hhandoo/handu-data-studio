@@ -26,6 +26,7 @@ A pipeline is a set of activities connected by dependencies. The runtime library
 | `sql` | host | `connection_id` (empty: Local DuckDB), `database`, `sql` |
 | `copy` | host | `connection_id`, `database`, `sql`, `dest`, `format` (`csv`, `jsonl`; `parquet` on Local DuckDB only), `overwrite` |
 | `run_recipe` | host | `recipe_id`, `dest`, `format`, `overwrite` |
+| `data_quality` | host | `asset` (a warehouse or connection table key; empty: every table with rules), `rule_ids` (empty: every rule turned on), `fail_on` (`failure`, default, or `warning`) |
 | `wait` | executor | `seconds` |
 | `set_variable` | executor | `variable` (declared in `variables`), `value` |
 | `fail` | executor | `message` |
@@ -73,3 +74,17 @@ The **Pipelines** workspace (Ctrl+6) lists the project's pipelines (`pipelines/<
 - **Run monitor:** the pipeline's runs; for the shown run, each attempt with its status, duration, message and a timeline bar.
 
 SQL and Copy activities on a connection need that connection open in the Connection Manager; the run does not connect on its own. Local DuckDB activities run in a session that belongs to the run. Output files are not replaced unless Replace is on.
+
+### Data quality activities
+
+Decision record: [ADR-0032](../adr/0032-data-quality-activity-and-trigger.md). The activity checks the project's data-quality rules ([quality.md](quality.md)) and records the results like the Catalogue does, with `started_by = pipeline:<run id>:<pipeline id>`.
+
+- It fails when a chosen rule failed, could not be checked, or was skipped (custom SQL not approved on this computer). With `fail_on: warning`, warnings fail it too. The message names up to five rules and the quality run, for example `1 of 3 data-quality rules did not pass: "Emails present" failed (quality run 7; see Catalogue, Quality)`.
+- On success its output is `{quality_run, rules, passed, warnings, failed, errors, skipped}`.
+- A chosen rule that no longer exists, a table without rules, and rules that are all turned off fail it before anything is checked.
+- The project database is opened without migrating it. A project at an older schema is refused until the app opens it once.
+- In the app, warehouses are lent from the app (waiting at most 30 s for one in use) and connection tables need their connection open. In the background runtime, warehouses are opened read-only for the activity and closed after it, and connection tables need their connection allowed for runs without the app.
+- Cancelling interrupts the warehouse queries and cancels the connection queries in progress.
+- To remediate, add activities that depend on it `on failure`, or use a data-quality trigger ([scheduler.md](scheduler.md#event-triggers)).
+
+The inspector picks the table from those with rules, ticks rules, and says when to fail. It points out chosen rules that no longer exist and offers to untick them.

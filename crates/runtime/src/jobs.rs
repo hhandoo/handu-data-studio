@@ -38,6 +38,13 @@
 //!   scanned every few seconds; a file counts once its size and time have
 //!   not changed for the trigger's settle time. Files already there when the
 //!   trigger starts watching are recorded as skipped, not run.
+//! - *data quality* (`quality:<quality run id>`): data-quality runs of the
+//!   trigger's project, recorded since it was last evaluated, in which a
+//!   chosen table's rules did not hold. They are read through
+//!   [`QualityRuns`] ([`JobService::set_quality_runs`]). Runs recorded by a
+//!   pipeline run that a data-quality trigger started, directly or through
+//!   pipeline-finished triggers, are recorded as skipped: remediation does
+//!   not start remediation again.
 //!
 //! Events of a turned-off trigger are not detected; turning it on again
 //! starts from then.
@@ -78,6 +85,13 @@ pub const FILE_POLL_SECS: i64 = 5;
 /// wait for the next step.
 pub const MAX_EVENT_RUNS: usize = 100;
 
+/// Most data-quality runs read in one step.
+const QUALITY_PAGE: usize = 1_000;
+
+/// How far back the cause of a pipeline run is followed through
+/// pipeline-finished triggers; a longer chain counts as remediation.
+const MAX_CAUSE_CHAIN: usize = 32;
+
 /// Upstream runs finished this recently are looked at again in the next
 /// step, so a run whose end was being written during a step is not missed
 /// (event keys keep it from counting twice).
@@ -108,6 +122,30 @@ pub trait JobHost: Send + Sync {
     fn finished(&self, run_id: i64);
 }
 
+/// One data-quality run of a project, for data-quality triggers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QualityRun {
+    pub id: i64,
+    pub finished_at: DateTime<Utc>,
+    /// The pipeline run whose data-quality activity recorded it, if one did.
+    pub pipeline_run: Option<i64>,
+    /// (table key, `failed` or `warning`) of the rules that did not hold.
+    pub broken: Vec<(String, String)>,
+}
+
+/// Reads the data-quality runs of a project (kept in the project, so this
+/// crate does not read them itself).
+pub trait QualityRuns: Send + Sync {
+    /// Runs of the project at `project` that finished after `since`, oldest
+    /// first, at most `limit`. The message of an error says what to do.
+    fn finished_since(
+        &self,
+        project: &Path,
+        since: DateTime<Utc>,
+        limit: usize,
+    ) -> Result<Vec<QualityRun>, String>;
+}
+
 /// A trigger with what it starts and where it stands.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TriggerInfo {
@@ -121,7 +159,8 @@ pub struct TriggerInfo {
     pub last: Option<HistoryRow>,
     /// Runs of this trigger in progress.
     pub running: usize,
-    /// For a file-arrival trigger: why its folder cannot be watched now.
+    /// For a file-arrival trigger: why its folder cannot be watched now;
+    /// for a data-quality trigger: why results cannot be read now.
     pub problem: Option<String>,
 }
 
@@ -207,6 +246,8 @@ pub struct JobService {
     /// Whether starting the loop counts as an app start.
     counts_own_start: AtomicBool,
     last_recovery: Mutex<Option<Instant>>,
+    /// Where data-quality triggers read results.
+    quality: Mutex<Option<Arc<dyn QualityRuns>>>,
 }
 
 /// Says whether a service should stand back now (see [`JobService::set_defer`]).
@@ -218,6 +259,7 @@ fn started_by(trigger: &str, key: &str) -> String {
         Some("start") => "app start",
         Some("run") => "pipeline finished",
         Some("file") => "file arrival",
+        Some("quality") => "data quality",
         _ => "schedule",
     };
     format!("{what}: {trigger}")
@@ -245,6 +287,7 @@ fn event_source(schedule: &Schedule) -> Option<String> {
         } => Some(format!(
             "file\u{1f}{folder}\u{1f}{pattern}\u{1f}{recursive}"
         )),
+        Schedule::QualityResult { asset, on } => Some(format!("quality\u{1f}{asset}\u{1f}{on:?}")),
         _ => None,
     }
 }
@@ -279,7 +322,14 @@ impl JobService {
             defer: Mutex::new(None),
             counts_own_start: AtomicBool::new(true),
             last_recovery: Mutex::new(None),
+            quality: Mutex::new(None),
         }
+    }
+
+    /// Where data-quality triggers read results; without it they report
+    /// that results cannot be read here.
+    pub fn set_quality_runs(&self, runs: Option<Arc<dyn QualityRuns>>) {
+        *self.quality.lock() = runs;
     }
 
     /// Stand back while `check` returns true: do not lead, and give the
@@ -618,6 +668,10 @@ impl JobService {
                         report,
                     )?;
                 }
+                Schedule::QualityResult { asset, on } => {
+                    watched.insert(t.id.clone());
+                    self.detect_quality(&holder, t, asset, on.statuses(), now, report)?;
+                }
                 _ => {}
             }
         }
@@ -693,6 +747,120 @@ impl JobService {
                 at: r.finished_at,
                 run: active,
                 reason: if active {
+                    what
+                } else {
+                    format!("{what}; {OUTSIDE_PERIOD}")
+                },
+            });
+        }
+        let until = page_end.unwrap_or(now - Duration::seconds(UPSTREAM_OVERLAP_SECS));
+        if events.is_empty() && until - since < Duration::hours(1) {
+            return Ok(());
+        }
+        self.commit(holder, &t.id, &events, until, None, now, report)?;
+        if page_end.is_some() {
+            report.tick.next_wake = Some(now);
+        }
+        Ok(())
+    }
+
+    /// Whether pipeline run `run_id` was started by a data-quality trigger,
+    /// directly or through pipeline-finished triggers.
+    fn remediation(&self, run_id: i64) -> JobResult<bool> {
+        let s = self.sched.lock();
+        let mut id = run_id;
+        for _ in 0..MAX_CAUSE_CHAIN {
+            let Some((_, key)) = s.ledger().run_cause(id)? else {
+                return Ok(false);
+            };
+            if key.starts_with("quality:") {
+                return Ok(true);
+            }
+            match key.strip_prefix("run:").and_then(|r| r.parse::<i64>().ok()) {
+                Some(upstream) => id = upstream,
+                None => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn detect_quality(
+        &self,
+        holder: &str,
+        t: &TriggerRow,
+        asset: &str,
+        statuses: &[&str],
+        now: DateTime<Utc>,
+        report: &mut StepReport,
+    ) -> JobResult<()> {
+        let source = self.quality.lock().clone();
+        let Some(source) = source else {
+            self.note_problem(
+                &t.id,
+                Some("data-quality results cannot be read by this process".into()),
+                now,
+            );
+            return Ok(());
+        };
+        let Some(target) = self.sched.lock().ledger().target(&t.id)? else {
+            return Ok(());
+        };
+        let since = t
+            .last_evaluated_at
+            .map_or(t.created_at, |l| l.max(t.created_at));
+        let runs = match source.finished_since(Path::new(&target.project_path), since, QUALITY_PAGE)
+        {
+            Ok(r) => {
+                self.note_problem(&t.id, None, now);
+                r
+            }
+            Err(e) => {
+                self.note_problem(&t.id, Some(e), now);
+                return Ok(());
+            }
+        };
+        let page_end = (runs.len() >= QUALITY_PAGE)
+            .then(|| runs.last().map(|r| r.finished_at))
+            .flatten();
+        let mut events = Vec::new();
+        for r in runs {
+            let mut tables: Vec<&str> = r
+                .broken
+                .iter()
+                .filter(|(a, st)| {
+                    (asset.is_empty() || a == asset) && statuses.contains(&st.as_str())
+                })
+                .map(|(a, _)| a.as_str())
+                .collect();
+            tables.sort_unstable();
+            tables.dedup();
+            if tables.is_empty() {
+                continue;
+            }
+            let what = format!(
+                "quality run {} found rules that do not hold on {}",
+                r.id,
+                tables
+                    .iter()
+                    .map(|a| table_name(a))
+                    .collect::<Vec<String>>()
+                    .join(", ")
+            );
+            let looped = match r.pipeline_run {
+                Some(run) => self.remediation(run)?,
+                None => false,
+            };
+            let active = in_active_period(&t.definition, r.finished_at);
+            events.push(DetectedEvent {
+                key: format!("quality:{}", r.id),
+                at: r.finished_at,
+                run: active && !looped,
+                reason: if looped {
+                    format!(
+                        "{what}; it was checked by a run a data-quality trigger started, which does not start remediation again"
+                    )
+                } else if active {
                     what
                 } else {
                     format!("{what}; {OUTSIDE_PERIOD}")
@@ -1095,8 +1263,8 @@ impl JobService {
     }
 
     /// Start an event trigger's detection afresh from `now`: upstream runs
-    /// that finished before do not count, and files already in the folder
-    /// are noted, not run.
+    /// and data-quality runs that finished before do not count, and files
+    /// already in the folder are noted, not run.
     fn restart_events(
         ledger: &Ledger,
         id: &str,
@@ -1104,7 +1272,9 @@ impl JobService {
         now: DateTime<Utc>,
     ) -> JobResult<()> {
         match schedule {
-            Schedule::PipelineFinished { .. } => ledger.restart_evaluation(id, Some(now))?,
+            Schedule::PipelineFinished { .. } | Schedule::QualityResult { .. } => {
+                ledger.restart_evaluation(id, Some(now))?
+            }
             Schedule::FileArrival { .. } => ledger.restart_evaluation(id, None)?,
             _ => {}
         }
@@ -1292,6 +1462,16 @@ impl JobService {
     pub fn now_utc(&self) -> DateTime<Utc> {
         self.now()
     }
+}
+
+/// A table's name from its catalogue key: the part after the last `/`,
+/// with the escapes of catalogue keys undone.
+fn table_name(key: &str) -> String {
+    key.rsplit('/')
+        .next()
+        .unwrap_or(key)
+        .replace("%2F", "/")
+        .replace("%25", "%")
 }
 
 /// When a trigger is next due after `now`, within its active period.

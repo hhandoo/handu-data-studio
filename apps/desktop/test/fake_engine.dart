@@ -1059,6 +1059,8 @@ class FakeEngine implements Engine {
     calls.add('exportPipelineFile:$path');
   }
 
+  static bool _qualityAssetOk(String asset) => asset.isEmpty || asset.startsWith('warehouse:') || asset.startsWith('connection:');
+
   @override
   Future<List<PipelineIssueDto>> validatePipeline(String pipelineJson) async {
     final p = _decodeRecipe(pipelineJson);
@@ -1073,6 +1075,9 @@ class FakeEngine implements Engine {
       for (final a in acts)
         if ((a['type'] == 'sql' || a['type'] == 'copy') && (a['sql'] as String? ?? '').trim().isEmpty)
           PipelineIssueDto(activity: a['id']! as String, message: 'the SQL is empty'),
+      for (final a in acts)
+        if (a['type'] == 'data_quality' && !_qualityAssetOk(a['asset'] as String? ?? ''))
+          PipelineIssueDto(activity: a['id']! as String, message: 'rules check warehouse or connection tables; choose one of those'),
     ];
   }
 
@@ -3079,6 +3084,9 @@ class FakeEngine implements Engine {
     if (s['type'] == 'file_arrival' && !(s['folder']! as String).startsWith('/')) {
       return 'choose the folder to watch by its full path';
     }
+    if (s['type'] == 'quality_result' && !_qualityAssetOk(s['asset'] as String? ?? '')) {
+      return 'data-quality triggers watch warehouse or connection tables';
+    }
     return null;
   }
 
@@ -3166,12 +3174,13 @@ class FakeEngine implements Engine {
     return tid;
   }
 
-  /// Why a file trigger's folder cannot be watched, by trigger id.
+  /// Why an event trigger cannot detect its events (a folder it cannot
+  /// watch, quality results it cannot read), by trigger id.
   final Map<String, String> triggerProblems = <String, String>{};
 
   bool _isEventDefinition(String json) {
     final type = ((jsonDecode(json) as Map<String, Object?>)['schedule'] as Map<String, Object?>?)?['type'];
-    return type == 'app_start' || type == 'pipeline_finished' || type == 'file_arrival';
+    return type == 'app_start' || type == 'pipeline_finished' || type == 'file_arrival' || type == 'quality_result';
   }
 
   Map<String, Object?> _trigger(String id) => triggerRows[id] ?? (throw Exception('no trigger "$id"'));

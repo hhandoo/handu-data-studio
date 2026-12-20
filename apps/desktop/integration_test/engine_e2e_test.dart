@@ -15,6 +15,7 @@ import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
 import 'package:handu_data_studio/src/modeler/model_doc.dart';
 import 'package:handu_data_studio/src/notebooks/notebook_controller.dart';
 import 'package:handu_data_studio/src/rust/frb_generated.dart';
+import 'package:handu_data_studio/src/scheduler/schedule_draft.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:handu_data_studio/src/source_control/source_control_controller.dart';
 import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
@@ -1825,6 +1826,88 @@ void main() {
     // History, newest first.
     final history = await engine.qualityHistory('emails-present');
     expect(history.single.observed, '1 of 3 rows have no email');
+
+    // A pipeline's Data quality activity fails on the missing email. A data-quality
+    // trigger then runs a fix pipeline, whose own re-check fails again without
+    // starting the fix once more.
+    final fixOut = File('${tmp.path}/q-fixed.csv');
+    final fix = jsonDecode(await engine.createPipeline('Fix emails')) as Map<String, Object?>;
+    fix['activities'] = <Object?>[
+      <String, Object?>{
+        'id': 'note',
+        'name': 'Note',
+        'type': 'copy',
+        'sql': 'SELECT 1 AS fixed',
+        'dest': fixOut.path,
+        'format': 'csv',
+        'overwrite': true,
+      },
+      <String, Object?>{
+        'id': 'recheck',
+        'name': 'Check again',
+        'type': 'data_quality',
+        'asset': customersKey,
+        'rule_ids': <Object?>['emails-present'],
+        'depends_on': <Object?>[
+          <String, Object?>{'activity': 'note', 'condition': 'succeeded'},
+        ],
+      },
+    ];
+    await engine.savePipeline(jsonEncode(fix));
+    final check = jsonDecode(await engine.createPipeline('Check customers')) as Map<String, Object?>;
+    check['activities'] = <Object?>[
+      <String, Object?>{'id': 'dq', 'name': 'Check', 'type': 'data_quality', 'asset': customersKey},
+    ];
+    await engine.savePipeline(jsonEncode(check));
+    expect(await engine.validatePipeline(jsonEncode(check)), isEmpty);
+    final triggerId = await engine.schedulerSaveTrigger(
+      name: 'Fix bad emails',
+      definitionJson: ScheduleDraft(kind: ScheduleKind.qualityResult, qualityAsset: customersKey).toJson(),
+      enabled: true,
+      pipelineId: fix['id']! as String,
+    );
+
+    Future<PipelineRunDto> finished(String pipelineId) async {
+      for (var i = 0; i < 600; i++) {
+        final runs = await engine.pipelineRuns(pipelineId);
+        if (runs.isNotEmpty && runs.first.status != 'running' && runs.first.status != 'queued') {
+          return runs.first;
+        }
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      }
+      fail('the run of $pipelineId did not finish');
+    }
+
+    // Every rule of the table: the failure fails the activity, the warning does not.
+    await engine.startPipelineRun(jsonEncode(check));
+    final checked = await finished(check['id']! as String);
+    expect(checked.status, 'failed', reason: checked.message);
+    final attempt = (await engine.pipelineRunAttempts(checked.id)).single;
+    expect(attempt.status, 'failed');
+    expect(attempt.message, startsWith('1 of 3 data-quality rules did not pass: "Emails present" failed (quality run '));
+    final latest = await engine.qualityHistory('emails-present');
+    expect(latest.length, 2, reason: 'the pipeline recorded its checks with the others');
+
+    // The trigger runs the fix; the fix's re-check is noted, not run.
+    List<OccurrenceDto> events = <OccurrenceDto>[];
+    for (var i = 0; i < 600; i++) {
+      events = await engine.schedulerHistory(triggerId);
+      if (events.length >= 2 && events.every((OccurrenceDto e) => e.decision == 'skipped' || (e.runStatus ?? 'running') != 'running')) {
+        break;
+      }
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    }
+    expect(events, hasLength(2), reason: events.map((OccurrenceDto e) => '${e.decision}: ${e.reason}').join('; '));
+    final ran = events.singleWhere((OccurrenceDto e) => e.decision != 'skipped');
+    final looped = events.singleWhere((OccurrenceDto e) => e.decision == 'skipped');
+    expect(ran.reason, matches(RegExp(r'^quality run \d+ found rules that do not hold on customers$')));
+    expect(ran.runStatus, 'failed', reason: ran.runMessage);
+    expect(looped.reason, endsWith('it was checked by a run a data-quality trigger started, which does not start remediation again'));
+    final fixed = await finished(fix['id']! as String);
+    expect(fixed.startedBy, 'data quality: Fix bad emails');
+    expect(fixOut.existsSync(), isTrue);
+    expect((await engine.pipelineRuns(fix['id']! as String)).length, 1, reason: 'the fix did not start itself again');
+    await engine.schedulerDeleteTrigger(triggerId);
 
     await scope.app.closeProject();
     await tester.pumpAndSettle();

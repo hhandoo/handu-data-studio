@@ -24,7 +24,8 @@ Other schedules:
 Event schedules (no occurrences on the clock; see [Event triggers](#event-triggers)):
 - `{"type":"app_start"}`;
 - `{"type":"pipeline_finished","pipeline_id":"…","on":"succeeded","include_manual":false}` (`on`: `succeeded`, `failed` (also interrupted) or `completed`);
-- `{"type":"file_arrival","folder":"/abs/path","pattern":"*.csv; in/*.json","stable_secs":10,"recursive":false}`.
+- `{"type":"file_arrival","folder":"/abs/path","pattern":"*.csv; in/*.json","stable_secs":10,"recursive":false}`;
+- `{"type":"quality_result","asset":"warehouse:w/main/orders","on":"failed"}` (`asset` empty for any table; `on`: `failed` or `warning`, which also counts failures).
 
 Missed-run policies: `{"policy":"skip"}`, `{"policy":"run_latest"}`, `{"policy":"run_all","max":24}`.
 
@@ -110,11 +111,14 @@ Detected by `JobService` in each step while it holds the lease (after the tick, 
 | App start | `start:<instant>` | first step after the loop's first start in a process | dropped if another process holds the lease |
 | Pipeline finished | `run:<run id>` | runs of the upstream pipeline that finished after the watermark with a matching status | only trigger-started runs unless `include_manual`; watermark = now − 60 s; loops refused at save |
 | File arrival | `file:<rel path>:<size>:<mtime ms>` | a scan of the folder every 5 s | counts once size and time are unchanged for `stable_secs`; files there at the first look are recorded as skipped |
+| Data quality (ADR-0032) | `quality:<quality run id>` | quality runs of the trigger's project finished after the watermark with a rule of the table that `failed` (or `warning`) | watermark = now − 60 s; at most 1,000 runs per step; runs recorded by remediation are recorded as skipped |
 
-- Turning a trigger on, or saving it with a different upstream, folder, pattern or depth, starts detection afresh. Upstream: from now. Folder: a new first look.
+- Turning a trigger on, or saving it with a different upstream, folder, pattern, depth, table or outcome, starts detection afresh. Upstream and data quality: from now. Folder: a new first look.
 - Events outside the active period are recorded as skipped.
-- `started_by` is `app start: …`, `pipeline finished: …` or `file arrival: …`. The reason names the run or the file.
-- A folder that cannot be read is reported as the trigger's `problem`, with `watch_problem` and `watch_ok` events.
+- `started_by` is `app start: …`, `pipeline finished: …`, `file arrival: …` or `data quality: …`. The reason names the run, the file, or the quality run and its tables.
+- A folder that cannot be read is reported as the trigger's `problem`, with `watch_problem` and `watch_ok` events. So are data-quality results that cannot be read (no source in the process, a project database that is missing or at another schema); the watermark then does not advance.
+- **Loop guard (data quality):** a quality run recorded by a pipeline run is followed back through `Ledger::run_cause` (run → request → occurrence key), through `run:` keys of pipeline-finished triggers, for at most 32 steps. If it reaches a `quality:` key, the event is recorded as skipped: "…; it was checked by a run a data-quality trigger started, which does not start remediation again". A longer chain counts as remediation. Loops through other kinds (for example a file the remediation writes into a watched folder) are not caught.
+- Errors and skipped rules do not start data-quality triggers: they are about reaching the data, not about the data.
 - Scans skip hidden entries and symbolic links, read no file contents, and are capped at 10,000 matching files (a `watch_truncated` event).
 - Settling is judged by size and modification time only. A tool that sets the final size first and then writes the content (preallocation) can make a file count early. Use a longer settle time, or have the producer write under another name (for example `.part`) and rename when done, with a pattern that leaves out the temporary name.
 - Upstream detection reads at most 10,000 finished runs per step, already filtered by outcome and by who started the run.

@@ -19,4 +19,4 @@ pub mod migrate;
 pub use app_store::{AppStore, RecentProject};
 pub use connections::{ConnectionFolder, StoredConnection};
 pub use error::{MetadataError, MetadataResult};
-pub use migrate::{Migration, MigrationReport, MigrationSet, open_and_migrate};
+pub use migrate::{Migration, MigrationReport, MigrationSet, open_and_migrate, open_current};

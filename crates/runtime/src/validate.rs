@@ -130,6 +130,26 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                     ));
                 }
             }
+            ActivityKind::DataQuality {
+                asset, rule_ids, ..
+            } => {
+                if asset != asset.trim() {
+                    issue("the table key has spaces around it".into());
+                }
+                if !asset.is_empty()
+                    && !(asset.starts_with("warehouse:") || asset.starts_with("connection:"))
+                {
+                    issue("rules check warehouse or connection tables; choose one of those".into());
+                }
+                let mut seen = BTreeSet::new();
+                for id in rule_ids {
+                    if id.trim().is_empty() {
+                        issue("a chosen rule has no id".into());
+                    } else if !seen.insert(id.as_str()) {
+                        issue(format!("the rule \"{id}\" is chosen more than once"));
+                    }
+                }
+            }
             ActivityKind::Wait { seconds } if *seconds > MAX_TIMEOUT_SECS => {
                 issue("a wait must be at most seven days".into())
             }

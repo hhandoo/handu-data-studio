@@ -639,3 +639,237 @@ fn watching_a_folder_that_is_missing_or_turned_off() {
         assert!(err.to_string().contains(why), "{err}");
     }
 }
+
+/// Data-quality runs of a project, as a test sets them.
+#[derive(Default)]
+struct FakeQuality {
+    runs: parking_lot::Mutex<Vec<QualityRun>>,
+    error: parking_lot::Mutex<Option<String>>,
+    asked: parking_lot::Mutex<Vec<String>>,
+}
+
+impl QualityRuns for FakeQuality {
+    fn finished_since(
+        &self,
+        project: &std::path::Path,
+        since: chrono::DateTime<Utc>,
+        limit: usize,
+    ) -> Result<Vec<QualityRun>, String> {
+        self.asked.lock().push(project.display().to_string());
+        if let Some(e) = self.error.lock().clone() {
+            return Err(e);
+        }
+        Ok(self
+            .runs
+            .lock()
+            .iter()
+            .filter(|r| r.finished_at > since)
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+}
+
+fn on_quality(asset: &str, on: hds_scheduler::QualityOutcome) -> TriggerDefinition {
+    TriggerDefinition::new(Schedule::QualityResult {
+        asset: asset.into(),
+        on,
+    })
+}
+
+#[test]
+fn quality_results_start_remediation_that_does_not_start_itself_again() {
+    use hds_scheduler::QualityOutcome;
+    let f = Fixture::new();
+    let customers = "warehouse:w/main/customers";
+    f.svc
+        .save_trigger(
+            "fix",
+            "Fix data",
+            &on_quality("", QualityOutcome::Failed),
+            true,
+            &pipeline("fix"),
+            "/projects/sales",
+            1,
+        )
+        .expect("save fix");
+    f.svc
+        .save_trigger(
+            "warn",
+            "Customers warned",
+            &on_quality(customers, QualityOutcome::Warning),
+            true,
+            &pipeline("notify"),
+            "/projects/sales",
+            1,
+        )
+        .expect("save warn");
+    // A pipeline-finished trigger after the remediation, to check chains.
+    f.svc
+        .save_trigger(
+            "after",
+            "After fixing",
+            &on_finish("fix", UpstreamOutcome::Succeeded, false),
+            true,
+            &pipeline("chain"),
+            "/projects/sales",
+            1,
+        )
+        .expect("save after");
+
+    // Without a way to read results, the triggers say so and run nothing.
+    f.clock.advance(Duration::seconds(5));
+    assert!(f.step().detected.is_empty());
+    let problem = |id: &str| {
+        f.svc
+            .triggers()
+            .expect("list")
+            .into_iter()
+            .find(|t| t.trigger.id == id)
+            .and_then(|t| t.problem)
+    };
+    assert_eq!(
+        problem("fix").as_deref(),
+        Some("data-quality results cannot be read by this process")
+    );
+    let quality = Arc::new(FakeQuality::default());
+    f.svc.set_quality_runs(Some(quality.clone()));
+
+    let add = |id: i64, broken: &[(&str, &str)], pipeline_run: Option<i64>| {
+        quality.runs.lock().push(QualityRun {
+            id,
+            finished_at: f.clock.now(),
+            pipeline_run,
+            broken: broken
+                .iter()
+                .map(|(a, s)| ((*a).to_string(), (*s).to_string()))
+                .collect(),
+        });
+    };
+    // A failure on orders starts the remediation; a warning on customers
+    // only the trigger that asked for warnings there.
+    add(1, &[("warehouse:w/main/orders", "failed")], None);
+    add(2, &[(customers, "warning")], None);
+    add(3, &[("warehouse:w/main/orders", "warning")], None);
+    f.clock.advance(Duration::seconds(61));
+    let r = f.step();
+    let mut detected = r.detected.clone();
+    detected.sort();
+    assert_eq!(
+        detected,
+        [
+            ("fix".to_string(), "quality:1".to_string()),
+            ("warn".to_string(), "quality:2".to_string())
+        ]
+    );
+    assert!(problem("fix").is_none());
+    assert!(quality.asked.lock().iter().all(|p| p == "/projects/sales"));
+    let fix_run = f.store.runs("fix", 10).expect("runs")[0].clone();
+    assert_eq!(fix_run.started_by, "data quality: Fix data");
+    assert_eq!(
+        f.reasons("fix"),
+        [(
+            "run".to_string(),
+            "quality run 1 found rules that do not hold on orders".to_string()
+        )]
+    );
+    // Counted once.
+    f.clock.advance(Duration::seconds(10));
+    assert!(f.step().detected.iter().all(|(t, _)| t == "after"));
+    let chain_run = f.store.runs("chain", 10).expect("runs")[0].clone();
+    assert_eq!(chain_run.started_by, "pipeline finished: After fixing");
+
+    // Failures found by the remediation run, or by a run it led to through
+    // a pipeline-finished trigger, are noted but start nothing.
+    add(
+        4,
+        &[("warehouse:w/main/orders", "failed")],
+        Some(fix_run.id),
+    );
+    add(
+        5,
+        &[("warehouse:w/main/orders", "failed")],
+        Some(chain_run.id),
+    );
+    f.clock.advance(Duration::seconds(61));
+    let r = f.step();
+    assert!(r.started.is_empty(), "{r:?}");
+    assert_eq!(f.store.runs("fix", 10).expect("runs").len(), 1);
+    let reasons = f.reasons("fix");
+    assert_eq!(reasons.len(), 3, "{reasons:?}");
+    for (decision, reason) in &reasons[1..] {
+        assert_eq!(decision, "skipped");
+        assert!(
+            reason.ends_with(
+                "it was checked by a run a data-quality trigger started, which does not start remediation again"
+            ),
+            "{reason}"
+        );
+    }
+
+    // Failures found by a run started by hand count again.
+    let snap = f.store.publish(&pipeline("check")).expect("publish");
+    let (manual, _) = f
+        .store
+        .run_snapshot(
+            snap.id,
+            "debug",
+            None,
+            Arc::new(Host {
+                fail: f.fail.clone(),
+            }),
+            Arc::new(NoSleep),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect("debug run");
+    add(6, &[("warehouse:w/main/orders", "failed")], Some(manual));
+    f.clock.advance(Duration::seconds(61));
+    assert_eq!(
+        f.step().detected,
+        [("fix".to_string(), "quality:6".to_string())]
+    );
+
+    // Results that cannot be read are reported, and nothing is lost.
+    *quality.error.lock() = Some("open the project in the application once".into());
+    add(7, &[("warehouse:w/main/orders", "failed")], None);
+    f.clock.advance(Duration::seconds(61));
+    assert!(f.step().detected.iter().all(|(t, _)| t != "fix"));
+    assert_eq!(
+        problem("fix").as_deref(),
+        Some("open the project in the application once")
+    );
+    *quality.error.lock() = None;
+    let r = f.step();
+    assert!(
+        r.detected
+            .contains(&("fix".to_string(), "quality:7".to_string())),
+        "{r:?}"
+    );
+    assert!(problem("fix").is_none());
+
+    // A trigger saved with another table starts from then.
+    f.svc
+        .save_trigger(
+            "warn",
+            "Customers warned",
+            &on_quality("warehouse:w/main/orders", QualityOutcome::Warning),
+            true,
+            &pipeline("notify"),
+            "/projects/sales",
+            1,
+        )
+        .expect("resave");
+    f.clock.advance(Duration::seconds(61));
+    assert!(
+        f.step().detected.iter().all(|(t, _)| t != "warn"),
+        "earlier results do not count"
+    );
+    add(8, &[("warehouse:w/main/orders", "warning")], None);
+    f.clock.advance(Duration::seconds(61));
+    assert!(
+        f.step()
+            .detected
+            .contains(&("warn".to_string(), "quality:8".to_string()))
+    );
+}

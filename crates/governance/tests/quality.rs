@@ -1099,3 +1099,286 @@ fn samples_hide_what_the_catalogue_flags_as_sensitive() {
         vec!["Email".to_string()]
     );
 }
+
+/// A pipeline's data-quality activity (ADR-0032): its rules are chosen by
+/// table or id, checked as in the Quality view (custom SQL only once
+/// approved), and recorded as started by the pipeline run.
+#[test]
+fn a_pipeline_checks_the_rules_it_chose_and_records_them() {
+    use hds_governance::quality::pipeline::{pipeline_of, rules_for, started_by};
+    use hds_governance::quality::run_for_pipeline;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (p, files) = project(&dir);
+    let wh = WarehouseStore::new(dir.path().join("warehouses"))
+        .create("w")
+        .expect("warehouse");
+    wh.query(
+        "CREATE TABLE orders (id INTEGER, email VARCHAR);
+         INSERT INTO orders VALUES (1, 'a@example.com'), (2, NULL), (2, 'c@example.com');
+         CREATE TABLE customers (id INTEGER);
+         INSERT INTO customers VALUES (1)",
+        1,
+    )
+    .expect("fixture");
+    let orders = "warehouse:w/main/orders";
+    let customers = "warehouse:w/main/customers";
+    let save = |r: Rule| {
+        files
+            .save_rule(&r, SqlDialect::Duckdb, Utc::now())
+            .expect("save")
+    };
+    let not_null = save(Rule::new(
+        orders,
+        "email set",
+        Check::NotNull {
+            column: "email".into(),
+        },
+    ));
+    let mut unique = Rule::new(
+        orders,
+        "id unique",
+        Check::Unique {
+            columns: vec!["id".into()],
+        },
+    );
+    unique.severity = Severity::Warning;
+    let unique = save(unique);
+    let rows = save(Rule::new(
+        orders,
+        "has rows",
+        Check::RowCount {
+            min: Some(1),
+            max: None,
+        },
+    ));
+    let sql = "SELECT * FROM main.orders WHERE id < 0";
+    let approved = save(Rule::new(
+        orders,
+        "approved sql",
+        Check::CustomSql { sql: sql.into() },
+    ));
+    store::approve(p.database(), &approved.id, sql, Utc::now()).expect("approve");
+    save(Rule::new(
+        orders,
+        "new sql",
+        Check::CustomSql {
+            sql: "SELECT * FROM main.orders WHERE id > 100".into(),
+        },
+    ));
+    let mut off = Rule::new(
+        customers,
+        "customers off",
+        Check::RowCount {
+            min: Some(5),
+            max: None,
+        },
+    );
+    off.enabled = false;
+    let off = save(off);
+    let mut open = Open {
+        warehouse: Some(WarehouseSource { warehouse: &wh }),
+        connection: None,
+    };
+
+    // Every enabled rule: each status is counted, and the run is recorded
+    // as the pipeline's.
+    let by = started_by("nightly", 7);
+    assert_eq!(pipeline_of(&by), Some("nightly"));
+    let all = run_for_pipeline(p.root(), "", &[], &mut open, &by, &|| false).expect("run");
+    assert!(!all.cancelled);
+    assert_eq!(
+        (
+            all.counts.passed,
+            all.counts.warnings,
+            all.counts.failed,
+            all.counts.errors,
+            all.counts.skipped
+        ),
+        (2, 1, 1, 0, 1),
+        "{all:#?}"
+    );
+    assert_eq!(all.counts.total(), 5, "the rule turned off is not checked");
+    let not_passed: Vec<(&str, Status)> = all
+        .not_passed
+        .iter()
+        .map(|n| (n.name.as_str(), n.status))
+        .collect();
+    assert_eq!(
+        not_passed,
+        vec![
+            ("email set", Status::Failed),
+            ("id unique", Status::Warning),
+            ("new sql", Status::Skipped)
+        ]
+    );
+    let (recorded_by, n): (String, i64) = p
+        .database()
+        .query_row(
+            "SELECT started_by, rules FROM quality_runs WHERE id = ?1",
+            [all.run_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("run row");
+    assert_eq!((recorded_by.as_str(), n), (by.as_str(), 5));
+    let latest = store::latest(p.database()).expect("latest");
+    assert_eq!(latest[&not_null.id].status, Status::Failed);
+    assert_eq!(latest[&rows.id].run_id, all.run_id);
+
+    // Chosen rules only, and stopping between rules keeps what was checked.
+    let ids = vec![rows.id.clone(), unique.id.clone()];
+    let some = run_for_pipeline(p.root(), orders, &ids, &mut open, &by, &|| false).expect("run");
+    assert_eq!((some.counts.passed, some.counts.warnings), (1, 1));
+    let asked = std::cell::Cell::new(0);
+    let stop = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 1
+    };
+    let stopped = run_for_pipeline(p.root(), orders, &[], &mut open, &by, &stop).expect("run");
+    assert!(stopped.cancelled);
+    assert_eq!(stopped.counts.total(), 1);
+    assert!(stopped.run_id > some.run_id);
+
+    // Choices a person must fix are refused before anything is checked.
+    let runs_before: i64 = p
+        .database()
+        .query_row("SELECT count(*) FROM quality_runs", [], |r| r.get(0))
+        .expect("count");
+    let refused = |asset: &str, ids: &[String]| {
+        run_for_pipeline(
+            p.root(),
+            asset,
+            ids,
+            &mut Open {
+                warehouse: None,
+                connection: None,
+            },
+            &by,
+            &|| false,
+        )
+        .expect_err("refused")
+    };
+    assert!(refused("", &["gone".into()]).contains("\"gone\" no longer exists"));
+    assert_eq!(
+        refused("warehouse:w/main/empty", &[]),
+        "there are no data-quality rules about empty"
+    );
+    assert_eq!(refused(customers, &[]), "every chosen rule is turned off");
+    assert!(refused("file:/data/a.csv", &[]).contains("not a warehouse or connection table"));
+    assert_eq!(
+        rules_for(p.root(), customers, std::slice::from_ref(&off.id)).expect_err("off"),
+        "every chosen rule is turned off"
+    );
+    let runs_after: i64 = p
+        .database()
+        .query_row("SELECT count(*) FROM quality_runs", [], |r| r.get(0))
+        .expect("count");
+    assert_eq!(runs_before, runs_after);
+}
+
+/// Data-quality triggers read the runs of a project with the tables whose
+/// rules broke, and which pipeline run recorded each (ADR-0032).
+#[test]
+fn triggers_read_recorded_runs_with_the_tables_that_broke() {
+    use hds_governance::quality::ProjectQualityRuns;
+    use hds_governance::quality::pipeline::started_by;
+    use hds_runtime::QualityRuns;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (p, files) = project(&dir);
+    let wh = WarehouseStore::new(dir.path().join("warehouses"))
+        .create("w")
+        .expect("warehouse");
+    wh.query(
+        "CREATE TABLE orders (id INTEGER, email VARCHAR);
+         INSERT INTO orders VALUES (1, NULL), (1, 'b@example.com')",
+        1,
+    )
+    .expect("fixture");
+    let orders = "warehouse:w/main/orders";
+    let save = |r: Rule| {
+        files
+            .save_rule(&r, SqlDialect::Duckdb, Utc::now())
+            .expect("save")
+    };
+    let mut unique = Rule::new(
+        orders,
+        "id unique",
+        Check::Unique {
+            columns: vec!["id".into()],
+        },
+    );
+    unique.severity = Severity::Warning;
+    let unique = save(unique);
+    save(Rule::new(
+        orders,
+        "email set",
+        Check::NotNull {
+            column: "email".into(),
+        },
+    ));
+    let mut open = Open {
+        warehouse: Some(WarehouseSource { warehouse: &wh }),
+        connection: None,
+    };
+    let before = Utc::now() - Duration::seconds(1);
+    let from_app = run_rules(
+        std::slice::from_ref(&unique),
+        &mut open,
+        p.database(),
+        "app",
+        &|| false,
+    )
+    .expect("app run");
+    let from_pipeline = hds_governance::quality::run_for_pipeline(
+        p.root(),
+        orders,
+        &[],
+        &mut open,
+        &started_by("nightly", 41),
+        &|| false,
+    )
+    .expect("pipeline run");
+
+    let runs = ProjectQualityRuns
+        .finished_since(p.root(), before, 10)
+        .expect("read");
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].id, from_app.run_id);
+    assert_eq!(runs[0].pipeline_run, None);
+    assert_eq!(
+        runs[0].broken,
+        vec![(orders.to_string(), "warning".to_string())]
+    );
+    assert_eq!(runs[1].id, from_pipeline.run_id);
+    assert_eq!(runs[1].pipeline_run, Some(41));
+    assert_eq!(
+        runs[1].broken,
+        vec![
+            (orders.to_string(), "failed".to_string()),
+            (orders.to_string(), "warning".to_string())
+        ]
+    );
+    // Only runs after the watermark, and at most `limit`.
+    let later = ProjectQualityRuns
+        .finished_since(p.root(), runs[0].finished_at, 10)
+        .expect("read");
+    assert!(later.iter().all(|r| r.finished_at > runs[0].finished_at));
+    assert!(later.iter().all(|r| r.id != from_app.run_id));
+    assert_eq!(
+        ProjectQualityRuns
+            .finished_since(p.root(), before, 1)
+            .expect("read")
+            .len(),
+        1
+    );
+
+    // A project this version has not upgraded is reported, not changed.
+    p.database()
+        .pragma_update(None, "user_version", 3)
+        .expect("older");
+    let e = ProjectQualityRuns
+        .finished_since(p.root(), before, 10)
+        .expect_err("older");
+    assert!(e.contains("open it in the application once"), "{e}");
+}

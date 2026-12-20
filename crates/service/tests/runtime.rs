@@ -20,7 +20,7 @@ use hds_runtime::{
 };
 use hds_scheduler::{Ledger, Schedule, SystemClock, TargetRow, TriggerDefinition};
 use hds_service::unattended::{PREF_NETWORK, set_connection_allowed};
-use hds_service::{Client, IpcError, RunHost, RuntimeDir, UnattendedConnections};
+use hds_service::{Client, IpcError, RunHost, RunWarehouses, RuntimeDir, UnattendedConnections};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
@@ -49,6 +49,7 @@ fn sql_on(conn: &str, sql: &str) -> Activity {
 
 fn ctx() -> ActivityContext {
     ActivityContext {
+        pipeline_id: "p1".into(),
         run_id: 1,
         attempt: 1,
         variables: Default::default(),
@@ -68,6 +69,7 @@ fn runs_open_only_allowed_connections_with_passwords_from_the_os_vault() {
     let host = |s: &Arc<Mutex<AppStore>>| {
         RunHost::new(
             Arc::new(UnattendedConnections::new(s.clone(), vault.clone())),
+            Arc::new(RunWarehouses::new(dir.path().join("warehouses"))),
             Err("no project".into()),
         )
     };
@@ -222,6 +224,7 @@ fn a_postgres_password_comes_from_the_os_vault() {
             Arc::new(Mutex::new(store)),
             vault,
         )),
+        Arc::new(RunWarehouses::new(dir.path().join("warehouses"))),
         Err(String::new()),
     );
     let out = h.run(&sql_on(&p.id, "SELECT 1"), &ctx()).expect("runs");

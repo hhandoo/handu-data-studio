@@ -258,6 +258,22 @@ impl Project {
         })
     }
 
+    /// The metadata database of the project at `path` alone, for a second
+    /// writer next to the app (pipeline runs in the background runtime).
+    /// It is never created or migrated here: a project whose metadata is
+    /// not at this build's schema version is refused, unchanged.
+    pub fn database_at(path: &Path) -> ProjectResult<Connection> {
+        if !path.join(MANIFEST).is_file() {
+            return Err(ProjectError::NotAProject {
+                path: path.display().to_string(),
+            });
+        }
+        Ok(hds_metadata::open_current(
+            &path.join(METADATA),
+            &PROJECT_MIGRATIONS,
+        )?)
+    }
+
     /// The project database, for crates that own tables in it (the
     /// catalogue in `hds-governance`). Its schema is migrated here.
     pub fn database(&self) -> &Connection {
@@ -506,6 +522,40 @@ mod tests {
             .database()
             .query_row("SELECT count(*) FROM catalog_assets", [], |r| r.get(0))
             .expect("catalogue table");
+        assert_eq!(n, 0);
+    }
+
+    /// The database alone opens only at this build's schema; an older
+    /// project is left as it is, with no backup or migration.
+    #[test]
+    fn the_database_alone_is_never_migrated() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("old.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        let not_yet = Project::database_at(&root).expect_err("no manifest");
+        assert!(matches!(not_yet, ProjectError::NotAProject { .. }));
+        ProjectManifest::new("Old")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v1 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..1],
+        };
+        drop(open_and_migrate(&root.join(METADATA), &v1, &backups_dir(&root)).expect("v1"));
+        let older = Project::database_at(&root).expect_err("older");
+        assert!(older.to_string().contains("open it in the application"));
+        assert!(
+            !backups_dir(&root).exists()
+                || std::fs::read_dir(backups_dir(&root))
+                    .expect("dir")
+                    .next()
+                    .is_none()
+        );
+        drop(Project::open(&root).expect("the app migrates"));
+        let db = Project::database_at(&root).expect("current");
+        let n: i64 = db
+            .query_row("SELECT count(*) FROM datasets", [], |r| r.get(0))
+            .expect("read");
         assert_eq!(n, 0);
     }
 

@@ -570,7 +570,9 @@ impl<'a> Builder<'a> {
                 };
                 self.edge(key, &file, evidence, note, ran);
             }
-            ActivityKind::Wait { .. }
+            // Quality checks only read: no data moves, so no edge.
+            ActivityKind::DataQuality { .. }
+            | ActivityKind::Wait { .. }
             | ActivityKind::SetVariable { .. }
             | ActivityKind::Fail { .. } => {}
         }

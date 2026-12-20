@@ -373,7 +373,7 @@ fn threshold_from(d: &QualityRuleDto) -> Result<Threshold> {
 }
 
 /// Saved connections named `name`, with their settings.
-fn profiles_named(name: &str) -> Result<Vec<(String, ConnectionConfig)>> {
+pub(crate) fn profiles_named(name: &str) -> Result<Vec<(String, ConnectionConfig)>> {
     let st = state::get()?;
     let list = st.store.lock().list_connections()?;
     Ok(list

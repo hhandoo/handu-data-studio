@@ -148,6 +148,26 @@ impl Connections for UnattendedConnections {
         work(c.as_mut(), &open.config).map_err(|e| e.to_string())
     }
 
+    fn id_named(&self, name: &str) -> Result<String, String> {
+        let list = self
+            .store
+            .lock()
+            .list_connections()
+            .map_err(|e| e.to_string())?;
+        let ids: Vec<String> = list
+            .into_iter()
+            .filter(|c| c.name == name)
+            .map(|c| c.id)
+            .collect();
+        match ids.as_slice() {
+            [id] => Ok(id.clone()),
+            [] => Err(format!("there is no saved connection named \"{name}\"")),
+            _ => Err(format!(
+                "more than one saved connection is named \"{name}\"; give them different names"
+            )),
+        }
+    }
+
     fn cancel(&self, id: &str) {
         let open = self.open.lock().get(id).cloned();
         if let Some(o) = open {

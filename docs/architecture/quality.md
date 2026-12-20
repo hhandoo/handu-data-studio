@@ -158,8 +158,16 @@ A hidden value shows `••••••`, NULL stays NULL, and the app marks hi
 - Delete asks first.
 - An asset's details in the Assets tab have a **Quality** button for warehouse and connection tables.
 
+## In pipelines and schedules
+
+Decision record: [ADR-0032](../adr/0032-data-quality-activity-and-trigger.md).
+
+- A pipeline's **Data quality** activity runs the rules of a table, or of every table, and fails on failures (or on warnings too, if chosen), on rules that could not be checked and on skipped rules. Its results are recorded here with `started_by = pipeline:<run id>:<pipeline id>`, so they show in the scorecards, trends and history. See [pipelines.md](pipelines.md#data-quality-activities).
+- A **data-quality trigger** (Schedules, "When data-quality rules fail") starts a pipeline for each quality run with a failed rule of the table, or of any table; optionally warnings count too. Checks from the Catalogue, from debug runs and from pipelines all count. Checks made by runs a data-quality trigger started, directly or through pipeline-finished triggers, are recorded as skipped, so remediation that re-checks and still fails does not start itself again. See [scheduler.md](scheduler.md#event-triggers).
+- Both read the project database without migrating it (`Project::database_at`): a project at an older schema is refused until the app opens it once.
+
 ## Not yet built
 
-- A pipeline activity that runs checks, and a data-quality event trigger that starts a remediation pipeline or notebook (next slice).
+- Remediation notebooks: pipelines have no Notebook activity yet, so a trigger starts pipelines only.
 - Custom Python rules.
-- Scheduled checks of connection tables, which need the pipeline activity and an open session.
+- Checks of connection tables in the background runtime when the password is not in the OS vault (ADR-0028).

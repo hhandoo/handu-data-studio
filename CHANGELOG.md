@@ -38,6 +38,13 @@ All notable changes to this project are documented here. The format follows [Kee
   - Scorecards for each table and for all tables, the pass rate of each run over time, each rule's history, and what each rule found ("51 of 5000 rows have no amount").
   - Up to 20 failing rows are shown as examples. Values of columns or tables flagged sensitive in the catalogue are hidden, and examples are never saved.
   - Checks only read. Connection tables are checked only while you have the connection open. Your own SQL must be a single query that reads, and a query that arrives another way (for example a pull) runs only after you review and approve it on this computer.
+- Data quality in pipelines and schedules (ADR-0032):
+  - a **Data quality** pipeline activity checks the rules of a table, or of every table, and fails when a rule fails (or warns, if you choose), could not be checked, or was skipped. Its results appear in Catalogue, Quality with the others, and its message names the rules and the quality run;
+  - a **When data-quality rules fail** trigger starts a pipeline each time checks find a failed rule of a table, or of any table, with warnings counting too if you choose. Checks from the Catalogue, from your own runs and from pipelines count;
+  - checks made by a run such a trigger started are noted in the history, not run, so a fix that checks again and still fails does not start itself over and over;
+  - scheduled checks and triggers never upgrade a project on their own: a project from an older version is refused until you open it in the app;
+  - in the background runtime, warehouses are opened read-only for the check and closed after it.
+  Remediation notebooks are planned; they need a Notebook pipeline activity.
   - An asset's details have a Quality button. Custom Python rules are listed as planned.
 - Lineage, a tab of the Catalogue (ADR-0030): where an asset's data comes from and where it goes.
   - Built from what the project already holds: warehouse loads, views and external tables; pipeline SQL, Copy and Run recipe activities and their runs; Data Preparation recipes; data models; and what notebooks read and write through the `hds` module and their SQL cells. Nothing is connected to or run to find out.

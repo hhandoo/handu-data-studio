@@ -188,6 +188,88 @@ fn documents_round_trip_and_newer_formats_are_refused() {
     );
 }
 
+fn quality(id: &str, asset: &str, rule_ids: &[&str], fail_on: FailOn) -> Activity {
+    Activity::new(
+        id,
+        ActivityKind::DataQuality {
+            asset: asset.into(),
+            rule_ids: rule_ids.iter().map(|s| (*s).to_string()).collect(),
+            fail_on,
+        },
+    )
+}
+
+#[test]
+fn data_quality_activities_round_trip_validate_and_reach_the_host() {
+    // Defaults are left out of the document and read back.
+    let all = quality("check", "", &[], FailOn::Failure);
+    let json = serde_json::to_value(&all).expect("json");
+    assert_eq!(
+        json,
+        json!({ "id": "check", "name": "check", "type": "data_quality" })
+    );
+    assert_eq!(all.kind.type_name(), "data_quality");
+    let one = quality(
+        "orders",
+        "warehouse:sales/main/orders",
+        &["r1", "r2"],
+        FailOn::Warning,
+    );
+    let text = serde_json::to_string(&one).expect("json");
+    assert!(text.contains("\"fail_on\":\"warning\""), "{text}");
+    assert_eq!(serde_json::from_str::<Activity>(&text).expect("parse"), one);
+
+    let p = pipeline(vec![
+        quality("a", "file:/data/orders.csv", &[], FailOn::Failure),
+        quality(
+            "b",
+            " warehouse:sales/main/orders",
+            &["r1", "r1", " "],
+            FailOn::Failure,
+        ),
+        all.clone(),
+        one.clone(),
+    ]);
+    let issues: Vec<String> = validate(&p).iter().map(ToString::to_string).collect();
+    assert_eq!(
+        issues,
+        vec![
+            "a: rules check warehouse or connection tables; choose one of those",
+            "b: the table key has spaces around it",
+            "b: rules check warehouse or connection tables; choose one of those",
+            "b: the rule \"r1\" is chosen more than once",
+            "b: a chosen rule has no id",
+        ]
+    );
+
+    // The host runs it, told which pipeline it belongs to; a failed check
+    // routes to the activity that handles it.
+    let p = pipeline(vec![one, sql("fix").after("orders", Condition::Failed)]);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let s = seen.clone();
+    let out = run(
+        &p,
+        host(move |a, ctx| {
+            s.lock().push((a.id.clone(), ctx.pipeline_id.clone()));
+            match &a.kind {
+                ActivityKind::DataQuality { .. } => Err("1 of 2 rules failed".into()),
+                _ => Ok(json!(null)),
+            }
+        }),
+    );
+    assert_eq!(out.status, RunStatus::Succeeded, "the failure was handled");
+    assert_eq!(status(&out, "orders"), ActivityStatus::Failed);
+    assert_eq!(out.activities["orders"].message, "1 of 2 rules failed");
+    assert_eq!(status(&out, "fix"), ActivityStatus::Succeeded);
+    assert_eq!(
+        *seen.lock(),
+        vec![
+            ("orders".to_string(), "p1".to_string()),
+            ("fix".to_string(), "p1".to_string())
+        ]
+    );
+}
+
 #[test]
 fn branches_run_in_parallel_up_to_the_limit() {
     // a → (b, c, d) → e
