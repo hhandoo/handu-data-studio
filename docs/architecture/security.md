@@ -8,9 +8,22 @@
 | Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only. |
 | Credential disclosure | OS vault storage; `CredentialRef` in projects; `Secret` (credentials crate) and the connectors' `Password` redact `Debug` and zero their buffers on drop (copies made by the UI layer, in Dart strings, are not zeroed); `Redacted<T>` for logging; never written to logs or exports. |
 | SQL injection via UI controls (sort/filter/search) | Column names validated against the schema and quoted; values bound as parameters or quoted with `quote_literal`; operators are enums. The SQL console intentionally runs user SQL — against local DuckDB only. |
-| Network exfiltration through SQL | DuckDB extension auto-install/auto-load disabled; `httpfs` not bundled. |
+| Network exfiltration through SQL | DuckDB extension auto-install/auto-load disabled; `httpfs` not bundled; `INSTALL`/`LOAD` refused. |
+| Hidden statements in SQL from a shared project (a recipe step, a calculated column, a model default) or in SQL sent to a read-only connection | Dialect-aware statement splitting, and the engine itself decides what one statement is (see "SQL statement boundaries"). |
 | Data loss on upgrade | Backup-first transactional migrations, newer-schema refusal, data outside the install directory, AppImage `.previous` rollback. |
 | Silent data collection | None exists; no network code paths other than updater and (future) DB drivers, each gated by `NetworkPolicy`. |
+
+## SQL statement boundaries
+
+Several guards look at one statement at a time: the read-only allowlist, the refusal of DuckDB extension statements, "export runs one query", and the recipe compiler, which embeds a step's SQL inside a larger query. A guard is only as good as its idea of where a statement ends, and the engines disagree with each other about that. The 2026-12-20 security review found texts that one reader saw as one statement and the engine ran as several (HDS-063, HDS-064).
+
+- `hds_file_engine::sql_text::tokenize` follows each engine's lexical rules (`Dialect::{DuckDb, Postgres, MySql, Sqlite}`): nested block comments on DuckDB and PostgreSQL, `E'…'` strings with backslash escapes (also straight after a number, `1E'…'`), `$tag$` quoting only on DuckDB and PostgreSQL, and on MySQL backslash escapes, `"…"` strings, `#` comments, `--` only before a space and `/*!…*/` executable comments read as code. Every connector splits with its own dialect.
+- The engine has the last word:
+  - DuckDB: before a statement is prepared or executed, `analytics::check_single_statement` asks DuckDB's own parser (`json_serialize_sql`). Text the splitter takes for a query must be exactly one query to DuckDB. Recipes and warehouse sources must compile to exactly one query (`check_single_query`). DuckDB's prepare runs every statement but the last, so this check comes first.
+  - PostgreSQL: on read-only connections, and for every export, each statement is first prepared by the server; a prepared statement holds exactly one command.
+  - MySQL and MariaDB: the same, with a server-side prepare; a statement the prepared protocol does not support (error 1295) was still parsed as one and passes. `OUTFILE` and `DUMPFILE` are refused as words, whatever comments separate them from `INTO`.
+  - SQLite: `rusqlite` refuses a prepare whose text holds more than one statement.
+- Data Modeler defaults and generated expressions must be one expression: no `;`, comments, comma outside brackets, backslash, `#`, `$` or `E'…'`. Names in `--` comments of generated DDL have control characters replaced, and a model name with control characters is an error.
 
 ## Credential vault
 

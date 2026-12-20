@@ -12,7 +12,7 @@ use crate::{
     ObjectPath, Password, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, TlsMode,
     check_read_only, single_query,
 };
-use hds_file_engine::sql_text::split_statements;
+use hds_file_engine::sql_text::{Dialect, split_statements_in};
 use mysql::prelude::Queryable;
 use mysql::{ClientIdentity, Conn, Opts, OptsBuilder, SslOpts, Value};
 use parking_lot::Mutex;
@@ -201,6 +201,24 @@ impl MySqlConnector {
             current_db: db,
             cancel,
         })
+    }
+
+    /// Have the server parse `statement` as a prepared statement, which
+    /// holds exactly one: a second statement the splitter missed (behind a
+    /// backslash escape or a comment) is a syntax error here and never runs.
+    /// A statement the prepared protocol does not support (error 1295) was
+    /// still parsed as one, so it passes.
+    fn check_one_statement(&mut self, statement: &str) -> ConnectorResult<()> {
+        match self.conn.prep(statement) {
+            Ok(stmt) => {
+                if let Err(e) = self.conn.close(stmt) {
+                    tracing::debug!(error = %e, "closing a checked statement failed");
+                }
+                Ok(())
+            }
+            Err(mysql::Error::MySqlError(e)) if e.code == 1295 => Ok(()),
+            Err(e) => Err(map_err(e)),
+        }
     }
 
     fn use_db(&mut self, database: Option<&str>) -> ConnectorResult<()> {
@@ -538,7 +556,7 @@ impl Connector for MySqlConnector {
         sql: &str,
         max_rows: usize,
     ) -> ConnectorResult<QueryOutcome> {
-        let statements = split_statements(sql);
+        let statements = split_statements_in(sql, Dialect::MySql);
         if statements.is_empty() {
             return Err(ConnectorError::Query("nothing to execute".into()));
         }
@@ -548,6 +566,11 @@ impl Connector for MySqlConnector {
             }
         }
         self.use_db(database)?;
+        if self.read_only {
+            for s in &statements {
+                self.check_one_statement(s)?;
+            }
+        }
         let started = Instant::now();
         if self.read_only {
             self.conn
@@ -605,6 +628,7 @@ impl Connector for MySqlConnector {
     ) -> ConnectorResult<u64> {
         let statement = single_query(self.driver, sql)?;
         self.use_db(database)?;
+        self.check_one_statement(&statement)?;
         if self.read_only {
             self.conn
                 .query_drop("START TRANSACTION READ ONLY")
@@ -832,6 +856,29 @@ mod tests {
         assert!(
             ro.execute_script(None, "SELECT COUNT(*) FROM hds_customers", 1)
                 .is_ok()
+        );
+        // Security audit: a backslash escape ends a standard-SQL string early
+        // and hid a COMMIT and a write; executable comments run as code; and
+        // comments between INTO and OUTFILE.
+        for hidden in [
+            "SELECT 'a\\''; COMMIT; SET SESSION TRANSACTION READ WRITE; DELETE FROM hds_customers; -- '",
+            "SELECT 1 /*!50000 ; DELETE FROM hds_customers */",
+            "SELECT 1 INTO/**/OUTFILE '/tmp/hds_audit_outfile'",
+            "SELECT 1 /*!INTO OUTFILE '/tmp/hds_audit_outfile' */",
+        ] {
+            assert!(ro.execute_script(None, hidden, 1).is_err(), "{hidden}");
+        }
+        let n = c
+            .execute_script(None, "SELECT COUNT(*) FROM hds_customers", 1)
+            .expect("count");
+        assert_ne!(
+            n.result.rows[0][0].as_deref(),
+            Some("0"),
+            "nothing was deleted"
+        );
+        assert!(
+            ro.execute_script(None, "SHOW TABLES", 1).is_ok(),
+            "statements the prepared protocol may not support still run"
         );
 
         let e = match connect(&cfg, &Password::new("wrong"), &policy) {

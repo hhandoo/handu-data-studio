@@ -736,6 +736,62 @@ fn sql_from_the_recipe_cannot_escape_its_place() {
     assert!(compile(&r, None).is_err(), "types come from a fixed list");
 }
 
+/// Security audit: SQL in a recipe (from a pulled project, say) that a
+/// splitter without DuckDB's lexical rules reads as one query, but DuckDB
+/// reads as several. Opening the recipe analyzes it, so nothing may run.
+#[test]
+fn recipe_sql_cannot_hide_statements_from_duckdb() {
+    let f = fixture();
+    let marker = f.root.join("written.txt");
+    let target = marker.display().to_string().replace('\'', "''");
+    let payloads = [
+        // A nested comment hides a quote from a non-nesting reader.
+        format!(
+            "SELECT 1 AS a /* /* */ ' */ ) SELECT 1; COPY (SELECT 'x') TO '{target}'; \
+             WITH \"step_1\" AS (SELECT 1 /* ' */"
+        ),
+        // An E-string straight after a number.
+        format!("SELECT 1E'\\'; COPY (SELECT 'x') TO '{target}'; --'"),
+        // Plain hiding attempts.
+        format!("SELECT 1 /* /* */ */ ; COPY (SELECT 'x') TO '{target}'"),
+    ];
+    for query in &payloads {
+        assert!(
+            check_fragment(0, query).is_err(),
+            "fragment accepted {query:?}"
+        );
+        let r = recipe(
+            &f,
+            vec![StepKind::Sql {
+                query: query.clone(),
+            }],
+        );
+        assert!(compile(&r, None).is_err(), "compiled {query:?}");
+        let r = recipe(
+            &f,
+            vec![StepKind::Calculated {
+                name: "c".into(),
+                expression: query.clone(),
+            }],
+        );
+        assert!(compile(&r, None).is_err(), "compiled {query:?}");
+        let _ = analyze(&session(), &r);
+        assert!(!marker.exists(), "{query:?} wrote a file");
+    }
+    // A WITH after a comment that holds a multi-byte character (this used to
+    // panic) is merged with the step's input.
+    let r = recipe(
+        &f,
+        vec![StepKind::Sql {
+            query: "/*€*/WITH big AS (SELECT * FROM input) SELECT count(*) AS n FROM big".into(),
+        }],
+    );
+    let plan = compile(&r, None).expect("compiles");
+    assert!(plan.sql().contains("WITH \"input\""), "{}", plan.sql());
+    let s = session();
+    assert_eq!(rows(&s, &r, At::End)[0]["n"].as_deref(), Some("7"));
+}
+
 #[test]
 fn analyze_reports_columns_per_step_and_the_first_failure() {
     let f = fixture();

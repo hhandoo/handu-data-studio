@@ -27,6 +27,7 @@ mod tls;
 mod util;
 
 use hds_core::{NetworkPolicy, NetworkPurpose};
+use hds_file_engine::sql_text::{Dialect, leading_keyword_in, split_statements_in, words_in};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
@@ -91,6 +92,16 @@ impl Driver {
         }
     }
 
+    /// The lexical rules of this engine's SQL.
+    pub fn dialect(self) -> Dialect {
+        match self {
+            Driver::Postgres => Dialect::Postgres,
+            Driver::MySql | Driver::MariaDb => Dialect::MySql,
+            Driver::Sqlite => Dialect::Sqlite,
+            Driver::DuckDb => Dialect::DuckDb,
+        }
+    }
+
     pub fn from_token(token: &str) -> Option<Driver> {
         Driver::ALL.into_iter().find(|d| d.token() == token)
     }
@@ -100,12 +111,12 @@ impl Driver {
     /// this engine. Plain `EXPLAIN` (never `ANALYZE`) on every engine, and
     /// `EXPLAIN QUERY PLAN` on SQLite, so nothing is executed.
     pub fn explain_sql(self, statement: &str) -> Option<String> {
-        let mut parts = hds_file_engine::sql_text::split_statements(statement);
+        let mut parts = split_statements_in(statement, self.dialect());
         if parts.len() != 1 {
             return None;
         }
         let stmt = parts.pop()?;
-        let kw = hds_file_engine::sql_text::leading_keyword(&stmt);
+        let kw = leading_keyword_in(&stmt, self.dialect());
         let plannable = match kw.as_str() {
             "select" | "with" | "values" | "insert" | "update" | "delete" => true,
             "table" => self != Driver::Sqlite,
@@ -578,7 +589,7 @@ pub trait Connector: Send {
 
 /// The single reading statement in `sql`, for [`Connector::stream_query`].
 pub(crate) fn single_query(driver: Driver, sql: &str) -> ConnectorResult<String> {
-    let mut statements = hds_file_engine::sql_text::split_statements(sql);
+    let mut statements = split_statements_in(sql, driver.dialect());
     match statements.len() {
         0 => Err(ConnectorError::Query("nothing to export".into())),
         1 => {
@@ -716,7 +727,7 @@ pub fn execute_with_timeout(
 /// modes) remains in force; this guard additionally keeps session settings
 /// that could lift it (`SET`, `BEGIN`, …) from being sent at all.
 pub fn check_read_only(driver: Driver, statement: &str) -> ConnectorResult<()> {
-    let kw = hds_file_engine::sql_text::leading_keyword(statement);
+    let kw = leading_keyword_in(statement, driver.dialect());
     let allowed = matches!(
         kw.as_str(),
         "select" | "with" | "values" | "table" | "show" | "explain" | "describe" | "desc"
@@ -733,8 +744,10 @@ pub fn check_read_only(driver: Driver, statement: &str) -> ConnectorResult<()> {
         )));
     }
     if matches!(driver, Driver::MySql | Driver::MariaDb) {
-        let lower = statement.to_ascii_lowercase();
-        if lower.contains("into outfile") || lower.contains("into dumpfile") {
+        // Any OUTFILE or DUMPFILE word, wherever comments or spaces put it
+        // (`INTO/**/OUTFILE`), and inside `/*!…*/`, which MySQL runs.
+        let words = words_in(statement, driver.dialect());
+        if words.iter().any(|w| w == "outfile" || w == "dumpfile") {
             return Err(ConnectorError::ReadOnly(
                 "this connection is read-only: SELECT … INTO OUTFILE/DUMPFILE is not allowed"
                     .into(),

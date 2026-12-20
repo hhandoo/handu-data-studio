@@ -787,6 +787,39 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Security review, part 1: SQL statement boundaries (unreleased, 2026-12-20)
+
+A review of the whole application as a security engineer, on 2026-12-20, found the defects HDS-063 to HDS-066 (this part) and more, which later parts handle. Environment: Linux x86_64, Rust stable and 1.89, local PostgreSQL 16.15 and MariaDB 10.11.14 with `HDS_TEST_PG` and `HDS_TEST_MYSQL` set, and `HDS_TEST_PYTHON`. DuckDB's behaviour was first checked with DuckDB 2.0.1 from Python (`json_serialize_sql` counts statements, reports "Only SELECT statements…" for anything else, and a syntax error for `SELECT 1E'abc'`). Nothing was pushed and nothing ran on GitHub. No new dependency.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 359 passed, 0 failed. New: 6, listed below |
+| `cargo test -p hds-connectors --locked -- --include-ignored` (live PostgreSQL and MariaDB) | pass, 24 tests, with the new payloads in `postgres_end_to_end` and `mysql_end_to_end` |
+| Same prep test on the code before the fix (`git stash` of the sources) | fails: the nested-comment payload was accepted as a custom SQL step |
+| App and integration tests | not run for this part: no Dart or bridge API change. They run in the next full verification |
+
+### New and changed tests
+
+- `crates/file_engine/src/sql_text.rs`:
+  - **duckdb_and_postgres_rules**: nested comments, `E'…'` with backslash escapes (also `1E'…'` after a number), a real exponent, `$1` parameters and `$tag$` quoting;
+  - **mysql_rules**: backslash escapes (the audit payload is 4 statements to MySQL, 1 to standard SQL), `#` comments, `--` only before a space, `"…"` strings, backtick names, executable comments as code and as no keyword, `INTO/**/OUTFILE`;
+  - **sqlite_rules**: `[…]` and backtick names, no backslash escapes;
+  - **tokens_report_unclosed_text**: unclosed quotes and comments in every dialect, and tokens that cover the text exactly, multi-byte characters included;
+  - `keywords` also covers a nested comment before `DROP` and a multi-byte comment before `WITH`.
+- `crates/file_engine/src/analytics.rs`: **duckdb_decides_what_one_statement_is**: DuckDB's parser accepts one statement and refuses two, also when the first looks like a query; `collect` refuses `SELECT 1; COPY … TO` and no file is written.
+- `crates/prep/tests/recipes.rs`: **recipe_sql_cannot_hide_statements_from_duckdb**: three payloads as a custom SQL step and as a calculated column are refused by the fragment check and the compiler, analyzing the recipe writes no file, and `/*€*/WITH …` compiles and runs.
+- `crates/modeler/src/validate.rs`: `refuses_sql_fragments_that_could_carry_statements` also refuses `0, DROP COLUMN "salary"`, a backslash, `#`, `E'…'` and `$$…$$`, accepts `coalesce(a, b)` and `'it''s, fine'`, and flags a model name with a line break.
+- `crates/connectors/src/postgres_conn.rs` (`postgres_end_to_end`, live): the E-string payload on a read-only connection fails and deletes nothing; a nested comment inside one statement still runs as one.
+- `crates/connectors/src/mysql_conn.rs` (`mysql_end_to_end`, live): the backslash payload, an executable comment holding a `DELETE`, `INTO/**/OUTFILE` and `/*!INTO OUTFILE …*/` fail on a read-only connection; the table keeps its rows; `SHOW TABLES` still runs.
+
+Not verified:
+
+- MySQL 8 (only MariaDB 10.11 here); PostgreSQL versions other than 16.
+- DuckDB statements that are not queries still rely on the tokenizer alone to be split: DuckDB has no parse-only check for them, and the DuckDB Rust API runs every statement but the last when it prepares. Queries (all recipe, export and warehouse-source SQL) are checked by DuckDB's parser.
+
 ## App-drawn window frame (ADR-0033, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB with `HDS_TEST_PG` and `HDS_TEST_MYSQL` set, and `HDS_TEST_PYTHON`. The real app ran under Xvfb (no window manager decorations of its own beyond what the X server records). Nothing was pushed and nothing ran on GitHub. New dependencies: `window_manager` 0.7.2 and its `nativeapi`, `nativeapi_flutter` and `cnativeapi` 0.6.3 (all MIT; `cnativeapi` is compiled from source by a Dart build hook, nothing is downloaded at run time).

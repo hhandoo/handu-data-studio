@@ -160,6 +160,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
+- Security: a recipe from a shared project could run hidden DuckDB statements when opened, by hiding them in a nested comment or an `E'…'` string (HDS-063). DuckDB's own parser now decides what one statement is before anything runs.
+- Security: read-only PostgreSQL and MySQL/MariaDB connections could be made to write with backslash-escaped strings (HDS-064). Each engine's SQL is now split by its own rules, and the server prepares each statement before it runs on a read-only connection.
+- Security: a Data Modeler default such as `0, DROP COLUMN x`, or a model name with a line break, could add statements to the DDL that **Apply** runs (HDS-065).
+- A custom SQL step that starts with a comment holding a multi-byte character and then `WITH` no longer crashes (HDS-066).
 - Closing the window while something was animating could crash the app on its way out on Linux (HDS-062). No data was affected; the crash came after schedules had stopped.
 - Connection exports, pipeline Copy activities and recipes that read a connection table no longer shorten text longer than 4,096 characters or binary values longer than 32 bytes (HDS-058). The grid still shortens what it shows.
 - A DuckDB column of NULL type (`SELECT NULL`) reads as NULL, not empty text (HDS-059).

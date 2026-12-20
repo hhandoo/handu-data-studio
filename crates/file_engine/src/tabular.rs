@@ -369,7 +369,7 @@ impl TabularDataset {
             crate::analytics::check_statement_allowed(s)?;
         }
         for s in rest {
-            self.conn.execute_batch(s)?;
+            crate::analytics::execute_one(&self.conn, s)?;
         }
         collect(&self.conn, last, max_rows.max(1))
     }

@@ -14,7 +14,7 @@ use crate::{
     check_read_only, single_query,
 };
 use futures_util::{StreamExt, pin_mut};
-use hds_file_engine::sql_text::{is_row_returning, quote_ident, split_statements};
+use hds_file_engine::sql_text::{Dialect, is_row_returning, quote_ident, split_statements_in};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -616,7 +616,7 @@ impl Connector for PgConnector {
         sql: &str,
         max_rows: usize,
     ) -> ConnectorResult<QueryOutcome> {
-        let statements = split_statements(sql);
+        let statements = split_statements_in(sql, Dialect::Postgres);
         if statements.is_empty() {
             return Err(ConnectorError::Query("nothing to execute".into()));
         }
@@ -643,6 +643,12 @@ impl Connector for PgConnector {
             }
             let mut last = (RowSet::default(), false, None);
             for (i, s) in statements.iter().enumerate() {
+                if read_only {
+                    // The server parses the text first: a prepared statement
+                    // holds exactly one command, so nothing the splitter
+                    // missed (a comment, a quote) can run in its shadow.
+                    client.prepare(s).await.map_err(|e| (i, e))?;
+                }
                 let limit = if i + 1 == count { max_rows.max(1) } else { 0 };
                 let res = if limit == 0 {
                     client
@@ -701,6 +707,10 @@ impl Connector for PgConnector {
         let read_only = self.read_only;
         let key = self.ensure(database)?;
         let client = &self.clients[&key];
+        // One command, as the server parses it (see `execute_script`).
+        self.rt
+            .block_on(client.prepare(&statement))
+            .map_err(map_err)?;
         if read_only {
             self.rt
                 .block_on(client.batch_execute("BEGIN TRANSACTION READ ONLY"))
@@ -914,6 +924,17 @@ mod tests {
             )
             .expect_err("must stay read-only");
         assert!(e.to_string().contains("read-only"), "{e}");
+        // Security audit: an E-string with a backslash escape, which a
+        // splitter without E-strings ends early, hiding a COMMIT and a write.
+        let hidden =
+            "SELECT E'\\''; COMMIT; BEGIN READ WRITE; DELETE FROM hds_t.customers; COMMIT; -- '";
+        assert!(ro.execute_script(None, hidden, 10).is_err());
+        // The server, not only the splitter, decides what one statement is:
+        // a nested comment in a single "statement" is still one command.
+        let one = ro
+            .execute_script(None, "SELECT 1 /* /* */ ; */ AS n", 10)
+            .expect("one statement");
+        assert_eq!(one.result.rows[0][0].as_deref(), Some("1"));
         let n = c
             .execute_script(None, "SELECT count(*) FROM hds_t.customers", 10)
             .expect("count");

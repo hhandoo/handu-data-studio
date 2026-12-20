@@ -59,12 +59,15 @@ impl MigrationPlan {
                 } else {
                     ""
                 },
-                s.summary,
+                crate::ddl::comment_text(&s.summary),
                 s.sql.trim()
             ));
         }
         for m in &self.manual {
-            out.push_str(&format!("-- Not changed: {m}\n"));
+            out.push_str(&format!(
+                "-- Not changed: {}\n",
+                crate::ddl::comment_text(m)
+            ));
         }
         out
     }

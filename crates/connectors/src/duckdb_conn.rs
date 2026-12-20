@@ -13,7 +13,7 @@ use crate::{
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, params_from_iter};
 use hds_file_engine::analytics::{SAFE_SETTINGS, check_statement_allowed, collect};
 use hds_file_engine::cells::{append_batch_exact, columns_from_schema};
-use hds_file_engine::sql_text::{quote_ident, split_statements};
+use hds_file_engine::sql_text::{Dialect, quote_ident, split_statements_in};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -300,7 +300,7 @@ impl Connector for DuckDbConnector {
         sql: &str,
         max_rows: usize,
     ) -> ConnectorResult<QueryOutcome> {
-        let statements = split_statements(sql);
+        let statements = split_statements_in(sql, Dialect::DuckDb);
         if statements.is_empty() {
             return Err(ConnectorError::Query("nothing to execute".into()));
         }
@@ -324,6 +324,7 @@ impl Connector for DuckDbConnector {
             other => other,
         };
         for (i, s) in statements[..count - 1].iter().enumerate() {
+            hds_file_engine::analytics::check_single_statement(&self.conn, s)?;
             self.conn
                 .execute_batch(s)
                 .map_err(|e| numbered(i, map_err(e)))?;

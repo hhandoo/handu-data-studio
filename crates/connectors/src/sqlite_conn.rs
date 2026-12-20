@@ -11,7 +11,7 @@ use crate::{
     ObjectPath, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, check_read_only,
     single_query,
 };
-use hds_file_engine::sql_text::{quote_ident, split_statements};
+use hds_file_engine::sql_text::{Dialect, quote_ident, split_statements_in};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, InterruptHandle, OpenFlags};
 use std::path::Path;
@@ -361,7 +361,7 @@ impl Connector for SqliteConnector {
         sql: &str,
         max_rows: usize,
     ) -> ConnectorResult<QueryOutcome> {
-        let statements = split_statements(sql);
+        let statements = split_statements_in(sql, Dialect::Sqlite);
         if statements.is_empty() {
             return Err(ConnectorError::Query("nothing to execute".into()));
         }

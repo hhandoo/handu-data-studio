@@ -361,7 +361,7 @@ impl Warehouse {
         }
         let conn = self.conn()?;
         for s in rest {
-            conn.execute_batch(s)?;
+            hds_file_engine::analytics::execute_one(conn, s)?;
         }
         let (result, truncated) = collect(conn, last, max_rows.max(1))?;
         Ok(QueryOutcome {
@@ -396,6 +396,7 @@ impl Warehouse {
             ));
         }
         let conn = self.conn()?;
+        hds_file_engine::analytics::check_single_statement(conn, statement)?;
         let mut stmt = conn.prepare(statement)?;
         let mut stream = stmt.stream_arrow([])?;
         let names = columns_from_schema(&stream.get_schema())
@@ -676,6 +677,7 @@ pub(crate) fn single_query(sql: &str) -> WarehouseResult<String> {
             "the source must be a query that returns rows (SELECT, WITH, FROM, VALUES)".into(),
         ));
     }
+    hds_file_engine::analytics::check_single_query(stmt)?;
     Ok(stmt.trim().trim_end_matches(';').to_string())
 }
 
