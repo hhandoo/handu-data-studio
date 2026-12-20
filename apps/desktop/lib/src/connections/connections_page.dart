@@ -151,8 +151,8 @@ Future<void> exportConnections(BuildContext context, ConnectionsController ctl, 
   }
   String? passphrase;
   if (includePasswords) {
-    passphrase = await askText(context, title: 'Export passphrase', label: 'Passphrase protecting the passwords', obscure: true);
-    if (passphrase == null || passphrase.isEmpty || !context.mounted) {
+    passphrase = await askNewPassphrase(context, ctl, 'Export passphrase', 'Continue');
+    if (passphrase == null || !context.mounted) {
       return;
     }
   }

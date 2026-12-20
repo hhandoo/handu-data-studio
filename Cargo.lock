@@ -1716,6 +1716,7 @@ name = "hds-core"
 version = "0.1.0-alpha.4"
 dependencies = [
  "directories",
+ "log",
  "parking_lot",
  "serde",
  "serde_json",
@@ -1723,6 +1724,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "tracing-appender",
+ "tracing-log",
  "tracing-subscriber",
 ]
 

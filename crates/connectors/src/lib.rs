@@ -251,19 +251,24 @@ pub enum TlsMode {
     /// Plain TCP.
     Disable,
     /// Use TLS when the server offers it, otherwise plain TCP (PostgreSQL only).
-    #[default]
     Prefer,
     /// Encrypt, but do not verify the server certificate.
     Require,
-    /// Encrypt and verify the certificate chain and host name.
+    /// Encrypt and verify the certificate chain and host name. The default:
+    /// the other modes send the password to a server whose identity is not
+    /// checked.
+    #[default]
     VerifyFull,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TlsConfig {
     pub mode: TlsMode,
-    /// PEM file with trusted CA certificates. When empty, the operating
-    /// system's trust store is used.
+    /// PEM file with trusted CA certificates. When empty, PostgreSQL uses
+    /// the operating system's trust store and MySQL/MariaDB the Mozilla root
+    /// set built into the driver. The MySQL driver also keeps the Mozilla
+    /// roots when a file is given, so the file adds trust there rather than
+    /// narrowing it.
     #[serde(default)]
     pub ca_cert_path: String,
     /// PEM client certificate chain for certificate authentication.
@@ -666,6 +671,16 @@ pub fn export_query(
     Ok(writer.finish()?)
 }
 
+/// Refuse when the network policy (offline mode, database connections off)
+/// does not allow opening a connection to a database server now. Checked
+/// before every new network connection a server connector makes: the first
+/// one, one per extra database, and the one that cancels a query.
+pub(crate) fn check_network(policy: &NetworkPolicy) -> ConnectorResult<()> {
+    policy
+        .check(NetworkPurpose::UserDatabaseConnection)
+        .map_err(|e| ConnectorError::NetworkBlocked(e.to_string()))
+}
+
 /// Open a connection. Remote drivers consult the network policy first.
 pub fn connect(
     config: &ConnectionConfig,
@@ -674,21 +689,24 @@ pub fn connect(
 ) -> ConnectorResult<Box<dyn Connector>> {
     config.validate()?;
     if !config.driver.is_file_based() {
-        policy
-            .check(NetworkPurpose::UserDatabaseConnection)
-            .map_err(|e| ConnectorError::NetworkBlocked(e.to_string()))?;
+        check_network(policy)?;
     }
     tracing::info!(
         driver = config.driver.token(),
-        host = %config.host,
         read_only = config.read_only,
         "opening database connection"
     );
     let conn: Box<dyn Connector> = match config.driver {
-        Driver::Postgres => Box::new(postgres_conn::PgConnector::connect(config, password)?),
-        Driver::MySql | Driver::MariaDb => {
-            Box::new(mysql_conn::MySqlConnector::connect(config, password)?)
-        }
+        Driver::Postgres => Box::new(postgres_conn::PgConnector::connect(
+            config,
+            password,
+            policy.clone(),
+        )?),
+        Driver::MySql | Driver::MariaDb => Box::new(mysql_conn::MySqlConnector::connect(
+            config,
+            password,
+            policy.clone(),
+        )?),
         Driver::Sqlite => Box::new(sqlite_conn::SqliteConnector::open(config)?),
         Driver::DuckDb => Box::new(duckdb_conn::DuckDbConnector::open(config)?),
     };
@@ -1020,6 +1038,13 @@ mod tests {
         assert!(c.validate().is_ok());
         let mut m = ConnectionConfig::new(Driver::MySql);
         m.username = "me".into();
+        assert_eq!(
+            m.tls.mode,
+            TlsMode::VerifyFull,
+            "certificates are checked by default"
+        );
+        assert!(m.validate().is_ok());
+        m.tls.mode = TlsMode::Prefer;
         assert!(m.validate().is_err(), "MySQL does not offer TLS prefer");
         m.tls.mode = TlsMode::Require;
         assert!(m.validate().is_ok());

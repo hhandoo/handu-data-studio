@@ -41,12 +41,21 @@ impl Default for KdfParams {
 }
 
 impl KdfParams {
-    /// Refuse parameters that are too weak to be ours or absurdly expensive
-    /// (a hostile file could otherwise ask for gigabytes of memory).
+    /// Stronger parameters for files that leave this computer (connection
+    /// exports): whoever holds the file can guess passphrases offline.
+    pub const EXPORT: KdfParams = KdfParams {
+        m_cost_kib: 64 * 1024,
+        t_cost: 3,
+        p_cost: 1,
+    };
+
+    /// Refuse parameters that are too weak to be ours or too expensive: a
+    /// file from someone else must not make opening it take gigabytes of
+    /// memory or minutes of work (at most 256 MiB, 8 passes, 4 lanes).
     fn check(&self) -> CredentialResult<()> {
-        let ok = (8 * 1024..=1024 * 1024).contains(&self.m_cost_kib)
-            && (1..=16).contains(&self.t_cost)
-            && (1..=8).contains(&self.p_cost);
+        let ok = (8 * 1024..=256 * 1024).contains(&self.m_cost_kib)
+            && (1..=8).contains(&self.t_cost)
+            && (1..=4).contains(&self.p_cost);
         if ok {
             Ok(())
         } else {
@@ -140,6 +149,19 @@ pub(crate) fn decode_salt(s: &str) -> CredentialResult<Vec<u8>> {
         return Err(CredentialError::Vault("salt too short".into()));
     }
     Ok(v)
+}
+
+/// The shortest passphrase accepted for anything new it protects.
+pub const MIN_PASSPHRASE_CHARS: usize = 8;
+
+/// Refuse a new passphrase that is too short to resist guessing.
+pub fn check_new_passphrase(passphrase: &str) -> CredentialResult<()> {
+    if passphrase.chars().count() < MIN_PASSPHRASE_CHARS {
+        return Err(CredentialError::Vault(format!(
+            "the passphrase must be at least {MIN_PASSPHRASE_CHARS} characters long"
+        )));
+    }
+    Ok(())
 }
 
 /// A self-contained passphrase-encrypted payload.
@@ -252,5 +274,26 @@ mod tests {
             Err(CredentialError::Vault(_))
         ));
         assert!(seal("", b"x", b"").is_err());
+        // The ceiling: 256 MiB, 8 passes, 4 lanes.
+        for (m, t, p) in [(256 * 1024 + 1, 1, 1), (8 * 1024, 9, 1), (8 * 1024, 1, 5)] {
+            let mut h = b.clone();
+            h.kdf = KdfParams {
+                m_cost_kib: m,
+                t_cost: t,
+                p_cost: p,
+            };
+            assert!(matches!(
+                open("pw", &h, b""),
+                Err(CredentialError::Vault(_))
+            ));
+        }
+        KdfParams::EXPORT
+            .check()
+            .expect("export parameters are within the limits");
+        KdfParams::default()
+            .check()
+            .expect("defaults are within the limits");
+        assert!(check_new_passphrase("seven77").is_err());
+        assert!(check_new_passphrase("eight888").is_ok());
     }
 }

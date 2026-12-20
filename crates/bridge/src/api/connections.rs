@@ -612,6 +612,7 @@ pub fn save_connection(request: SaveConnectionRequest) -> Result<ConnectionProfi
             forget_password(st, &old);
         }
     }
+    close_if_changed(st, &saved.id, &cfg);
     Ok(profile_dto(&saved))
 }
 
@@ -702,6 +703,24 @@ pub fn delete_connection_folder(id: String) -> Result<()> {
 
 // ---- testing and sessions -----------------------------------------------------------------
 
+/// Whether `new` sends the password to the same place, as safely, as
+/// `saved`: the saved password is only used for a test when it is.
+fn same_endpoint(saved: &ConnectionConfig, new: &ConnectionConfig) -> bool {
+    saved.driver == new.driver
+        && saved.host.trim().eq_ignore_ascii_case(new.host.trim())
+        && saved.port == new.port
+        && saved.tls == new.tls
+}
+
+/// Close the open session of `id` when its settings are no longer the saved
+/// ones, so a stricter setting (read-only, TLS) is never left unapplied.
+fn close_if_changed(st: &AppState, id: &str, cfg: &ConnectionConfig) {
+    let changed = st.sessions.lock().get(id).is_some_and(|s| s.config != *cfg);
+    if changed {
+        let _ = disconnect(id.to_string());
+    }
+}
+
 /// Try settings without saving them. With no `password`, the profile's saved
 /// password is used when `profile_id` is given.
 pub fn test_connection(
@@ -715,6 +734,12 @@ pub fn test_connection(
         (Some(p), _) => Password::new(p),
         (None, Some(id)) => {
             let p = st.store.lock().get_connection(&id)?;
+            if !same_endpoint(&profile_config(&p)?, &cfg) {
+                bail!(
+                    "the server, port or TLS settings changed: type the password to test them, \
+                     so the saved password is not sent to a server it was not saved for"
+                );
+            }
             match saved_password(st, &p)? {
                 Some(s) => Password::new(s.expose()),
                 None => Password::none(),
@@ -887,10 +912,16 @@ pub fn disconnect(id: String) -> Result<()> {
 }
 
 /// Re-open a session with the same settings and password (for example after
-/// the server restarted or the network dropped).
+/// the server restarted or the network dropped). A session whose saved
+/// settings changed is closed instead: connect again to use them.
 pub fn reconnect(id: String) -> Result<SessionInfoDto> {
     let st = state::get()?;
     let s = session(st, &id)?;
+    let saved = profile_config(&st.store.lock().get_connection(&id)?)?;
+    if saved != s.config {
+        disconnect(id)?;
+        bail!("the connection's settings changed since it was opened: connect again to use them");
+    }
     let cancel = s.cancel.lock().clone();
     let _ = cancel.cancel();
     let mut slot = s.connector.lock();
@@ -1249,13 +1280,23 @@ pub fn export_connections_file(
     })
 }
 
+/// Write through a new temporary file beside `dest` (created exclusively and,
+/// on Unix, readable by the owner only: an export names servers and users,
+/// and may carry encrypted passwords), then move it into place.
 fn write_file_atomic(dest: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = dest.with_extension(format!("tmp-{}", std::process::id()));
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, dest).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        anyhow!("writing {}: {e}", dest.display())
-    })
+    use std::io::Write;
+    let dir = match dest.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)
+        .with_context(|| format!("writing in {}", dir.display()))?;
+    tmp.write_all(bytes)
+        .and_then(|()| tmp.as_file().sync_all())
+        .with_context(|| format!("writing {}", dest.display()))?;
+    tmp.persist(dest)
+        .map_err(|e| anyhow!("writing {}: {}", dest.display(), e.error))?;
+    Ok(())
 }
 
 fn read_bundle(path: &str) -> Result<profiles::ConnectionBundle> {

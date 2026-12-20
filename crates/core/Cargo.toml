@@ -20,6 +20,8 @@ parking_lot.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+log = "0.4"
+tracing-log = "0.2"
 
 [lints]
 workspace = true

@@ -542,6 +542,10 @@ class FakeEngine implements Engine {
       passwordStorage: storage,
       updatedAt: '2026-01-01',
     );
+    if (profiles[id] != null && profiles[id]!.settings != r.settings) {
+      // As the engine does: changed settings close the open session.
+      open.remove(id);
+    }
     profiles[id] = p;
     return p;
   }
@@ -624,7 +628,10 @@ class FakeEngine implements Engine {
 
   @override
   Future<TestResultDto> testConnection(ConnectionSettingsDto settings, {String? password, String? profileId}) async {
-    calls.add('testConnection:${settings.host}');
+    calls.add('testConnection:${settings.host}${password == null ? ':saved' : ''}');
+    if (password == null && profileId != null && profiles[profileId]?.settings?.host != settings.host) {
+      throw Exception('the server, port or TLS settings changed: type the password to test them');
+    }
     final pw = password ?? (profileId == null ? null : savedPasswords[profileId]);
     final ok = pw == serverPassword;
     return TestResultDto(

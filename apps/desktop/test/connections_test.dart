@@ -92,6 +92,84 @@ void main() {
     expect(find.text('Orders DB'), findsWidgets);
   });
 
+  testWidgets('servers are verified by default and a changed host needs the password typed', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpConnections(tester, engine);
+
+    // New connections check the certificate; weaker modes are flagged.
+    await tester.tap(find.text('New Connection'));
+    await tester.pumpAndSettle();
+    expect(find.text('Verify full (certificate and host name)'), findsOneWidget);
+    expect(find.byKey(const Key('editor.tlsWarning')), findsNothing);
+    await tester.enterText(find.byKey(const Key('editor.host')), 'db.example.com');
+    await tester.ensureVisible(find.text('Verify full (certificate and host name)'));
+    await tester.tap(find.text('Verify full (certificate and host name)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Require (encrypt, no verification)').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('editor.tlsWarning')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('editor.host')), 'localhost');
+    await tester.pump();
+    expect(find.byKey(const Key('editor.tlsWarning')), findsNothing, reason: 'this computer');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // A saved password is tested only against the server it was saved for.
+    await engine.saveConnection(request('Prod', password: 'secret'));
+    await scope.connections.load();
+    await tester.pumpAndSettle();
+    await tapAndWait(tester, inTree('Prod'));
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('editor.test')));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('testConnection:db.local:saved'));
+    await tester.enterText(find.byKey(const Key('editor.host')), 'attacker.example');
+    await tester.tap(find.byKey(const Key('editor.test')));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('testConnection:attacker.example'));
+    expect(engine.calls, isNot(contains('testConnection:attacker.example:saved')));
+    expect(find.textContaining('Connection failed (auth)'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // Saving changed settings closes the open session.
+    await tester.tap(find.byKey(const Key('conn.connect')));
+    await tester.pumpAndSettle();
+    expect(engine.open, contains('conn-0'));
+    final p = scope.connections.profile('conn-0')!.settings!;
+    final ro = ConnectionSettingsDto(
+      driver: p.driver,
+      host: p.host,
+      port: p.port,
+      database: p.database,
+      username: p.username,
+      filePath: p.filePath,
+      tlsMode: p.tlsMode,
+      caCertPath: p.caCertPath,
+      clientCertPath: p.clientCertPath,
+      clientKeyPath: p.clientKeyPath,
+      readOnly: true,
+      connectTimeoutSecs: p.connectTimeoutSecs,
+      queryTimeoutSecs: p.queryTimeoutSecs,
+    );
+    await scope.connections.save(
+      SaveConnectionRequest(
+        id: 'conn-0',
+        name: 'Prod',
+        settings: ro,
+        favorite: false,
+        tags: const <String>[],
+        description: '',
+        passwordAction: PasswordAction.keep,
+        passwordStore: 'os',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(engine.open, isNot(contains('conn-0')));
+    expect(scope.connections.isConnected('conn-0'), isFalse);
+  });
+
   testWidgets('connect prompts for a password and the navigator adapts to capabilities', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpConnections(tester, engine);

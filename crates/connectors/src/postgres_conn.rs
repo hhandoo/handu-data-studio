@@ -14,6 +14,7 @@ use crate::{
     check_read_only, single_query,
 };
 use futures_util::{StreamExt, pin_mut};
+use hds_core::NetworkPolicy;
 use hds_file_engine::sql_text::{Dialect, is_row_returning, quote_ident, split_statements_in};
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -32,6 +33,7 @@ enum Tls {
 
 pub(crate) struct PgConnector {
     rt: Runtime,
+    policy: NetworkPolicy,
     base: Config,
     tls: Tls,
     read_only: bool,
@@ -43,6 +45,7 @@ pub(crate) struct PgConnector {
 pub(crate) struct PgCancel {
     current: Mutex<Option<CancelToken>>,
     tls: Tls,
+    policy: NetworkPolicy,
 }
 
 impl CancelHandle for PgCancel {
@@ -50,6 +53,8 @@ impl CancelHandle for PgCancel {
         let Some(token) = self.current.lock().clone() else {
             return Ok(());
         };
+        // Cancelling opens a new connection to the server.
+        crate::check_network(&self.policy)?;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -145,7 +150,11 @@ async fn open(cfg: &Config, tls: &Tls) -> Result<Client, tokio_postgres::Error> 
 }
 
 impl PgConnector {
-    pub(crate) fn connect(config: &ConnectionConfig, password: &Password) -> ConnectorResult<Self> {
+    pub(crate) fn connect(
+        config: &ConnectionConfig,
+        password: &Password,
+        policy: NetworkPolicy,
+    ) -> ConnectorResult<Self> {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -182,6 +191,7 @@ impl PgConnector {
         let cancel = Arc::new(PgCancel {
             current: Mutex::new(Some(client.cancel_token())),
             tls: tls.clone(),
+            policy: policy.clone(),
         });
         let read_only = config.read_only;
         let default_db = rt
@@ -201,6 +211,7 @@ impl PgConnector {
         clients.insert(default_db.clone(), client);
         Ok(Self {
             rt,
+            policy,
             base,
             tls,
             read_only,
@@ -224,6 +235,9 @@ impl PgConnector {
             ));
         }
         if !self.clients.contains_key(&db) {
+            // Another database is another network connection: offline mode
+            // may have been turned on since the session opened.
+            crate::check_network(&self.policy)?;
             let mut cfg = self.base.clone();
             cfg.dbname(&db);
             let read_only = self.read_only;
@@ -980,6 +994,34 @@ mod tests {
         assert_eq!(out.rows, 1500);
         c.execute_script(None, &format!("DROP TABLE {table}"), 1)
             .expect("drop");
+    }
+
+    #[test]
+    #[ignore = "needs a PostgreSQL server (HDS_TEST_PG)"]
+    fn blocking_database_connections_stops_new_connections_of_open_sessions() {
+        let (cfg, pw) = require_server!();
+        let policy = NetworkPolicy::default();
+        let mut c = connect(&cfg, &pw, &policy).expect("connect");
+        let cancel = c.cancel_handle();
+        let mut settings = policy.settings();
+        settings.block_database_connections = true;
+        policy.update(settings);
+        // The open connection keeps working: it is already established.
+        c.execute_script(None, "SELECT 1", 1)
+            .expect("same connection");
+        // Another database needs a new connection; so does a cancel.
+        let e = c
+            .execute_script(Some("postgres"), "SELECT 1", 1)
+            .expect_err("a new connection while blocked");
+        assert!(matches!(e, ConnectorError::NetworkBlocked(_)), "{e}");
+        let e = cancel
+            .cancel()
+            .expect_err("a cancel connection while blocked");
+        assert!(matches!(e, ConnectorError::NetworkBlocked(_)), "{e}");
+        settings.block_database_connections = false;
+        policy.update(settings);
+        c.execute_script(Some("postgres"), "SELECT 1", 1)
+            .expect("allowed again");
     }
 
     #[test]

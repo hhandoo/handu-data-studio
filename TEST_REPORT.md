@@ -787,6 +787,34 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Security review, part 4: connections, credentials and logs (unreleased, 2026-12-20)
+
+Defects HDS-075 to HDS-079. Environment as for part 1. PostgreSQL 16.15 and MariaDB 10.11.14 ran locally (`HDS_TEST_PG`, `HDS_TEST_MYSQL`). Nothing was pushed and nothing ran on GitHub. No new crate in the build: `tempfile` (already a dev-dependency) is now a dependency of the bridge; `log` and `tracing-log` (already in the lock file) are dev-dependencies of `hds-core`.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test -p hds_bridge -p hds-credentials -p hds-core -p hds-connectors -p hds-service --locked` | pass, 0 failed |
+| `cargo test -p hds-connectors -p hds-credentials -p hds-core -- --include-ignored` with both servers | pass (25 connector tests, live tests included) |
+| Logging test with the quiet-target filter removed | fails: the statement text and the notice reach the log |
+| `flutter analyze` (app) | no issues |
+| `flutter test test/connections_test.dart` | 8 passed |
+
+### New tests
+
+- `crates/bridge/tests/connections.rs`: **changed_settings_are_never_left_unapplied_and_saved_passwords_stay_with_their_server**. Saving a SQLite connection as read-only closes its writable session, and the reopened session refuses an `INSERT`. Testing with the saved password is refused after a host or TLS change, and allowed with the same settings.
+- `crates/core/src/logging.rs`: **database_libraries_write_warnings_only_even_when_asked_for_more**, at `trace`. `tokio-postgres` records sent through the `log` crate (statement text at debug, a notice at info) and a `mysql_common` debug record are not written. The library's warning and the app's own debug record are written.
+- `crates/core/src/paths.rs`: `rooted_layout_is_created` checks the data, log and cache folders are 0700, also after a folder was made 0755.
+- `crates/credentials/src/sealed.rs`: `hostile_parameters_are_refused` checks the ceiling (256 MiB, 8 passes, 4 lanes), that the export and default parameters stay under it, and the 8-character rule.
+- `crates/connectors/src/postgres_conn.rs`: **blocking_database_connections_stops_new_connections_of_open_sessions** (live). Once database connections are blocked, the open connection still answers, but another database and a cancel are refused with `NetworkBlocked`. Both work again after the block is lifted. `mysql_conn.rs`: the same for the cancel connection (live).
+- `apps/desktop/test/connections_test.dart`: **servers are verified by default and a changed host needs the password typed**. The new-connection editor starts at "verify full". The warning appears for "require" on a remote host and not for `localhost`. The edit dialog sends the saved password for its own host and asks for it for a new one. Saving changed settings disconnects the open session.
+
+Not verified:
+
+- TLS "verify full" against a server with a certificate from a public or private CA: the local servers run without TLS (the existing `postgres_tls_modes` test needs a TLS server).
+- Windows and macOS, where the folder-permission change does nothing (per-user profile folders).
+- An upgrade of a real profile store made by an earlier version: saved connections keep their stored TLS mode, which is a field of the saved settings, so no migration is involved.
+
 ## Security review, part 3: notebooks, Python environments and project files (unreleased, 2026-12-20)
 
 Defects HDS-071 to HDS-074. Environment as for part 1; `HDS_TEST_PYTHON` is Python 3.13.18 with ipykernel, pyarrow and pandas. Nothing was pushed and nothing ran on GitHub. No new dependency.

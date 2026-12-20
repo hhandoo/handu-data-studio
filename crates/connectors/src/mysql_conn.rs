@@ -12,6 +12,7 @@ use crate::{
     ObjectPath, Password, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, TlsMode,
     check_read_only, single_query,
 };
+use hds_core::NetworkPolicy;
 use hds_file_engine::sql_text::{Dialect, split_statements_in};
 use mysql::prelude::Queryable;
 use mysql::{ClientIdentity, Conn, Opts, OptsBuilder, SslOpts, Value};
@@ -38,12 +39,15 @@ pub(crate) struct MySqlConnector {
 
 pub(crate) struct MySqlCancel {
     opts: Opts,
+    policy: NetworkPolicy,
     connection_id: Mutex<u32>,
 }
 
 impl CancelHandle for MySqlCancel {
     fn cancel(&self) -> ConnectorResult<()> {
         let id = *self.connection_id.lock();
+        // Cancelling opens a new connection to the server.
+        crate::check_network(&self.policy)?;
         let mut killer = Conn::new(self.opts.clone()).map_err(map_err)?;
         match killer.query_drop(format!("KILL QUERY {id}")) {
             Ok(()) => Ok(()),
@@ -131,7 +135,11 @@ fn type_label(t: mysql::consts::ColumnType) -> String {
 }
 
 impl MySqlConnector {
-    pub(crate) fn connect(config: &ConnectionConfig, password: &Password) -> ConnectorResult<Self> {
+    pub(crate) fn connect(
+        config: &ConnectionConfig,
+        password: &Password,
+        policy: NetworkPolicy,
+    ) -> ConnectorResult<Self> {
         let ssl = match config.tls.mode {
             TlsMode::Disable => None,
             TlsMode::Prefer => {
@@ -191,6 +199,7 @@ impl MySqlConnector {
         }
         let cancel = Arc::new(MySqlCancel {
             opts,
+            policy,
             connection_id: Mutex::new(conn.connection_id()),
         });
         Ok(Self {
@@ -672,6 +681,30 @@ mod tests {
         }
         c.tls.mode = TlsMode::Disable;
         Some((c, Password::new(pw)))
+    }
+
+    #[test]
+    #[ignore = "needs a MySQL or MariaDB server (HDS_TEST_MYSQL)"]
+    fn blocking_database_connections_stops_the_cancel_connection() {
+        let Some((cfg, pw)) = config() else {
+            eprintln!("HDS_TEST_MYSQL not set; MySQL tests need a server");
+            return;
+        };
+        let policy = NetworkPolicy::default();
+        let mut c = connect(&cfg, &pw, &policy).expect("connect");
+        let cancel = c.cancel_handle();
+        let mut settings = policy.settings();
+        settings.block_database_connections = true;
+        policy.update(settings);
+        c.execute_script(None, "SELECT 1", 1)
+            .expect("same connection");
+        let e = cancel
+            .cancel()
+            .expect_err("a cancel connection while blocked");
+        assert!(matches!(e, ConnectorError::NetworkBlocked(_)), "{e}");
+        settings.block_database_connections = false;
+        policy.update(settings);
+        cancel.cancel().expect("allowed again");
     }
 
     #[test]

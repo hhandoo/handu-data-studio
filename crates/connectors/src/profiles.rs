@@ -166,6 +166,7 @@ pub fn export_connections(
 
     let sealed_secrets = match secrets {
         Some((passphrase, _)) => {
+            sealed::check_new_passphrase(passphrase).map_err(|e| cfg_err(e.to_string()))?;
             let plain = zeroize::Zeroizing::new(
                 serde_json::to_vec(&sealed_map).map_err(|e| cfg_err(e.to_string()))?,
             );
@@ -173,7 +174,7 @@ pub fn export_connections(
                 zeroize::Zeroize::zeroize(v);
             }
             Some(
-                sealed::seal(passphrase, &plain, SECRETS_AAD)
+                sealed::seal_with(passphrase, &plain, SECRETS_AAD, sealed::KdfParams::EXPORT)
                     .map_err(|e| cfg_err(e.to_string()))?,
             )
         }

@@ -88,13 +88,10 @@ impl std::fmt::Debug for Secret {
 
 impl Drop for Secret {
     fn drop(&mut self) {
-        // Best-effort scrub: rewrite the same heap buffer (capacity is kept by
-        // `clear`) with zeros before it is released. Not a guarantee against
-        // copies made elsewhere, but avoids leaving the plain value behind.
-        let len = self.0.len();
-        self.0.clear();
-        self.0.extend(std::iter::repeat_n('\0', len));
-        self.0.clear();
+        // Scrub the whole heap buffer with writes the compiler may not
+        // remove. Not a guarantee against copies made elsewhere, but the
+        // plain value is not left behind in freed memory.
+        zeroize::Zeroize::zeroize(&mut self.0);
     }
 }
 

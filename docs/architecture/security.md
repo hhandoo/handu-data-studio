@@ -4,7 +4,7 @@
 
 | Threat | Mitigation |
 | --- | --- |
-| Malicious update (compromised CDN, MITM, tampered asset) | HTTPS-only to GitHub hosts; Ed25519-signed `SHA256SUMS`; size + SHA-256 check; re-verify before install; installers additionally carry OS code signatures. |
+| Malicious update (compromised CDN, MITM, tampered asset) | HTTPS-only to GitHub hosts; Ed25519-signed `SHA256SUMS`; size + SHA-256 check; re-verify before install. The OS installers are not code-signed yet (see the release notes). |
 | Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only. |
 | Credential disclosure | OS vault storage; `CredentialRef` in projects; `Secret` (credentials crate) and the connectors' `Password` redact `Debug` and zero their buffers on drop (copies made by the UI layer, in Dart strings, are not zeroed); `Redacted<T>` for logging; never written to logs or exports. |
 | SQL injection via UI controls (sort/filter/search) | Column names validated against the schema and quoted; values bound as parameters or quoted with `quote_literal`; operators are enums. The SQL console intentionally runs user SQL — against local DuckDB only. |
@@ -33,6 +33,12 @@ Several guards look at one statement at a time: the read-only allowlist, the ref
 
 `hds_credentials::OsVault` uses `keyring` 4 (Apple Keychain, Windows Credential Manager, Secret Service via D-Bus on Linux) with service `com.handu.datastudio`. If no vault is available (e.g. a Linux desktop without Secret Service), `availability()` reports it. The user can then either type the password on each connect (nothing is stored), or use the **encrypted credential file**: Argon2id + XChaCha20-Poly1305 under a master passphrase, as described in ADR-0012. Secrets are **never** stored as plaintext on disk. Connection exports contain passwords only when they are sealed with an export passphrase.
 
+## Database connections and TLS
+
+New server connections use TLS "verify full": the certificate chain and host name are checked (PostgreSQL against the operating system's trust store or a CA file; MySQL and MariaDB against the Mozilla roots built into their driver, to which a CA file is added). "Prefer", "require" and "disable" send the password to a server whose identity is not checked, so the connection dialog says so whenever the host is not this computer. Saved settings apply at once: saving changed settings closes the open session, and **Reconnect** never reopens it with old ones. The saved password is used for a test only with the driver, host, port and TLS settings it was saved for. Every new server connection (the first, one per extra PostgreSQL database, one per cancel) checks the network policy first (HDS-075, HDS-076, HDS-079).
+
+Connection exports with passwords need a passphrase of at least 8 characters, typed twice; they are sealed with Argon2id at 64 MiB and 3 passes, and written owner-only. A sealed file from elsewhere may ask for at most 256 MiB, 8 passes and 4 lanes (HDS-077).
+
 ## Logging
 
-Logs are local, JSON, rotated daily (14 files). Default level `info`, adjustable with `HDS_LOG`. Query text and cell values are not logged; secrets are never logged. There is no upload mechanism.
+Logs are local, JSON, rotated daily (14 files). Default level `info`, adjustable with `HDS_LOG`. Query text and cell values are not logged; secrets are never logged. Libraries that could log SQL, server notices, hosts or headers (`tokio-postgres`, `mysql`, `rustls`, `ureq`, `hyper`, `git2`, `duckdb`, `rusqlite`, ZeroMQ) write warnings and errors only, whatever `HDS_LOG` says (HDS-078). The data, log and cache folders are the user's alone (0700 on Unix). There is no upload mechanism.

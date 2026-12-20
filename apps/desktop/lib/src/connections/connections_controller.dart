@@ -212,11 +212,15 @@ class ConnectionsController extends ChangeNotifier {
 
   Future<ConnectionProfileDto?> save(SaveConnectionRequest request) async {
     try {
+      final before = request.id == null ? null : profile(request.id!)?.settings;
       final saved = await engine.saveConnection(request);
-      await load();
-      if (isConnected(saved.id)) {
-        app.notify('Saved. Reconnect "${saved.name}" to apply the new settings.');
+      if (isConnected(saved.id) && before != null && before != request.settings) {
+        // The engine closed the session: changed settings (read-only, TLS)
+        // never stay unapplied on an open connection.
+        _forgetSession(saved.id);
+        app.notify('Saved. "${saved.name}" was disconnected; connect again to use the new settings.');
       }
+      await load();
       return saved;
     } catch (e) {
       app.notify('Could not save the connection: ${describeError(e)}', isError: true);

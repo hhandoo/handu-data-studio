@@ -66,19 +66,33 @@ impl AppPaths {
         self.cache_dir.join("updates")
     }
 
-    /// Create every directory if missing. Never deletes anything.
+    /// Create every directory if missing. Never deletes anything. The data,
+    /// log and cache folders are the user's alone (mode 0700 on Unix, also
+    /// when an earlier version created them more open): they hold
+    /// connection settings, run history, logs and downloaded updates.
     pub fn ensure(&self) -> CoreResult<()> {
-        for dir in [
-            &self.data_dir,
-            &self.log_dir,
-            &self.cache_dir,
-            &self.backups_dir(),
-            &self.default_projects_dir(),
-        ] {
+        for dir in [&self.data_dir, &self.log_dir, &self.cache_dir] {
+            create_private_dir(dir)?;
+        }
+        for dir in [&self.backups_dir(), &self.default_projects_dir()] {
             std::fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
         }
         Ok(())
     }
+}
+
+/// Create `dir` (and missing parents) and make it accessible to the current
+/// user only (mode 0700 on Unix; on Windows the per-user profile folders the
+/// app uses are already private).
+pub fn create_private_dir(dir: &Path) -> CoreResult<()> {
+    std::fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| CoreError::io(dir, e))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -93,5 +107,17 @@ mod tests {
         assert!(p.backups_dir().is_dir());
         assert!(p.default_projects_dir().is_dir());
         assert!(p.app_database().starts_with(&p.data_dir));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // An older, more open folder is tightened too.
+            std::fs::set_permissions(&p.log_dir, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+            p.ensure().expect("ensure again");
+            for d in [&p.data_dir, &p.log_dir, &p.cache_dir] {
+                let mode = std::fs::metadata(d).expect("meta").permissions().mode();
+                assert_eq!(mode & 0o777, 0o700, "{}", d.display());
+            }
+        }
     }
 }
