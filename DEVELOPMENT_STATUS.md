@@ -126,6 +126,15 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Remediation notebooks (they need a Notebook activity, Phase 6); custom Python rules | ⏳ planned |
 | Audit log, worker network controls (D14), Scenario G | ⏳ |
 
+### Window frame (ADR-0033, unreleased, 2026-12-20)
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| No system title bar or buttons; the app draws minimize, maximize or restore, and close (macOS style on macOS) | ✅ Linux, ⏳ Windows and macOS not run | Real app under Xvfb: `_MOTIF_WM_HINTS` with no decorations; `test/window_frame_test.dart` |
+| Move by the title bar, double click to maximize, resize from the edges on Linux | 🟡 calls tested, not on a real window manager | `test/window_frame_test.dart` |
+| Close through the app's exit handler (schedules stopped first), without the exit crash (HDS-062) | ✅ Linux | 12 of 12 clicks and 20 of 20 system closes exited with status 0 |
+| `HDS_SYSTEM_FRAME=1` keeps the system frame | ✅ Linux | Real app: window decorated |
+
 ## Phases (IMPLEMENTATION_PLAN numbering)
 
 The earlier table here used the original Phase 0 numbering and no longer matched the plan; it is replaced by this one.
@@ -175,9 +184,9 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 
 | Platform | Build | Run | Notes |
 | --- | --- | --- | --- |
-| Linux x64 | ✅ local | ✅ headless (Xvfb) smoke run | AppImage/deb packaging scripted, not yet produced by CI |
-| Windows x64 | CI workflow | — | not yet verified on hardware |
-| macOS arm64/x64 | CI workflow | — | signing/notarization not configured |
+| Linux x64 | ✅ local | ✅ headless (Xvfb) smoke run | AppImage/deb packaging scripted, not yet produced by CI. App-drawn window frame (ADR-0033) verified: no system decorations, close exits cleanly; moving, maximizing and edge resizing need a window manager, which the test machine does not have |
+| Windows x64 | CI workflow | — | not yet verified on hardware; the app-drawn window frame is not built or run there yet |
+| macOS arm64/x64 | CI workflow | — | signing/notarization not configured; the app-drawn window frame is not built or run there yet |
 | Android / iOS | ❌ | ❌ | Phase 8 |
 
 No platform beyond Linux is claimed as supported until built and tested.

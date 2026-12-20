@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The app draws its whole window on Windows, Linux and macOS (ADR-0033). The system title bar and its buttons are gone.
+  - Minimize, maximize or restore, and close sit at the right of the app's title bar on Windows and Linux, and at the left in the macOS style on macOS.
+  - Drag the title bar's empty space or the product name to move the window, and double-click it to maximize or restore. On Linux the window can be resized from every edge.
+  - The start-up screen, the start-up failure screen and narrow windows keep a title bar that can be dragged, with the window buttons.
+  - `HDS_SYSTEM_FRAME=1` keeps the system's title bar, for window managers that cannot move or resize an undecorated window.
+
 - New visual design across the app (ADR-0018):
   - bundled Inter and JetBrains Mono fonts (OFL), so the app looks the same on every platform;
   - a dark title bar and navigation around light or dark work surfaces;
@@ -154,6 +160,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
+- Closing the window while something was animating could crash the app on its way out on Linux (HDS-062). No data was affected; the crash came after schedules had stopped.
 - Connection exports, pipeline Copy activities and recipes that read a connection table no longer shorten text longer than 4,096 characters or binary values longer than 32 bytes (HDS-058). The grid still shortens what it shows.
 - A DuckDB column of NULL type (`SELECT NULL`) reads as NULL, not empty text (HDS-059).
 - Descriptions typed with Windows line endings are accepted in the catalogue (HDS-050).

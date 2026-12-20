@@ -26,6 +26,7 @@ import '../updates/update_controller.dart';
 import '../updates/update_dialog.dart';
 import 'actions.dart';
 import 'commands.dart';
+import 'window_frame.dart';
 
 /// Main window: menu bar, navigation sidebar, active workspace, Messages
 /// panel and status bar. On narrow (mobile) layouts the sidebar becomes a
@@ -398,7 +399,10 @@ class _ShellState extends State<Shell> {
                   autofocus: true,
                   child: Column(
                     children: <Widget>[
-                      if (!narrow) _TitleBar(commands: commands, showMenus: !Platform.isMacOS),
+                      if (!narrow)
+                        _TitleBar(commands: commands, showMenus: !Platform.isMacOS)
+                      else
+                        PlainTitleBar(window: scope.window, title: 'handu Data Studio'),
                       Expanded(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -510,65 +514,88 @@ class _TitleBar extends StatelessWidget {
       ],
       child: Text(label),
     );
+    final window = scope.window;
+    // The empty parts of the bar move the window; the drag area is under the
+    // controls, so they keep their own clicks (ADR-0033).
     return Container(
       key: const ValueKey<String>('title-bar'),
       height: HdsSize.titleBarHeight,
-      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md),
       decoration: BoxDecoration(
         color: c.chrome,
         border: Border(bottom: BorderSide(color: c.chromeBorder)),
       ),
-      child: Row(
+      child: Stack(
         children: <Widget>[
-          const _ProductMark(),
-          const SizedBox(width: HdsSpace.lg),
-          if (showMenus)
-            MenuBar(
-              style: const MenuStyle(
-                elevation: WidgetStatePropertyAll(0),
-                backgroundColor: WidgetStatePropertyAll(Colors.transparent),
-                padding: WidgetStatePropertyAll(EdgeInsets.zero),
-              ),
-              children: <Widget>[
-                menu('File', 'File'),
-                menu('Project', 'Project'),
-                menu('View', 'View'),
-                menu('Network', 'Network'),
-                menu('Help', 'Help'),
-              ],
-            ),
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: _CommandSearch(onTap: () => showCommandPalette(context, commands), shortcut: '${mod}K'),
-              ),
-            ),
+          Positioned.fill(
+            child: WindowDragArea(window: window, child: const SizedBox.expand()),
           ),
-          ListenableBuilder(
-            listenable: app,
-            builder: (BuildContext context, _) => Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                _ChromeChip(
-                  key: const ValueKey<String>('title-project'),
-                  icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_open_outlined,
-                  label: app.project?.name ?? 'No project',
-                  tooltip: app.project?.path ?? 'Open or create a project to keep your work together',
-                  onTap: () => app.setWorkspace(Workspace.home),
+          Row(
+            children: <Widget>[
+              if (window.buttons == WindowButtons.leading)
+                WindowControls(window: window, height: HdsSize.titleBarHeight - 1)
+              else
+                const SizedBox(width: HdsSpace.md),
+              const IgnorePointer(child: _ProductMark()),
+              const SizedBox(width: HdsSpace.lg),
+              if (showMenus)
+                MenuBar(
+                  style: const MenuStyle(
+                    elevation: WidgetStatePropertyAll(0),
+                    backgroundColor: WidgetStatePropertyAll(Colors.transparent),
+                    padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                  ),
+                  children: <Widget>[
+                    menu('File', 'File'),
+                    menu('Project', 'Project'),
+                    menu('View', 'View'),
+                    menu('Network', 'Network'),
+                    menu('Help', 'Help'),
+                  ],
                 ),
-                const SizedBox(width: HdsSpace.xs),
-                _ChromeChip(
-                  icon: app.network.offlineMode ? Icons.cloud_off_outlined : Icons.shield_outlined,
-                  label: app.network.offlineMode ? 'Offline' : 'Local-first',
-                  color: app.network.offlineMode ? c.warning : null,
-                  tooltip: app.network.offlineMode
-                      ? 'Offline mode: no application-initiated network traffic.'
-                      : 'No accounts, no telemetry. Network is used only for your database connections and update checks.',
-                  onTap: () => app.setWorkspace(Workspace.settings),
+              Expanded(
+                // With the app's own window frame, room on both sides of the
+                // search box is kept free to move the window by.
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: window.buttons == WindowButtons.none ? 0 : HdsSpace.xxxl),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: _CommandSearch(onTap: () => showCommandPalette(context, commands), shortcut: '${mod}K'),
+                    ),
+                  ),
                 ),
-              ],
-            ),
+              ),
+              ListenableBuilder(
+                listenable: app,
+                builder: (BuildContext context, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _ChromeChip(
+                      key: const ValueKey<String>('title-project'),
+                      icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_open_outlined,
+                      label: app.project?.name ?? 'No project',
+                      tooltip: app.project?.path ?? 'Open or create a project to keep your work together',
+                      onTap: () => app.setWorkspace(Workspace.home),
+                    ),
+                    const SizedBox(width: HdsSpace.xs),
+                    _ChromeChip(
+                      icon: app.network.offlineMode ? Icons.cloud_off_outlined : Icons.shield_outlined,
+                      label: app.network.offlineMode ? 'Offline' : 'Local-first',
+                      color: app.network.offlineMode ? c.warning : null,
+                      tooltip: app.network.offlineMode
+                          ? 'Offline mode: no application-initiated network traffic.'
+                          : 'No accounts, no telemetry. Network is used only for your database connections and update checks.',
+                      onTap: () => app.setWorkspace(Workspace.settings),
+                    ),
+                  ],
+                ),
+              ),
+              if (window.buttons == WindowButtons.trailing) ...<Widget>[
+                const SizedBox(width: HdsSpace.sm),
+                WindowControls(window: window, height: HdsSize.titleBarHeight - 1),
+              ] else
+                const SizedBox(width: HdsSpace.md),
+            ],
           ),
         ],
       ),

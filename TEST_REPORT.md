@@ -787,6 +787,50 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## App-drawn window frame (ADR-0033, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB with `HDS_TEST_PG` and `HDS_TEST_MYSQL` set, and `HDS_TEST_PYTHON`. The real app ran under Xvfb (no window manager decorations of its own beyond what the X server records). Nothing was pushed and nothing ran on GitHub. New dependencies: `window_manager` 0.7.2 and its `nativeapi`, `nativeapi_flutter` and `cnativeapi` 0.6.3 (all MIT; `cnativeapi` is compiled from source by a Dart build hook, nothing is downloaded at run time).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 353 passed, 0 failed (no Rust change in this slice) |
+| `cargo test -p hds-connectors --locked -- --include-ignored` (live PostgreSQL and MariaDB) | pass |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 196 tests. New: 9 in `test/window_frame_test.dart`; `test/scheduler_test.dart` exit test changed (below) |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 13 tests |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart`, `ui_tour_test.dart` | pass |
+| `flutter build linux --debug` | pass; `cnativeapi` builds with gtk+-3.0, x11 and xi |
+| Real app, X11 window properties | `_MOTIF_WM_HINTS` flags 3, decorations 0: the window manager draws no frame. With `HDS_SYSTEM_FRAME=1` the hints are absent (system frame) |
+| Real app, close by the app's own close button (XTEST click) | 12 of 12 runs exited with code 0 after the fix (below) |
+| Real app, close by `WM_DELETE_WINDOW` while a hover animation runs | 12 of 12 (app frame) and 8 of 8 (system frame) exited with code 0 after the fix |
+
+Found and fixed while building (before any commit):
+
+- **HDS-062: the app could crash on exit on Linux.** Flutter's raster thread crashed in Mesa (llvmpipe) when the window closed while an animation was drawing: 5 of 10 runs closed by the app's button, and 1 to 2 of 8 closed by the window manager while a hover animation ran, with the system frame too, so the race predates this slice. The exit handler now turns tickers off and waits for the last frame (at most 250 ms) before the window goes. Numbers after the fix are in the table.
+- The title bar had no empty space to drag between the menus and the search box at some widths. The search box now keeps 32 px free on both sides when the app draws the frame; a test drags in that gap.
+- The scheduler exit test waited for the exit answer without pumping frames, so it hung once the exit handler waited for a frame. The test now pumps while it waits, and the app caps the wait (a minimized window draws no frames).
+
+### New and changed tests
+
+- `apps/desktop/test/window_frame_test.dart`:
+  - **no frame, no buttons**: with `NoWindowFrame` the title bar has no window controls and draws nothing extra;
+  - **Windows and Linux layout**: minimize, maximize and close sit at the right in that order; each calls the window; the maximize tooltip reads Maximize, then Restore;
+  - **dragging**: a drag on empty title bar, and on the product mark, starts a window drag; a double tap toggles maximize; the gaps beside the search box are at least 32 px;
+  - **controls keep their clicks**: the command palette and the File menu still open from the title bar;
+  - **macOS layout**: close, minimize and zoom at the left; grey when the window is not focused;
+  - **narrow layout, start-up failure and splash** each show a plain title bar that drags and closes;
+  - **`NoWindowFrame`** draws nothing.
+- `apps/desktop/test/scheduler_test.dart`: the exit test pumps frames until the exit answer arrives, and still expects `AppExitResponse.exit` after the scheduler stops.
+
+Not verified:
+
+- Windows and macOS: the frame code compiles only on Linux here; no Windows or macOS build ran (no CI run, by instruction). `findSoleFlutterHostWindow`, Windows snap layouts and the macOS traffic-light behaviour are unverified.
+- Dragging, maximizing and edge resizing under a real window manager (GNOME, KDE, Windows, macOS): Xvfb has no window manager, so only the X properties and close were checked.
+- The exit crash fix on GPU drivers other than Mesa llvmpipe.
+
 ## Data quality in pipelines and schedules (Phase 9, unreleased, 2026-12-20)
 
 Environment: as for "Data quality" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB with `HDS_TEST_PG` and `HDS_TEST_MYSQL` set, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0032. No new dependency (`hds-service` now also uses `hds-governance` and `hds-warehouse`). `flutter_rust_bridge_codegen generate` changed only the comments that list ignored items; the API is unchanged.

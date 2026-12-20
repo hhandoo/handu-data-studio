@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:convert';
 import 'dart:ui' show AppExitResponse;
 
@@ -230,7 +232,14 @@ void main() {
 
     await leave(tester, scope);
     // Closing the window stops the scheduler, so the next launch leads at once.
-    expect(await tester.binding.handleRequestAppExit(), AppExitResponse.exit);
+    // The exit handler stops animations and waits for the last frame, as a
+    // real window draws it.
+    AppExitResponse? response;
+    unawaited(tester.binding.handleRequestAppExit().then((AppExitResponse r) => response = r));
+    for (var i = 0; i < 40 && response == null; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(response, AppExitResponse.exit);
     expect(engine.schedulerRunning, isFalse);
     await scope.scheduler.start();
     expect(engine.schedulerRunning, isTrue);

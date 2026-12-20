@@ -44,6 +44,10 @@ Planned, not yet added: `petgraph` (MIT/Apache-2.0, model graphs, Phase 5), `tan
 | url_launcher | ^6.3.3 | BSD-3-Clause |
 | path_provider | ^2.1.6 | BSD-3-Clause |
 | flutter_rust_bridge | 2.13.0 | MIT |
+| window_manager (the app-drawn window frame, ADR-0033) | 0.7.2 | MIT |
+| nativeapi, nativeapi_flutter (via window_manager: window calls, drag and resize areas) | 0.6.3 | MIT |
+| cnativeapi (via nativeapi: C++ window core, compiled from source by a build hook, no download) | 0.6.3 | MIT |
+| native_toolchain_c, glob (build time only, via cnativeapi) | 0.19.7 / 2.2.0 | BSD-3-Clause |
 | flutter_lints (dev) | ^6.0.0 | BSD-3-Clause |
 
 ## Bundled assets

@@ -13,6 +13,7 @@ import '../sql_studio/sql_studio_controller.dart';
 import '../updates/update_controller.dart';
 import '../notebooks/notebook_controller.dart';
 import '../scheduler/scheduler_controller.dart';
+import '../shell/window_frame.dart';
 import '../warehouse/warehouse_controller.dart';
 import 'app_controller.dart';
 import 'open_tabs.dart';
@@ -37,6 +38,7 @@ class AppScope extends InheritedWidget {
     required this.catalog,
     required this.openTabs,
     this.dialogs = const FileDialogs(),
+    required this.window,
     required super.child,
   });
 
@@ -56,6 +58,9 @@ class AppScope extends InheritedWidget {
   final CatalogController catalog;
   final OpenTabsKeeper openTabs;
   final FileDialogs dialogs;
+
+  /// The app-drawn window frame (ADR-0033).
+  final WindowFrame window;
 
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
@@ -80,5 +85,6 @@ class AppScope extends InheritedWidget {
       scheduler != oldWidget.scheduler ||
       catalog != oldWidget.catalog ||
       openTabs != oldWidget.openTabs ||
-      dialogs != oldWidget.dialogs;
+      dialogs != oldWidget.dialogs ||
+      window != oldWidget.window;
 }
