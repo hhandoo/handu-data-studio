@@ -873,3 +873,209 @@ fn quality_results_start_remediation_that_does_not_start_itself_again() {
             .contains(&("warn".to_string(), "quality:8".to_string()))
     );
 }
+
+/// A SQL condition's value, as a test sets it.
+struct FakeProbe {
+    value: parking_lot::Mutex<Result<Option<String>, String>>,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl Default for FakeProbe {
+    fn default() -> Self {
+        Self {
+            value: parking_lot::Mutex::new(Ok(None)),
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+}
+
+impl FakeProbe {
+    fn set(&self, v: Result<Option<&str>, &str>) {
+        *self.value.lock() = v.map(|o| o.map(str::to_string)).map_err(str::to_string);
+    }
+}
+
+impl ConditionProbe for FakeProbe {
+    fn first_value(
+        &self,
+        project: &std::path::Path,
+        connection_id: &str,
+        database: &str,
+        sql: &str,
+    ) -> Result<Option<String>, String> {
+        assert_eq!(project, std::path::Path::new("/projects/sales"));
+        assert_eq!((connection_id, database), ("c1", "shop"));
+        assert!(sql.starts_with("SELECT"));
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.value.lock().clone()
+    }
+}
+
+fn on_sql(on: hds_scheduler::SqlConditionOn) -> TriggerDefinition {
+    TriggerDefinition::new(Schedule::SqlCondition {
+        connection_id: "c1".into(),
+        database: "shop".into(),
+        sql: "SELECT count(*) > 0 FROM staging".into(),
+        every_secs: 60,
+        on,
+    })
+}
+
+#[test]
+fn sql_conditions_start_runs_when_they_turn_true_or_change_and_keep_no_values() {
+    use hds_scheduler::SqlConditionOn;
+    assert!(condition_holds(Some("1")) && condition_holds(Some(" yes ")));
+    assert!(condition_holds(Some("t")) && condition_holds(Some("0.5")));
+    for no in [
+        None,
+        Some(""),
+        Some("0"),
+        Some("0.0"),
+        Some("FALSE"),
+        Some("f"),
+        Some("No"),
+        Some("off"),
+    ] {
+        assert!(!condition_holds(no), "{no:?}");
+    }
+
+    let f = Fixture::new();
+    for (id, on) in [
+        ("turns", SqlConditionOn::BecomesTrue),
+        ("changes", SqlConditionOn::Changes),
+    ] {
+        f.svc
+            .save_trigger(
+                id,
+                id,
+                &on_sql(on),
+                true,
+                &pipeline(id),
+                "/projects/sales",
+                1,
+            )
+            .expect("save");
+    }
+    let problem = |id: &str| {
+        f.svc
+            .triggers()
+            .expect("list")
+            .into_iter()
+            .find(|t| t.trigger.id == id)
+            .and_then(|t| t.problem)
+    };
+    // Without a probe, the triggers say so.
+    f.clock.advance(Duration::seconds(1));
+    assert!(f.step().detected.is_empty());
+    assert_eq!(
+        problem("turns").as_deref(),
+        Some("SQL conditions cannot be checked by this process")
+    );
+
+    let probe = Arc::new(FakeProbe::default());
+    f.svc.set_condition_probe(Some(probe.clone()));
+    // One check: start it, let it end, and handle what it found.
+    let check = |value: Result<Option<&str>, &str>| -> Vec<(String, String)> {
+        probe.set(value);
+        let before = probe.calls.load(Ordering::SeqCst);
+        f.clock.advance(Duration::seconds(61));
+        let mut detected = f.step().detected;
+        let deadline = std::time::Instant::now() + StdDuration::from_secs(10);
+        while probe.calls.load(Ordering::SeqCst) < before + 2 {
+            assert!(std::time::Instant::now() < deadline, "checks did not run");
+            std::thread::sleep(StdDuration::from_millis(5));
+        }
+        std::thread::sleep(StdDuration::from_millis(30));
+        detected.extend(f.step().detected);
+        detected.sort();
+        detected
+    };
+
+    // The first value is noted, not run.
+    assert!(check(Ok(Some("0"))).is_empty());
+    assert_eq!(problem("turns"), None);
+    // Not due again before the interval: no new check.
+    let calls = probe.calls.load(Ordering::SeqCst);
+    f.clock.advance(Duration::seconds(10));
+    f.step();
+    std::thread::sleep(StdDuration::from_millis(30));
+    assert_eq!(probe.calls.load(Ordering::SeqCst), calls);
+
+    // 0 → 1: both start a run.
+    let d = check(Ok(Some("1")));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert!(d.iter().all(|(_, k)| k.starts_with("sql:")));
+    // Still 1: nothing.
+    assert!(check(Ok(Some("1"))).is_empty());
+    // 1 → 2: only "changes" runs, "turns" was already true.
+    let d = check(Ok(Some("2")));
+    assert_eq!(
+        d.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(),
+        ["changes"]
+    );
+    // An error is the trigger's problem, and runs nothing.
+    assert!(
+        check(Err(
+            "connection Prod is not allowed for runs without the app"
+        ))
+        .is_empty()
+    );
+    assert_eq!(
+        problem("turns").as_deref(),
+        Some("connection Prod is not allowed for runs without the app")
+    );
+    // NULL is false for "turns" and a change for "changes"; then true again.
+    let d = check(Ok(None));
+    assert_eq!(
+        d.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(),
+        ["changes"]
+    );
+    assert_eq!(problem("turns"), None);
+    let d = check(Ok(Some("yes")));
+    assert_eq!(d.len(), 2, "{d:?}");
+
+    let reasons = f.reasons("turns");
+    assert_eq!(
+        reasons
+            .iter()
+            .filter(|(d, r)| d == "run" && r == "the condition became true")
+            .count(),
+        2,
+        "{reasons:?}"
+    );
+    // The ledger keeps whether it held and a fingerprint, never the value.
+    let ledger = Ledger::open(
+        &f.dir.path().join("runtime.sqlite"),
+        &f.dir.path().join("backups"),
+    )
+    .expect("ledger");
+    let state = ledger
+        .latest_event("turns", "sql_state")
+        .expect("read")
+        .expect("state");
+    let parts: Vec<&str> = state.detail.split(' ').collect();
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts[1], "1");
+    assert!(!state.detail.contains("yes"));
+
+    // Changing the query starts afresh: the next value is only noted.
+    let mut changed = on_sql(SqlConditionOn::BecomesTrue);
+    if let Schedule::SqlCondition { sql, .. } = &mut changed.schedule {
+        *sql = "SELECT 1".into();
+    }
+    f.svc
+        .save_trigger(
+            "turns",
+            "turns",
+            &changed,
+            true,
+            &pipeline("turns"),
+            "/projects/sales",
+            1,
+        )
+        .expect("save");
+    let d = check(Ok(Some("0")));
+    let d2 = check(Ok(Some("1")));
+    assert!(d.iter().all(|(t, _)| t != "turns"), "{d:?}");
+    assert!(d2.iter().any(|(t, _)| t == "turns"), "{d2:?}");
+}

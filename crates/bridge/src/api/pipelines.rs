@@ -287,7 +287,7 @@ pub fn pipeline_run_attempts(run_id: i64) -> Result<Vec<ActivityAttemptDto>> {
 
 /// The app's open connections: an activity on a connection runs on the
 /// connection's open session (the app never opens one for a run).
-struct OpenSessions;
+pub(crate) struct OpenSessions;
 
 impl Connections for OpenSessions {
     fn with_conn(&self, id: &str, work: &mut ConnWork<'_>) -> Result<serde_json::Value, String> {

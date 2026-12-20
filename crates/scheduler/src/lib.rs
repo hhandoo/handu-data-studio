@@ -35,6 +35,7 @@ pub use ledger::{
 pub use maintenance::{MAX_WINDOWS, MaintenanceWindow, WindowAction, compile_windows};
 pub use policy::{MissedRunPolicy, Plan, TriggerDefinition, plan};
 pub use schedule::{
-    Compiled, DstPolicy, FoldPolicy, GapPolicy, MAX_STABLE_SECS, Occurrence, QualityOutcome,
-    Schedule, ScheduleError, UpstreamOutcome,
+    Compiled, DstPolicy, FoldPolicy, GapPolicy, MAX_CONDITION_SQL, MAX_SQL_CHECK_SECS,
+    MAX_STABLE_SECS, MIN_SQL_CHECK_SECS, Occurrence, QualityOutcome, Schedule, ScheduleError,
+    SqlConditionOn, UpstreamOutcome,
 };

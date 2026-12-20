@@ -3165,6 +3165,9 @@ class FakeEngine implements Engine {
     if (s['type'] == 'quality_result' && !_qualityAssetOk(s['asset'] as String? ?? '')) {
       return 'data-quality triggers watch warehouse or connection tables';
     }
+    if (s['type'] == 'sql_condition' && !RegExp(r'^\s*(select|with)\b', caseSensitive: false).hasMatch(s['sql'] as String? ?? '')) {
+      return "the condition's query is refused: only one statement that reads can run";
+    }
     return null;
   }
 
@@ -3258,7 +3261,11 @@ class FakeEngine implements Engine {
 
   bool _isEventDefinition(String json) {
     final type = ((jsonDecode(json) as Map<String, Object?>)['schedule'] as Map<String, Object?>?)?['type'];
-    return type == 'app_start' || type == 'pipeline_finished' || type == 'file_arrival' || type == 'quality_result';
+    return type == 'app_start' ||
+        type == 'pipeline_finished' ||
+        type == 'file_arrival' ||
+        type == 'quality_result' ||
+        type == 'sql_condition';
   }
 
   Map<String, Object?> _trigger(String id) => triggerRows[id] ?? (throw Exception('no trigger "$id"'));

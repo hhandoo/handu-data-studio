@@ -100,7 +100,8 @@ Removed triggers keep their history (`deleted_at`).
 
 - Without the background runtime, schedules run only while the app is open. Missed occurrences are reconciled at the next launch by each trigger's policy.
 - In the app, SQL and Copy activities on a database connection need that connection open. Otherwise the run fails, naming the connection. (In the background runtime they need it allowed instead.)
-- SQL-condition and login triggers are not built.
+- SQL-condition triggers (ADR-0043) check one read-only query on a connection every 60 s to once a day. They run when its first value becomes true or changes. Only a hash of the value is kept. In the app they check on open connections; in the background runtime only on connections allowed for it.
+- Login triggers are not built.
 
 ### Calendar
 

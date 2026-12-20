@@ -13,6 +13,7 @@
 //! - [`daemon`]: the process itself.
 
 pub mod activities;
+pub mod conditions;
 pub mod daemon;
 pub mod ipc;
 pub mod notebook;
@@ -21,6 +22,7 @@ pub mod systemd;
 pub mod unattended;
 
 pub use activities::{ConnWork, Connections, RunHost, pin_inputs, project_pipeline};
+pub use conditions::SqlConditions;
 pub use ipc::{Client, IpcError, RuntimeDir};
 pub use notebook::NotebookSetup;
 pub use quality::{RunWarehouses, WarehouseHandle, WarehouseWork, Warehouses};

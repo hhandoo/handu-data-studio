@@ -1106,6 +1106,28 @@ impl Ledger {
         .transpose()
     }
 
+    /// The newest event of `kind` about trigger `trigger_id`.
+    pub fn latest_event(&self, trigger_id: &str, kind: &str) -> LedgerResult<Option<EventRow>> {
+        let row: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT at, detail FROM scheduler_events
+                 WHERE trigger_id = ?1 AND kind = ?2 ORDER BY id DESC LIMIT 1",
+                params![trigger_id, kind],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(at, detail)| {
+            Ok(EventRow {
+                trigger_id: Some(trigger_id.to_string()),
+                at: parse_time(&at)?,
+                kind: kind.to_string(),
+                detail,
+            })
+        })
+        .transpose()
+    }
+
     pub fn events(&self, trigger_id: Option<&str>, limit: usize) -> LedgerResult<Vec<EventRow>> {
         let mut st = self.conn.prepare(
             "SELECT trigger_id, at, kind, detail FROM scheduler_events

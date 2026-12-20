@@ -3,7 +3,21 @@ import 'dart:convert';
 /// The kinds of schedule the editor offers. Daily, weekdays and weekly
 /// schedules are stored as cron expressions in a time zone. The last four
 /// are event triggers: they run when something happens, not on the clock.
-enum ScheduleKind { minutes, hours, daily, weekdays, weekly, cron, once, window, appStart, pipelineFinished, fileArrival, qualityResult }
+enum ScheduleKind {
+  minutes,
+  hours,
+  daily,
+  weekdays,
+  weekly,
+  cron,
+  once,
+  window,
+  appStart,
+  pipelineFinished,
+  fileArrival,
+  qualityResult,
+  sqlCondition,
+}
 
 /// Which finished runs of the upstream pipeline start a
 /// [ScheduleKind.pipelineFinished] trigger.
@@ -14,6 +28,10 @@ enum UpstreamOn { succeeded, failed, completed }
 enum QualityOn { failed, warning }
 
 const List<String> weekdayNames = <String>['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/// When a [ScheduleKind.sqlCondition] trigger starts a run: when its
+/// query's value turns true, or whenever the value changes.
+enum SqlConditionOn { becomesTrue, changes }
 
 /// What to do with occurrences missed while the app was closed or asleep.
 enum MissedPolicy { skip, runLatest, runAll }
@@ -127,6 +145,11 @@ class ScheduleDraft {
     this.recursive = false,
     this.qualityAsset = '',
     this.qualityOn = QualityOn.failed,
+    this.conditionConnectionId = '',
+    this.conditionDatabase = '',
+    this.conditionSql = '',
+    this.conditionEveryMinutes = 5,
+    this.conditionOn = SqlConditionOn.becomesTrue,
   });
 
   ScheduleKind kind;
@@ -176,11 +199,20 @@ class ScheduleDraft {
   String qualityAsset;
   QualityOn qualityOn;
 
+  /// The connection, database and query of a SQL condition, checked every
+  /// [conditionEveryMinutes] minutes.
+  String conditionConnectionId;
+  String conditionDatabase;
+  String conditionSql;
+  int conditionEveryMinutes;
+  SqlConditionOn conditionOn;
+
   bool get isEvent =>
       kind == ScheduleKind.appStart ||
       kind == ScheduleKind.pipelineFinished ||
       kind == ScheduleKind.fileArrival ||
-      kind == ScheduleKind.qualityResult;
+      kind == ScheduleKind.qualityResult ||
+      kind == ScheduleKind.sqlCondition;
 
   static final RegExp _daily = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* \*$');
   static final RegExp _weekdays = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* 1-5$');
@@ -261,6 +293,14 @@ class ScheduleDraft {
           ..kind = ScheduleKind.qualityResult
           ..qualityAsset = (s['asset'] as String?) ?? ''
           ..qualityOn = s['on'] == 'warning' ? QualityOn.warning : QualityOn.failed;
+      case 'sql_condition':
+        d
+          ..kind = ScheduleKind.sqlCondition
+          ..conditionConnectionId = (s['connection_id'] as String?) ?? ''
+          ..conditionDatabase = (s['database'] as String?) ?? ''
+          ..conditionSql = (s['sql'] as String?) ?? ''
+          ..conditionEveryMinutes = ((((s['every_secs'] as num?) ?? 300).toInt()) / 60).ceil()
+          ..conditionOn = s['on'] == 'changes' ? SqlConditionOn.changes : SqlConditionOn.becomesTrue;
     }
     final missed = m['missed'] as Map<String, dynamic>?;
     switch (missed?['policy']) {
@@ -340,6 +380,19 @@ class ScheduleDraft {
         }
       case ScheduleKind.qualityResult:
         break;
+      case ScheduleKind.sqlCondition:
+        if (conditionConnectionId.isEmpty) {
+          return 'Choose the connection to check.';
+        }
+        if (conditionSql.trim().isEmpty) {
+          return 'Write the query to check.';
+        }
+        if (utf8.encode(conditionSql).length > 16 * 1024) {
+          return 'The query of a condition is at most 16 KiB.';
+        }
+        if (conditionEveryMinutes < 1 || conditionEveryMinutes > 1440) {
+          return 'Check the condition every 1 to 1440 minutes.';
+        }
     }
     if (missed == MissedPolicy.runAll && (catchUpMax < 1 || catchUpMax > 1000)) {
       return 'Catch up between 1 and 1000 runs.';
@@ -393,6 +446,14 @@ class ScheduleDraft {
         'recursive': recursive,
       },
       ScheduleKind.qualityResult => <String, Object?>{'type': 'quality_result', 'asset': qualityAsset, 'on': qualityOn.name},
+      ScheduleKind.sqlCondition => <String, Object?>{
+        'type': 'sql_condition',
+        'connection_id': conditionConnectionId,
+        if (conditionDatabase.trim().isNotEmpty) 'database': conditionDatabase.trim(),
+        'sql': conditionSql.trim(),
+        'every_secs': conditionEveryMinutes * 60,
+        'on': conditionOn == SqlConditionOn.changes ? 'changes' : 'becomes_true',
+      },
       _ => <String, Object?>{'type': 'cron', 'expression': cronExpression, 'timezone': timezone},
     };
     return jsonEncode(<String, Object?>{
@@ -420,8 +481,14 @@ String _local(DateTime t) {
 
 /// A short description of a stored definition ("Daily at 09:00, Europe/Berlin").
 /// [pipelineName] names the pipeline an upstream trigger waits for, and
-/// [tableName] the table a data-quality trigger watches.
-String describeSchedule(String definitionJson, {String Function(String id)? pipelineName, String Function(String key)? tableName}) {
+/// [tableName] the table a data-quality trigger watches, and
+/// [connectionName] the connection a SQL condition is checked on.
+String describeSchedule(
+  String definitionJson, {
+  String Function(String id)? pipelineName,
+  String Function(String key)? tableName,
+  String Function(String id)? connectionName,
+}) {
   final ScheduleDraft d;
   try {
     d = ScheduleDraft.fromJson(definitionJson);
@@ -444,6 +511,10 @@ String describeSchedule(String definitionJson, {String Function(String id)? pipe
     ScheduleKind.qualityResult =>
       'when data-quality rules ${d.qualityOn == QualityOn.failed ? 'fail' : 'fail or warn'}'
           '${d.qualityAsset.isEmpty ? '' : ' on ${tableName?.call(d.qualityAsset) ?? d.qualityAsset}'}',
+    ScheduleKind.sqlCondition =>
+      'when a query on ${connectionName?.call(d.conditionConnectionId) ?? d.conditionConnectionId} '
+          '${d.conditionOn == SqlConditionOn.changes ? 'changes its value' : 'becomes true'}, '
+          '${_plural(d.conditionEveryMinutes, 'minute').replaceFirst('every', 'checked every')}',
   };
   return text[0].toUpperCase() + text.substring(1);
 }

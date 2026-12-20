@@ -127,6 +127,10 @@ fn service() -> Result<Arc<JobService>> {
     ));
     s.set_defer(Some(Box::new(runtime_answers)));
     s.set_quality_runs(Some(Arc::new(hds_governance::quality::ProjectQualityRuns)));
+    // In the app, SQL conditions are checked on its open connections.
+    s.set_condition_probe(Some(Arc::new(hds_service::SqlConditions::new(Arc::new(
+        crate::api::pipelines::OpenSessions,
+    )))));
     *guard = Some(s.clone());
     Ok(s)
 }
@@ -310,6 +314,15 @@ fn scheduler_save_trigger_unaudited(
     max_concurrent: u32,
 ) -> Result<String> {
     let def = parse_definition(&definition_json)?;
+    if let hds_scheduler::Schedule::SqlCondition {
+        connection_id, sql, ..
+    } = &def.schedule
+    {
+        // Checked now when the connection is open; otherwise at its first check.
+        hds_service::SqlConditions::new(Arc::new(crate::api::pipelines::OpenSessions))
+            .check_query(connection_id, sql)
+            .map_err(|e| anyhow!(e))?;
+    }
     let path = files::pipeline_path(&pipelines_dir()?, &pipeline_id)?;
     let pipeline = files::load_pipeline(&path)
         .with_context(|| format!("pipeline {pipeline_id} could not be read"))?;

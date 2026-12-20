@@ -124,6 +124,28 @@ impl QualityOutcome {
     }
 }
 
+/// When a [`Schedule::SqlCondition`] trigger starts a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SqlConditionOn {
+    /// The value turns true (not empty, NULL, 0, false, f, no or off)
+    /// after a check that found it false.
+    #[default]
+    BecomesTrue,
+    /// The value differs from the previous check's.
+    Changes,
+}
+
+/// Shortest and longest time between two checks of a SQL condition.
+pub const MIN_SQL_CHECK_SECS: u64 = 60;
+pub const MAX_SQL_CHECK_SECS: u64 = 86_400;
+/// Longest SQL of a condition, in bytes.
+pub const MAX_CONDITION_SQL: usize = 16 * 1024;
+
+fn default_sql_check_secs() -> u64 {
+    300
+}
+
 /// A time-based schedule, as stored in a trigger definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -189,6 +211,19 @@ pub enum Schedule {
         #[serde(default)]
         on: QualityOutcome,
     },
+    /// Event: every `every_secs`, one query that reads runs on a saved
+    /// connection (ADR-0043); its first value decides (`on`). The first
+    /// check after the trigger is saved or changed only notes the value.
+    SqlCondition {
+        connection_id: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        database: String,
+        sql: String,
+        #[serde(default = "default_sql_check_secs")]
+        every_secs: u64,
+        #[serde(default)]
+        on: SqlConditionOn,
+    },
 }
 
 impl Schedule {
@@ -201,6 +236,7 @@ impl Schedule {
                 | Schedule::PipelineFinished { .. }
                 | Schedule::FileArrival { .. }
                 | Schedule::QualityResult { .. }
+                | Schedule::SqlCondition { .. }
         )
     }
 }
@@ -308,6 +344,30 @@ impl Schedule {
                 {
                     return Err(ScheduleError::Event(
                         "choose a warehouse or connection table, or every table",
+                    ));
+                }
+                Compiled::Event
+            }
+            Schedule::SqlCondition {
+                connection_id,
+                sql,
+                every_secs,
+                ..
+            } => {
+                if connection_id.trim().is_empty() {
+                    return Err(ScheduleError::Event("choose the connection to check"));
+                }
+                if sql.trim().is_empty() {
+                    return Err(ScheduleError::Event("write the query to check"));
+                }
+                if sql.len() > MAX_CONDITION_SQL {
+                    return Err(ScheduleError::Event(
+                        "the query of a condition is at most 16 KiB",
+                    ));
+                }
+                if !(MIN_SQL_CHECK_SECS..=MAX_SQL_CHECK_SECS).contains(every_secs) {
+                    return Err(ScheduleError::Event(
+                        "check a condition every 60 seconds to once a day",
                     ));
                 }
                 Compiled::Event

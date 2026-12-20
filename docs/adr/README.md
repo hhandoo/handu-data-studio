@@ -44,3 +44,4 @@
 | [0040](0040-kernel-resource-limits.md) | Kernel memory and processor-time limits: set as hard limits by a bootstrap before ipykernel starts on Unix; not enforced on Windows yet, and said so | Accepted |
 | [0041](0041-warehouse-load-activity.md) | Load to warehouse activity; activities running at the same time share one open warehouse | Accepted |
 | [0042](0042-maintenance-windows.md) | Maintenance windows on timed triggers: hold until the window ends (then the missed-run policy decides) or skip; DST-safe; explained in the history | Accepted |
+| [0043](0043-sql-condition-trigger.md) | SQL-condition triggers: one read-only query checked every 1 min to 1 day, run when its first value becomes true or changes; only a hash of the value is kept | Accepted |

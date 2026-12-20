@@ -291,7 +291,13 @@ class _TriggerList extends StatelessWidget {
                   : t.problem != null
                   ? t.problem!
                   : _isEvent(t)
-                  ? describeSchedule(t.definitionJson, pipelineName: ctl.pipelineName, tableName: qualityTableLabel)
+                  ? describeSchedule(
+                      t.definitionJson,
+                      pipelineName: ctl.pipelineName,
+                      tableName: qualityTableLabel,
+                      connectionName: (String id) =>
+                          AppScope.of(context).connections.connections.where((x) => x.id == id).firstOrNull?.name ?? id,
+                    )
                   : (t.nextRun == null ? 'No further runs' : 'Next ${describeTime(t.nextRun!)}'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -385,7 +391,13 @@ class _Detail extends StatelessWidget {
                 children: <Widget>[
                   _Fact(
                     event ? 'Runs' : 'Schedule',
-                    describeSchedule(t.definitionJson, pipelineName: ctl.pipelineName, tableName: qualityTableLabel),
+                    describeSchedule(
+                      t.definitionJson,
+                      pipelineName: ctl.pipelineName,
+                      tableName: qualityTableLabel,
+                      connectionName: (String id) =>
+                          AppScope.of(context).connections.connections.where((x) => x.id == id).firstOrNull?.name ?? id,
+                    ),
                     key: const ValueKey<String>('sch-fact-schedule'),
                   ),
                   if (!event) _Fact('Next run', t.enabled ? (t.nextRun == null ? 'none' : describeTime(t.nextRun!)) : 'off'),
@@ -395,6 +407,8 @@ class _Detail extends StatelessWidget {
                     _Fact('Counts', draft.includeManual ? 'all its runs' : 'runs started by triggers'),
                   if (draft.kind == ScheduleKind.qualityResult)
                     const _Fact('Counts', 'checks from the Catalogue and from pipelines, not those of the runs it starts'),
+                  if (draft.kind == ScheduleKind.sqlCondition)
+                    _Fact('Query', draft.conditionSql, key: const ValueKey<String>('sch-fact-query')),
                   _Fact(
                     'Pipeline',
                     t.pipelineId == null
@@ -419,12 +433,12 @@ class _Detail extends StatelessWidget {
                     Icon(Icons.warning_amber, size: 18, color: c.danger),
                     const SizedBox(width: HdsSpace.sm),
                     Expanded(
-                      child: Text(
-                        draft.kind == ScheduleKind.qualityResult
-                            ? 'Data-quality results cannot be read: ${t.problem}. They are read again every few seconds.'
-                            : 'The folder cannot be watched: ${t.problem}. It is checked again every few seconds.',
-                        style: TextStyle(color: c.danger),
-                      ),
+                      child: Text(switch (draft.kind) {
+                        ScheduleKind.qualityResult =>
+                          'Data-quality results cannot be read: ${t.problem}. They are read again every few seconds.',
+                        ScheduleKind.sqlCondition => 'The condition cannot be checked: ${t.problem}. It is checked again at its next time.',
+                        _ => 'The folder cannot be watched: ${t.problem}. It is checked again every few seconds.',
+                      }, style: TextStyle(color: c.danger)),
                     ),
                   ],
                 ),
@@ -611,6 +625,9 @@ class _TriggerDialogState extends State<TriggerDialog> {
   late final TextEditingController _folder = TextEditingController(text: _d.folder);
   late final TextEditingController _pattern = TextEditingController(text: _d.pattern);
   late final TextEditingController _settle = TextEditingController(text: '${_d.stableSecs}');
+  late final TextEditingController _condDb = TextEditingController(text: _d.conditionDatabase);
+  late final TextEditingController _condSql = TextEditingController(text: _d.conditionSql);
+  late final TextEditingController _condEvery = TextEditingController(text: '${_d.conditionEveryMinutes}');
   late String? _pipeline = widget.trigger?.pipelineId ?? widget.controller.pipelines.firstOrNull?.id;
   late bool _enabled = widget.trigger?.enabled ?? true;
 
@@ -646,6 +663,9 @@ class _TriggerDialogState extends State<TriggerDialog> {
     _folder,
     _pattern,
     _settle,
+    _condDb,
+    _condSql,
+    _condEvery,
   ];
 
   @override
@@ -728,6 +748,16 @@ class _TriggerDialogState extends State<TriggerDialog> {
         ..folder = _folder.text
         ..pattern = _pattern.text
         ..stableSecs = settle;
+    }
+    if (d.kind == ScheduleKind.sqlCondition) {
+      final every = n(_condEvery);
+      if (every == null) {
+        return 'Enter how many minutes between checks, as a number.';
+      }
+      d
+        ..conditionDatabase = _condDb.text
+        ..conditionSql = _condSql.text
+        ..conditionEveryMinutes = every;
     }
     d.catchUpMax = n(_catchUp) ?? 0;
     for (final (field, label) in <(TextEditingController, String)>[(_from, 'start'), (_until, 'end')]) {
@@ -844,8 +874,85 @@ class _TriggerDialogState extends State<TriggerDialog> {
           'Data quality activity. Checks that ended while the trigger was off do not count. Checks made by runs a data-quality '
           'trigger started (directly, or through pipelines they finish) are noted, not run, so a fix that does not work does not '
           'start itself again. Rules that could not be checked or were skipped do not count.',
+    ScheduleKind.sqlCondition =>
+      'Runs the query every ${d.conditionEveryMinutes == 1 ? 'minute' : '${d.conditionEveryMinutes} minutes'} and reads the first column '
+          'of its first row. ${d.conditionOn == SqlConditionOn.changes ? 'A run starts each time that value changes' : 'A run starts each time that value turns true (anything but empty, NULL, 0, false, no or off) after not being true'}. '
+          'The first check only notes the value. The query must be one statement that reads; only a fingerprint of the value is kept. '
+          'The app checks on connections it has open; the background runtime only on connections allowed for runs without the app.',
     _ => '',
   };
+
+  /// The connection, query and cadence of a SQL-condition trigger.
+  List<Widget> _conditionFields(ScheduleDraft d) {
+    final connections = AppScope.of(context).connections;
+    final current = d.conditionConnectionId;
+    final known = current.isEmpty || connections.connections.any((x) => x.id == current);
+    return <Widget>[
+      SizedBox(
+        width: 260,
+        child: DropdownButtonFormField<String>(
+          key: const ValueKey<String>('sch-cond-connection'),
+          isExpanded: true,
+          initialValue: known && current.isNotEmpty ? current : null,
+          decoration: InputDecoration(
+            labelText: 'Connection',
+            isDense: true,
+            border: const OutlineInputBorder(),
+            errorText: known ? null : 'Unknown connection $current',
+          ),
+          items: <DropdownMenuItem<String>>[
+            for (final x in connections.connections)
+              DropdownMenuItem<String>(
+                value: x.id,
+                child: Text('${x.name}${connections.isConnected(x.id) ? '' : ' (not connected)'}', overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (String? v) {
+            d.conditionConnectionId = v ?? '';
+            _changed();
+          },
+        ),
+      ),
+      _field('sch-cond-db', 'Database', _condDb, hint: 'Empty: the current one', width: 180),
+      _field('sch-cond-every', 'Check every (minutes)', _condEvery, width: 170),
+      SizedBox(
+        width: 230,
+        child: DropdownButtonFormField<SqlConditionOn>(
+          key: const ValueKey<String>('sch-cond-on'),
+          isExpanded: true,
+          initialValue: d.conditionOn,
+          decoration: const InputDecoration(labelText: 'Run when', isDense: true, border: OutlineInputBorder()),
+          items: const <DropdownMenuItem<SqlConditionOn>>[
+            DropdownMenuItem<SqlConditionOn>(value: SqlConditionOn.becomesTrue, child: Text('It becomes true')),
+            DropdownMenuItem<SqlConditionOn>(value: SqlConditionOn.changes, child: Text('Its value changes')),
+          ],
+          onChanged: (SqlConditionOn? v) {
+            if (v != null) {
+              d.conditionOn = v;
+              _changed();
+            }
+          },
+        ),
+      ),
+      SizedBox(
+        width: 640,
+        child: TextField(
+          key: const ValueKey<String>('sch-cond-sql'),
+          controller: _condSql,
+          style: context.mono,
+          minLines: 3,
+          maxLines: 8,
+          decoration: const InputDecoration(
+            labelText: 'Query (one statement that reads)',
+            hintText: "SELECT count(*) > 0 FROM orders WHERE state = 'new'",
+            isDense: true,
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (_) => _changed(),
+        ),
+      ),
+    ];
+  }
 
   /// The table and outcome a data-quality trigger watches for.
   List<Widget> _qualityFields(ScheduleDraft d) {
@@ -1048,6 +1155,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.pipelineFinished, child: Text('When a pipeline finishes')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.fileArrival, child: Text('When a file arrives')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.qualityResult, child: Text('When data-quality rules fail')),
+                        DropdownMenuItem<ScheduleKind>(value: ScheduleKind.sqlCondition, child: Text('When a SQL condition holds')),
                       ],
                       onChanged: (ScheduleKind? v) {
                         if (v != null) {
@@ -1200,6 +1308,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
                     ),
                   ],
                   if (d.kind == ScheduleKind.qualityResult) ..._qualityFields(d),
+                  if (d.kind == ScheduleKind.sqlCondition) ..._conditionFields(d),
                 ],
               ),
               const SizedBox(height: HdsSpace.lg),

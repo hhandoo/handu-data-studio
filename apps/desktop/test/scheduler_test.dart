@@ -17,6 +17,7 @@ import 'package:handu_data_studio/src/scheduler/scheduler_page.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'background_runtime_test.dart' show profile;
 import 'fake_engine.dart';
 import 'prep_test.dart' show QueueDialogs, settle;
 import 'quality_test.dart' show rule;
@@ -121,6 +122,14 @@ void main() {
         ScheduleDraft(kind: ScheduleKind.fileArrival, folder: '/data/in', pattern: '*.csv; *.txt', stableSecs: 30, recursive: true),
         ScheduleDraft(kind: ScheduleKind.qualityResult),
         ScheduleDraft(kind: ScheduleKind.qualityResult, qualityAsset: 'warehouse:sales/main/orders', qualityOn: QualityOn.warning),
+        ScheduleDraft(
+          kind: ScheduleKind.sqlCondition,
+          conditionConnectionId: 'c1',
+          conditionDatabase: 'shop',
+          conditionSql: 'SELECT count(*) > 0 FROM orders',
+          conditionEveryMinutes: 10,
+          conditionOn: SqlConditionOn.changes,
+        ),
       ]) {
         final json = d.toJson();
         final back = ScheduleDraft.fromJson(json);
@@ -513,6 +522,92 @@ void main() {
     expect(tester.widget<DropdownButtonFormField<String>>(find.byKey(key('sch-quality-asset'))).initialValue, orders);
     await tester.tap(find.text('Cancel'));
     await settle(tester);
+    await leave(tester, scope);
+  });
+
+  test('a SQL condition stores its query, cadence and when it runs, and says what is missing', () {
+    final d = ScheduleDraft(kind: ScheduleKind.sqlCondition, conditionConnectionId: 'c1', conditionSql: ' SELECT 1 ');
+    expect(d.isEvent, isTrue);
+    expect((jsonDecode(d.toJson()) as Map<String, Object?>)['schedule'], <String, Object?>{
+      'type': 'sql_condition',
+      'connection_id': 'c1',
+      'sql': 'SELECT 1',
+      'every_secs': 300,
+      'on': 'becomes_true',
+    });
+    final back = ScheduleDraft.fromJson(d.toJson());
+    expect((back.kind, back.conditionEveryMinutes, back.conditionOn), (ScheduleKind.sqlCondition, 5, SqlConditionOn.becomesTrue));
+    expect(
+      describeSchedule(d.toJson(), connectionName: (String id) => id == 'c1' ? 'Shop' : id),
+      'When a query on Shop becomes true, checked every 5 minutes',
+    );
+    expect(ScheduleDraft(kind: ScheduleKind.sqlCondition).problem, contains('connection'));
+    expect(ScheduleDraft(kind: ScheduleKind.sqlCondition, conditionConnectionId: 'c1').problem, contains('query'));
+    expect(
+      ScheduleDraft(
+        kind: ScheduleKind.sqlCondition,
+        conditionConnectionId: 'c1',
+        conditionSql: 'SELECT 1',
+        conditionEveryMinutes: 0,
+      ).problem,
+      contains('1 to 1440'),
+    );
+    expect(
+      ScheduleDraft(kind: ScheduleKind.sqlCondition, conditionConnectionId: 'c1', conditionSql: 'x' * (16 * 1024 + 1)).problem,
+      contains('16 KiB'),
+    );
+  });
+
+  testWidgets('a SQL-condition trigger checks a query on a connection and the engine refuses writes', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final shop = await engine.saveConnection(profile('Shop'));
+    final scope = await pumpSchedules(tester, engine);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'New orders');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'When a SQL condition holds');
+    expect(find.byKey(key('sch-missed')), findsNothing);
+    expect(find.byKey(key('sch-problem')), findsOneWidget, reason: 'no connection yet');
+    await tester.tap(find.byKey(key('sch-cond-connection')));
+    await settle(tester);
+    await tester.tap(find.textContaining('Shop').last);
+    await settle(tester);
+    await enter(tester, 'sch-cond-sql', 'DELETE FROM orders');
+    await enter(tester, 'sch-cond-every', '2');
+    await choose<SqlConditionOn>(tester, 'sch-cond-on', 'Its value changes');
+    expect(find.textContaining('Runs the query every 2 minutes'), findsOneWidget);
+    expect(find.textContaining('A run starts each time that value changes'), findsOneWidget);
+    expect(find.textContaining('only a fingerprint of the value is kept'), findsOneWidget);
+
+    // A query that writes is refused when saved, with the engine's reason.
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(tester.widget<Text>(find.byKey(key('sch-save-error'))).data, contains("the condition's query is refused"));
+    expect(engine.triggerRows, isEmpty);
+
+    await enter(tester, 'sch-cond-sql', "SELECT count(*) FROM orders WHERE state = 'new'");
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    final def = jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>;
+    expect(def['schedule'], <String, Object?>{
+      'type': 'sql_condition',
+      'connection_id': shop.id,
+      'sql': "SELECT count(*) FROM orders WHERE state = 'new'",
+      'every_secs': 120,
+      'on': 'changes',
+    });
+    expect(find.text('When a query on Shop changes its value, checked every 2 minutes'), findsNWidgets(2));
+    expect(find.text('Next run'), findsNothing);
+    expect(find.byKey(key('sch-fact-query')), findsOneWidget);
+
+    // A connection that cannot be reached is shown with the reason.
+    engine.triggerProblems['t1'] = 'connection Shop is not open';
+    await scope.scheduler.refresh();
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.descendant(of: find.byKey(key('sch-watch-problem')), matching: find.byType(Text))).data,
+      'The condition cannot be checked: connection Shop is not open. It is checked again at its next time.',
+    );
     await leave(tester, scope);
   });
 

@@ -114,7 +114,7 @@ Unreleased; developed and tested locally. Schedules run while the app is open, a
 | Background runtime (ADR-0028, Linux): the `hds-runtime` binary (`run`, `status`, `stop`) hosting the job service with the app closed; the app defers to it while it answers and passes on app starts, run now, pokes and cancellations; a Unix socket (0700 folder, 0600 socket, per-start token, JSON-RPC 2.0, no TCP); one runtime per data folder; connections opened only when allowed, with OS-vault passwords only; run hosts so neither process ends the other's live runs; a systemd user unit (install, remove, mode as systemd reports it); Settings card | ✅ 3 IPC/systemd tests, 3 runtime tests (one starts the real process, one uses PostgreSQL), 2 job-service tests, a migration test for run hosts, the bridge test with the real process and a stand-in `systemctl`, 5 widget tests (Linux, 2026-12-20). Not verified: a real systemd user session, the OS vault under systemd, Windows and macOS (not built there) |
 | Calendar of the runs due over the next 7 days | ✅ unreleased |
 | Maintenance windows on timed triggers, hold or skip, DST-safe, in the history and preview (ADR-0042) | ✅ unreleased |
-| Windows named pipe and service/Task Scheduler adapter, macOS launchd adapter, `hds-runtime` in the installers, OS file-change notifications, SQL-condition, login, resume and custom-event triggers, on-hardware Scenarios C and D | ⏳ |
+| Windows named pipe and service/Task Scheduler adapter, macOS launchd adapter, `hds-runtime` in the installers, OS file-change notifications, login, resume and custom-event triggers, on-hardware Scenarios C and D | ⏳ |
 
 ### Phase 9: governance (IMPLEMENTATION_PLAN numbering)
 
@@ -180,7 +180,7 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 | hds-file-engine | ✅ for listed formats, database files, export, SQL references (`sql_refs`), read-only query check | 51 |
 | hds-modeler | ✅ | 22 unit + 1 round-trip |
 | hds-prep | ✅ | 8 (step kinds, SQL confinement, check, preview vs full-run equivalence, files) |
-| hds-scheduler (hosted by `hds_runtime::JobService` in the app or the background runtime) | ✅ core, targets, history, event triggers (app start, upstream completion, file arrival); ⏳ SQL-condition and login triggers | 17 unit + 11 scenarios |
+| hds-scheduler (hosted by `hds_runtime::JobService` in the app or the background runtime) | ✅ core, targets, history, event triggers (app start, upstream completion, file arrival, data quality, SQL condition); ⏳ login triggers | 17 unit + 11 scenarios |
 | hds-service (`hds-runtime` background runtime, shared activity host, IPC, systemd user unit) | ✅ Linux; ⏳ Windows IPC and adapters, macOS adapter | 6 (IPC and systemd 3, runtime 3) |
 | hds-governance (data catalogue: notes, inventory, drift, suggestions, search; lineage; data quality) | ✅ catalogue, lineage, data-quality checks; ⏳ quality activity and trigger | 11 unit + 16 integration (2 need PostgreSQL, 1 needs MySQL/MariaDB) |
 | hds-git (libgit2, HTTPS transport, scanner) | ✅ | 8 unit + 5 scenarios (+1 manual HTTPS test) |

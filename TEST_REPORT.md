@@ -806,6 +806,41 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## SQL-condition triggers (Phase 6, ADR-0043, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed, so the bindings were not regenerated.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-scheduler -p hds-runtime -p hds-service -p hds_bridge` | pass: 121 passed, 0 failed |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| App: `flutter test` (all) | pass, 216 tests. New: 2 |
+
+New tests:
+- `crates/runtime/tests/events.rs`: **sql_conditions_start_runs_when_they_turn_true_or_change_and_keep_no_values**, with a fake probe. It covers:
+  - the first check is a baseline;
+  - `becomes_true` runs once per false-to-true change, and `changes` runs on each new value;
+  - the ledger holds a hash, never the value;
+  - checks wait for their interval;
+  - a failing probe is shown as the trigger's problem and starts nothing;
+  - NULL does not hold for `becomes_true` and counts as a change for `changes`;
+  - an edited definition starts a new baseline.
+- `crates/service/tests/conditions.rs`: **conditions_read_one_value_and_refuse_writes**, on a real SQLite file. It covers:
+  - the first value is read, with a trailing `;` allowed;
+  - no row, NULL and 0 do not hold;
+  - a trailing comment cannot swallow the row limit;
+  - `DELETE`, `UPDATE` and a stacked `SELECT 1; DELETE …` are refused before they run, and the table is unchanged;
+  - the save-time check is done when the connection can be reached and left for later otherwise.
+- `apps/desktop/test/scheduler_test.dart`:
+  - **a SQL condition stores its query, cadence and when it runs, and says what is missing** (JSON round trip, description, local problems);
+  - **a SQL-condition trigger checks a query on a connection and the engine refuses writes** (editor fields, the note, a refused `DELETE` shown without saving, the saved definition, the facts, the problem line).
+
+Not verified:
+- A condition on PostgreSQL or MySQL. The wrapper is plain `SELECT … LIMIT 1`, which both accept, but no live test ran.
+- A condition checked by the background runtime process. The wiring is the same `SqlConditions` over `UnattendedConnections`.
+- Windows and macOS.
+
 ## Schedules calendar (Phase 6, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`scheduler_calendar`, `CalendarEntryDto`).

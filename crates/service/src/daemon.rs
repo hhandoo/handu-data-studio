@@ -197,12 +197,21 @@ pub fn run(paths: &AppPaths, os_vault: Arc<dyn SecretStore>, stop: Arc<AtomicBoo
         store,
         Arc::new(SystemClock),
         holder.clone(),
-        Arc::new(RuntimeHosts::new(app_store, os_vault, &paths.data_dir)),
+        Arc::new(RuntimeHosts::new(
+            app_store.clone(),
+            os_vault.clone(),
+            &paths.data_dir,
+        )),
         Arc::new(ThreadSleeper),
         DEFAULT_GLOBAL_LIMIT,
     ));
     svc.set_counts_own_start(false);
     svc.set_quality_runs(Some(Arc::new(hds_governance::quality::ProjectQualityRuns)));
+    // SQL conditions are checked only on connections allowed for runs
+    // without the app (ADR-0043).
+    svc.set_condition_probe(Some(Arc::new(crate::conditions::SqlConditions::new(
+        Arc::new(UnattendedConnections::new(app_store, os_vault)),
+    ))));
     svc.start_loop().context("starting the scheduler")?;
     tracing::info!(
         version = hds_core::APP_VERSION,

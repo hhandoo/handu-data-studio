@@ -50,7 +50,7 @@
 //! starts from then.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -59,10 +59,11 @@ use std::time::{Duration as StdDuration, Instant};
 use chrono::{DateTime, Duration, Utc};
 use hds_scheduler::{
     Clock, Committed, DetectedEvent, EventRow, HistoryRow, Ledger, LedgerError, Occurrence,
-    Schedule, Scheduler, SchedulerConfig, TargetRow, TickReport, TriggerDefinition, TriggerRow,
-    UpstreamOutcome, fmt_time,
+    Schedule, Scheduler, SchedulerConfig, SqlConditionOn, TargetRow, TickReport, TriggerDefinition,
+    TriggerRow, UpstreamOutcome, fmt_time,
 };
 use parking_lot::{Condvar, Mutex};
+use sha2::{Digest, Sha256};
 
 use crate::exec::{ActivityHost, CancelToken, NoObserver, RunStatus, Sleeper};
 use crate::pipeline::Pipeline;
@@ -144,6 +145,46 @@ pub trait QualityRuns: Send + Sync {
         since: DateTime<Utc>,
         limit: usize,
     ) -> Result<Vec<QualityRun>, String>;
+}
+
+/// Runs the query of a SQL-condition trigger (ADR-0043). It lives where
+/// connections are (the app or the background runtime), so this crate does
+/// not open them itself.
+pub trait ConditionProbe: Send + Sync {
+    /// The first column of the first row of `sql` (one query that reads) on
+    /// connection `connection_id` of the project at `project`, as text;
+    /// `None` for no row or NULL. The message of an error says what to do.
+    fn first_value(
+        &self,
+        project: &Path,
+        connection_id: &str,
+        database: &str,
+        sql: &str,
+    ) -> Result<Option<String>, String>;
+}
+
+/// Whether a condition's value counts as true: anything but nothing, an
+/// empty text, NULL, 0, false, f, no or off (any case, spaces around).
+pub fn condition_holds(value: Option<&str>) -> bool {
+    let Some(v) = value else {
+        return false;
+    };
+    let v = v.trim().to_ascii_lowercase();
+    if v.is_empty() || matches!(v.as_str(), "false" | "f" | "no" | "off" | "null") {
+        return false;
+    }
+    !v.parse::<f64>().is_ok_and(|n| n == 0.0)
+}
+
+/// One SQL-condition trigger being checked.
+struct SqlWatch {
+    /// Fingerprint of what is checked; a change starts afresh.
+    sig: String,
+    started: Option<DateTime<Utc>>,
+    running: Option<JoinHandle<Result<Option<String>, String>>>,
+    /// What the last check found (holds, value fingerprint); `None` until
+    /// read from the ledger, `Some(None)` when nothing was found yet.
+    known: Option<Option<(bool, String)>>,
 }
 
 /// A trigger with what it starts and where it stands.
@@ -248,6 +289,9 @@ pub struct JobService {
     last_recovery: Mutex<Option<Instant>>,
     /// Where data-quality triggers read results.
     quality: Mutex<Option<Arc<dyn QualityRuns>>>,
+    /// Where SQL-condition triggers run their queries.
+    conditions: Mutex<Option<Arc<dyn ConditionProbe>>>,
+    sql_watch: Mutex<HashMap<String, SqlWatch>>,
 }
 
 /// Says whether a service should stand back now (see [`JobService::set_defer`]).
@@ -260,6 +304,7 @@ fn started_by(trigger: &str, key: &str) -> String {
         Some("run") => "pipeline finished",
         Some("file") => "file arrival",
         Some("quality") => "data quality",
+        Some("sql") => "SQL condition",
         _ => "schedule",
     };
     format!("{what}: {trigger}")
@@ -288,6 +333,15 @@ fn event_source(schedule: &Schedule) -> Option<String> {
             "file\u{1f}{folder}\u{1f}{pattern}\u{1f}{recursive}"
         )),
         Schedule::QualityResult { asset, on } => Some(format!("quality\u{1f}{asset}\u{1f}{on:?}")),
+        Schedule::SqlCondition {
+            connection_id,
+            database,
+            sql,
+            on,
+            ..
+        } => Some(format!(
+            "sql\u{1f}{connection_id}\u{1f}{database}\u{1f}{sql}\u{1f}{on:?}"
+        )),
         _ => None,
     }
 }
@@ -323,6 +377,8 @@ impl JobService {
             counts_own_start: AtomicBool::new(true),
             last_recovery: Mutex::new(None),
             quality: Mutex::new(None),
+            conditions: Mutex::new(None),
+            sql_watch: Mutex::new(HashMap::new()),
         }
     }
 
@@ -672,10 +728,190 @@ impl JobService {
                     watched.insert(t.id.clone());
                     self.detect_quality(&holder, t, asset, on.statuses(), now, report)?;
                 }
+                Schedule::SqlCondition { .. } => {
+                    watched.insert(t.id.clone());
+                    self.detect_sql(&holder, t, now, report)?;
+                }
                 _ => {}
             }
         }
         self.watch.lock().retain(|id, _| watched.contains(id));
+        self.sql_watch.lock().retain(|id, _| watched.contains(id));
+        Ok(())
+    }
+
+    /// Where SQL-condition triggers run their queries; `None` (the default)
+    /// reports that conditions cannot be checked by this process.
+    pub fn set_condition_probe(&self, probe: Option<Arc<dyn ConditionProbe>>) {
+        *self.conditions.lock() = probe;
+    }
+
+    /// Check a SQL-condition trigger when due. The query runs on its own
+    /// thread; what it found is handled at the next step after it ends. The
+    /// value itself is never stored: only whether it held and a SHA-256
+    /// fingerprint, in a `sql_state` event.
+    fn detect_sql(
+        self: &Arc<Self>,
+        holder: &str,
+        t: &TriggerRow,
+        now: DateTime<Utc>,
+        report: &mut StepReport,
+    ) -> JobResult<()> {
+        let Schedule::SqlCondition {
+            connection_id,
+            database,
+            sql,
+            every_secs,
+            on,
+        } = &t.definition.schedule
+        else {
+            return Ok(());
+        };
+        let Some(probe) = self.conditions.lock().clone() else {
+            self.note_problem(
+                &t.id,
+                Some("SQL conditions cannot be checked by this process".into()),
+                now,
+            );
+            return Ok(());
+        };
+        let Some(target) = self.sched.lock().ledger().target(&t.id)? else {
+            return Ok(());
+        };
+        let sig = hex::encode(Sha256::digest(
+            event_source(&t.definition.schedule)
+                .unwrap_or_default()
+                .as_bytes(),
+        ));
+        let every = Duration::seconds(i64::try_from(*every_secs).unwrap_or(i64::MAX));
+        let mut map = self.sql_watch.lock();
+        let w = map.entry(t.id.clone()).or_insert_with(|| SqlWatch {
+            sig: sig.clone(),
+            started: None,
+            running: None,
+            known: None,
+        });
+        if w.sig != sig {
+            // What is checked changed: start afresh (a running check of the
+            // old query is let finish and ignored).
+            *w = SqlWatch {
+                sig: sig.clone(),
+                started: None,
+                running: None,
+                known: Some(None),
+            };
+        }
+        if w.running.as_ref().is_some_and(|h| !h.is_finished()) {
+            return Ok(());
+        }
+        if let Some(h) = w.running.take() {
+            let at = w.started.unwrap_or(now);
+            let found = h
+                .join()
+                .unwrap_or_else(|_| Err("the check stopped unexpectedly".into()));
+            match found {
+                Err(e) => self.note_problem(&t.id, Some(e), now),
+                Ok(value) => {
+                    self.note_problem(&t.id, None, now);
+                    let holds = condition_holds(value.as_deref());
+                    let print = hex::encode(Sha256::digest(
+                        value.as_deref().map_or(b"\0null".to_vec(), |v| {
+                            [b"v".as_slice(), v.as_bytes()].concat()
+                        }),
+                    ));
+                    let known = match w.known.clone() {
+                        Some(k) => k,
+                        None => self
+                            .sched
+                            .lock()
+                            .ledger()
+                            .latest_event(&t.id, "sql_state")?
+                            .and_then(|e| {
+                                let mut parts = e.detail.split(' ');
+                                match (parts.next(), parts.next(), parts.next()) {
+                                    (Some(s), Some(h), Some(p)) if s == sig => {
+                                        Some((h == "1", p.to_string()))
+                                    }
+                                    _ => None,
+                                }
+                            }),
+                    };
+                    let fire = match (&known, on) {
+                        (None, _) => false,
+                        (Some((held, _)), SqlConditionOn::BecomesTrue) => holds && !held,
+                        (Some((_, before)), SqlConditionOn::Changes) => *before != print,
+                    };
+                    let state = format!("{sig} {} {print}", u8::from(holds));
+                    let changed = known.as_ref() != Some(&(holds, print.clone()));
+                    w.known = Some(Some((holds, print)));
+                    drop(map);
+                    if fire {
+                        let active = in_active_period(&t.definition, at);
+                        let what = match on {
+                            SqlConditionOn::BecomesTrue => "the condition became true",
+                            SqlConditionOn::Changes => "the condition's value changed",
+                        };
+                        let e = DetectedEvent {
+                            key: format!("sql:{}", fmt_time(at)),
+                            at,
+                            run: active,
+                            reason: if active {
+                                what.to_string()
+                            } else {
+                                format!("{what}; {OUTSIDE_PERIOD}")
+                            },
+                        };
+                        self.commit(
+                            holder,
+                            &t.id,
+                            &[e],
+                            at,
+                            Some(("sql_state", &state)),
+                            now,
+                            report,
+                        )?;
+                    } else if changed {
+                        self.sched.lock().ledger().record_event(
+                            Some(&t.id),
+                            "sql_state",
+                            &state,
+                            now,
+                        )?;
+                    }
+                    map = self.sql_watch.lock();
+                }
+            }
+        }
+        let Some(w) = map.get_mut(&t.id) else {
+            return Ok(());
+        };
+        let due = w.started.is_none_or(|s| now - s >= every);
+        if due {
+            w.started = Some(now);
+            let (project, conn, db, query) = (
+                PathBuf::from(&target.project_path),
+                connection_id.clone(),
+                database.clone(),
+                sql.clone(),
+            );
+            match std::thread::Builder::new()
+                .name("hds-sql-condition".into())
+                .spawn(move || probe.first_value(&project, &conn, &db, &query))
+            {
+                Ok(h) => w.running = Some(h),
+                Err(e) => {
+                    drop(map);
+                    self.note_problem(
+                        &t.id,
+                        Some(format!("the condition could not be checked: {e}")),
+                        now,
+                    );
+                    return Ok(());
+                }
+            }
+        }
+        let next = w.started.unwrap_or(now) + every;
+        report.tick.next_wake = Some(report.tick.next_wake.map_or(next, |n| n.min(next)));
         Ok(())
     }
 
@@ -892,7 +1128,7 @@ impl JobService {
         if changed {
             let (kind, detail) = match &problem {
                 Some(p) => ("watch_problem", p.clone()),
-                None => ("watch_ok", "the folder can be watched again".to_string()),
+                None => ("watch_ok", "it can be checked again".to_string()),
             };
             let _ = self
                 .sched
@@ -1281,7 +1517,9 @@ impl JobService {
             Schedule::PipelineFinished { .. } | Schedule::QualityResult { .. } => {
                 ledger.restart_evaluation(id, Some(now))?
             }
-            Schedule::FileArrival { .. } => ledger.restart_evaluation(id, None)?,
+            Schedule::FileArrival { .. } | Schedule::SqlCondition { .. } => {
+                ledger.restart_evaluation(id, None)?
+            }
             _ => {}
         }
         Ok(())
