@@ -203,14 +203,50 @@ fn change_of(d: git2::Delta) -> Change {
     }
 }
 
-/// Whether a remote URL is on this machine.
+/// Whether a remote URL is on this machine: `file:///…` or an absolute
+/// path. A network share (`\\server\share`, `//server/share`,
+/// `file://server/…`) is not local: reaching it is network access that the
+/// network policy does not see, so it is refused (see [`check_remote_url`]).
 pub fn is_local_url(url: &str) -> bool {
-    url.starts_with("file://") || Path::new(url).is_absolute()
+    let url = url.trim();
+    if is_network_share(url) {
+        return false;
+    }
+    url.starts_with("file:///") || Path::new(url).is_absolute()
+}
+
+fn is_network_share(url: &str) -> bool {
+    url.starts_with("\\\\")
+        || url.starts_with("//")
+        || (url.starts_with("file://") && !url.starts_with("file:///"))
 }
 
 fn check_remote_url(url: &str) -> GitResult<()> {
     let u = url.trim();
-    if u.starts_with("https://") || is_local_url(u) {
+    if is_network_share(u) {
+        return Err(GitError::Invalid(
+            "network shares are not supported as remotes; use an https:// address or a folder on \
+             this computer"
+                .into(),
+        ));
+    }
+    if u.get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+    {
+        let authority = u[8..].split(['/', '?', '#']).next().unwrap_or_default();
+        if let Some((userinfo, _)) = authority.rsplit_once('@')
+            && userinfo.contains(':')
+        {
+            return Err(GitError::Invalid(
+                "do not put a password in the address; add a token instead".into(),
+            ));
+        }
+        if crate::url_host(u).is_none() {
+            return Err(GitError::Invalid("the address has no host".into()));
+        }
+        return Ok(());
+    }
+    if is_local_url(u) {
         return Ok(());
     }
     if u.starts_with("http://") {
@@ -241,6 +277,11 @@ impl Repository {
     /// Open the repository whose working folder is exactly `root`. A
     /// repository in a parent folder is not used.
     pub fn open(root: &Path) -> GitResult<Self> {
+        // `.git` must be a folder in `root`: a `.git` file can point to a
+        // repository anywhere.
+        if !root.join(".git").is_dir() {
+            return Err(GitError::NotARepository);
+        }
         let git = Git2::open(root).map_err(|e| {
             if e.code() == git2::ErrorCode::NotFound {
                 GitError::NotARepository
@@ -251,6 +292,16 @@ impl Repository {
         if git.is_bare() {
             return Err(GitError::Invalid(
                 "a bare repository has no working folder".into(),
+            ));
+        }
+        // `core.worktree` in a shared repository's configuration could make
+        // checkouts and merges write outside the project.
+        let same = |a: &Path| std::fs::canonicalize(a).ok() == std::fs::canonicalize(root).ok();
+        if !git.workdir().is_some_and(same) {
+            return Err(GitError::Invalid(
+                "this repository's working folder is not the project folder (core.worktree); \
+                 it is not opened"
+                    .into(),
             ));
         }
         Ok(Self {
@@ -1130,17 +1181,6 @@ impl Repository {
 
     pub fn add_remote(&self, name: &str, url: &str) -> GitResult<()> {
         check_remote_url(url)?;
-        if url.contains("://")
-            && url.split("://").nth(1).is_some_and(|r| {
-                r.split('/')
-                    .next()
-                    .is_some_and(|host| host.contains(':') && host.contains('@'))
-            })
-        {
-            return Err(GitError::Invalid(
-                "do not put a password in the address; add a token instead".into(),
-            ));
-        }
         self.git.remote(name.trim(), url.trim()).map_err(|e| {
             if e.code() == git2::ErrorCode::Exists {
                 GitError::Invalid(format!("a remote named \"{name}\" already exists"))
@@ -1164,15 +1204,35 @@ impl Repository {
         Ok(r.url().unwrap_or_default().to_string())
     }
 
+    /// The address a push to `name` goes to: its `pushurl` if it has one,
+    /// else its URL, after any `insteadOf`/`pushInsteadOf` rewriting in the
+    /// repository's configuration (as libgit2 applies it).
+    pub fn push_url(&self, name: &str) -> GitResult<String> {
+        let r = self
+            .git
+            .find_remote(name)
+            .map_err(|_| GitError::Invalid(format!("there is no remote named \"{name}\"")))?;
+        Ok(r.pushurl()
+            .or_else(|| r.url())
+            .unwrap_or_default()
+            .to_string())
+    }
+
     /// Run a remote operation: local remotes need no network; others go
-    /// through the HTTPS transport with `access`.
+    /// through the HTTPS transport with `access`. `push` picks the push
+    /// address, which is the one checked.
     fn remote_op<T>(
         &self,
         remote: &str,
+        push: bool,
         access: &SyncAccess,
         f: impl FnOnce(&mut git2::Remote<'_>) -> GitResult<T>,
     ) -> GitResult<T> {
-        let url = self.remote_url(remote)?;
+        let url = if push {
+            self.push_url(remote)?
+        } else {
+            self.remote_url(remote)?
+        };
         check_remote_url(&url)?;
         let mut r = self.git.find_remote(remote)?;
         if is_local_url(&url) {
@@ -1187,7 +1247,7 @@ impl Repository {
 
     /// Fetch every branch of a remote into its remote-tracking branches.
     pub fn fetch(&self, remote: &str, access: &SyncAccess) -> GitResult<()> {
-        self.remote_op(remote, access, |r| {
+        self.remote_op(remote, false, access, |r| {
             let mut opts = git2::FetchOptions::new();
             opts.prune(git2::FetchPrune::On)
                 .download_tags(git2::AutotagOption::None);
@@ -1229,7 +1289,7 @@ impl Repository {
     /// What pushing `branch` to `remote` would send, as of the last fetch,
     /// with the scanner's findings over the files it changes.
     pub fn push_preview(&self, remote: &str, branch: &str) -> GitResult<PushPreview> {
-        let url = self.remote_url(remote)?;
+        let url = self.push_url(remote)?;
         let local = self
             .git
             .find_branch(branch, BranchType::Local)
@@ -1249,20 +1309,29 @@ impl Repository {
             behind = self.git.graph_ahead_behind(tip.id(), t.id())?.1;
         }
         let mut commits = Vec::new();
+        let mut findings: Vec<Finding> = Vec::new();
         for id in walk {
-            commits.push(info(&self.git.find_commit(id?)?));
+            let commit = self.git.find_commit(id?)?;
+            // Every commit sent is scanned, not only the end result: a secret
+            // added in one commit and removed in the next is still pushed.
+            let tree = commit.tree()?;
+            let parent = commit.parent(0).ok().map(|p| p.tree()).transpose()?;
+            for f in self.changes_between(parent.as_ref(), Some(&tree))? {
+                if f.change == Change::Deleted {
+                    continue;
+                }
+                let content = self.blob_at(Some(&tree), &f.path)?;
+                for finding in scan_file(&f.path, content.as_deref()) {
+                    if !findings.contains(&finding) {
+                        findings.push(finding);
+                    }
+                }
+            }
+            commits.push(info(&commit));
         }
         let base_tree = tracking.as_ref().map(|t| t.tree()).transpose()?;
         let new_tree = tip.tree()?;
         let files = self.changes_between(base_tree.as_ref(), Some(&new_tree))?;
-        let mut findings = Vec::new();
-        for f in &files {
-            if f.change == Change::Deleted {
-                continue;
-            }
-            let content = self.blob_at(Some(&new_tree), &f.path)?;
-            findings.extend(scan_file(&f.path, content.as_deref()));
-        }
         Ok(PushPreview {
             remote: remote.to_string(),
             url,
@@ -1292,7 +1361,7 @@ impl Repository {
             return Err(GitError::Findings(preview.findings));
         }
         let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
-        self.remote_op(remote, access, |r| {
+        self.remote_op(remote, true, access, |r| {
             let mut rejected: Option<String> = None;
             {
                 let mut cb = git2::RemoteCallbacks::new();

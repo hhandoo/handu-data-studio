@@ -32,7 +32,40 @@ pub struct SyncAccess {
     pub policy: NetworkPolicy,
     /// A token for HTTPS remotes, sent as the password of HTTP basic auth.
     pub token: Option<String>,
+    /// The host (`host` or `host:port`, lower case) the token belongs to.
+    /// The token is only ever sent to this host: a request anywhere else
+    /// while a token is set is refused, whatever the repository's
+    /// configuration (`pushurl`, `insteadOf`) says.
+    pub token_host: Option<String>,
     pub roots: Roots,
+}
+
+impl SyncAccess {
+    /// Access for syncing with `url`, with the token (if any) bound to the
+    /// host of `url`.
+    pub fn for_url(policy: NetworkPolicy, token: Option<String>, url: &str, roots: Roots) -> Self {
+        Self {
+            policy,
+            token_host: token.as_ref().and_then(|_| url_host(url)),
+            token,
+            roots,
+        }
+    }
+}
+
+/// The host of an `https://` URL, lower case, without user name and
+/// without the default port: `https://u@Host:443/x` → `host`,
+/// `https://host:8443/x` → `host:8443`. `None` for anything else.
+pub fn url_host(url: &str) -> Option<String> {
+    let url = url.trim();
+    let scheme = url.get(..8)?;
+    if !scheme.eq_ignore_ascii_case("https://") {
+        return None;
+    }
+    let authority = url[8..].split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?.to_ascii_lowercase();
+    let host = host.strip_suffix(":443").unwrap_or(&host).to_string();
+    (!host.is_empty() && !host.starts_with(':')).then_some(host)
 }
 
 thread_local! {
@@ -66,6 +99,16 @@ fn register() {
                     "plain HTTP remotes are not allowed; use an https:// address",
                 ))
             });
+            // libgit2's own `git://` transport is plain TCP and would not ask
+            // the network policy; SSH is not supported. Custom transports are
+            // looked up before the built-in ones, so these always refuse.
+            for prefix in ["git", "ssh", "ssh+git", "git+ssh"] {
+                let _ = git2::transport::register(prefix, |_| {
+                    Err(git2::Error::from_str(
+                        "only https:// remotes and folders on this computer are supported",
+                    ))
+                });
+            }
         }
     });
 }
@@ -97,6 +140,8 @@ impl HttpsSubtransport {
         let config = ureq::Agent::config_builder()
             .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build())
             .https_only(true)
+            // A redirect never carries the token (also ureq's default).
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_body(Some(Duration::from_secs(300)))
@@ -149,6 +194,17 @@ impl SmartSubtransport for HttpsSubtransport {
                 "application/x-git-receive-pack-result",
             ),
         };
+        if self.access.token.is_some() {
+            let host = url_host(url);
+            if host.is_none() || host != self.access.token_host {
+                return Err(git2::Error::from_str(&format!(
+                    "this remote's address goes to {}, not to {}, the host of the token; the token \
+                     was not sent. Check the remote's address and push address",
+                    host.as_deref().unwrap_or("an unknown host"),
+                    self.access.token_host.as_deref().unwrap_or("no host"),
+                )));
+            }
+        }
         let (url_no_user, user) = split_user(&format!("{base}{path}"));
         let auth = self.access.token.as_ref().map(|t| {
             let user = user.unwrap_or_else(|| "x-access-token".into());
@@ -294,6 +350,45 @@ mod tests {
         assert_eq!(
             split_user("https://example.com/a@b/info/refs"),
             ("https://example.com/a@b/info/refs".into(), None)
+        );
+    }
+}
+
+#[cfg(test)]
+mod transport_override_tests {
+    use super::*;
+
+    /// libgit2's built-in `git://` transport is plain TCP that the network
+    /// policy would not see. A local listener records whether anything
+    /// connects (and drops what does, so a regression fails, not hangs).
+    #[test]
+    fn git_and_ssh_transports_are_replaced_by_refusals() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let connected = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = connected.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                flag.store(true, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        let access = SyncAccess::for_url(NetworkPolicy::default(), None, "", Roots::Platform);
+        let dir = tempfile::tempdir().expect("tmp");
+        let repo = git2::Repository::init(dir.path()).expect("init");
+        for scheme in ["git", "ssh", "git+ssh", "ssh+git"] {
+            let url = format!("{scheme}://git@127.0.0.1:{port}/r.git");
+            let failed = with_sync(access.clone(), || {
+                let mut r = repo.remote_anonymous(&url).expect("remote");
+                r.connect(git2::Direction::Fetch).is_err()
+            });
+            assert!(failed, "{url}");
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            !connected.load(Ordering::SeqCst),
+            "a plain TCP connection was made"
         );
     }
 }

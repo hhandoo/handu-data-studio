@@ -13,6 +13,10 @@
 | Data loss on upgrade | Backup-first transactional migrations, newer-schema refusal, data outside the install directory, AppImage `.previous` rollback. |
 | Silent data collection | None exists; no network code paths other than updater and (future) DB drivers, each gated by `NetworkPolicy`. |
 
+## Git repositories from other people
+
+A cloned or pulled repository's own configuration is not trusted (review of 2026-12-20, HDS-067 to HDS-070). A token goes only to the host it was saved for, whatever `pushurl` or `insteadOf` say; `git://`, SSH and network-share remotes are refused at the transport, not only in the dialog; a repository opens only when its working folder is the project folder; and the push review shows, and scans, every commit and the address the push goes to. Hooks never run (unchanged). See [source-control.md](source-control.md#network-and-tokens).
+
 ## SQL statement boundaries
 
 Several guards look at one statement at a time: the read-only allowlist, the refusal of DuckDB extension statements, "export runs one query", and the recipe compiler, which embeds a step's SQL inside a larger query. A guard is only as good as its idea of where a statement ends, and the engines disagree with each other about that. The 2026-12-20 security review found texts that one reader saw as one statement and the engine ran as several (HDS-063, HDS-064).

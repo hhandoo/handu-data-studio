@@ -17,11 +17,12 @@ fn env(name: &str) -> String {
 }
 
 fn access(token: Option<String>, pem: &[u8]) -> SyncAccess {
-    SyncAccess {
-        policy: NetworkPolicy::new(NetworkSettings::default()),
+    SyncAccess::for_url(
+        NetworkPolicy::new(NetworkSettings::default()),
         token,
-        roots: Roots::Pem(pem.to_vec()),
-    }
+        &env("HDS_TEST_GIT_HTTPS"),
+        Roots::Pem(pem.to_vec()),
+    )
 }
 
 #[test]
@@ -78,4 +79,30 @@ fn push_clone_and_pull_over_https() {
     let pulled = a.pull("origin", &access(Some(token), &pem)).expect("pull");
     assert_eq!(pulled.merge, MergeOutcome::FastForward { commit: c.id });
     assert!(a_root.join("q.sql").exists());
+
+    // The same server under another name is another host: a push URL that
+    // the repository's configuration points there gets no token (HDS-067).
+    let other = url.replace("127.0.0.1", "localhost");
+    git2::Repository::open(&a_root)
+        .expect("open")
+        .config()
+        .expect("config")
+        .set_str("remote.origin.pushurl", &other)
+        .expect("pushurl");
+    fs::write(a_root.join("r.sql"), "select 2;\n").expect("write");
+    a.stage_all().expect("stage");
+    a.commit("Another", false).expect("commit");
+    let e = a
+        .push(
+            "origin",
+            "main",
+            false,
+            &access(Some(token_for_tail()), &pem),
+        )
+        .expect_err("token not sent");
+    assert!(e.to_string().contains("token was not sent"), "{e}");
+}
+
+fn token_for_tail() -> String {
+    env("HDS_TEST_GIT_TOKEN")
 }

@@ -339,12 +339,9 @@ fn repo() -> Result<Repository> {
     })
 }
 
-/// `https://user@Host:443/x` → `host:443`.
+/// `https://user@Host:443/x` → `host` (see [`hds_git::url_host`]).
 fn host_of(url: &str) -> Option<String> {
-    let rest = url.trim().strip_prefix("https://")?;
-    let authority = rest.split('/').next()?;
-    let host = authority.rsplit('@').next()?;
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+    hds_git::url_host(url)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -386,13 +383,16 @@ fn token_for(st: &AppState, url: &str) -> Result<Option<String>> {
     }
 }
 
+/// Access for syncing with `url`: the token saved for its host, which the
+/// transport then sends to that host only.
 fn access_for(url: &str) -> Result<SyncAccess> {
     let st = state::get()?;
-    Ok(SyncAccess {
-        policy: st.policy.clone(),
-        token: token_for(st, url)?,
-        roots: Roots::Platform,
-    })
+    Ok(SyncAccess::for_url(
+        st.policy.clone(),
+        token_for(st, url)?,
+        url,
+        Roots::Platform,
+    ))
 }
 
 fn remote_url(r: &Repository, remote: &str) -> Result<String> {
@@ -767,7 +767,9 @@ pub fn git_push_preview(remote: String, branch: String) -> Result<GitPushPreview
 /// Push after the review. Findings stop it as for commits.
 pub fn git_push(remote: String, branch: String, accept_warnings: bool) -> Result<GitPushResultDto> {
     let r = repo()?;
-    let access = access_for(&remote_url(&r, &remote)?)?;
+    // The token is chosen by where the push goes, which can differ from
+    // where fetches go (`pushurl`, `pushInsteadOf`).
+    let access = access_for(&r.push_url(&remote).map_err(err)?)?;
     match r.push(&remote, &branch, accept_warnings, &access) {
         Ok(()) => {
             tracing::info!("a Git push finished");

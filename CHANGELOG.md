@@ -163,6 +163,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Security: a recipe from a shared project could run hidden DuckDB statements when opened, by hiding them in a nested comment or an `E'…'` string (HDS-063). DuckDB's own parser now decides what one statement is before anything runs.
 - Security: read-only PostgreSQL and MySQL/MariaDB connections could be made to write with backslash-escaped strings (HDS-064). Each engine's SQL is now split by its own rules, and the server prepares each statement before it runs on a read-only connection.
 - Security: a Data Modeler default such as `0, DROP COLUMN x`, or a model name with a line break, could add statements to the DDL that **Apply** runs (HDS-065).
+- Security: a cloned repository's configuration (`pushurl`, `insteadOf`) could send your Git token to another server; tokens now go only to the host they were saved for, and the push review shows where the push goes (HDS-067).
+- Security: `git://`, SSH and network-share remotes from a cloned repository are refused, so Git never connects without the network policy (HDS-068); a repository whose working folder is not the project folder (`core.worktree`) is not opened (HDS-069).
+- Security: the push review scans every commit sent, names in any case and UTF-16 text, and blocks the project database (HDS-070).
 - A custom SQL step that starts with a comment holding a multi-byte character and then `WITH` no longer crashes (HDS-066).
 - Closing the window while something was animating could crash the app on its way out on Linux (HDS-062). No data was affected; the crash came after schedules had stopped.
 - Connection exports, pipeline Copy activities and recipes that read a connection table no longer shorten text longer than 4,096 characters or binary values longer than 32 bytes (HDS-058). The grid still shortens what it shows.

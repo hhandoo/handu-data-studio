@@ -57,6 +57,16 @@ const PATH_RULES: &[PathRule] = &[
         message: "private keys and key stores must never be committed",
     },
     PathRule {
+        name: "project-database",
+        matches: |f| {
+            f == "metadata.sqlite"
+                || f.starts_with("metadata.sqlite-")
+                || f.starts_with("metadata.sqlite.")
+        },
+        message: "the project database holds this computer's history and approvals; it must not \
+                  be shared (it is in the default .gitignore)",
+    },
+    PathRule {
         name: "password-file",
         matches: |f| matches!(f, ".netrc" | "_netrc" | ".pgpass" | ".my.cnf"),
         message: "this file stores passwords for other tools",
@@ -156,12 +166,36 @@ pub fn is_binary(bytes: &[u8]) -> bool {
     bytes.iter().take(8000).any(|b| *b == 0)
 }
 
+/// UTF-16 text with a byte-order mark (as Windows tools often write it),
+/// which [`is_binary`] would take for binary because of its NUL bytes.
+fn utf16_text(bytes: &[u8]) -> Option<String> {
+    let le = match bytes {
+        [0xFF, 0xFE, ..] => true,
+        [0xFE, 0xFF, ..] => false,
+        _ => return None,
+    };
+    let units = bytes[2..].chunks_exact(2).map(|c| {
+        if le {
+            u16::from_le_bytes([c[0], c[1]])
+        } else {
+            u16::from_be_bytes([c[0], c[1]])
+        }
+    });
+    Some(
+        char::decode_utf16(units)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect(),
+    )
+}
+
 /// Check one file: its name, then (for text files) its content.
 pub fn scan_file(path: &str, content: Option<&[u8]>) -> Vec<Finding> {
     let mut out = Vec::new();
-    let file = path.rsplit('/').next().unwrap_or(path);
+    // Names are compared in lower case: `.ENV` and `ID_RSA` are the same
+    // files on Windows and macOS.
+    let file = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     for r in PATH_RULES {
-        if (r.matches)(file) {
+        if (r.matches)(&file) {
             out.push(Finding {
                 path: path.to_string(),
                 line: None,
@@ -184,10 +218,11 @@ pub fn scan_file(path: &str, content: Option<&[u8]>) -> Vec<Finding> {
         });
         return out;
     }
-    if is_binary(bytes) {
-        return out;
-    }
-    let text = String::from_utf8_lossy(bytes);
+    let text = match utf16_text(bytes) {
+        Some(text) => std::borrow::Cow::Owned(text),
+        None if is_binary(bytes) => return out,
+        None => String::from_utf8_lossy(bytes),
+    };
     for (n, line) in text.lines().enumerate() {
         for r in CONTENT_RULES {
             if r.regex.is_match(line) {

@@ -787,6 +787,34 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Security review, part 2: Git repositories from other people (unreleased, 2026-12-20)
+
+Defects HDS-067 to HDS-070. Environment as for part 1, plus `git-http-backend` 2.43, OpenSSL and the local TLS Git server of `docs/development/git-https-test.md` (throwaway CA, 127.0.0.1:8443). Nothing was pushed and nothing ran on GitHub. No new dependency.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test -p hds-git -p hds_bridge -p hds-service --locked` | pass: 50 passed, 0 failed. New: 7 (below) |
+| `cargo test -p hds-git --test https -- --include-ignored` against the local TLS Git server | pass. Push, clone and pull with the host-bound token; then a push URL naming the same server as `localhost` is refused before any request (the server log has no request for it) |
+| Transport test with the fix taken out (the refusing transports not registered) | fails: "a plain TCP connection was made" |
+| App and integration tests | not run for this part: the bridge API did not change (the push review's `url` is now the push address). They run in the next full verification |
+
+### New tests
+
+- `crates/git/src/transport.rs`: **git_and_ssh_transports_are_replaced_by_refusals**: `git://`, `ssh://`, `git+ssh://` and `ssh+git://` to a local listener fail, and nothing connects.
+- `crates/git/tests/security.rs`:
+  - **urls_hosts_and_tokens**: host parsing (user names, case, default port, a query that holds `@`), and the token's host;
+  - **a_token_never_goes_to_another_host**: `pushurl`, `pushInsteadOf` and `insteadOf` pointing at another host: the push review shows the real push address, and push and fetch fail with "the token was not sent";
+  - **transports_other_than_https_and_local_folders_are_refused**: `git://`, SSH and network-share push addresses in the configuration, and in Add Remote and Clone, plus an address with a password;
+  - **a_repository_must_work_in_the_project_folder**: `core.worktree` elsewhere, and a `.git` file;
+  - **every_pushed_commit_is_scanned**: an AWS key committed (with git itself) and removed in the next commit blocks the push;
+  - **scanner_names_any_case_and_reads_utf16**: `.ENV`, `ID_RSA`, `Credentials.Vault.json`, `metadata.sqlite` and its WAL file, and a key in UTF-16 text.
+
+Not verified:
+
+- Windows network paths (`\\server\share`) were checked as strings only; no Windows run.
+- A real hosting service (GitHub, GitLab): only the local test server.
+
 ## Security review, part 1: SQL statement boundaries (unreleased, 2026-12-20)
 
 A review of the whole application as a security engineer, on 2026-12-20, found the defects HDS-063 to HDS-066 (this part) and more, which later parts handle. Environment: Linux x86_64, Rust stable and 1.89, local PostgreSQL 16.15 and MariaDB 10.11.14 with `HDS_TEST_PG` and `HDS_TEST_MYSQL` set, and `HDS_TEST_PYTHON`. DuckDB's behaviour was first checked with DuckDB 2.0.1 from Python (`json_serialize_sql` counts statements, reports "Only SELECT statements…" for anything else, and a syntax error for `SELECT 1E'abc'`). Nothing was pushed and nothing ran on GitHub. No new dependency.

@@ -16,6 +16,7 @@ fn access(offline: bool) -> SyncAccess {
             ..Default::default()
         }),
         token: None,
+        token_host: None,
         roots: Roots::Platform,
     }
 }

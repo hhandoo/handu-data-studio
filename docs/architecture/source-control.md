@@ -61,7 +61,7 @@ Credentials are never in the project (connections are named by profile id), so c
 
 ## Secret scanner
 
-The scanner runs on the staged files before a commit, and on every file changed by the commits a push would send. Files over 5 MB are reported as not scanned, and binary files are skipped.
+The scanner runs on the staged files before a commit, and on the files each commit a push would send adds or changes (each commit, not only the end result: a secret added in one commit and removed in the next is still pushed). Names are compared in lower case. Files over 5 MB are reported as not scanned, binary files are skipped, and UTF-16 text with a byte-order mark is read as text.
 
 | Rule | Kind | Blocks |
 | --- | --- | --- |
@@ -69,6 +69,7 @@ The scanner runs on the staged files before a commit, and on every file changed 
 | `env-file` | `.env`, `.env.*` (not `.example`, `.sample`, `.template`) | yes |
 | `private-key-file` | `id_rsa`, `id_ed25519`…, `*.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.kdbx` | yes |
 | `password-file` | `.netrc`, `.pgpass`, `.my.cnf` | yes |
+| `project-database` | `metadata.sqlite`, `metadata.sqlite-wal`, `-shm` and backups: this computer's history and approvals | yes |
 | `private-key` | `-----BEGIN … PRIVATE KEY-----` | yes |
 | `aws-access-key`, `github-token`, `slack-token`, `google-api-key`, `stripe-key` | known token formats | yes |
 | `url-with-password` | `scheme://user:password@host` | warning |
@@ -82,12 +83,16 @@ Findings report the file, the line and the rule, never the matched text. Blockin
 - Tokens:
   - are kept per host in the OS vault or the encrypted credential file;
   - are sent as HTTP basic auth (user `x-access-token` unless the URL names one);
+  - are sent only to the host they were saved for: the token is chosen by the address of the operation (the push address for a push), and the transport refuses any request to another host while a token is set, whatever `pushurl`, `insteadOf` or `pushInsteadOf` in the repository's configuration say. Redirects never carry it;
   - are never returned to the UI or logged.
+- The push review shows the address the push goes to (`pushurl`, after rewriting), not the fetch address.
+- Remotes are `https://` addresses or folders on this computer. `git://` (plain TCP), SSH, `http://` and network shares (`\\server\share`, `//server/share`, `file://server/…`) are refused, also when they come from a cloned repository's configuration: the transports for `git`, `ssh`, `git+ssh` and `ssh+git` are replaced by refusals, since libgit2's own `git://` transport would not ask the network policy. An `https://` address with a password in it is refused.
+- A repository opens only if `.git` is a folder in the project folder and its working folder is the project folder: `core.worktree`, or a `.git` file pointing elsewhere, could otherwise make a checkout write outside the project.
 - The app does not read Git's credential helpers or global proxy settings.
 
 ## Testing
 
-- `cargo test -p hds-git`: unit tests and `tests/scenario.rs`. Scenario E covers two people sharing a project through a local bare repository, a conflict, branches and an aborted merge; it also covers stashes, the scanner, remote address rules, offline refusal and hooks never running.
+- `cargo test -p hds-git`: unit tests, `tests/security.rs` (tokens and hosts, refused transports and shares, `core.worktree`, per-commit scanning) and `tests/scenario.rs`. Scenario E covers two people sharing a project through a local bare repository, a conflict, branches and an aborted merge; it also covers stashes, the scanner, remote address rules, offline refusal and hooks never running.
 - `crates/git/tests/https.rs` (ignored by default) runs the real HTTPS transport against a local TLS server; see [../development/git-https-test.md](../development/git-https-test.md).
 - `cargo test -p hds_bridge --test git`: the bridge API with an app state. It covers tokens in the encrypted file (checked absent from the app database and the vault file in plain text) and offline mode.
 - Widget tests: `apps/desktop/test/source_control_test.dart`. End-to-end: the source control test in `integration_test/engine_e2e_test.dart`, and the UI tour.

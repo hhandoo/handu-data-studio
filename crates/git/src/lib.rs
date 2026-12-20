@@ -20,4 +20,4 @@ pub use repo::{
     StashInfo, is_local_url,
 };
 pub use scan::{Finding, scan_file};
-pub use transport::{Roots, SyncAccess};
+pub use transport::{Roots, SyncAccess, url_host};
