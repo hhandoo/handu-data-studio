@@ -71,7 +71,7 @@ Reuse covers outputs, not session state. A Local DuckDB table created by a reuse
 
 The **Pipelines** workspace (Ctrl+6) lists the project's pipelines (`pipelines/<id>.hdp.json`) and opens one on a canvas:
 
-- **Canvas:** activities are boxes; arrows run from an activity to those that depend on it, labelled when the condition is not "on success". Drag a box to move it (one undo step). Boxes are outlined by the status of the shown run, or in red when they have a problem.
+- **Canvas:** activities are boxes; arrows run from an activity to those that depend on it, labelled when the condition is not "on success". Drag a box to move it (one undo step). Drag the dot on a box's right edge onto another box to make that box run after it "on success" (one undo step); a link that exists already or would make a loop is refused with the reason. Boxes are outlined by the status of the shown run, or in red when they have a problem.
 - **Inspector:** the selected activity's parameters, its dependencies and their conditions, and run settings (enabled, timeout, retries). With nothing selected: the pipeline's name and parallelism, and its problems.
 - **Run** saves the pipeline and starts a debug run in the app. It is disabled while there are problems. **Stop run** cancels it; **Resume** reruns a failed, cancelled or interrupted run as described above.
 - **Run monitor:** the pipeline's runs; for the shown run, each attempt with its status, duration, message and a timeline bar.

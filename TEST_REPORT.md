@@ -806,6 +806,23 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Pipeline canvas: drag to connect (Phase 5, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Flutter 3.50.3. App-only change; nothing was pushed and nothing ran on GitHub.
+
+| Check | Result |
+| --- | --- |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| App: `flutter test test/pipelines_test.dart test/golden_test.dart` | pass, 22 tests. New: 1 |
+
+New test, in `apps/desktop/test/pipelines_test.dart`: **dragging from a box's handle onto another box links them, and loops are refused**. It covers:
+- a link added as one undo step, with the target selected;
+- a duplicate link refused with the reason;
+- a link that would make a loop refused with the reason;
+- a drop on empty canvas changing nothing.
+
+Not verified: mouse use on Windows and macOS (the gesture is the same Flutter pan gesture as moving a box).
+
 ## Load to warehouse activity and Scenario A (Phase 5 exit, ADR-0041, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3, local PostgreSQL 16 (`HDS_TEST_PG`) and MariaDB (`HDS_TEST_MYSQL`), Python 3.13 with ipykernel (`HDS_TEST_PYTHON`). Nothing was pushed and nothing ran on GitHub. No bridge change.

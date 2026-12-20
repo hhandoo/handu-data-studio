@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:handu_data_studio/src/engine/engine.dart';
+import 'package:handu_data_studio/src/pipelines/pipeline_doc.dart' show PipelineDoc;
 
 import 'fake_engine.dart';
 import 'prep_test.dart' show QueueDialogs, settle;
@@ -500,6 +501,56 @@ void main() {
     await settle(tester);
     expect(scope.pipelines.pipeline!.positionOf('w'), before);
     expect(scope.pipelines.canUndo, isFalse);
+  });
+
+  testWidgets('dragging from a box\'s handle onto another box links them, and loops are refused', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[
+      <String, Object?>{'id': 'a', 'name': 'First', 'type': 'wait', 'seconds': 1},
+      <String, Object?>{'id': 'b', 'name': 'Second', 'type': 'wait', 'seconds': 1},
+    ]);
+    scope.pipelines.moveTo('b', scope.pipelines.pipeline!.positionOf('a') + const Offset(320, 0));
+    await settle(tester);
+    Offset centre(String node) => tester.getCenter(find.byKey(key('node-$node')));
+
+    Future<void> link(String from, String to) async {
+      final start = tester.getCenter(find.byKey(key('node-link-$from')));
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await gesture.moveTo(centre(to));
+      await tester.pump();
+      await gesture.up();
+      await settle(tester);
+    }
+
+    // First → Second: Second waits for First, as one undo step.
+    await link('a', 'b');
+    expect(PipelineDoc.dependencies(activities(engine, id)[1]), <Map<String, Object?>>[
+      <String, Object?>{'activity': 'a', 'condition': 'succeeded'},
+    ]);
+    expect(scope.pipelines.selected, 'b');
+    expect(scope.pipelines.pipeline!.positionOf('a'), isNot(scope.pipelines.pipeline!.positionOf('b')));
+
+    // The same link again, and the way back, are refused with a reason.
+    String lastNotice() => scope.app.notifications.records.first.notice.message;
+    await link('a', 'b');
+    expect(lastNotice(), 'Second already depends on First');
+    await link('b', 'a');
+    expect(lastNotice(), 'That link would make a loop: Second already waits for First');
+    expect(scope.app.notifications.records.first.notice.isError, isTrue);
+    expect(PipelineDoc.dependencies(activities(engine, id)[0]), isEmpty);
+
+    // Let go on empty canvas: nothing changes.
+    final start = tester.getCenter(find.byKey(key('node-link-b')));
+    await tester.dragFrom(start, const Offset(0, 200));
+    await settle(tester);
+    expect(PipelineDoc.dependencies(activities(engine, id)[0]), isEmpty);
+
+    scope.pipelines.undo();
+    await settle(tester);
+    expect(PipelineDoc.dependencies(scope.pipelines.pipeline!.activity('b')!), isEmpty);
   });
 
   testWidgets('a run is followed to its end, failures show on the boxes, and a failed run resumes', (WidgetTester tester) async {

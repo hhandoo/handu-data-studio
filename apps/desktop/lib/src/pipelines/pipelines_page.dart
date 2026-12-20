@@ -494,21 +494,65 @@ const Size _nodeSize = Size(208, 66);
 
 /// The activities as boxes, with arrows from each activity to those that
 /// depend on it. Drag a box to move it; click it to select it.
-class _PipelineCanvas extends StatelessWidget {
+class _PipelineCanvas extends StatefulWidget {
   const _PipelineCanvas({required this.controller});
 
   final PipelinesController controller;
 
   @override
+  State<_PipelineCanvas> createState() => _PipelineCanvasState();
+}
+
+/// A link being dragged from a box's output handle.
+class _Link {
+  _Link(this.from, this.start, this.end);
+
+  final String from;
+  final Offset start;
+  Offset end;
+}
+
+class _PipelineCanvasState extends State<_PipelineCanvas> {
+  _Link? _link;
+
+  /// The activity whose box holds [point], if any.
+  String? _boxAt(Map<String, Offset> positions, Offset point) {
+    for (final e in positions.entries) {
+      if ((e.value & _nodeSize).contains(point)) {
+        return e.key;
+      }
+    }
+    return null;
+  }
+
+  void _endLink(Map<String, Offset> positions) {
+    final link = _link;
+    setState(() => _link = null);
+    if (link == null) {
+      return;
+    }
+    final to = _boxAt(positions, link.end);
+    if (to == null || to == link.from) {
+      return;
+    }
+    final refused = widget.controller.connect(link.from, to);
+    if (refused != null) {
+      widget.controller.app.notify(refused, isError: true);
+    } else {
+      widget.controller.select(to);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.hds;
-    final ctl = controller;
+    final ctl = widget.controller;
     final p = ctl.pipeline!;
     if (p.activities.isEmpty) {
       return EmptyState(
         icon: Icons.account_tree_outlined,
         title: 'No activities yet',
-        message: 'Add an activity from the toolbar, then set what it depends on in the panel on the right.',
+        message: 'Add an activity from the toolbar. Drag the dot on a box\'s right edge onto another box to make it run after it, or set dependencies in the panel on the right.',
         actions: <Widget>[
           for (final t in activityTypes.take(3))
             OutlinedButton.icon(
@@ -564,7 +608,29 @@ class _PipelineCanvas extends StatelessWidget {
                           activity: a,
                           attempt: latest[a['id']],
                           problems: ctl.issuesOf(a['id']! as String).length,
+                          linkTarget: _link != null && _link!.from != a['id'] && _boxAt(positions, _link!.end) == a['id'],
                         ),
+                      ),
+                    // Output handles: drag one onto another box to make that box wait for this one.
+                    for (final a in p.activities)
+                      Positioned(
+                        left: positions[a['id']]!.dx + _nodeSize.width - _handle / 2,
+                        top: positions[a['id']]!.dy + _nodeSize.height / 2 - _handle / 2,
+                        child: _LinkHandle(
+                          key: ValueKey<String>('node-link-${a['id']}'),
+                          active: _link?.from == a['id'],
+                          onStart: () {
+                            final from = a['id']! as String;
+                            final at = positions[from]! + Offset(_nodeSize.width, _nodeSize.height / 2);
+                            setState(() => _link = _Link(from, at, at));
+                          },
+                          onMove: (Offset delta) => setState(() => _link?.end += delta),
+                          onEnd: () => _endLink(positions),
+                        ),
+                      ),
+                    if (_link != null)
+                      Positioned.fill(
+                        child: IgnorePointer(child: CustomPaint(painter: _LinkPainter(_link!.start, _link!.end, c.accent))),
                       ),
                   ],
                 ),
@@ -577,13 +643,88 @@ class _PipelineCanvas extends StatelessWidget {
   }
 }
 
+const double _handle = 14;
+
+class _LinkHandle extends StatelessWidget {
+  const _LinkHandle({super.key, required this.active, required this.onStart, required this.onMove, required this.onEnd});
+
+  final bool active;
+  final VoidCallback onStart;
+  final ValueChanged<Offset> onMove;
+  final VoidCallback onEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    return Tooltip(
+      message: 'Drag onto another activity to make it run after this one',
+      waitDuration: const Duration(milliseconds: 600),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.precise,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onPanStart: (_) => onStart(),
+          onPanUpdate: (DragUpdateDetails d) => onMove(d.delta),
+          onPanEnd: (_) => onEnd(),
+          onPanCancel: onEnd,
+          child: Container(
+            width: _handle,
+            height: _handle,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: active ? c.accent : c.panel,
+              border: Border.all(color: c.accent, width: 1.6),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LinkPainter extends CustomPainter {
+  _LinkPainter(this.start, this.end, this.color);
+
+  final Offset start;
+  final Offset end;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dx = math.max(40.0, (end.dx - start.dx).abs() / 2);
+    final path = Path()
+      ..moveTo(start.dx, start.dy)
+      ..cubicTo(start.dx + dx, start.dy, end.dx - dx, end.dy, end.dx, end.dy);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    canvas.drawCircle(end, 3.5, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_LinkPainter old) => old.start != start || old.end != end || old.color != color;
+}
+
 class _ActivityNode extends StatelessWidget {
-  const _ActivityNode({required this.controller, required this.activity, required this.attempt, required this.problems});
+  const _ActivityNode({
+    required this.controller,
+    required this.activity,
+    required this.attempt,
+    required this.problems,
+    this.linkTarget = false,
+  });
 
   final PipelinesController controller;
   final Map<String, Object?> activity;
   final ActivityAttemptDto? attempt;
   final int problems;
+
+  /// A link being dragged would end on this box.
+  final bool linkTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -595,7 +736,7 @@ class _ActivityNode extends StatelessWidget {
     final enabled = activity['enabled'] != false;
     final connections = AppScope.of(context).connections;
     final look = attempt == null ? null : statusLook(attempt!.status);
-    final border = selected
+    final border = selected || linkTarget
         ? c.accent
         : problems > 0
         ? c.danger
@@ -620,7 +761,7 @@ class _ActivityNode extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? c.selection : c.panel,
             borderRadius: BorderRadius.circular(HdsRadius.md),
-            border: Border.all(color: border, width: selected || look != null || problems > 0 ? 1.6 : 1),
+            border: Border.all(color: border, width: linkTarget ? 2.4 : (selected || look != null || problems > 0 ? 1.6 : 1)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

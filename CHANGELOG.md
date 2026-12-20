@@ -38,6 +38,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Pipelines:** drag the dot on an activity's right edge onto another activity to make it run after the first. Links that exist already or would make a loop are refused with the reason.
 - **Load to warehouse activity** (ADR-0041): pipelines load a CSV, JSON Lines or Parquet file into a warehouse table, replacing it, appending, appending rows past a watermark, or merging on key columns. The rows inserted, updated and deleted are the activity's output, so an If activity can act on them. Scenario A (SQLite and PostgreSQL sources, loads, data-quality checks and a conditional summary) now runs end to end as a test.
 - **Kernel limits** (ADR-0040): Notebooks > Python sets the most memory and processor time a kernel may use, for notebooks and Notebook and Python script activities. Linux enforces them; the app says when the operating system does not. Starting several kernels at once no longer fails now and then with a reset connection.
 - **Python script activity** (ADR-0039): runs a Python file from the project's `scripts` folder in a fresh kernel, with the same `hds` SDK as notebooks. A script runs only after you review its code in the activity and choose Trust; any later change needs a new review, and schedules refuse a script that changed since they were saved.

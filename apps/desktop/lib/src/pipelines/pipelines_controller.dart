@@ -318,6 +318,39 @@ class PipelinesController extends ChangeNotifier {
     });
   }
 
+  /// Make [to] depend on [from], as when a link is dragged from one box to
+  /// another. Returns why it was refused, or null when it was added.
+  String? connect(String from, String to) {
+    final p = pipeline;
+    final target = p?.activity(to);
+    if (p == null || target == null || p.activity(from) == null) {
+      return null;
+    }
+    if (from == to) {
+      return 'An activity cannot depend on itself';
+    }
+    if (PipelineDoc.dependencies(target).any((Map<String, Object?> d) => d['activity'] == from)) {
+      return '${target['name'] ?? to} already depends on ${p.activity(from)!['name'] ?? from}';
+    }
+    // `from` must not already wait for `to`, directly or through others.
+    final seen = <String>{};
+    final stack = <String>[from];
+    while (stack.isNotEmpty) {
+      final at = stack.removeLast();
+      if (at == to) {
+        return 'That link would make a loop: ${p.activity(from)!['name'] ?? from} already waits for ${target['name'] ?? to}';
+      }
+      if (seen.add(at)) {
+        final a = p.activity(at);
+        if (a != null) {
+          stack.addAll(PipelineDoc.dependencies(a).map((Map<String, Object?> d) => '${d['activity']}'));
+        }
+      }
+    }
+    addDependency(to, from);
+    return null;
+  }
+
   void addDependency(String id, String on, {String condition = 'succeeded'}) {
     if (id == on) {
       return;

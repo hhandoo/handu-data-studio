@@ -82,6 +82,7 @@ Unreleased; developed and tested locally on Linux with a separately installed Py
 | Notebook pipeline activity (ADR-0035): a trusted notebook run cell by cell in a fresh kernel, in the app and the background runtime, fingerprint pinned by schedules; tested with a real kernel on Linux | ✅ unreleased |
 | Kernel memory and processor-time limits on Linux (ADR-0040) | ✅ unreleased |
 | Load to warehouse pipeline activity (ADR-0041); Scenario A end to end with SQLite and PostgreSQL sources | ✅ unreleased (local run; CI paused) |
+| Pipeline canvas: drag from a box's handle onto another box to add a dependency; duplicates and loops refused | ✅ unreleased |
 | Bundled Python and the packaging spike, kernel limits on Windows and macOS, network enforcement (D14), SQL cells on connections, outline, environment duplication | ⏳ |
 
 ### Phase 7: warehouse (IMPLEMENTATION_PLAN numbering)
