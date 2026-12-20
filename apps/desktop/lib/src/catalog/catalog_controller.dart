@@ -5,9 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../app/app_controller.dart';
 import '../engine/engine.dart';
 import 'lineage_controller.dart';
+import 'quality_controller.dart';
 
 /// Which list the Catalogue workspace shows.
-enum CatalogView { assets, lineage, glossary }
+enum CatalogView { assets, lineage, quality, glossary }
 
 /// Asset kinds, as the engine names them, with the labels shown for them.
 const List<(String, String)> catalogKinds = <(String, String)>[
@@ -158,6 +159,7 @@ class CatalogController extends ChangeNotifier {
     app.addListener(_onApp);
     _projectPath = app.project?.path;
     lineage = LineageController(engine, app);
+    quality = QualityController(engine, app);
   }
 
   final Engine engine;
@@ -166,6 +168,9 @@ class CatalogController extends ChangeNotifier {
 
   /// The Lineage view's graph around one asset.
   late final LineageController lineage;
+
+  /// The Quality view's rules, scorecards and runs.
+  late final QualityController quality;
 
   CatalogView view = CatalogView.assets;
   String query = '';
@@ -238,6 +243,7 @@ class CatalogController extends ChangeNotifier {
     glossary = <CatalogTermDto>[];
     sources = <CatalogSourceDto>[];
     lineage.clear();
+    quality.clear();
   }
 
   /// Called when the workspace is shown: the first time for a project it
@@ -253,17 +259,30 @@ class CatalogController extends ChangeNotifier {
   }
 
   /// Shows view [v]. The Lineage view is built again from what the project
-  /// holds now, around its last focus or else the selected asset.
+  /// holds now, around its last focus or else the selected asset; the
+  /// Quality view reads the rules and results again.
   void setView(CatalogView v) {
     final entering = v == CatalogView.lineage && view != CatalogView.lineage;
+    final enteringQuality = v == CatalogView.quality && view != CatalogView.quality;
     view = v;
     _notify();
+    if (enteringQuality && hasProject) {
+      unawaited(quality.load());
+    }
     if (entering) {
       final key = lineage.focus ?? selectedKey;
       if (key != null) {
         unawaited(lineage.show(key, rebuild: true));
       }
     }
+  }
+
+  /// Switches to the Quality view showing the rules of [key].
+  Future<void> showQuality(String key) async {
+    view = CatalogView.quality;
+    quality.selected = key;
+    _notify();
+    await quality.load();
   }
 
   /// Switches to the Lineage view around [key], read afresh.
@@ -596,6 +615,7 @@ class CatalogController extends ChangeNotifier {
     _searchTimer?.cancel();
     app.removeListener(_onApp);
     lineage.dispose();
+    quality.dispose();
     super.dispose();
   }
 }

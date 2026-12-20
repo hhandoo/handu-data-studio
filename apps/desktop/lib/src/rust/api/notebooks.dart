@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `notebook_trusted`, `parse_object`, `project_root`, `relative`, `require_base_python`, `resolve`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
+// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `relative`, `require_base_python`, `resolve`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CellRun`, `KernelEntry`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `input`, `output`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `kernel_execute_with`

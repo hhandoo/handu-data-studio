@@ -1,6 +1,6 @@
 [package]
 name = "hds-governance"
-description = "Governance: lineage, and a data catalogue (assets from warehouses, connections and project files; descriptions, owners, tags, classifications, sensitive-data flags and a glossary kept in the project; schema drift; search)."
+description = "Governance: data quality, lineage, and a data catalogue (assets from warehouses, connections and project files; descriptions, owners, tags, classifications, sensitive-data flags and a glossary kept in the project; schema drift; search)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -24,6 +24,7 @@ sha2.workspace = true
 hex.workspace = true
 thiserror.workspace = true
 tempfile.workspace = true
+regex.workspace = true
 
 [dev-dependencies]
 hds-core.workspace = true

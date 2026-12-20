@@ -4,7 +4,7 @@
 //! empty database. Read-only connections open the file read-only and set
 //! `query_only`.
 
-use crate::util::{bytes_cell, cell};
+use crate::util::{bytes_cell, bytes_exact, cell};
 use crate::{
     CancelHandle, ColumnInfo, ColumnMeta, ConnectionConfig, Connector, ConnectorError,
     ConnectorResult, ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind,
@@ -51,6 +51,15 @@ fn value_text(v: ValueRef<'_>) -> Option<String> {
         ValueRef::Real(f) => Some(real_text(f)),
         ValueRef::Text(t) => Some(cell(String::from_utf8_lossy(t).into_owned())),
         ValueRef::Blob(b) => Some(bytes_cell(b)),
+    }
+}
+
+/// A value as streamed and exported: long text and binary values in full.
+fn value_exact(v: ValueRef<'_>) -> Option<String> {
+    match v {
+        ValueRef::Text(t) => Some(String::from_utf8_lossy(t).into_owned()),
+        ValueRef::Blob(b) => Some(bytes_exact(b)),
+        other => value_text(other),
     }
 }
 
@@ -409,7 +418,7 @@ impl Connector for SqliteConnector {
         let mut count = 0u64;
         while let Some(r) = rows.next().map_err(map_err)? {
             let cells = (0..n)
-                .map(|i| r.get_ref(i).map(value_text))
+                .map(|i| r.get_ref(i).map(value_exact))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(map_err)?;
             sink.row(&cells)?;

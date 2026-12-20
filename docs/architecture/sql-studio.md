@@ -74,6 +74,7 @@ Both are project features. Without a project, queries still run but nothing is k
   - On a connection, the query runs again and its rows stream to a CSV or JSON Lines file (`hds_connectors::export_query`). Nothing is collected in memory.
   - Only one query that reads is accepted (it must pass the read-only guard, whatever the connection's mode), and read-only connections export inside a read-only transaction.
   - Parquet is not offered for connections, because their rows arrive as text.
+  - Values are written whole. The grid shortens long text (4,096 characters) and binary values (32 bytes) for display; exports, pipeline Copy activities and recipe table sources do not (HDS-058). Binary values that are not UTF-8 are written as `\x` and the bytes in hex.
   - JSON Lines writes numbers and booleans for numeric and boolean columns, and strings otherwise.
   - The export can be cancelled. It does not use the connection's query timeout, so a long export is not cut off.
   - As everywhere, an existing file is replaced only after confirmation, and a failed or cancelled export leaves it as it was.

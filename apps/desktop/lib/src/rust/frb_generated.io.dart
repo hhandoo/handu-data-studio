@@ -15,6 +15,7 @@ import 'api/notebooks.dart';
 import 'api/pipelines.dart';
 import 'api/prep.dart';
 import 'api/projects.dart';
+import 'api/quality.dart';
 import 'api/scheduler.dart';
 import 'api/updates.dart';
 import 'api/warehouse.dart';
@@ -99,6 +100,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw);
+
+  @protected
   GitCommitDto dco_decode_box_autoadd_git_commit_dto(dynamic raw);
 
   @protected
@@ -115,6 +119,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProjectSummary dco_decode_box_autoadd_project_summary(dynamic raw);
+
+  @protected
+  QualityResultDto dco_decode_box_autoadd_quality_result_dto(dynamic raw);
+
+  @protected
+  QualityRuleDto dco_decode_box_autoadd_quality_rule_dto(dynamic raw);
+
+  @protected
+  QualitySampleDto dco_decode_box_autoadd_quality_sample_dto(dynamic raw);
 
   @protected
   SaveConnectionRequest dco_decode_box_autoadd_save_connection_request(
@@ -540,6 +553,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PythonPackageDto> dco_decode_list_python_package_dto(dynamic raw);
 
   @protected
+  List<QualityExpectedColumnDto> dco_decode_list_quality_expected_column_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<QualityResultDto> dco_decode_list_quality_result_dto(dynamic raw);
+
+  @protected
+  List<QualityRuleDto> dco_decode_list_quality_rule_dto(dynamic raw);
+
+  @protected
+  List<QualityRunResultDto> dco_decode_list_quality_run_result_dto(dynamic raw);
+
+  @protected
+  List<QualityScorecardDto> dco_decode_list_quality_scorecard_dto(dynamic raw);
+
+  @protected
+  List<QualityTrendPointDto> dco_decode_list_quality_trend_point_dto(
+    dynamic raw,
+  );
+
+  @protected
   List<RecentProjectDto> dco_decode_list_recent_project_dto(dynamic raw);
 
   @protected
@@ -633,6 +668,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
   GitCommitDto? dco_decode_opt_box_autoadd_git_commit_dto(dynamic raw);
 
   @protected
@@ -643,6 +681,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProjectSummary? dco_decode_opt_box_autoadd_project_summary(dynamic raw);
+
+  @protected
+  QualityResultDto? dco_decode_opt_box_autoadd_quality_result_dto(dynamic raw);
+
+  @protected
+  QualitySampleDto? dco_decode_opt_box_autoadd_quality_sample_dto(dynamic raw);
 
   @protected
   SessionInfoDto? dco_decode_opt_box_autoadd_session_info_dto(dynamic raw);
@@ -685,6 +729,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PythonStatusDto dco_decode_python_status_dto(dynamic raw);
+
+  @protected
+  QualityExpectedColumnDto dco_decode_quality_expected_column_dto(dynamic raw);
+
+  @protected
+  QualityResultDto dco_decode_quality_result_dto(dynamic raw);
+
+  @protected
+  QualityRuleDto dco_decode_quality_rule_dto(dynamic raw);
+
+  @protected
+  QualityRunDto dco_decode_quality_run_dto(dynamic raw);
+
+  @protected
+  QualityRunResultDto dco_decode_quality_run_result_dto(dynamic raw);
+
+  @protected
+  QualitySampleDto dco_decode_quality_sample_dto(dynamic raw);
+
+  @protected
+  QualityScorecardDto dco_decode_quality_scorecard_dto(dynamic raw);
+
+  @protected
+  QualityTrendPointDto dco_decode_quality_trend_point_dto(dynamic raw);
 
   @protected
   QueryResultDto dco_decode_query_result_dto(dynamic raw);
@@ -895,6 +963,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
   GitCommitDto sse_decode_box_autoadd_git_commit_dto(
     SseDeserializer deserializer,
   );
@@ -919,6 +990,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProjectSummary sse_decode_box_autoadd_project_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  QualityResultDto sse_decode_box_autoadd_quality_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  QualityRuleDto sse_decode_box_autoadd_quality_rule_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  QualitySampleDto sse_decode_box_autoadd_quality_sample_dto(
     SseDeserializer deserializer,
   );
 
@@ -1460,6 +1546,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<QualityExpectedColumnDto> sse_decode_list_quality_expected_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<QualityResultDto> sse_decode_list_quality_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<QualityRuleDto> sse_decode_list_quality_rule_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<QualityRunResultDto> sse_decode_list_quality_run_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<QualityScorecardDto> sse_decode_list_quality_scorecard_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<QualityTrendPointDto> sse_decode_list_quality_trend_point_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<RecentProjectDto> sse_decode_list_recent_project_dto(
     SseDeserializer deserializer,
   );
@@ -1581,6 +1697,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
   GitCommitDto? sse_decode_opt_box_autoadd_git_commit_dto(
     SseDeserializer deserializer,
   );
@@ -1595,6 +1714,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProjectSummary? sse_decode_opt_box_autoadd_project_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  QualityResultDto? sse_decode_opt_box_autoadd_quality_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  QualitySampleDto? sse_decode_opt_box_autoadd_quality_sample_dto(
     SseDeserializer deserializer,
   );
 
@@ -1643,6 +1772,38 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PythonStatusDto sse_decode_python_status_dto(SseDeserializer deserializer);
+
+  @protected
+  QualityExpectedColumnDto sse_decode_quality_expected_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  QualityResultDto sse_decode_quality_result_dto(SseDeserializer deserializer);
+
+  @protected
+  QualityRuleDto sse_decode_quality_rule_dto(SseDeserializer deserializer);
+
+  @protected
+  QualityRunDto sse_decode_quality_run_dto(SseDeserializer deserializer);
+
+  @protected
+  QualityRunResultDto sse_decode_quality_run_result_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  QualitySampleDto sse_decode_quality_sample_dto(SseDeserializer deserializer);
+
+  @protected
+  QualityScorecardDto sse_decode_quality_scorecard_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  QualityTrendPointDto sse_decode_quality_trend_point_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   QueryResultDto sse_decode_query_result_dto(SseDeserializer deserializer);
@@ -1898,6 +2059,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_git_commit_dto(
     GitCommitDto self,
     SseSerializer serializer,
@@ -1930,6 +2094,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_project_summary(
     ProjectSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_quality_result_dto(
+    QualityResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_quality_rule_dto(
+    QualityRuleDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_quality_sample_dto(
+    QualitySampleDto self,
     SseSerializer serializer,
   );
 
@@ -2645,6 +2827,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_quality_expected_column_dto(
+    List<QualityExpectedColumnDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_quality_result_dto(
+    List<QualityResultDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_quality_rule_dto(
+    List<QualityRuleDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_quality_run_result_dto(
+    List<QualityRunResultDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_quality_scorecard_dto(
+    List<QualityScorecardDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_quality_trend_point_dto(
+    List<QualityTrendPointDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_recent_project_dto(
     List<RecentProjectDto> self,
     SseSerializer serializer,
@@ -2804,6 +3022,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_git_commit_dto(
     GitCommitDto? self,
     SseSerializer serializer,
@@ -2824,6 +3045,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_project_summary(
     ProjectSummary? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_quality_result_dto(
+    QualityResultDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_quality_sample_dto(
+    QualitySampleDto? self,
     SseSerializer serializer,
   );
 
@@ -2893,6 +3126,51 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_python_status_dto(
     PythonStatusDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_quality_expected_column_dto(
+    QualityExpectedColumnDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_quality_result_dto(
+    QualityResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_quality_rule_dto(
+    QualityRuleDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_quality_run_dto(QualityRunDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_quality_run_result_dto(
+    QualityRunResultDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_quality_sample_dto(
+    QualitySampleDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_quality_scorecard_dto(
+    QualityScorecardDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_quality_trend_point_dto(
+    QualityTrendPointDto self,
     SseSerializer serializer,
   );
 

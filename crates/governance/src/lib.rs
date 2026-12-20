@@ -12,8 +12,12 @@
 //! holds (pipeline definitions and runs, recipes, warehouse loads, views
 //! and external tables, data models, what notebooks were seen to read and
 //! write, and links people declare in the catalogue). Every edge says how
-//! it is known: observed, declared or inferred from SQL text. Data quality
-//! and the audit log follow in later slices.
+//! it is known: observed, declared or inferred from SQL text.
+//!
+//! The third is data quality ([`quality`], ADR-0031): rules about
+//! warehouse and connection tables, kept in the project, checked by
+//! reading queries, with results, scorecards and history kept on this
+//! computer. The audit log follows in a later slice.
 //!
 //! Nothing here uses the network by itself: connections are read only
 //! through a session the person opened, when they ask for a scan.
@@ -21,5 +25,6 @@
 pub mod catalog;
 pub mod error;
 pub mod lineage;
+pub mod quality;
 
 pub use error::{GovernanceError, GovernanceResult};

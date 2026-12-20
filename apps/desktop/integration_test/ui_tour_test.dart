@@ -444,6 +444,15 @@ void main() {
         terms: <String>['order'],
         retentionDays: 2555,
         retentionNote: 'Seven years, for bookkeeping',
+        columns: const <CatalogColumnNoteDto>[
+          CatalogColumnNoteDto(
+            column: 'customer_id',
+            description: 'The buyer',
+            sensitivity: <String>['personal'],
+            tags: <String>[],
+            terms: <String>[],
+          ),
+        ],
       ),
     );
     expect(await cat.save(), isTrue);
@@ -463,6 +472,70 @@ void main() {
     cat.lineage.selectColumn((node: 'warehouse:sales/main/orders', column: 'amount'));
     await shot('07s-catalogue-lineage-column');
     cat.lineage.selectColumn(null);
+
+    // Data quality: rules about the orders table, checked twice (a warning
+    // rule is added before the second run). Every 97th order has no amount.
+    const ordersKey = 'warehouse:sales/main/orders';
+    QualityRuleDto qr(
+      String name,
+      String kind, {
+      String column = '',
+      List<String> columns = const <String>[],
+      List<String> values = const <String>[],
+      String? min,
+      String? max,
+      String sql = '',
+      String severity = 'failure',
+    }) => QualityRuleDto(
+      id: '',
+      asset: ordersKey,
+      name: name,
+      description: '',
+      kind: kind,
+      column: column,
+      columns: columns,
+      valueType: 'integer',
+      min: min,
+      max: max,
+      values: values,
+      pattern: '',
+      refAsset: '',
+      refColumns: const <String>[],
+      maxAgeHours: 24,
+      expectedColumns: const <QualityExpectedColumnDto>[],
+      allowExtra: false,
+      tolerancePercent: 0,
+      sql: sql,
+      severity: severity,
+      enabled: true,
+      updatedAt: '',
+      approved: false,
+    );
+    for (final r in <QualityRuleDto>[
+      qr('Every order has an amount', 'not_null', column: 'amount'),
+      qr('Order ids are unique', 'unique', columns: <String>['order_id']),
+      qr('Known statuses', 'allowed_values', column: 'status', values: <String>['shipped', 'pending', 'cancelled', 'delivered']),
+      qr('Amounts between 0 and 1000', 'range', column: 'amount', min: '0', max: '1000'),
+      qr('At least 1,000 orders', 'row_count', min: '1000'),
+      qr('No negative amounts', 'custom_sql', sql: 'SELECT order_id, amount FROM main.orders WHERE amount < 0'),
+    ]) {
+      await scope.engine.qualitySaveRule(r);
+    }
+    await cat.showQuality(ordersKey);
+    await cat.quality.run(asset: ordersKey);
+    await scope.engine.qualitySaveRule(
+      qr('Known channels', 'allowed_values', column: 'channel', values: <String>['web', 'store'], severity: 'warning'),
+    );
+    await cat.quality.run(asset: ordersKey);
+    expect(cat.quality.lastRun!.results.length, 7);
+    await shot('07t-catalogue-quality');
+    await tester.tap(find.byKey(const ValueKey<String>('q-rule-menu-every-order-has-an-amount')));
+    await settle();
+    await tester.tap(find.byKey(const ValueKey<String>('q-rule-edit-every-order-has-an-amount')));
+    await settle();
+    await shot('07u-catalogue-quality-rule');
+    await tester.tap(find.text('Cancel'));
+    await settle();
     cat.setView(CatalogView.assets);
 
     scope.app.setWorkspace(Workspace.settings);
@@ -495,6 +568,8 @@ void main() {
     }
     scope.catalog.setView(CatalogView.lineage);
     await shot('20d-dark-catalogue-lineage');
+    scope.catalog.setView(CatalogView.quality);
+    await shot('20e-dark-catalogue-quality');
     scope.catalog.setView(CatalogView.assets);
 
     // Small window.

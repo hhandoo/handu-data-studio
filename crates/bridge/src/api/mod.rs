@@ -10,6 +10,7 @@ pub mod notebooks;
 pub mod pipelines;
 pub mod prep;
 pub mod projects;
+pub mod quality;
 pub mod scheduler;
 pub mod updates;
 pub mod warehouse;

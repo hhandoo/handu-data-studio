@@ -73,6 +73,22 @@ pub(crate) fn bytes_cell(b: &[u8]) -> String {
     }
 }
 
+/// Bytes as streamed and exported: the text when it is valid UTF-8,
+/// otherwise every byte as hex (`\x…`). Never shortened.
+pub(crate) fn bytes_exact(b: &[u8]) -> String {
+    match std::str::from_utf8(b) {
+        Ok(s) => s.to_string(),
+        Err(_) => {
+            let mut out = String::with_capacity(2 + b.len() * 2);
+            out.push_str("\\x");
+            for x in b {
+                out.push_str(&format!("{x:02x}"));
+            }
+            out
+        }
+    }
+}
+
 /// Quote a MySQL identifier.
 pub(crate) fn quote_mysql_ident(name: &str) -> String {
     format!("`{}`", name.replace('`', "``"))

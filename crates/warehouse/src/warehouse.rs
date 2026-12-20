@@ -3,9 +3,12 @@
 use crate::error::{WarehouseError, WarehouseResult};
 use crate::store::{BACKUP_DIR, DB_FILE};
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, params};
+use hds_file_engine::FileEngineError;
 use hds_file_engine::analytics::{QueryOutcome, SAFE_SETTINGS, check_statement_allowed, collect};
-use hds_file_engine::cells::RowSet;
-use hds_file_engine::sql_text::{is_row_returning, quote_ident, quote_literal, split_statements};
+use hds_file_engine::cells::{RowSet, append_batch_exact, columns_from_schema};
+use hds_file_engine::sql_text::{
+    is_row_returning, leading_keyword, quote_ident, quote_literal, split_statements,
+};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -367,6 +370,49 @@ impl Warehouse {
             statements_executed: statements.len() as u32,
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
+    }
+
+    /// Runs one query that reads and hands every row to `row` as text
+    /// (`None` is NULL), batch by batch, without collecting the rows. Values
+    /// are whole, not shortened for display. Returns the column names and
+    /// the number of rows. Anything but one reading statement is refused.
+    /// Used by data-quality checks.
+    pub fn read_rows(
+        &self,
+        sql: &str,
+        row: &mut dyn FnMut(&[Option<String>]),
+    ) -> WarehouseResult<(Vec<String>, u64)> {
+        let statements = split_statements(sql);
+        let [statement] = statements.as_slice() else {
+            return Err(WarehouseError::Invalid("run one query at a time".into()));
+        };
+        check_statement_allowed(statement)?;
+        if !matches!(
+            leading_keyword(statement).as_str(),
+            "select" | "with" | "from" | "values" | "table"
+        ) {
+            return Err(WarehouseError::Invalid(
+                "only a query that reads can be run here".into(),
+            ));
+        }
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(statement)?;
+        let mut stream = stmt.stream_arrow([])?;
+        let names = columns_from_schema(&stream.get_schema())
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        let mut count = 0u64;
+        for batch in stream.by_ref() {
+            let batch = batch.map_err(FileEngineError::from)?;
+            let mut chunk = RowSet::default();
+            append_batch_exact(&batch, &mut chunk, usize::MAX);
+            for r in &chunk.rows {
+                row(r);
+                count += 1;
+            }
+        }
+        Ok((names, count))
     }
 
     /// Write the rows of a table (optionally the first `limit`) or of one

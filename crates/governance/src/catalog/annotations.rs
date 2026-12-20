@@ -256,11 +256,16 @@ struct GlossaryFile {
     terms: BTreeMap<String, Term>,
 }
 
-fn stamp(now: DateTime<Utc>) -> String {
+pub(crate) fn stamp(now: DateTime<Utc>) -> String {
     now.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-fn clean_text(field: &str, text: &str, max: usize, multiline: bool) -> GovernanceResult<String> {
+pub(crate) fn clean_text(
+    field: &str,
+    text: &str,
+    max: usize,
+    multiline: bool,
+) -> GovernanceResult<String> {
     // Windows line ends become plain ones before anything is checked.
     let t = if multiline {
         text.trim().replace("\r\n", "\n")
@@ -449,7 +454,7 @@ impl CatalogFiles {
     }
 
     /// Holds the catalogue lock until dropped.
-    fn lock(&self) -> GovernanceResult<File> {
+    pub(crate) fn lock(&self) -> GovernanceResult<File> {
         let dir = self.root.join("history");
         fs::create_dir_all(&dir).map_err(|e| GovernanceError::io(&dir, e))?;
         let path = dir.join("catalog.lock");
@@ -686,7 +691,7 @@ impl CatalogFiles {
     }
 }
 
-fn read_file<T: DeserializeOwned>(path: &Path) -> GovernanceResult<Option<T>> {
+pub(crate) fn read_file<T: DeserializeOwned>(path: &Path) -> GovernanceResult<Option<T>> {
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -724,7 +729,12 @@ fn display_name(path: &Path) -> String {
     )
 }
 
-fn check_header(path: &Path, format: &str, want: &str, version: u32) -> GovernanceResult<()> {
+pub(crate) fn check_header(
+    path: &Path,
+    format: &str,
+    want: &str,
+    version: u32,
+) -> GovernanceResult<()> {
     if format != want {
         return Err(GovernanceError::Format {
             file: display_name(path),
@@ -742,7 +752,7 @@ fn check_header(path: &Path, format: &str, want: &str, version: u32) -> Governan
 }
 
 /// A crash leaves either the old file or the new one, never a partial one.
-fn write_atomic<T: Serialize>(path: &Path, value: &T) -> GovernanceResult<()> {
+pub(crate) fn write_atomic<T: Serialize>(path: &Path, value: &T) -> GovernanceResult<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(dir).map_err(|e| GovernanceError::io(dir, e))?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| GovernanceError::io(dir, e))?;

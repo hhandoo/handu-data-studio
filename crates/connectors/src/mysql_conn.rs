@@ -5,7 +5,7 @@
 //! parameters. MySQL has no schemas inside a database: the navigator shows
 //! objects directly under each database.
 
-use crate::util::{bytes_cell, quote_mysql_ident};
+use crate::util::{bytes_cell, bytes_exact, quote_mysql_ident};
 use crate::{
     CancelHandle, ColumnInfo, ColumnMeta, ConnectionConfig, Connector, ConnectorError,
     ConnectorResult, ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind,
@@ -94,8 +94,16 @@ fn map_connect_err(e: mysql::Error) -> ConnectorError {
 /// Render a value from either protocol as display text.
 fn value_text(v: &Value) -> Option<String> {
     match v {
-        Value::NULL => None,
         Value::Bytes(b) => Some(bytes_cell(b)),
+        other => value_exact(other),
+    }
+}
+
+/// A value as streamed and exported: long text and binary values in full.
+fn value_exact(v: &Value) -> Option<String> {
+    match v {
+        Value::NULL => None,
+        Value::Bytes(b) => Some(bytes_exact(b)),
         Value::Int(i) => Some(i.to_string()),
         Value::UInt(u) => Some(u.to_string()),
         Value::Float(f) => Some(f.to_string()),
@@ -280,7 +288,7 @@ impl MySqlConnector {
             if failure.is_none() {
                 for row in set.by_ref() {
                     let row = row.map_err(map_err)?;
-                    let cells: Vec<Option<String>> = row.unwrap().iter().map(value_text).collect();
+                    let cells: Vec<Option<String>> = row.unwrap().iter().map(value_exact).collect();
                     if let Err(e) = sink.row(&cells) {
                         failure = Some(e);
                         break;

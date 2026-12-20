@@ -885,6 +885,46 @@ pub(crate) fn check_export(c: &mut dyn Connector, database: Option<&str>, table:
         count.result.rows[0][0].as_deref(),
         Some(N.to_string().as_str())
     );
+
+    // Streamed values are whole: long text and binary values are not
+    // shortened as they are for display (HDS-058).
+    let (long, blob) = match c.driver() {
+        Driver::Sqlite => (
+            "replace(hex(zeroblob(2500)), '00', 'xx')",
+            "x'abababababababababababababababababababababababababababababababababababababababab'",
+        ),
+        Driver::Postgres => ("repeat('x', 5000)", "decode(repeat('ab', 40), 'hex')"),
+        Driver::MySql | Driver::MariaDb => ("REPEAT('x', 5000)", "UNHEX(REPEAT('AB', 40))"),
+        Driver::DuckDb => ("repeat('x', 5000)", "unhex(repeat('ab', 40))"),
+    };
+    struct Keep(Vec<Vec<Option<String>>>);
+    impl RowSink for Keep {
+        fn columns(&mut self, _: &[ColumnMeta]) -> ConnectorResult<()> {
+            Ok(())
+        }
+        fn row(&mut self, row: &[Option<String>]) -> ConnectorResult<()> {
+            self.0.push(row.to_vec());
+            Ok(())
+        }
+    }
+    let sql = format!("SELECT {long} AS long_text, {blob} AS bytes");
+    let mut kept = Keep(Vec::new());
+    c.stream_query(database, &sql, &mut kept)
+        .expect("long values");
+    let row = &kept.0[0];
+    assert_eq!(row[0].as_deref(), Some("x".repeat(5000).as_str()));
+    let bytes = row[1].as_deref().expect("bytes").to_ascii_lowercase();
+    assert!(
+        bytes.contains(&"ab".repeat(40)) && !bytes.contains('…'),
+        "{bytes}"
+    );
+    let long_csv = dir.path().join("long.csv");
+    export_query(c, database, &sql, &long_csv, ExportFormat::Csv, false).expect("long csv");
+    assert!(
+        std::fs::read_to_string(&long_csv)
+            .expect("read")
+            .contains(&"x".repeat(5000))
+    );
 }
 
 #[cfg(test)]

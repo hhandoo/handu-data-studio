@@ -7,6 +7,7 @@ The Catalogue workspace (under Governance in the navigation, or "Go to Catalogue
 - UI: `apps/desktop/lib/src/catalog/`.
 - Decision record: [ADR-0029](../adr/0029-data-catalogue.md).
 - The Lineage tab, and the `upstream` and `downstream` lists people declare on an asset: [lineage.md](lineage.md) (ADR-0030).
+- The Quality tab, its rules in `catalog/quality.json`, and how sensitive-data flags hide failing values: [quality.md](quality.md) (ADR-0031).
 
 ## Two stores
 
@@ -118,4 +119,5 @@ A suggestion is shown until the sensitivity is declared on the column or the ass
 - Save and Discard appear when something changed; Ctrl+S (Cmd+S) saves. Selecting another asset with unsaved changes asks first.
 - On a missing asset: **Forget** removes this computer's record (after a confirmation), and **Move Notes** moves its notes to the asset it became, for example a renamed table.
 - **Lineage:** the graph around one asset, opened from an asset's **Lineage** button or the tab; see [lineage.md](lineage.md).
+- **Quality:** data-quality rules, scorecards and trends for warehouse and connection tables, opened from an asset's **Quality** button or the tab; see [quality.md](quality.md). Examples of failing rows hide the values of columns flagged sensitive here.
 - **Glossary:** terms with definition, synonyms and owner; "Used by" lists the assets that use a term.

@@ -12,7 +12,7 @@ use crate::{
 };
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, params_from_iter};
 use hds_file_engine::analytics::{SAFE_SETTINGS, check_statement_allowed, collect};
-use hds_file_engine::cells::{append_batch, columns_from_schema};
+use hds_file_engine::cells::{append_batch_exact, columns_from_schema};
 use hds_file_engine::sql_text::{quote_ident, split_statements};
 use std::path::Path;
 use std::sync::Arc;
@@ -359,7 +359,7 @@ impl Connector for DuckDbConnector {
         for batch in stream.by_ref() {
             let batch = batch.map_err(map_err)?;
             let mut chunk = RowSet::default();
-            append_batch(&batch, &mut chunk, usize::MAX);
+            append_batch_exact(&batch, &mut chunk, usize::MAX);
             for row in &chunk.rows {
                 sink.row(row)?;
                 count += 1;

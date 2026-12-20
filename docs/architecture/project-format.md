@@ -5,7 +5,7 @@ A project is a **folder** whose name ends in `.hdw`. Folders are diff-friendly, 
 ```
 Sales Analytics.hdw/
 ├── project.json        manifest (format tag, format version, id, name, timestamps, app version)
-├── metadata.sqlite     datasets, saved queries, query history, the catalogue inventory (versioned migrations; machine-local)
+├── metadata.sqlite     datasets, saved queries, query history, the catalogue inventory, data-quality results (versioned migrations; machine-local)
 ├── models/             data models (<id>.hdm.json; .history/ holds versions and deleted models), see data-modeler.md
 ├── diagrams/           diagram layouts, separate from models (Phase 5)
 ├── queries/            exported .sql files                 (Phase 4)
@@ -15,7 +15,8 @@ Sales Analytics.hdw/
 ├── notebooks/          notebooks (created when first used), see notebooks.md
 ├── catalog/            what people say about the project's data (created when first used), see catalog.md
 │   ├── assets.json     descriptions, owners, classifications, tags, terms, column notes, retention
-│   └── glossary.json   business glossary
+│   ├── glossary.json   business glossary
+│   └── quality.json    data-quality rules, see quality.md
 ├── history/
 │   ├── backups/        automatic pre-migration backups of metadata.sqlite
 │   └── catalog.lock    lock taken while catalog/ files are written
@@ -31,6 +32,7 @@ Sales Analytics.hdw/
 | 1 | datasets, saved queries, query history |
 | 2 | the catalogue inventory: `catalog_assets`, `catalog_drift` (schema changes), `catalog_scans` (when each source was last read); see ADR-0029 |
 | 3 | `lineage_observed`: what notebooks were seen to read and write through the `hds` module (no SQL text); see ADR-0030 |
+| 4 | data quality: `quality_runs`, `quality_results` (counts and words for each rule in each run, and the fingerprint of the rule that ran; never sample rows or SQL text), `quality_approvals` (the SHA-256 of each custom SQL query approved on this computer); see ADR-0031 |
 
 Each migration takes a backup first (`history/backups/`) and has a test that upgrades a populated database of the previous version.
 

@@ -11,6 +11,8 @@ import '../shell/actions.dart';
 import 'catalog_controller.dart';
 import 'catalog_dialogs.dart';
 import 'lineage_view.dart';
+import 'quality_controller.dart' show qualityTableKinds;
+import 'quality_view.dart';
 
 /// "2026-12-20T09:05:00.000Z" as local "2026-12-20 10:05".
 String catalogTime(String? iso) {
@@ -157,8 +159,8 @@ class _Workspace extends StatelessWidget {
             children: <Widget>[
               HdsViewTabs(
                 key: const ValueKey<String>('cat-views'),
-                labels: const <String>['Assets', 'Lineage', 'Glossary'],
-                counts: <int?>[ctl.result?.total, null, ctl.glossary.length],
+                labels: const <String>['Assets', 'Lineage', 'Quality', 'Glossary'],
+                counts: <int?>[ctl.result?.total, null, null, ctl.glossary.length],
                 selected: ctl.view.index,
                 onChanged: (int i) => ctl.setView(CatalogView.values[i]),
               ),
@@ -196,6 +198,7 @@ class _Workspace extends StatelessWidget {
             child: switch (ctl.view) {
               CatalogView.assets => _AssetsView(controller: ctl),
               CatalogView.lineage => LineageView(controller: ctl, onOpenAsset: (String key) => unawaited(_openAsset(context, ctl, key))),
+              CatalogView.quality => QualityView(controller: ctl, onOpenAsset: (String key) => unawaited(_openAsset(context, ctl, key))),
               CatalogView.glossary => _GlossaryView(controller: ctl),
             },
           ),
@@ -619,6 +622,16 @@ class _AssetDetail extends StatelessWidget {
                     label: const Text('Lineage'),
                   ),
                 ),
+                if (qualityTableKinds.contains(a.kind))
+                  Tooltip(
+                    message: 'Data-quality rules and results of this table',
+                    child: TextButton.icon(
+                      key: const ValueKey<String>('cat-show-quality'),
+                      onPressed: () => unawaited(ctl.showQuality(a.key)),
+                      icon: const Icon(Icons.fact_check_outlined, size: 16),
+                      label: const Text('Quality'),
+                    ),
+                  ),
                 if (ctl.dirty) ...<Widget>[
                   TextButton(
                     key: const ValueKey<String>('cat-discard'),

@@ -388,7 +388,8 @@ async fn stream_simple(
             }
             SimpleQueryMessage::Row(row) => {
                 let cells: Vec<Option<String>> = (0..row.len())
-                    .map(|i| row.get(i).map(|v| cell(v.to_string())))
+                    // Streamed rows feed exports and checks: never shortened.
+                    .map(|i| row.get(i).map(str::to_string))
                     .collect();
                 rows += 1;
                 sink.row(&cells)

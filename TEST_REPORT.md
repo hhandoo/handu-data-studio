@@ -787,6 +787,111 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Data quality (Phase 9, unreleased, 2026-12-20)
+
+Environment: as for "Lineage" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB with `HDS_TEST_PG` and `HDS_TEST_MYSQL` set, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0031. No new dependency (`regex` is now also used by `hds-governance`).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass, after two fixes it found (a needless conversion in the bridge, a field set after `Default` in a test) |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 342 passed, 0 failed, 7 ignored. New: 17, listed below. The PostgreSQL and MySQL quality tests ran against the local servers (they skip when their variable is unset), and the notebook bridge test against a real Python kernel |
+| `cargo test -p hds-connectors --locked -- --include-ignored` (live PostgreSQL and MariaDB) | pass, 24 tests, including the long-value checks of HDS-058 on all four drivers |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 183 tests. New: `test/quality_test.dart` (3) |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 13 tests. New: the data-quality test below |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass, in the suite and earlier with screenshots (new shots 07t, 07u, 20e, below) |
+
+Found and fixed before this run (before any release):
+
+- HDS-058: values streamed from a connection were shortened like the grid's: text over 4,096 characters cut with "…", binary values that are not UTF-8 cut to 32 bytes. This reached connection exports, pipeline Copy activities and recipe table sources. They are now whole. Found while building the checks, which read through the same path.
+- HDS-059: a DuckDB column of NULL type (`SELECT NULL`) read as empty text. Found when custom SQL counts on a warehouse failed with "the database returned \"\" where a count was expected".
+- HDS-060: on a table flagged sensitive, a real column called `copies` would have been shown unmasked in examples. Found in review.
+- HDS-061: a rule edited in `quality.json` by hand kept its old result as current. Found by the first bridge test run. Results now carry the rule's fingerprint.
+- A doc comment of `notebook_run_sql` had moved onto a private helper in the lineage commit. It is back in place, and the generated Dart bindings were regenerated.
+- The first verification run of this slice needed disk space: build caches had filled the session's allowance. Incremental build folders and older test binaries were deleted before the run. This was not a problem in the app.
+
+Not verified:
+
+- Windows and macOS (no CI run, by instruction).
+- A MySQL server: the MySQL test ran against the local MariaDB with the MySQL driver.
+- Large tables: the tests check tables of up to a few thousand rows. The time a check takes on millions of rows, and a type or pattern check that streams every value, were not measured.
+- Freshness in other time zones: the container runs in UTC.
+
+### New Rust tests
+
+Unit tests in `crates/governance/src/quality/` (5):
+- thresholds accept what they say: none allows no failing row, a count, a share (nothing checked passes; no total, no share), and both together;
+- range bounds are numbers or dates and times: `inf`, `NaN`, 30 February and words are refused;
+- names and values are quoted for each database (backticks and doubled backslashes for MySQL, doubled quotes elsewhere), and only warehouse and connection tables can have rules;
+- a range bound cannot carry code: `1e3); DROP TABLE x; --` is refused, and a date bound is written as a quoted literal;
+- dates and times are read as databases write them (with or without `T`, fractions and offsets), and each value type accepts and refuses what it should.
+
+`crates/governance/tests/quality.rs` (7). The same fixture runs on four engines: customers with a missing email, a shared id, a copied row, a value that is not a number, a value out of range, unknown countries, a code that does not match, an order without a customer, timestamps for freshness, and an extra column.
+- **every check runs on a warehouse**: each of the 13 kinds gives the expected status, counts and words ("1 of 5 rows have no email", "phone is missing; country is not expected; code is not expected", "5 rows (expected at least 1 and at most 4)"). Thresholds by count and by share, and warning severity, change the status as set. Examples: a row with its columns, the value that is not a number, and a grouped value with its count. Custom SQL is skipped until approved, runs once approved ("the query returned 1 row"), and is skipped again when its text changes. Also:
+  - a missing table and a connection that is not open are errors with the reason;
+  - stopping between rules leaves the rest not run and not recorded;
+  - latest results, scorecards and trends;
+  - a result recorded for another version of a rule is not counted as current;
+  - deleting a rule removes its results;
+- **every check runs on PostgreSQL** and **every check runs on MySQL** (the local MariaDB): the same scenario through each connector, with their quoting;
+- **a SQLite connection is checked through its connector**: the same scenario;
+- **a warehouse table is reconciled with a connection table**: counts within and outside the tolerance, and an error, not a guess, when the connection is not open;
+- **rules are checked before they are saved and kept as written**. Refused, each with its reason:
+  - no name, a key that is not a table, no column, a column listed twice;
+  - a range whose low bound is above its high one, whose bounds are of different kinds, or whose bound is neither a number nor a date;
+  - a pattern that is not a valid regular expression, a reference to another database, a reconciliation with the table itself, a freshness limit out of range;
+  - a threshold on a table check, a share threshold on custom SQL (its rows are not counted against a total);
+  - custom SQL that writes, or holds two statements;
+  - a change to a rule that does not exist.
+
+  Nothing refused is written.
+
+  Also: ids come from names and stay unique. A rule of a newer kind, and fields from a newer version, are kept when the file is saved, shown, not run, and not saved by this version. A file from a newer version is reported and left alone;
+- **samples hide what the catalogue flags as sensitive**:
+  - flagged columns are hidden, matched without letter case, and NULLs stay NULL;
+  - custom SQL hides every value;
+  - a flagged table hides every column but the count a check added;
+  - a real column called `copies` is hidden like any other (HDS-060).
+
+`crates/bridge/tests/quality.rs` (1): **quality rules run on warehouses and open connections**, through the bridge with a real app state:
+- without a project there are no rules;
+- rules are checked when saved;
+- a failing row is shown, with the column flagged in the catalogue listed as hidden;
+- a custom query whose rows carry the flagged column hides every value;
+- results are kept with each rule, in a scorecard (score 40) and a trend, and in each rule's history;
+- custom SQL changed in the file by hand shows as not run and is skipped until approved again (HDS-061);
+- a SQLite connection's table is checked only while its session is open;
+- a stop asked for while nothing runs is ignored;
+- deleting a rule forgets its results.
+
+`crates/project/src/project.rs` (1): **a project with lineage keeps it when quality results are added**. A version 3 project database with a lineage observation and a catalogue scan is upgraded to version 4. A backup is made, both are kept, and the three new tables are empty.
+
+`crates/file_engine/src/cells.rs` (2): **a column of NULL type reads as NULL** (HDS-059), and **long values are shortened for display only** (HDS-058).
+
+`crates/file_engine/src/sql_refs.rs` (1): **only one query that reads passes the check**. Passed: a subquery, `WITH … SELECT`, a `UNION`, a trailing semicolon, MySQL back-quoted names. Refused, each with its reason: two statements, a `DELETE`, empty text, a `WITH` that deletes, `SELECT … INTO`, and text that is not SQL.
+
+`crates/connectors/src/lib.rs` `check_export` (extended, all four drivers, PostgreSQL and MariaDB with `--include-ignored`): a 5,000-character text and a 40-byte binary value are streamed whole, and the CSV export holds the whole text (HDS-058).
+
+### New Dart tests
+
+`test/quality_test.dart` (3), on the fake engine:
+- a rule is added to a table through the table picker and the rule dialog: a missing name and a threshold that is not a whole number are refused, and the column is picked from the catalogue. It is checked, and its failing rows are shown with the hidden column marked and NULL shown as NULL. The scorecard, score, trend and last run appear. Made a warning, it shows as not run, then as a warning when run alone. Its history opens. Deleting it asks first;
+- custom SQL changed elsewhere is skipped and offers Review and Approve; once approved, it runs;
+- a running check can be stopped, and an asset's Quality button opens its rules.
+
+`integration_test/engine_e2e_test.dart`, new test **data-quality rules check a warehouse table, hide sensitive examples and keep results** (real engine, Xvfb):
+- a project with a warehouse table whose email column is flagged as contact data;
+- a rule made through the dialog fails with "1 of 3 rows have no email". Its example shows `[2, NULL, DE]` with email listed as hidden;
+- a warning rule warns, and approved custom SQL passes;
+- the scorecard reads "Score 33%";
+- `catalog/quality.json` has the right format and rule ids, and holds neither approvals nor data values;
+- the rule's history has the run.
+
+`integration_test/ui_tour_test.dart`: the tour adds six rules to the orders table, runs them, adds a warning rule and runs again. New shots: 07t (the Quality tab: scorecards, the pass-rate trend, rules with a masked example), 07u (the rule dialog) and 20e (the Quality tab in dark). The shots were looked at. After that, the example caption was reworded ("The first 20 failing rows from the last run (not saved)").
+
 ## Lineage (Phase 9, unreleased, 2026-12-20)
 
 Environment: as for "Data catalogue" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0030. New dependency: `sqlparser` 0.64 (Apache-2.0), used to read table and column references from SQL text.

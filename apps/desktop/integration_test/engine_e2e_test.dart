@@ -1638,4 +1638,196 @@ void main() {
     await tester.pumpAndSettle();
     await engine.warehouseRetire('lin_wh');
   });
+
+  testWidgets('real engine: data-quality rules check a warehouse table, hide sensitive examples and keep results', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-quality',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final engine = scope.engine;
+    final cat = scope.catalog;
+    final q = cat.quality;
+    ValueKey<String> k(String s) => ValueKey<String>(s);
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> waitFor(String what, bool Function() ok, {int seconds = 60}) async {
+      final end = DateTime.now().add(Duration(seconds: seconds));
+      while (!ok()) {
+        if (DateTime.now().isAfter(end)) {
+          fail('timed out waiting for $what');
+        }
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump();
+      }
+      await settle();
+    }
+
+    final projects = Directory('${tmp.path}/q-projects')..createSync();
+    expect(await scope.app.createProject(projects.path, 'Checked'), isTrue);
+    final root = '${projects.path}/Checked.hdw';
+    final csv = File('${tmp.path}/q-customers.csv')
+      ..writeAsStringSync('id,email,country\n1,ada@example.com,NL\n2,,DE\n3,cy@example.com,ZZ\n');
+    await engine.warehouseCreate('q_wh');
+    await engine.warehouseLoad(
+      'q_wh',
+      WarehouseLoadRequestDto(
+        schema: 'main',
+        table: 'customers',
+        sourceKind: 'file',
+        sourcePath: csv.path,
+        sourceFormat: 'auto',
+        sourceSql: '',
+        mode: 'replace',
+        watermark: '',
+        keys: const <String>[],
+        deleteMissing: false,
+        createIfMissing: true,
+      ),
+    );
+    const customersKey = 'warehouse:q_wh/main/customers';
+    // The email column is flagged as sensitive in the catalogue.
+    await engine.catalogSaveAnnotation(
+      customersKey,
+      const CatalogAnnotationDto(
+        description: '',
+        owner: '',
+        tags: <String>[],
+        sensitivity: <String>[],
+        terms: <String>[],
+        retentionNote: '',
+        updatedAt: '',
+        columns: <CatalogColumnNoteDto>[
+          CatalogColumnNoteDto(column: 'email', description: '', sensitivity: <String>['contact'], tags: <String>[], terms: <String>[]),
+        ],
+      ),
+    );
+
+    scope.app.setWorkspace(Workspace.catalog);
+    await waitFor('the first read', () => cat.lastScan != null && cat.busy == null && !cat.searching);
+    await cat.refresh();
+    await waitFor('the warehouse in the catalogue', () => cat.hits.any((CatalogHitDto h) => h.key == customersKey));
+    await cat.select(customersKey);
+    await waitFor('the asset', () => cat.asset?.key == customersKey);
+    await tester.tap(find.byKey(k('cat-show-quality')));
+    await waitFor('the quality view', () => q.loaded && !q.loading);
+    expect(q.selected, customersKey);
+    expect(find.byKey(k('q-empty')), findsOneWidget);
+
+    // A rule through the dialog, with a column the catalogue knows.
+    await tester.tap(find.byKey(k('q-add-empty')));
+    await settle();
+    await tester.enterText(find.byKey(k('q-rule-name')), 'Emails present');
+    await tester.enterText(find.byKey(k('q-rule-column')), 'email');
+    await tester.tap(find.byKey(k('q-rule-save')));
+    await waitFor('the rule', () => q.rules.any((QualityRuleDto r) => r.id == 'emails-present') && !q.loading);
+    // Two more through the engine: a warning, and custom SQL (approved by saving it here).
+    final countries = await engine.qualitySaveRule(
+      const QualityRuleDto(
+        id: '',
+        asset: customersKey,
+        name: 'Known countries',
+        description: '',
+        kind: 'allowed_values',
+        column: 'country',
+        columns: <String>[],
+        valueType: '',
+        values: <String>['NL', 'DE', 'FR'],
+        pattern: '',
+        refAsset: '',
+        refColumns: <String>[],
+        maxAgeHours: 0,
+        expectedColumns: <QualityExpectedColumnDto>[],
+        allowExtra: false,
+        tolerancePercent: 0,
+        sql: '',
+        severity: 'warning',
+        enabled: true,
+        updatedAt: '',
+        approved: false,
+      ),
+    );
+    final custom = await engine.qualitySaveRule(
+      const QualityRuleDto(
+        id: '',
+        asset: customersKey,
+        name: 'Ids are positive',
+        description: '',
+        kind: 'custom_sql',
+        column: '',
+        columns: <String>[],
+        valueType: '',
+        values: <String>[],
+        pattern: '',
+        refAsset: '',
+        refColumns: <String>[],
+        maxAgeHours: 0,
+        expectedColumns: <QualityExpectedColumnDto>[],
+        allowExtra: false,
+        tolerancePercent: 0,
+        sql: 'SELECT * FROM main.customers WHERE id <= 0',
+        severity: 'failure',
+        enabled: true,
+        updatedAt: '',
+        approved: false,
+      ),
+    );
+    expect(custom.approved, isTrue);
+    await q.load();
+    await settle();
+
+    // Run: the missing email fails, the unknown country warns, the query passes.
+    await tester.tap(find.byKey(k('q-run')));
+    await waitFor('the run', () => !q.running && q.lastRun != null && !q.loading, seconds: 120);
+    final run = q.lastRun!;
+    expect(run.cancelled, isFalse);
+    QualityRunResultDto result(String id) => run.results.singleWhere((QualityRunResultDto r) => r.result.ruleId == id);
+    final emails = result('emails-present');
+    expect(emails.result.status, 'failed');
+    expect((emails.result.checked, emails.result.failed), (3, 1));
+    expect(emails.result.observed, '1 of 3 rows have no email');
+    expect(emails.sample!.columns, <String>['id', 'email', 'country']);
+    expect(emails.sample!.masked, <String>['email']);
+    expect(emails.sample!.rows, <List<String?>>[
+      <String?>['2', null, 'DE'],
+    ]);
+    final country = result(countries.id);
+    expect(country.result.status, 'warning');
+    expect(country.result.failed, 1);
+    expect(country.sample!.masked, isEmpty);
+    expect(result(custom.id).result.status, 'passed');
+    expect(find.byKey(k('q-sample-emails-present')), findsOneWidget);
+    expect(find.byKey(k('q-trend')), findsOneWidget);
+    final card = q.scorecards.singleWhere((QualityScorecardDto c) => c.asset == customersKey);
+    expect((card.passed, card.warnings, card.failed, card.notRun), (1, 1, 1, 0));
+    expect(find.text('Score 33%'), findsOneWidget);
+
+    // The rules are in the project; results, approvals and examples are not.
+    final rulesFile = File('$root/catalog/quality.json').readAsStringSync();
+    final stored = jsonDecode(rulesFile) as Map<String, Object?>;
+    expect(stored['format'], 'handu-data-studio-quality');
+    expect((stored['rules']! as Map<String, Object?>).keys.toSet(), <String>{'emails-present', countries.id, custom.id});
+    expect(rulesFile, isNot(contains('approved')));
+    expect(rulesFile, isNot(contains('ada@example.com')));
+
+    // History, newest first.
+    final history = await engine.qualityHistory('emails-present');
+    expect(history.single.observed, '1 of 3 rows have no email');
+
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
+    await engine.warehouseRetire('q_wh');
+  });
 }

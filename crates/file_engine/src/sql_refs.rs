@@ -250,6 +250,66 @@ pub fn read_refs(sql: &str, dialect: SqlDialect) -> SqlRefs {
     SqlRefs { statements: out }
 }
 
+/// Checks that `sql` is one query that only reads, before SQL a project
+/// supplies (a data-quality rule) is run: exactly one statement, a query
+/// (`SELECT`, `WITH … SELECT`, `VALUES`, set operations), with no statement
+/// inside it that changes data (`WITH d AS (DELETE … RETURNING *)`) and no
+/// `SELECT … INTO`, which creates a table. The functions a query calls are
+/// not examined, which is why such SQL also needs approval (ADR-0031).
+pub fn check_read_query(sql: &str, dialect: SqlDialect) -> Result<(), String> {
+    if sql.len() > MAX_SQL_LEN {
+        return Err(format!("the SQL is longer than {MAX_SQL_LEN} bytes"));
+    }
+    let d = dialect.parser();
+    let stmts = Parser::parse_sql(d.as_ref(), sql)
+        .map_err(|e| format!("the SQL could not be read: {e}"))?;
+    let statement = match stmts.as_slice() {
+        [s @ Statement::Query(_)] => s,
+        [] => return Err("write one query".into()),
+        [_] => return Err("only a query that reads (SELECT or WITH … SELECT) can be run".into()),
+        _ => {
+            return Err(format!(
+                "write exactly one query; this has {} statements",
+                stmts.len()
+            ));
+        }
+    };
+    struct Guard {
+        statements: usize,
+        into: bool,
+    }
+    fn has_into(e: &SetExpr) -> bool {
+        match e {
+            SetExpr::Select(s) => s.into.is_some(),
+            SetExpr::SetOperation { left, right, .. } => has_into(left) || has_into(right),
+            _ => false,
+        }
+    }
+    impl Visitor for Guard {
+        type Break = ();
+        fn pre_visit_statement(&mut self, _: &Statement) -> ControlFlow<()> {
+            self.statements += 1;
+            ControlFlow::Continue(())
+        }
+        fn pre_visit_query(&mut self, q: &Query) -> ControlFlow<()> {
+            self.into |= has_into(&q.body);
+            ControlFlow::Continue(())
+        }
+    }
+    let mut g = Guard {
+        statements: 0,
+        into: false,
+    };
+    let _ = statement.visit(&mut g);
+    if g.statements > 1 {
+        return Err("the query contains a statement that changes data".into());
+    }
+    if g.into {
+        return Err("SELECT … INTO creates a table; only a query that reads can be run".into());
+    }
+    Ok(())
+}
+
 /// The file readers of DuckDB whose first argument is a path or a list of
 /// paths.
 const FILE_READERS: &[&str] = &[
@@ -729,6 +789,33 @@ mod tests {
         ColumnSource {
             relation: rel(parts),
             column: col.into(),
+        }
+    }
+
+    #[test]
+    fn only_one_query_that_reads_passes_the_check() {
+        for ok in [
+            "SELECT * FROM t WHERE x IN (SELECT y FROM u)",
+            "WITH a AS (SELECT 1 AS n) SELECT * FROM a",
+            "SELECT id FROM t UNION SELECT id FROM u",
+            "  select 1 ; ",
+        ] {
+            assert_eq!(check_read_query(ok, SqlDialect::Postgres), Ok(()), "{ok}");
+        }
+        assert!(check_read_query("SELECT `id` FROM `t`", SqlDialect::Mysql).is_ok());
+        for (bad, why) in [
+            ("SELECT 1; SELECT 2", "exactly one query"),
+            ("DELETE FROM t", "only a query"),
+            ("", "one query"),
+            (
+                "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
+                "changes data",
+            ),
+            ("SELECT * INTO copy_of_t FROM t", "INTO"),
+            ("SELECT FROM WHERE (", "could not be read"),
+        ] {
+            let e = check_read_query(bad, SqlDialect::Postgres).expect_err(bad);
+            assert!(e.contains(why), "{bad}: {e}");
         }
     }
 

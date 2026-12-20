@@ -1053,8 +1053,6 @@ fn table_text(columns: &[String], rows: &[Vec<Option<String>>], total: usize) ->
     out.join("\n")
 }
 
-/// Run a SQL cell in the notebook's warehouse. Results are kept as a
-/// table (up to 1,000 rows) and as text. The notebook must be trusted.
 /// Records for lineage the warehouse tables and files that SQL run by
 /// `notebook` on warehouse `wh` read and wrote, as read from its text.
 fn observe_sql(notebook: &str, wh: &str, refs: &SqlRefs, detail: &str) {
@@ -1084,6 +1082,8 @@ fn observe_sql(notebook: &str, wh: &str, refs: &SqlRefs, detail: &str) {
     }
 }
 
+/// Run a SQL cell in the notebook's warehouse. Results are kept as a
+/// table (up to 1,000 rows) and as text. The notebook must be trusted.
 pub fn notebook_run_sql(
     notebook: String,
     warehouse: Option<String>,

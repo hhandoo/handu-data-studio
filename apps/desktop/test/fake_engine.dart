@@ -2718,6 +2718,309 @@ class FakeEngine implements Engine {
     return d;
   }
 
+  // ---- data quality -------------------------------------------------------------------------
+
+  /// Rules by id, in the order saved.
+  final Map<String, QualityRuleDto> qualityRuleMap = <String, QualityRuleDto>{};
+
+  /// What a rule's check finds, by rule id; a rule not listed passes 10 of 10.
+  final Map<String, FakeQualityOutcome> qualityOutcomes = <String, FakeQualityOutcome>{};
+
+  /// Every recorded result, oldest first, with the rule's fingerprint when it ran.
+  final List<(QualityResultDto, String)> qualityResults = <(QualityResultDto, String)>[];
+
+  /// Approved custom SQL by rule id.
+  final Map<String, String> qualityApprovedSql = <String, String>{};
+  int qualityRunCount = 0;
+
+  /// When set, [qualityRun] waits for it before checking.
+  Completer<void>? qualityGate;
+  bool _qualityCancel = false;
+  bool _qualityRunning = false;
+  int _qualityClock = 0;
+
+  String _qualityNow() {
+    _qualityClock++;
+    final s = _qualityClock.toString().padLeft(2, '0');
+    return '2026-12-20T10:00:$s.000Z';
+  }
+
+  void _qualityProject() {
+    if (project == null) {
+      throw Exception('open or create a project to keep data-quality rules');
+    }
+  }
+
+  static String qualityFingerprint(QualityRuleDto r) => <Object?>[
+    r.asset,
+    r.kind,
+    r.column,
+    r.columns.join(','),
+    r.valueType,
+    r.min,
+    r.max,
+    r.values.join(','),
+    r.pattern,
+    r.refAsset,
+    r.refColumns.join(','),
+    r.maxAgeHours,
+    r.expectedColumns.map((QualityExpectedColumnDto c) => '${c.name}:${c.dataType}').join(','),
+    r.allowExtra,
+    r.tolerancePercent,
+    r.sql,
+    r.severity,
+    r.maxFailed,
+    r.maxFailedPercent,
+  ].join('|');
+
+  QualityRuleDto _qualityView(QualityRuleDto r, {String? id, String? updatedAt}) {
+    final fp = qualityFingerprint(r);
+    final last = qualityResults.reversed
+        .where(((QualityResultDto, String) x) => x.$1.ruleId == (id ?? r.id) && x.$2 == fp)
+        .map(((QualityResultDto, String) x) => x.$1)
+        .firstOrNull;
+    return QualityRuleDto(
+      id: id ?? r.id,
+      asset: r.asset,
+      name: r.name.trim(),
+      description: r.description,
+      kind: r.kind,
+      unreadable: r.unreadable,
+      column: r.column,
+      columns: r.columns,
+      valueType: r.valueType,
+      min: r.min,
+      max: r.max,
+      values: r.values,
+      pattern: r.pattern,
+      refAsset: r.refAsset,
+      refColumns: r.refColumns,
+      maxAgeHours: r.maxAgeHours,
+      expectedColumns: r.expectedColumns,
+      allowExtra: r.allowExtra,
+      tolerancePercent: r.tolerancePercent,
+      sql: r.sql,
+      severity: r.severity,
+      maxFailed: r.maxFailed,
+      maxFailedPercent: r.maxFailedPercent,
+      enabled: r.enabled,
+      updatedAt: updatedAt ?? r.updatedAt,
+      approved: r.kind == 'custom_sql' && qualityApprovedSql[id ?? r.id] == r.sql,
+      last: last,
+    );
+  }
+
+  @override
+  Future<List<QualityRuleDto>> qualityRules({String? asset}) async {
+    calls.add('qualityRules:${asset ?? '*'}');
+    _qualityProject();
+    final out = qualityRuleMap.values.where((QualityRuleDto r) => asset == null || r.asset == asset).map(_qualityView).toList()
+      ..sort((QualityRuleDto a, QualityRuleDto b) {
+        final c = a.asset.compareTo(b.asset);
+        return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    return out;
+  }
+
+  @override
+  Future<QualityRuleDto> qualitySaveRule(QualityRuleDto rule) async {
+    calls.add('qualitySaveRule:${rule.id.isEmpty ? 'new' : rule.id}:${rule.kind}');
+    _qualityProject();
+    if (rule.name.trim().isEmpty) {
+      throw Exception('give the rule a name');
+    }
+    const columnKinds = <String>{'not_null', 'type', 'range', 'allowed_values', 'pattern', 'freshness'};
+    if (columnKinds.contains(rule.kind) && rule.column.trim().isEmpty) {
+      throw Exception('choose the column');
+    }
+    if (rule.kind == 'custom_sql') {
+      final head = rule.sql.trim().toLowerCase();
+      if (!head.startsWith('select') && !head.startsWith('with')) {
+        throw Exception('only a query that reads (SELECT or WITH … SELECT) can be run');
+      }
+    }
+    var id = rule.id;
+    if (id.isEmpty) {
+      final base = rule.name.trim().toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '');
+      id = base.isEmpty ? 'rule' : base;
+      var n = 2;
+      while (qualityRuleMap.containsKey(id)) {
+        id = '$base-${n++}';
+      }
+    } else if (!qualityRuleMap.containsKey(id)) {
+      throw Exception('there is no rule "$id"');
+    }
+    final saved = _qualityView(rule, id: id, updatedAt: _qualityNow());
+    qualityRuleMap[id] = saved;
+    if (rule.kind == 'custom_sql') {
+      qualityApprovedSql[id] = rule.sql;
+    }
+    return _qualityView(saved);
+  }
+
+  @override
+  Future<void> qualityDeleteRule(String id) async {
+    calls.add('qualityDeleteRule:$id');
+    _qualityProject();
+    if (qualityRuleMap.remove(id) == null) {
+      throw Exception('there is no rule "$id"');
+    }
+    qualityResults.removeWhere(((QualityResultDto, String) x) => x.$1.ruleId == id);
+    qualityApprovedSql.remove(id);
+  }
+
+  @override
+  Future<QualityRuleDto> qualityApprove(String id) async {
+    calls.add('qualityApprove:$id');
+    final r = qualityRuleMap[id];
+    if (r == null) {
+      throw Exception('there is no rule "$id"');
+    }
+    if (r.kind != 'custom_sql') {
+      throw Exception('only custom SQL rules need approving');
+    }
+    qualityApprovedSql[id] = r.sql;
+    return _qualityView(r);
+  }
+
+  @override
+  Future<QualityRunDto> qualityRun({String? asset, List<String> ruleIds = const <String>[]}) async {
+    calls.add('qualityRun:${asset ?? '*'}:${ruleIds.join(',')}');
+    _qualityProject();
+    if (_qualityRunning) {
+      throw Exception('checks are already running; wait for them or stop them');
+    }
+    final rules = qualityRuleMap.values
+        .where((QualityRuleDto r) => asset == null || r.asset == asset)
+        .where((QualityRuleDto r) => ruleIds.isEmpty || ruleIds.contains(r.id))
+        .toList();
+    if (rules.isEmpty) {
+      throw Exception('there are no rules to check');
+    }
+    if (!rules.any((QualityRuleDto r) => r.enabled)) {
+      throw Exception('every rule here is turned off');
+    }
+    _qualityRunning = true;
+    _qualityCancel = false;
+    try {
+      await qualityGate?.future;
+      final started = _qualityNow();
+      final runId = ++qualityRunCount;
+      final results = <QualityRunResultDto>[];
+      var cancelled = false;
+      for (final r in rules.where((QualityRuleDto r) => r.enabled)) {
+        if (_qualityCancel) {
+          cancelled = true;
+          break;
+        }
+        final approved = r.kind != 'custom_sql' || qualityApprovedSql[r.id] == r.sql;
+        final o = approved
+            ? (qualityOutcomes[r.id] ?? const FakeQualityOutcome(status: 'passed', checked: 10, failed: 0))
+            : const FakeQualityOutcome(
+                status: 'skipped',
+                message: "this rule's SQL has not been approved on this computer; review and approve it to run it",
+              );
+        final status = o.status == 'failed' && r.severity == 'warning' ? 'warning' : o.status;
+        final result = QualityResultDto(
+          runId: runId,
+          ruleId: r.id,
+          asset: r.asset,
+          kind: r.kind,
+          severity: r.severity,
+          status: status,
+          checked: o.checked,
+          failed: o.failed,
+          observed: o.observed,
+          message: o.message,
+          at: _qualityNow(),
+          durationMs: 3,
+        );
+        qualityResults.add((result, qualityFingerprint(r)));
+        results.add(QualityRunResultDto(ruleName: r.name, result: result, sample: o.sample));
+      }
+      return QualityRunDto(runId: runId, startedAt: started, finishedAt: _qualityNow(), cancelled: cancelled, results: results);
+    } finally {
+      _qualityRunning = false;
+    }
+  }
+
+  @override
+  Future<void> qualityCancel() async {
+    calls.add('qualityCancel');
+    if (_qualityRunning) {
+      _qualityCancel = true;
+    }
+  }
+
+  @override
+  Future<List<QualityScorecardDto>> qualityScorecards() async {
+    calls.add('qualityScorecards');
+    _qualityProject();
+    final byAsset = <String, List<QualityRuleDto>>{};
+    for (final r in qualityRuleMap.values.where((QualityRuleDto r) => r.enabled)) {
+      byAsset.putIfAbsent(r.asset, () => <QualityRuleDto>[]).add(_qualityView(r));
+    }
+    final keys = byAsset.keys.toList()..sort();
+    return keys.map((String k) {
+      final rules = byAsset[k]!;
+      int count(String s) => rules.where((QualityRuleDto r) => r.last?.status == s).length;
+      final passed = count('passed'), warnings = count('warning'), failed = count('failed');
+      final checked = passed + warnings + failed;
+      final times = rules.map((QualityRuleDto r) => r.last?.at).whereType<String>().toList()..sort();
+      final name = k.split('/').last;
+      return QualityScorecardDto(
+        asset: k,
+        name: name,
+        rules: rules.length,
+        passed: passed,
+        warnings: warnings,
+        failed: failed,
+        errors: count('error'),
+        skipped: count('skipped'),
+        notRun: rules.where((QualityRuleDto r) => r.last == null).length,
+        score: checked == 0 ? null : passed * 100.0 / checked,
+        lastRunAt: times.isEmpty ? null : times.last,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<List<QualityTrendPointDto>> qualityTrend({String? asset, int limit = 30}) async {
+    calls.add('qualityTrend:${asset ?? '*'}');
+    _qualityProject();
+    final runs = <int, List<QualityResultDto>>{};
+    for (final (r, _) in qualityResults) {
+      if (asset == null || r.asset == asset) {
+        runs.putIfAbsent(r.runId, () => <QualityResultDto>[]).add(r);
+      }
+    }
+    final ids = runs.keys.toList()..sort();
+    final points = ids.map((int id) {
+      final rs = runs[id]!;
+      int count(String s) => rs.where((QualityResultDto r) => r.status == s).length;
+      return QualityTrendPointDto(
+        runId: id,
+        at: rs.last.at,
+        passed: count('passed'),
+        warnings: count('warning'),
+        failed: count('failed'),
+        errors: count('error'),
+      );
+    }).toList();
+    return points.length > limit ? points.sublist(points.length - limit) : points;
+  }
+
+  @override
+  Future<List<QualityResultDto>> qualityHistory(String ruleId, {int limit = 20}) async {
+    calls.add('qualityHistory:$ruleId');
+    _qualityProject();
+    return qualityResults.reversed
+        .where(((QualityResultDto, String) x) => x.$1.ruleId == ruleId)
+        .map(((QualityResultDto, String) x) => x.$1)
+        .take(limit)
+        .toList();
+  }
+
   @override
   Future<BackgroundRuntimeDto> installBackgroundRuntime() async {
     if (runtimeInstallError != null) {
@@ -3551,3 +3854,16 @@ LineageEdgeDto fakeLineageEdge(String from, String to, String evidence, String v
   via: <LineageViaDto>[LineageViaDto(evidence: evidence, text: via)],
   observedAt: observedAt,
 );
+
+/// What the fake engine reports for one rule's check.
+class FakeQualityOutcome {
+  const FakeQualityOutcome({required this.status, this.checked, this.failed, this.observed = '', this.message = '', this.sample});
+
+  /// `passed`, `failed` (shown as `warning` for a warning rule), `error` or `skipped`.
+  final String status;
+  final int? checked;
+  final int? failed;
+  final String observed;
+  final String message;
+  final QualitySampleDto? sample;
+}

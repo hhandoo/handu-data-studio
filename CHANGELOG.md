@@ -31,6 +31,14 @@ All notable changes to this project are documented here. The format follows [Kee
   Closing several SQL tabs with unsaved text asks once.
 
 ### Added
+- Data quality, a tab of the Catalogue (ADR-0031): rules about warehouse and connection tables, checked when you ask.
+  - Thirteen checks: no missing values, unique keys, duplicate rows, value type, value range, allowed values, patterns, references to another table, freshness, the expected columns, row counts, row counts reconciled with another table, and your own SQL.
+  - Each rule fails or warns, as you choose. Row checks take a threshold: a number of failing rows, a share of rows, or both.
+  - Rules are kept in the project's `catalog/quality.json`, so they travel with the project and with Git. Results stay on this computer.
+  - Scorecards for each table and for all tables, the pass rate of each run over time, each rule's history, and what each rule found ("51 of 5000 rows have no amount").
+  - Up to 20 failing rows are shown as examples. Values of columns or tables flagged sensitive in the catalogue are hidden, and examples are never saved.
+  - Checks only read. Connection tables are checked only while you have the connection open. Your own SQL must be a single query that reads, and a query that arrives another way (for example a pull) runs only after you review and approve it on this computer.
+  - An asset's details have a Quality button. Custom Python rules are listed as planned.
 - Lineage, a tab of the Catalogue (ADR-0030): where an asset's data comes from and where it goes.
   - Built from what the project already holds: warehouse loads, views and external tables; pipeline SQL, Copy and Run recipe activities and their runs; Data Preparation recipes; data models; and what notebooks read and write through the `hds` module and their SQL cells. Nothing is connected to or run to find out.
   - Every link says how it is known: **observed** (the app did it: a load from a file, a pipeline run, a notebook's `hds.table` or `hds.write`), **declared** (a definition the app runs, or a link you declared) or **inferred** (read from SQL text, or matched by name). Lines are solid, dashed or dotted to match.
@@ -139,6 +147,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
+- Connection exports, pipeline Copy activities and recipes that read a connection table no longer shorten text longer than 4,096 characters or binary values longer than 32 bytes (HDS-058). The grid still shortens what it shows.
+- A DuckDB column of NULL type (`SELECT NULL`) reads as NULL, not empty text (HDS-059).
 - Descriptions typed with Windows line endings are accepted in the catalogue (HDS-050).
 
 - A second window of the app no longer marks the first window's runs in progress as interrupted when it starts; runs record the process that carries them out (HDS-048).

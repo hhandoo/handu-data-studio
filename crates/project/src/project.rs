@@ -115,6 +115,46 @@ pub static PROJECT_MIGRATIONS: MigrationSet = MigrationSet {
             CREATE INDEX lineage_observed_by_asset ON lineage_observed (asset);
         "#,
         },
+        Migration {
+            version: 4,
+            name: "data quality results",
+            // Owned by `hds-governance` (ADR-0031). Rules live in the
+            // project's `catalog/quality.json`; this computer keeps how they
+            // came out (counts and words, never sample rows or SQL text) and
+            // which custom SQL it approved, as a hash.
+            sql: r#"
+            CREATE TABLE quality_runs (
+                id INTEGER PRIMARY KEY,
+                started_at TEXT NOT NULL,
+                finished_at TEXT NOT NULL,
+                started_by TEXT NOT NULL DEFAULT '',
+                rules INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE quality_results (
+                run_id INTEGER NOT NULL,
+                rule_id TEXT NOT NULL,
+                asset TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('passed', 'warning', 'failed', 'error', 'skipped')),
+                checked INTEGER,
+                failed INTEGER,
+                observed TEXT NOT NULL DEFAULT '',
+                message TEXT NOT NULL DEFAULT '',
+                at TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                rule_fingerprint TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (run_id, rule_id)
+            );
+            CREATE INDEX quality_results_by_rule ON quality_results (rule_id, run_id);
+            CREATE INDEX quality_results_by_asset ON quality_results (asset, run_id);
+            CREATE TABLE quality_approvals (
+                rule_id TEXT PRIMARY KEY,
+                sql_sha256 TEXT NOT NULL,
+                approved_at TEXT NOT NULL
+            );
+        "#,
+        },
     ],
 };
 
@@ -498,7 +538,10 @@ mod tests {
         let p = Project::open(&root).expect("open and migrate");
         let report = p.migration_report();
         assert_eq!(report.from_version, 2);
-        assert_eq!(report.to_version, 3);
+        assert_eq!(
+            report.to_version,
+            PROJECT_MIGRATIONS.migrations.len() as u32
+        );
         assert!(report.backup_path.as_ref().expect("a backup").is_file());
         let count = |table: &str| -> i64 {
             p.database()
@@ -509,6 +552,47 @@ mod tests {
         assert_eq!(count("catalog_drift"), 1);
         assert_eq!(count("catalog_scans"), 1);
         assert_eq!(count("lineage_observed"), 0);
+    }
+
+    /// Migration 4 (data quality results) on a project with lineage
+    /// observations: a backup is taken and they are kept.
+    #[test]
+    fn a_project_with_lineage_keeps_it_when_quality_results_are_added() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("q.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("Q")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v3 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..3],
+        };
+        let (conn, _) =
+            open_and_migrate(&root.join(METADATA), &v3, &backups_dir(&root)).expect("version 3");
+        conn.execute_batch(
+            "INSERT INTO lineage_observed (process, direction, asset, detail, first_at, last_at, times)
+               VALUES ('notebook:a.ipynb', 'read', 'warehouse:w/main/t', 'hds.table', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z', 2);
+             INSERT INTO catalog_scans VALUES ('project', '2026-12-02T00:00:00Z', 1, 0, NULL);",
+        )
+        .expect("data");
+        drop(conn);
+
+        let p = Project::open(&root).expect("open and migrate");
+        let report = p.migration_report();
+        assert_eq!(report.from_version, 3);
+        assert_eq!(report.to_version, 4);
+        assert!(report.backup_path.as_ref().expect("a backup").is_file());
+        let count = |table: &str| -> i64 {
+            p.database()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .expect(table)
+        };
+        assert_eq!(count("lineage_observed"), 1);
+        assert_eq!(count("catalog_scans"), 1);
+        assert_eq!(count("quality_runs"), 0);
+        assert_eq!(count("quality_results"), 0);
+        assert_eq!(count("quality_approvals"), 0);
     }
 
     #[test]

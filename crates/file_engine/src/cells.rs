@@ -84,6 +84,16 @@ pub fn columns_from_schema(schema: &SchemaRef) -> Vec<ColumnMeta> {
 
 /// Append up to `limit` rows from `batch` to `out`. Returns rows appended.
 pub fn append_batch(batch: &RecordBatch, out: &mut RowSet, limit: usize) -> usize {
+    append_cells(batch, out, limit, true)
+}
+
+/// As [`append_batch`], but values are kept whole: for rows that are
+/// exported or checked rather than shown.
+pub fn append_batch_exact(batch: &RecordBatch, out: &mut RowSet, limit: usize) -> usize {
+    append_cells(batch, out, limit, false)
+}
+
+fn append_cells(batch: &RecordBatch, out: &mut RowSet, limit: usize, shorten: bool) -> usize {
     let options = FormatOptions::default().with_null("");
     let take = batch.num_rows().min(limit);
     let formatters: Vec<Option<ArrayFormatter<'_>>> = batch
@@ -91,10 +101,13 @@ pub fn append_batch(batch: &RecordBatch, out: &mut RowSet, limit: usize) -> usiz
         .iter()
         .map(|c| ArrayFormatter::try_new(c.as_ref(), &options).ok())
         .collect();
+    // Logical nulls: a column of type NULL (`SELECT NULL`) has no null
+    // buffer, yet every value in it is null.
+    let nulls: Vec<_> = batch.columns().iter().map(|c| c.logical_nulls()).collect();
     for row in 0..take {
         let mut cells = Vec::with_capacity(batch.num_columns());
-        for (ci, col) in batch.columns().iter().enumerate() {
-            if col.is_null(row) {
+        for (ci, nulls) in nulls.iter().enumerate() {
+            if nulls.as_ref().is_some_and(|n| n.is_null(row)) {
                 cells.push(None);
                 continue;
             }
@@ -102,9 +115,50 @@ pub fn append_batch(batch: &RecordBatch, out: &mut RowSet, limit: usize) -> usiz
                 Some(f) => f.value(row).to_string(),
                 None => "<unsupported value>".to_string(),
             };
-            cells.push(Some(truncate(v)));
+            cells.push(Some(if shorten { truncate(v) } else { v }));
         }
         out.rows.push(cells);
     }
     take
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows_of(sql: &str, exact: bool) -> Vec<Vec<Option<String>>> {
+        let conn = duckdb::Connection::open_in_memory().expect("duckdb");
+        let mut stmt = conn.prepare(sql).expect("prepare");
+        let mut out = RowSet::default();
+        for batch in stmt.query_arrow([]).expect("query") {
+            if exact {
+                append_batch_exact(&batch, &mut out, usize::MAX);
+            } else {
+                append_batch(&batch, &mut out, usize::MAX);
+            }
+        }
+        out.rows
+    }
+
+    #[test]
+    fn a_column_of_null_type_reads_as_null() {
+        // `SELECT NULL` has DuckDB's NULL type, with no null buffer.
+        let rows = rows_of(
+            "SELECT NULL AS n, 'x' AS t, CAST(NULL AS INTEGER) AS i",
+            false,
+        );
+        assert_eq!(rows, vec![vec![None, Some("x".to_string()), None]]);
+    }
+
+    #[test]
+    fn long_values_are_shortened_for_display_only() {
+        let sql = "SELECT repeat('x', 5000) AS t";
+        let shown = rows_of(sql, false);
+        let shown = shown[0][0].as_deref().expect("shown");
+        assert!(shown.ends_with('…') && shown.len() < 5000);
+        assert_eq!(
+            rows_of(sql, true)[0][0].as_deref(),
+            Some("x".repeat(5000).as_str())
+        );
+    }
 }

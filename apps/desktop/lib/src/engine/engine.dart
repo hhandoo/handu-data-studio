@@ -16,6 +16,8 @@ import '../rust/api/prep.dart';
 import '../rust/api/prep.dart' as rust;
 import '../rust/api/projects.dart';
 import '../rust/api/projects.dart' as rust;
+import '../rust/api/quality.dart';
+import '../rust/api/quality.dart' as rust;
 import '../rust/api/background.dart';
 import '../rust/api/background.dart' as rust;
 import '../rust/api/catalog.dart';
@@ -38,6 +40,7 @@ export '../rust/api/notebooks.dart';
 export '../rust/api/pipelines.dart';
 export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
+export '../rust/api/quality.dart';
 export '../rust/api/background.dart';
 export '../rust/api/catalog.dart';
 export '../rust/api/lineage.dart';
@@ -423,6 +426,37 @@ abstract interface class Engine {
 
   /// Replaces what is declared about [key]; other notes about it are kept.
   Future<LineageDeclaredDto> lineageDeclare(String key, List<String> upstream, List<String> downstream);
+
+  // Data quality (Phase 9) of the open project: rules about warehouse and
+  // connection tables, kept in the project; results kept on this computer.
+
+  /// Every rule, or those about [asset], each with its latest result when that
+  /// is about the rule as it is now.
+  Future<List<QualityRuleDto>> qualityRules({String? asset});
+
+  /// Saves a rule (a new one when its id is empty); throws with what is wrong.
+  /// Custom SQL saved here is approved on this computer.
+  Future<QualityRuleDto> qualitySaveRule(QualityRuleDto rule);
+
+  /// Removes a rule and, here, its results.
+  Future<void> qualityDeleteRule(String id);
+
+  /// Approves a custom SQL rule's query, as it is now, on this computer.
+  Future<QualityRuleDto> qualityApprove(String id);
+
+  /// Checks the enabled rules about [asset] (every table when null), or only
+  /// [ruleIds], and records the run. One run at a time.
+  Future<QualityRunDto> qualityRun({String? asset, List<String> ruleIds = const <String>[]});
+
+  /// Asks a running check to stop after the rule it is on.
+  Future<void> qualityCancel();
+  Future<List<QualityScorecardDto>> qualityScorecards();
+
+  /// The last [limit] runs that checked [asset] (or any table), oldest first.
+  Future<List<QualityTrendPointDto>> qualityTrend({String? asset, int limit = 30});
+
+  /// A rule's last [limit] results, newest first.
+  Future<List<QualityResultDto>> qualityHistory(String ruleId, {int limit = 20});
 
   // The background runtime (hds-runtime): runs schedules while the app is
   // closed. Its start mode is what the system reports.
@@ -1070,6 +1104,26 @@ class BridgeEngine implements Engine {
   @override
   Future<LineageDeclaredDto> lineageDeclare(String key, List<String> upstream, List<String> downstream) =>
       rust.lineageDeclare(key: key, upstream: upstream, downstream: downstream);
+
+  @override
+  Future<List<QualityRuleDto>> qualityRules({String? asset}) => rust.qualityRules(asset: asset);
+  @override
+  Future<QualityRuleDto> qualitySaveRule(QualityRuleDto rule) => rust.qualitySaveRule(rule: rule);
+  @override
+  Future<void> qualityDeleteRule(String id) => rust.qualityDeleteRule(id: id);
+  @override
+  Future<QualityRuleDto> qualityApprove(String id) => rust.qualityApprove(id: id);
+  @override
+  Future<QualityRunDto> qualityRun({String? asset, List<String> ruleIds = const <String>[]}) =>
+      rust.qualityRun(asset: asset, ruleIds: ruleIds);
+  @override
+  Future<void> qualityCancel() => rust.qualityCancel();
+  @override
+  Future<List<QualityScorecardDto>> qualityScorecards() => rust.qualityScorecards();
+  @override
+  Future<List<QualityTrendPointDto>> qualityTrend({String? asset, int limit = 30}) => rust.qualityTrend(asset: asset, limit: limit);
+  @override
+  Future<List<QualityResultDto>> qualityHistory(String ruleId, {int limit = 20}) => rust.qualityHistory(ruleId: ruleId, limit: limit);
 
   @override
   Future<BackgroundRuntimeDto> backgroundRuntimeStatus() => rust.backgroundRuntimeStatus();
