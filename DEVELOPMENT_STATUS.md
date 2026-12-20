@@ -137,7 +137,7 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 
 ### Security review (unreleased, 2026-12-20)
 
-A review of the whole app in five parts (TEST_REPORT.md, "Security review, parts 1–5"; ISSUE_REGISTER HDS-063 to HDS-091; `docs/architecture/security.md`): SQL statement boundaries, Git repositories from other people, notebooks and Python environments, connections, credentials and logs, and content from other people, files and links. Open items are listed in HDS-091 and the rows marked open. The updater and release workflow are reviewed next.
+A review of the whole app in five parts (TEST_REPORT.md, "Security review, parts 1–6"; ISSUE_REGISTER HDS-063 to HDS-093; `docs/architecture/security.md`): SQL statement boundaries, Git repositories from other people, notebooks and Python environments, connections, credentials and logs, content from other people, files and links, and the updater and release workflow (part 6). Open items are listed in HDS-091 and the rows marked open.
 
 ## Phases (IMPLEMENTATION_PLAN numbering)
 

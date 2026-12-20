@@ -3,7 +3,7 @@
 ## One-time setup
 
 - [ ] Generate the Ed25519 signing seed on a trusted offline machine: 32 random bytes, base64-encoded (`head -c 32 /dev/urandom | base64`).
-- [ ] Store it as the repository secret `HDS_UPDATE_SIGNING_KEY`. Keep an offline backup. Never commit it.
+- [ ] Store it as the repository secret `HDS_UPDATE_SIGNING_KEY`, or better as a secret of the `release` environment (Settings → Environments), where required reviewers and a `main`-only branch rule can also be set. Keep an offline backup. Never commit it.
 - [ ] Derive the public key: `HDS_UPDATE_SIGNING_KEY=… cargo run -p hds-updater --bin hds-sign-manifest -- public-key` and store it as the repository variable `HDS_UPDATE_PUBLIC_KEY`.
 - [ ] Set repository variables `HDS_GITHUB_OWNER` and `HDS_GITHUB_REPOSITORY` to the official repository.
 - [ ] (Recommended) Configure OS code signing: Windows Authenticode certificate, Apple Developer ID + notarization credentials.
@@ -18,6 +18,8 @@ There are two long-lived branches:
 GitHub Actions jobs run one at a time, never in parallel: each job waits for the previous one, matrix entries (operating systems) run one after another, only one CI run and one release run are active at once, and a failure stops the jobs after it. This is slower end to end than running jobs side by side. CI runs automatically only inside the release run, once per release. If it fails there, `main` holds the merged commit but nothing is published: fix on `dev`, open a new pull request and merge again.
 
 Every push to `main` runs `.github/workflows/release.yml`. When the version in `Cargo.toml` / `pubspec.yaml` has no GitHub Release yet, it first runs the whole CI workflow, then builds the Linux, Windows, macOS arm64 and macOS x64 packages one after another, and publishes release `v<version>` on the merged commit. Versions with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. If the version is unchanged, nothing is released. Without the signing key the release is still published, but without `SHA256SUMS.sig`, and the in-app updater will not install it.
+
+The release workflow runs only for `main`, also when started by hand. The Linux job uses appimagetool 1.9.1 and the AppImage runtime pinned by SHA-256 in `release.yml`. The runtime has no versioned releases: when upstream replaces it, the Linux build fails at the checksum. Review the new runtime, then update the hash.
 
 To release: run the checks locally, bump the version on `dev` (both files, plus CHANGELOG), push, open a pull request `dev` → `main`, and merge it.
 

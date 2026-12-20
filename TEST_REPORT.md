@@ -787,6 +787,25 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Security review, part 6: updater and release workflow (unreleased, 2026-12-20)
+
+Defects HDS-092 and HDS-093. Environment as for part 1. Nothing was pushed and nothing ran on GitHub, so the workflow change is checked locally only. No new crate: `tempfile` moved from dev-dependency to dependency of `hds-updater`.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`; `cargo test -p hds-updater` | pass, 39 passed (3 new) |
+| `release.yml` parses as YAML; `bash -n scripts/package/linux.sh` | pass |
+| appimagetool 1.9.1 (SHA-256 `ed4ce84f…4eb0`) and the type2 runtime (SHA-256 `617aa773…8a46`) downloaded here; a test AppDir packaged with `--runtime-file`, with `HTTPS_PROXY` pointed at a closed port, and the AppImage run | pass: built without network and printed its output |
+
+The two hashes were taken from the files served on 2026-12-20, not checked against an upstream checksum; a maintainer can compare them with a download of their own.
+
+### New tests
+
+- `crates/updater/src/download.rs`: **a_download_larger_than_announced_is_cut_off** (an announced size of 4 bytes stops a 14-byte stream, and nothing is left in the version folder); **an_offer_not_newer_than_this_build_is_refused** (0.0.1, the running version itself, and an unparseable version).
+- `crates/updater/src/install.rs`: **the_copy_moved_into_place_is_the_one_checked**: a file that no longer matches the verified hash is not installed, the old AppImage is untouched and no staged copy remains; with the right hash it is replaced.
+
+Not verified: the workflow on GitHub (branch rule, environment, pinned tools on the runner); Windows and macOS installers.
+
 ## Security review, part 5: content from other people, files and links (unreleased, 2026-12-20)
 
 Defects HDS-080 to HDS-090 fixed; HDS-091 records what is still open. Environment as for part 1; `HDS_TEST_PYTHON` is Python 3.13.18 with ipykernel. Nothing was pushed and nothing ran on GitHub. No new crate in the build: `tempfile` (already used) moved from dev-dependency to dependency of `hds-project` and `hds-kernel`; `hmac`, `getrandom`, `sha2` and `hex` (already in the lock file) were added to `hds-governance`, `hds-core` and `hds-prep`. The bridge bindings were regenerated with `flutter_rust_bridge_codegen generate` for the new `notebook_trust` signature.

@@ -4,8 +4,8 @@
 
 | Threat | Mitigation |
 | --- | --- |
-| Malicious update (compromised CDN, MITM, tampered asset) | HTTPS-only to GitHub hosts; Ed25519-signed `SHA256SUMS`; size + SHA-256 check; re-verify before install. The OS installers are not code-signed yet (see the release notes). |
-| Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only. |
+| Malicious update (compromised CDN, MITM, tampered asset) | HTTPS-only to GitHub hosts; Ed25519-signed `SHA256SUMS`; the download is cut off past the announced size (1 GiB when none); SHA-256 check; only versions newer than the running one; re-verify before install, and for an AppImage the copy moved into place is the one hashed (HDS-093). The OS installers are not code-signed yet (see the release notes). |
+| Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only: the tool is built before the key is in the environment, the job runs only for `main` and in the `release` environment, and the AppImage tools are pinned by SHA-256 (HDS-092). |
 | Credential disclosure | OS vault storage; `CredentialRef` in projects; `Secret` (credentials crate) and the connectors' `Password` redact `Debug` and zero their buffers on drop (copies made by the UI layer, in Dart strings, are not zeroed); `Redacted<T>` for logging; never written to logs or exports. |
 | SQL injection via UI controls (sort/filter/search) | Column names validated against the schema and quoted; values bound as parameters or quoted with `quote_literal`; operators are enums. The SQL console intentionally runs user SQL — against local DuckDB only. |
 | Network exfiltration through SQL | DuckDB extension auto-install/auto-load disabled; `httpfs` not bundled; `INSTALL`/`LOAD` refused. |

@@ -38,6 +38,9 @@ env:
 
 jobs:
   prepare:
+    # Releases are made from `main` only, also when started by hand: a run
+    # on another branch or tag would sign and publish unreviewed code.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -99,14 +102,23 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev liblzma-dev libstdc++-12-dev libsecret-1-dev libfuse2 dpkg-dev
-          curl -fsSL -o /usr/local/bin/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          sudo chmod +x /usr/local/bin/appimagetool
+          # A fixed release, checked against its SHA-256: a moving "continuous"
+          # build would put unreviewed code into every Linux package.
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" | sha256sum -c -
+          sudo install -m 0755 appimagetool /usr/local/bin/appimagetool
+          rm appimagetool
+          # The AppImage runtime has no versioned releases: the build pins the
+          # one that was reviewed and fails if upstream replaces it (update the
+          # hash after reviewing the new one).
+          curl -fsSL -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  $RUNNER_TEMP/runtime-x86_64" | sha256sum -c -
       - name: Build
         working-directory: apps/desktop
         run: flutter build ${{ matrix.target }} --release
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: scripts/package/linux.sh "$VERSION" dist
+        run: APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime-x86_64" scripts/package/linux.sh "$VERSION" dist
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -128,6 +140,9 @@ jobs:
   sign-and-publish:
     needs: [prepare, build]
     runs-on: ubuntu-24.04
+    # Approval rules and the signing secret can be attached to this
+    # environment in the repository settings (docs/release/release-checklist.md).
+    environment: release
     permissions:
       contents: write
     env:
@@ -147,6 +162,10 @@ jobs:
           done
           sha256sum handu-data-studio-"$VERSION"-* > SHA256SUMS
           cat SHA256SUMS
+      # Built before the key is in the environment: build scripts of
+      # dependencies run during compilation and must never see it.
+      - name: Build the signing tool
+        run: cargo build --locked --release -p hds-updater --bin hds-sign-manifest
       - name: Sign manifest
         id: sign
         env:
@@ -157,9 +176,9 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          cargo run --locked --release -p hds-updater --bin hds-sign-manifest -- sign dist/SHA256SUMS > dist/SHA256SUMS.sig
+          target/release/hds-sign-manifest sign dist/SHA256SUMS > dist/SHA256SUMS.sig
           # Verify with the public key that is embedded in the builds.
-          cargo run --locked --release -p hds-updater --bin hds-sign-manifest -- verify dist/SHA256SUMS dist/SHA256SUMS.sig "$HDS_UPDATE_PUBLIC_KEY"
+          target/release/hds-sign-manifest verify dist/SHA256SUMS dist/SHA256SUMS.sig "$HDS_UPDATE_PUBLIC_KEY"
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Publish release
         env:

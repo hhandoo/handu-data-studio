@@ -2,7 +2,8 @@
 # Package the Linux release bundle as an AppImage and a .deb.
 #   scripts/package/linux.sh <version> <outdir>
 # Requires: flutter build linux --release already run; appimagetool on PATH;
-# dpkg-deb. Produces handu-data-studio-<version>-linux-x64.{AppImage,deb}.
+# dpkg-deb. APPIMAGE_RUNTIME may name a checked AppImage runtime file, so
+# appimagetool does not download one itself. Produces handu-data-studio-<version>-linux-x64.{AppImage,deb}.
 set -euo pipefail
 version="$1"; out="$(realpath -m "$2")"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,7 +28,9 @@ here="$(dirname "$(readlink -f "$0")")"
 exec "$here/usr/lib/handu-data-studio/handu_data_studio" "$@"
 RUN
 chmod +x "$app/AppRun"
-ARCH=x86_64 appimagetool --no-appstream "$app" "$out/$name.AppImage"
+runtime_args=()
+if [[ -n "${APPIMAGE_RUNTIME:-}" ]]; then runtime_args=(--runtime-file "$APPIMAGE_RUNTIME"); fi
+ARCH=x86_64 appimagetool --no-appstream "${runtime_args[@]}" "$app" "$out/$name.AppImage"
 
 # ---- .deb -------------------------------------------------------------------
 deb="$work/deb"
