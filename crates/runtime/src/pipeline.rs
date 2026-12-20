@@ -124,8 +124,8 @@ impl Activity {
     }
 }
 
-/// What an activity does. `sql`, `copy`, `run_recipe`, `data_quality` and
-/// `notebook` are carried out by the host ([`crate::exec::ActivityHost`]), which owns
+/// What an activity does. `sql`, `copy`, `run_recipe`, `data_quality`,
+/// `notebook` and `python` are carried out by the host ([`crate::exec::ActivityHost`]), which owns
 /// connections, sessions and warehouses; `if`, `execute_pipeline`, `for_each`, `until`, `wait`, `set_variable` and `fail` are carried out by the
 /// executor itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -195,6 +195,24 @@ pub enum ActivityKind {
         /// when the pipeline runs from the editor.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         notebook_fingerprint: String,
+    },
+    /// Run a trusted Python script of the project in a fresh kernel that
+    /// is stopped afterwards, with the `hds` SDK as in a notebook.
+    Python {
+        /// The script's project-relative path (`scripts/….py`).
+        script: String,
+        /// What `hds.params()` returns.
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        parameters: serde_json::Map<String, serde_json::Value>,
+        /// The warehouse `hds.table`, `hds.sql` and `hds.write` use by default.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        warehouse: String,
+        /// The Python environment; empty for the base Python.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        environment: String,
+        /// The script's fingerprint when a schedule pinned this pipeline.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        script_fingerprint: String,
     },
     /// Run another pipeline of the project to the end, as part of this
     /// run. It fails when the child run fails or is cancelled.
@@ -282,6 +300,7 @@ impl ActivityKind {
             Self::RunRecipe { .. } => "run_recipe",
             Self::DataQuality { .. } => "data_quality",
             Self::Notebook { .. } => "notebook",
+            Self::Python { .. } => "python",
             Self::If { .. } => "if",
             Self::ExecutePipeline { .. } => "execute_pipeline",
             Self::ForEach { .. } => "for_each",

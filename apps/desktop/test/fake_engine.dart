@@ -1092,6 +1092,9 @@ class FakeEngine implements Engine {
         if (<String>['execute_pipeline', 'for_each', 'until'].contains(a['type']) && (a['pipeline_id'] as String? ?? '').isEmpty)
           PipelineIssueDto(activity: a['id']! as String, message: 'choose a pipeline to run'),
       for (final a in acts)
+        if (a['type'] == 'python' && !RegExp(r'^scripts/([^/.][^/]*/)*[^/]+\.py$').hasMatch(a['script'] as String? ?? ''))
+          PipelineIssueDto(activity: a['id']! as String, message: 'choose a Python script of the project (scripts/….py)'),
+      for (final a in acts)
         if (a['type'] == 'for_each' && (a['items'] as String? ?? '').isEmpty)
           PipelineIssueDto(activity: a['id']! as String, message: 'choose the list to go through'),
       for (final a in acts)
@@ -3487,6 +3490,39 @@ class FakeEngine implements Engine {
     final d = NotebookDocDto(path: 'notebooks/$name.ipynb', cells: cells, metadataJson: '{}', trusted: trusted);
     notebookFiles[d.path] = d;
     return d;
+  }
+
+  /// Python scripts of the project, by path: text and whether trusted.
+  final Map<String, (String, bool)> scriptFiles = <String, (String, bool)>{};
+
+  @override
+  Future<List<ScriptSummaryDto>> scriptsList() async {
+    _needNotebookProject();
+    final paths = scriptFiles.keys.toList()..sort();
+    return <ScriptSummaryDto>[for (final p in paths) ScriptSummaryDto(path: p, size: BigInt.from(scriptFiles[p]!.$1.length))];
+  }
+
+  @override
+  Future<ScriptDocDto> scriptOpen(String path) async {
+    calls.add('scriptOpen:$path');
+    final s = scriptFiles[path];
+    if (s == null) {
+      throw Exception('script "$path" was not found');
+    }
+    return ScriptDocDto(path: path, text: s.$1, trusted: s.$2);
+  }
+
+  @override
+  Future<void> scriptTrust(String path, String shown) async {
+    calls.add('scriptTrust:$path');
+    final s = scriptFiles[path];
+    if (s == null) {
+      throw Exception('script "$path" was not found');
+    }
+    if (s.$1 != shown) {
+      throw Exception('the script changed on disk since it was shown');
+    }
+    scriptFiles[path] = (s.$1, true);
   }
 
   @override

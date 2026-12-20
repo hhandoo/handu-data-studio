@@ -806,6 +806,9 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
   List<RecipeSummaryDto>? _recipes;
   List<QualityRuleDto>? _rules;
   List<NotebookSummaryDto>? _notebooks;
+  List<ScriptSummaryDto>? _scripts;
+  ScriptDocDto? _script;
+  bool _trusting = false;
 
   PipelinesController get _ctl => widget.controller;
 
@@ -822,6 +825,56 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     if (type == 'notebook') {
       unawaited(_loadNotebooks());
     }
+    if (type == 'python') {
+      unawaited(_loadScripts());
+    }
+  }
+
+  Future<void> _loadScripts() async {
+    try {
+      final list = await _ctl.engine.scriptsList();
+      if (mounted) {
+        setState(() => _scripts = list);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _scripts = const <ScriptSummaryDto>[]);
+      }
+      _ctl.app.notify('Could not list scripts: ${describeError(e)}', isError: true);
+    }
+    final current = _ctl.pipeline?.activity(widget.id)?['script'] as String? ?? '';
+    if (current.isNotEmpty) {
+      await _openScript(current);
+    }
+  }
+
+  Future<void> _openScript(String path) async {
+    try {
+      final doc = await _ctl.engine.scriptOpen(path);
+      if (mounted) {
+        setState(() => _script = doc);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _script = null);
+      }
+      _ctl.app.notify('Could not read $path: ${describeError(e)}', isError: true);
+    }
+  }
+
+  Future<void> _trustScript(ScriptDocDto doc) async {
+    setState(() => _trusting = true);
+    try {
+      await _ctl.engine.scriptTrust(doc.path, doc.text);
+      _ctl.app.notify('${doc.path} may run in pipelines on this computer');
+    } catch (e) {
+      _ctl.app.notify('Could not trust ${doc.path}: ${describeError(e)}', isError: true);
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _trusting = false);
+    await _openScript(doc.path);
   }
 
   Future<void> _loadNotebooks() async {
@@ -1064,6 +1117,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       'run_recipe' => <Widget>[_recipe(a, k), gap(), dest(), gap(), format(), overwrite()],
       'data_quality' => _quality(context, a, k),
       'notebook' => _notebook(context, a, k),
+      'python' => _python(context, a, k),
       'if' => _if(context, a, k),
       'execute_pipeline' => _runPipeline(context, a, k),
       'for_each' => _forEach(context, a, k),
@@ -1170,13 +1224,14 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
   Widget _childVariables(
     Map<String, Object?> a,
     Key Function(String) k, {
+    String label = 'Variables',
     String hint = 'A JSON object of the other pipeline\'s variables to set',
   }) {
     final id = widget.id;
     final params = a['parameters'] is Map ? a['parameters']! as Map<Object?, Object?> : const <Object?, Object?>{};
     return CommitField(
       key: k('parameters'),
-      label: 'Variables',
+      label: label,
       hint: hint,
       mono: true,
       maxLines: 4,
@@ -1196,7 +1251,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
         if (parsed is Map<String, Object?>) {
           _ctl.setField(id, 'parameters', parsed.isEmpty ? null : parsed);
         } else {
-          _ctl.app.notify('Variables need a JSON object, such as {"day": "2026-12-20"}', isError: true);
+          _ctl.app.notify('$label need a JSON object, such as {"day": "2026-12-20"}', isError: true);
         }
       },
     );
@@ -1257,6 +1312,108 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
           },
         ),
       ],
+    ];
+  }
+
+  List<Widget> _python(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
+    final c = context.hds;
+    final scripts = _scripts;
+    if (scripts == null) {
+      return const <Widget>[LinearProgressIndicator(minHeight: 2)];
+    }
+    final id = widget.id;
+    final current = a['script'] as String? ?? '';
+    final known = scripts.any((ScriptSummaryDto s) => s.path == current);
+    final doc = _script?.path == current ? _script : null;
+    return <Widget>[
+      DropdownButtonFormField<String>(
+        key: k('script'),
+        initialValue: known ? current : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: 'Script',
+          isDense: true,
+          errorText: current.isEmpty || known ? null : 'The script "$current" is not in this project',
+          helperText: scripts.isEmpty ? 'Put .py files in the project\'s scripts folder to run them here.' : null,
+        ),
+        items: <DropdownMenuItem<String>>[
+          for (final s in scripts)
+            DropdownMenuItem<String>(
+              value: s.path,
+              child: Text(s.path, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (String? v) {
+          if (v == null) {
+            return;
+          }
+          _ctl.setField(id, 'script', v);
+          unawaited(_openScript(v));
+        },
+      ),
+      if (doc != null) ...<Widget>[
+        const SizedBox(height: HdsSpace.md),
+        Row(
+          children: <Widget>[
+            Icon(
+              doc.trusted ? Icons.verified_user_outlined : Icons.gpp_maybe_outlined,
+              size: 16,
+              color: doc.trusted ? c.success : c.warning,
+            ),
+            const SizedBox(width: HdsSpace.xs),
+            Expanded(
+              child: Text(
+                doc.trusted ? 'Trusted on this computer' : 'Not trusted: review the code below before it can run',
+                key: k('script-trust-state'),
+                style: context.text.bodySmall,
+              ),
+            ),
+            if (!doc.trusted)
+              TextButton(
+                key: k('script-trust'),
+                onPressed: _trusting ? null : () => unawaited(_trustScript(doc)),
+                child: const Text('Trust'),
+              ),
+          ],
+        ),
+        const SizedBox(height: HdsSpace.xs),
+        Container(
+          constraints: const BoxConstraints(maxHeight: 220),
+          decoration: BoxDecoration(
+            border: Border.all(color: c.border),
+            borderRadius: BorderRadius.circular(HdsRadius.sm),
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(HdsSpace.sm),
+            child: SelectableText(doc.text.isEmpty ? '(empty)' : doc.text, key: k('script-code'), style: context.mono),
+          ),
+        ),
+      ],
+      const SizedBox(height: HdsSpace.md),
+      _childVariables(a, k, label: 'Parameters', hint: 'A JSON object; hds.params() returns it'),
+      const SizedBox(height: HdsSpace.md),
+      CommitField(
+        key: k('warehouse'),
+        label: 'Warehouse',
+        hint: 'Used by hds.table, hds.sql and hds.write',
+        value: a['warehouse'] as String? ?? '',
+        onCommit: (String v) => _ctl.setField(id, 'warehouse', v.trim().isEmpty ? null : v.trim()),
+      ),
+      const SizedBox(height: HdsSpace.md),
+      CommitField(
+        key: k('environment'),
+        label: 'Python environment',
+        hint: 'Empty: the base Python',
+        value: a['environment'] as String? ?? '',
+        onCommit: (String v) => _ctl.setField(id, 'environment', v.trim().isEmpty ? null : v.trim()),
+      ),
+      const SizedBox(height: HdsSpace.md),
+      _help(
+        context,
+        'Only a script you trusted runs, as it was when you trusted it; a change (an edit, a Git pull) needs a new review. '
+        'It runs in a fresh kernel; values passed to hds.output() become the activity\'s output.',
+      ),
     ];
   }
 

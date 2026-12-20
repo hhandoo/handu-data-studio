@@ -976,7 +976,8 @@ fn attempt_once(
                 | ActivityKind::Copy { .. }
                 | ActivityKind::RunRecipe { .. }
                 | ActivityKind::DataQuality { .. }
-                | ActivityKind::Notebook { .. } => shared.host.run(&a, &ctx),
+                | ActivityKind::Notebook { .. }
+                | ActivityKind::Python { .. } => shared.host.run(&a, &ctx),
             };
             let _ = tx.send(r);
         });

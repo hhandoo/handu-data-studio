@@ -28,7 +28,7 @@ use hds_kernel::{
     TrustStore,
 };
 use hds_metadata::AppStore;
-use hds_runtime::{ActivityContext, notebook_path_ok};
+use hds_runtime::{ActivityContext, notebook_path_ok, script_path_ok};
 use hds_warehouse::{ExportSource, FileFormat, LoadMode, LoadRequest, LoadSource};
 use serde_json::{Map, Value, json};
 
@@ -168,67 +168,171 @@ impl NotebookRun<'_> {
             .map(str::to_string);
         let environment = hds_meta(&nb, "environment").and_then(Value::as_str);
         let spec = self.setup.kernel_spec(&path, environment)?;
+        let cells: Vec<(usize, &str)> = nb
+            .cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.cell_type == CellType::Code && !c.source.trim().is_empty())
+            .map(|(i, c)| (i, c.source.as_str()))
+            .collect();
+        let (cells_run, outputs) = run_cells(
+            self.setup,
+            spec,
+            ctx,
+            Headless::new(self.warehouses.clone(), warehouse, Value::Object(params)),
+            &cells,
+            |i| format!("cell {} of {rel}", i + 1),
+        )?;
+        Ok(json!({ "cells": cells_run, "outputs": outputs }))
+    }
+}
 
-        let stage = self.setup.data_dir.join("kernels").join(format!(
-            "run-{}-{}",
-            ctx.run_id,
-            uuid::Uuid::new_v4().simple()
+/// The largest Python script a pipeline runs.
+pub const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
+
+/// A script as the trust store sees it: one code cell. The same text
+/// always has the same fingerprint.
+pub fn script_notebook(text: &str) -> Notebook {
+    let mut nb = Notebook::new();
+    nb.cells = vec![hds_kernel::Cell::new(CellType::Code, text)];
+    nb
+}
+
+/// Read a project Python script, checking its path and size first.
+pub fn read_script(project: &Path, rel: &str) -> Result<(PathBuf, String), String> {
+    if !script_path_ok(rel) {
+        return Err(format!("{rel:?} is not a Python script of this project"));
+    }
+    let path = project.join(rel);
+    let meta = std::fs::metadata(&path).map_err(|e| format!("script {rel}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("script {rel}: not a file"));
+    }
+    if meta.len() > MAX_SCRIPT_BYTES {
+        return Err(format!(
+            "script {rel} is larger than {} KiB",
+            MAX_SCRIPT_BYTES / 1024
         ));
-        hds_kernel::create_private_dir(&stage).map_err(|e| e.to_string())?;
-        let _cleanup = RemoveOnDrop(stage.clone());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("script {rel}: {e}"))?;
+    Ok((path, text))
+}
 
+/// What one Python script activity carries out (the script runs as one
+/// cell; trust and pinning work as for notebooks).
+pub struct ScriptRun<'a> {
+    pub setup: &'a NotebookSetup,
+    pub project: &'a Path,
+    pub script: &'a str,
+    pub parameters: &'a Map<String, Value>,
+    pub warehouse: &'a str,
+    pub environment: &'a str,
+    pub fingerprint: &'a str,
+    pub warehouses: Arc<dyn Warehouses>,
+}
+
+impl ScriptRun<'_> {
+    pub fn run(&self, ctx: &ActivityContext) -> Result<Value, String> {
+        let rel = self.script;
+        let (path, text) = read_script(self.project, rel)?;
+        let nb = script_notebook(&text);
+        let trusted = self
+            .setup
+            .trust_store()
+            .is_trusted(&path, &nb)
+            .map_err(|e| e.to_string())?;
+        if !trusted {
+            return Err(format!(
+                "script {rel} is not trusted (it is new, or changed since it was reviewed): \
+                 review its code in the activity and choose Trust"
+            ));
+        }
+        if !self.fingerprint.is_empty() && self.fingerprint != nb.code_fingerprint() {
+            return Err(format!(
+                "script {rel} changed since this schedule was saved (for example by a Git \
+                 pull); review it and save the schedule again to run the new version"
+            ));
+        }
+        let environment = Some(self.environment).filter(|e| !e.is_empty());
+        let spec = self.setup.kernel_spec(&path, environment)?;
+        let warehouse = Some(self.warehouse.to_string()).filter(|w| !w.is_empty());
+        let (_, outputs) = run_cells(
+            self.setup,
+            spec,
+            ctx,
+            Headless::new(
+                self.warehouses.clone(),
+                warehouse,
+                Value::Object(self.parameters.clone()),
+            ),
+            &[(0, text.as_str())],
+            |_| rel.to_string(),
+        )?;
+        Ok(json!({ "outputs": outputs }))
+    }
+}
+
+/// Run `cells` in order in a fresh kernel, stopped afterwards. `place`
+/// names a cell in messages. Returns the cells run and the `hds.output`
+/// values.
+fn run_cells(
+    setup: &NotebookSetup,
+    spec: KernelSpec,
+    ctx: &ActivityContext,
+    mut handler: Headless,
+    cells: &[(usize, &str)],
+    place: impl Fn(usize) -> String,
+) -> Result<(u64, Value), String> {
+    let stage = setup.data_dir.join("kernels").join(format!(
+        "run-{}-{}",
+        ctx.run_id,
+        uuid::Uuid::new_v4().simple()
+    ));
+    hds_kernel::create_private_dir(&stage).map_err(|e| e.to_string())?;
+    let _cleanup = RemoveOnDrop(stage.clone());
+    handler.stage = stage;
+
+    if ctx.cancel.is_cancelled() {
+        return Err("cancelled".into());
+    }
+    let kernel = Arc::new(Kernel::start(spec).map_err(|e| start_error(&e.to_string()))?);
+    let _stop = StopOnDrop(kernel.clone());
+    let mut cells_run = 0u64;
+    for (i, source) in cells {
         if ctx.cancel.is_cancelled() {
             return Err("cancelled".into());
         }
-        let kernel = Arc::new(Kernel::start(spec).map_err(|e| start_error(&e.to_string()))?);
-        let _stop = StopOnDrop(kernel.clone());
-        let mut handler = Headless {
-            warehouses: self.warehouses.clone(),
-            warehouse,
-            params: Value::Object(params),
-            stage,
-            outputs: Map::new(),
-            asked_input: false,
-            collector: OutputCollector::new(),
+        handler.collector = OutputCollector::new();
+        let k = kernel.clone();
+        let outcome = watch(ctx, &kernel, || k.execute(source, &mut handler));
+        let outcome = match outcome {
+            Ok(o) => o,
+            Err(_) if ctx.cancel.is_cancelled() => return Err("cancelled".into()),
+            Err(e) => return Err(format!("{}: {e}", place(*i))),
         };
-        let mut cells_run = 0u64;
-        for (i, cell) in nb.cells.iter().enumerate() {
-            if cell.cell_type != CellType::Code || cell.source.trim().is_empty() {
-                continue;
-            }
-            if ctx.cancel.is_cancelled() {
-                return Err("cancelled".into());
-            }
-            handler.collector = OutputCollector::new();
-            let k = kernel.clone();
-            let outcome = watch(ctx, &kernel, || k.execute(&cell.source, &mut handler));
-            let outcome = match outcome {
-                Ok(o) => o,
-                Err(_) if ctx.cancel.is_cancelled() => return Err("cancelled".into()),
-                Err(e) => return Err(format!("cell {} of {rel}: {e}", i + 1)),
-            };
-            cells_run += 1;
-            if handler.asked_input {
+        cells_run += 1;
+        if handler.asked_input {
+            return Err(format!(
+                "{} asked for input, which a pipeline run cannot give; use a parameter \
+                 (hds.params()) instead",
+                place(*i)
+            ));
+        }
+        match outcome.status {
+            ExecStatus::Ok => {}
+            ExecStatus::Error | ExecStatus::Aborted => {
                 return Err(format!(
-                    "cell {} of {rel} asked for input, which a pipeline run cannot give; use \
-                     a parameter (hds.params()) instead",
-                    i + 1
+                    "{} failed: {}",
+                    place(*i),
+                    error_text(handler.collector.outputs())
                 ));
             }
-            match outcome.status {
-                ExecStatus::Ok => {}
-                ExecStatus::Error | ExecStatus::Aborted => {
-                    return Err(format!(
-                        "cell {} of {rel} failed: {}",
-                        i + 1,
-                        error_text(handler.collector.outputs())
-                    ));
-                }
-            }
         }
-        let outputs = Value::Object(std::mem::take(&mut handler.outputs));
-        Ok(json!({ "cells": cells_run, "outputs": outputs }))
     }
+    Ok((
+        cells_run,
+        Value::Object(std::mem::take(&mut handler.outputs)),
+    ))
 }
 
 fn start_error(text: &str) -> String {
@@ -323,6 +427,18 @@ fn split_name(name: &str) -> (String, String) {
 }
 
 impl Headless {
+    fn new(warehouses: Arc<dyn Warehouses>, warehouse: Option<String>, params: Value) -> Self {
+        Self {
+            warehouses,
+            warehouse,
+            params,
+            stage: PathBuf::new(),
+            outputs: Map::new(),
+            asked_input: false,
+            collector: OutputCollector::new(),
+        }
+    }
+
     fn warehouse(&self, asked: Option<String>) -> Result<Arc<dyn WarehouseHandle>, String> {
         let name = asked.or_else(|| self.warehouse.clone()).ok_or_else(|| {
             "this notebook has no warehouse: choose one in the notebook toolbar or pass \

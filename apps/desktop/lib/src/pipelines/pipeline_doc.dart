@@ -139,6 +139,13 @@ final List<ActivityType> activityTypes = <ActivityType>[
     () => <String, Object?>{'notebook': ''},
   ),
   ActivityType(
+    'python',
+    'Python script',
+    Icons.terminal,
+    'Run a trusted Python script of the project in a fresh kernel',
+    () => <String, Object?>{'script': ''},
+  ),
+  ActivityType(
     'execute_pipeline',
     'Run pipeline',
     Icons.account_tree_outlined,
@@ -281,6 +288,7 @@ String describeActivity(Map<String, Object?> a, {String? Function(String id)? co
     'run_recipe' => 'Recipe → ${(a['dest'] as String? ?? '').isEmpty ? 'a file' : a['dest']}',
     'data_quality' => _describeQuality(a),
     'notebook' => _describeNotebook(a),
+    'python' => _describeScript(a),
     'if' => _describeIf(a),
     'execute_pipeline' => describeRunPipeline(a, pipelineName),
     'for_each' => describeForEach(a, pipelineName),
@@ -304,6 +312,15 @@ String _describeTest(Map<String, Object?> a) {
   final op = ifOperators.where(((String, String) o) => o.$1 == (a['op'] ?? 'eq')).firstOrNull?.$2 ?? '${a['op']}';
   final takesValue = a['op'] != 'empty' && a['op'] != 'not_empty';
   return '${a['reference']} $op${takesValue ? ' ${jsonEncode(a['value'])}' : ''}';
+}
+
+String _describeScript(Map<String, Object?> a) {
+  final path = a['script'] as String? ?? '';
+  if (path.isEmpty) {
+    return 'Run a Python script';
+  }
+  final params = (a['parameters'] as Map<Object?, Object?>? ?? const <Object?, Object?>{}).length;
+  return 'Run ${path.split('/').last}${params == 0 ? '' : ' with $params parameter${params == 1 ? '' : 's'}'}';
 }
 
 String _describeNotebook(Map<String, Object?> a) {

@@ -46,5 +46,5 @@ pub use store::{
 };
 pub use validate::{
     Issue, MAX_FOR_EACH_ITEMS, MAX_FOR_EACH_PARALLEL, MAX_UNTIL_ITERATIONS, notebook_path_ok,
-    validate,
+    script_path_ok, validate,
 };

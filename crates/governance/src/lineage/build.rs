@@ -579,7 +579,9 @@ impl<'a> Builder<'a> {
             }
             // Quality checks only read: no data moves, so no edge.
             // The child pipeline's own activities draw its links.
-            ActivityKind::ExecutePipeline { .. }
+            // Python scripts are not traced (as Python code in general).
+            ActivityKind::Python { .. }
+            | ActivityKind::ExecutePipeline { .. }
             | ActivityKind::ForEach { .. }
             | ActivityKind::Until { .. }
             | ActivityKind::DataQuality { .. }

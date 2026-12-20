@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `active`, `new_id`, `open_project_root`, `parse`, `pipelines_dir`, `process_holder`, `store`, `time`
+// These functions are ignored because they are not marked as `pub`: `active`, `app_host`, `new_id`, `open_project_root`, `parse`, `pipelines_dir`, `process_holder`, `store`, `time`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppWarehouse`, `AppWarehouses`, `OpenSessions`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `cancel`, `finished`, `host_for`, `id_named`, `interrupt`, `open`, `with_conn`, `with`
 

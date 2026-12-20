@@ -410,6 +410,29 @@ impl ActivityHost for RunHost {
                 }
                 .run(ctx)
             }
+            ActivityKind::Python {
+                script,
+                parameters,
+                warehouse,
+                environment,
+                script_fingerprint,
+            } => {
+                let setup = self
+                    .notebooks
+                    .as_ref()
+                    .ok_or("Python script activities cannot run here")?;
+                crate::notebook::ScriptRun {
+                    setup,
+                    project: self.project()?,
+                    script,
+                    parameters,
+                    warehouse,
+                    environment,
+                    fingerprint: script_fingerprint,
+                    warehouses: self.warehouses.clone(),
+                }
+                .run(ctx)
+            }
             ActivityKind::If { .. }
             | ActivityKind::ExecutePipeline { .. }
             | ActivityKind::ForEach { .. }
@@ -465,6 +488,14 @@ fn pin_within(
             } => {
                 let (_, nb) = crate::notebook::read_notebook(project_root, notebook)?;
                 *notebook_fingerprint = nb.code_fingerprint();
+            }
+            ActivityKind::Python {
+                script,
+                script_fingerprint,
+                ..
+            } => {
+                let (_, text) = crate::notebook::read_script(project_root, script)?;
+                *script_fingerprint = crate::notebook::script_notebook(&text).code_fingerprint();
             }
             kind => {
                 if let Some((pipeline_id, copy)) = kind.pinned_child_mut() {

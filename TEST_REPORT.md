@@ -806,6 +806,25 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Python script activity (Phase 5, ADR-0039, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3, Python 3.13 with ipykernel, pyarrow and pandas (`HDS_TEST_PYTHON`). Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`scripts_list`, `script_open`, `script_trust`).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-runtime -p hds-governance -p hds-service -p hds_bridge -p hds-kernel` with `HDS_TEST_PYTHON` | pass: 135 passed, 0 failed |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| App: `flutter test` (all) | pass, 209 tests. New: 1 |
+
+### New tests
+
+- `crates/service/tests/notebook.rs`: **a_trusted_script_runs_once_reviewed_and_pinned** (real kernel: a new script is refused as untrusted; once trusted it reads the warehouse and its parameters and sets its output; a schedule pins it; a change is refused as untrusted, and once re-trusted as changed since the schedule was saved; a raised error is one line; paths outside `scripts/` are refused).
+- `crates/runtime/tests/pipelines.rs`: **python_script_activities_round_trip_and_validate_their_path**.
+- `apps/desktop/test/pipelines_test.dart`: **a Python script activity shows the script for review and trusts exactly what was shown** (a change on disk after it was shown is refused, then shown; trusting the shown text works).
+
+Not verified: the bridge's `scripts_list`/`script_open`/`script_trust` against a real project folder (the service functions they call are tested; the app test uses the fake engine). Windows and macOS were not run.
+
 ## For each and Until (Phase 5, ADR-0038, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed.

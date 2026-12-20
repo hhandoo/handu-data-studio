@@ -605,6 +605,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SchedulerEventDto> dco_decode_list_scheduler_event_dto(dynamic raw);
 
   @protected
+  List<ScriptSummaryDto> dco_decode_list_script_summary_dto(dynamic raw);
+
+  @protected
   List<SessionStatusDto> dco_decode_list_session_status_dto(dynamic raw);
 
   @protected
@@ -796,6 +799,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SchedulerStatusDto dco_decode_scheduler_status_dto(dynamic raw);
+
+  @protected
+  ScriptDocDto dco_decode_script_doc_dto(dynamic raw);
+
+  @protected
+  ScriptSummaryDto dco_decode_script_summary_dto(dynamic raw);
 
   @protected
   SessionInfoDto dco_decode_session_info_dto(dynamic raw);
@@ -1629,6 +1638,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ScriptSummaryDto> sse_decode_list_script_summary_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SessionStatusDto> sse_decode_list_session_status_dto(
     SseDeserializer deserializer,
   );
@@ -1870,6 +1884,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SchedulerStatusDto sse_decode_scheduler_status_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ScriptDocDto sse_decode_script_doc_dto(SseDeserializer deserializer);
+
+  @protected
+  ScriptSummaryDto sse_decode_script_summary_dto(SseDeserializer deserializer);
 
   @protected
   SessionInfoDto sse_decode_session_info_dto(SseDeserializer deserializer);
@@ -2937,6 +2957,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_script_summary_dto(
+    List<ScriptSummaryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_session_status_dto(
     List<SessionStatusDto> self,
     SseSerializer serializer,
@@ -3269,6 +3295,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_scheduler_status_dto(
     SchedulerStatusDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_script_doc_dto(ScriptDocDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_script_summary_dto(
+    ScriptSummaryDto self,
     SseSerializer serializer,
   );
 

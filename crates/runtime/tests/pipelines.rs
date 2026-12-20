@@ -1685,3 +1685,51 @@ fn resuming_after_an_edit_reruns_the_edited_activity_and_what_follows() {
     assert_eq!(out.status, RunStatus::Succeeded);
     assert_eq!(calls.lock().len(), 5);
 }
+
+#[test]
+fn python_script_activities_round_trip_and_validate_their_path() {
+    let py = |script: &str, environment: &str| {
+        Activity::new(
+            "py",
+            ActivityKind::Python {
+                script: script.into(),
+                parameters: serde_json::Map::new(),
+                warehouse: String::new(),
+                environment: environment.into(),
+                script_fingerprint: String::new(),
+            },
+        )
+    };
+    let a = py("scripts/jobs/clean.py", "");
+    let text = serde_json::to_string(&a).expect("json");
+    assert_eq!(
+        text,
+        r#"{"id":"py","name":"py","type":"python","script":"scripts/jobs/clean.py"}"#
+    );
+    assert_eq!(serde_json::from_str::<Activity>(&text).expect("back"), a);
+    assert!(validate(&pipeline(vec![a])).is_empty());
+    for bad in [
+        "",
+        "clean.py",
+        "scripts/clean.txt",
+        "scripts/../clean.py",
+        "/scripts/clean.py",
+        "scripts\\clean.py",
+        "notebooks/clean.py",
+    ] {
+        let issues: Vec<String> = validate(&pipeline(vec![py(bad, "")]))
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(
+            issues,
+            ["py: choose a Python script of the project (scripts/….py)"],
+            "{bad}"
+        );
+    }
+    let issues: Vec<String> = validate(&pipeline(vec![py("scripts/a.py", " env")]))
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(issues, ["py: the environment name has spaces around it"]);
+}

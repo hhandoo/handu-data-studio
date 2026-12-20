@@ -209,6 +209,46 @@ void main() {
     expect(activities(engine, id).single.containsKey('fail_on'), isFalse);
   });
 
+  testWidgets('a Python script activity shows the script for review and trusts exactly what was shown', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    engine.scriptFiles['scripts/clean.py'] = ('import hds\nhds.output(ok=True)\n', false);
+    engine.scriptFiles['scripts/jobs/load.py'] = ('print("load")\n', true);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[]);
+    await addActivity(tester, 'python');
+    expect(scope.pipelines.selected, 'python_1');
+    expect(find.text('Run a Python script'), findsWidgets);
+    expect(find.text('choose a Python script of the project (scripts/….py)'), findsWidgets);
+
+    await tester.tap(find.byKey(key('field-python_1-script')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('scripts/clean.py').last);
+    await settle(tester);
+    expect(activities(engine, id).single['script'], 'scripts/clean.py');
+    expect(find.text('Run clean.py'), findsWidgets);
+    expect(find.byKey(key('pipeline-issues')), findsNothing);
+    // The code is shown before it can be trusted.
+    expect(find.text('import hds\nhds.output(ok=True)\n'), findsOneWidget);
+    expect(find.textContaining('Not trusted'), findsOneWidget);
+
+    // A change on disk after it was shown is not trusted unseen.
+    engine.scriptFiles['scripts/clean.py'] = ('import os\n', false);
+    await tester.tap(find.byKey(key('field-python_1-script-trust')));
+    await settle(tester);
+    expect(find.textContaining('changed on disk'), findsOneWidget);
+    expect(engine.scriptFiles['scripts/clean.py']!.$2, isFalse);
+    expect(find.text('import os\n'), findsOneWidget);
+    await tester.tap(find.byKey(key('field-python_1-script-trust')));
+    await settle(tester);
+    expect(engine.scriptFiles['scripts/clean.py']!.$2, isTrue);
+    expect(find.text('Trusted on this computer'), findsOneWidget);
+    expect(find.byKey(key('field-python_1-script-trust')), findsNothing);
+
+    await enter(tester, 'field-python_1-parameters', '{"day": "2026-12-20"}');
+    expect(activities(engine, id).single['parameters'], <String, Object?>{'day': '2026-12-20'});
+    expect(find.text('Run clean.py with 1 parameter'), findsWidgets);
+  });
+
   testWidgets('a notebook activity runs a project notebook with parameters', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpPipelines(tester, engine);

@@ -87,6 +87,14 @@ Decision record: [ADR-0037](../adr/0037-execute-pipeline.md). `{ "type": "execut
 - From the editor the child is read from the project; a saved schedule carries a pinned copy (`pinned`) of every child, recursively, and never reads the file.
 - A pipeline cannot run itself, directly or through others (checked when a schedule is saved and at run time); nesting stops at 8 levels. Child activities are not listed as attempts of their own.
 
+### Python script activities
+
+Decision record: [ADR-0039](../adr/0039-python-script-activity.md). `{ "type": "python", "script": "scripts/clean.py", "parameters": {"day": "2026-12-20"}, "warehouse": "sales", "environment": "etl" }`.
+
+- `script` is a project file `scripts/…/name.py` (plain names, at most 1 MiB). It runs only if trusted on this computer with its current text: the inspector shows the text and a Trust action, which trusts the file only if it still holds what was shown (audit-logged).
+- The text that was checked runs as one cell in a fresh kernel (the environment, or the base Python), from the script's folder, with the `hds` SDK; `hds.params()` returns `parameters`. The kernel stops when the activity ends; cancelling or a time-out stops it.
+- It fails with one line (`scripts/clean.py failed: ValueError: …`), when it asks for input, or when the script is missing, too large, untrusted, or changed since a schedule pinned it (`script_fingerprint`). Output: `{outputs}` from `hds.output()`.
+
 ### For each and Until activities
 
 Decision record: [ADR-0038](../adr/0038-foreach-until.md). The loop body is another pipeline of the project, run as by Run pipeline (same host, variable checks, loop and depth limits, pinned copies in schedules).

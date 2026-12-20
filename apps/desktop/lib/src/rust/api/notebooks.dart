@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `notebook_delete_unaudited`, `notebook_import_unaudited`, `notebook_trust_unaudited`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `python_env_install_unaudited`, `python_env_uninstall_unaudited`, `relative`, `require_base_python`, `resolve`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
+// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `notebook_delete_unaudited`, `notebook_import_unaudited`, `notebook_setup`, `notebook_trust_unaudited`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `python_env_install_unaudited`, `python_env_uninstall_unaudited`, `relative`, `require_base_python`, `resolve`, `script_trust_unaudited`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CellRun`, `KernelEntry`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `input`, `output`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `kernel_execute_with`
@@ -156,6 +156,19 @@ Future<SqlCellResultDto> notebookRunSql({
   warehouse: warehouse,
   sql: sql,
 );
+
+/// The project's Python scripts (`scripts/…/*.py`), hidden folders left out.
+Future<List<ScriptSummaryDto>> scriptsList() =>
+    RustLib.instance.api.crateApiNotebooksScriptsList();
+
+/// The script's text for review.
+Future<ScriptDocDto> scriptOpen({required String path}) =>
+    RustLib.instance.api.crateApiNotebooksScriptOpen(path: path);
+
+/// The user reviewed `shown` and allows the script to run. The file is
+/// trusted only if it still holds exactly that text.
+Future<void> scriptTrust({required String path, required String shown}) =>
+    RustLib.instance.api.crateApiNotebooksScriptTrust(path: path, shown: shown);
 
 class CellEventDto {
   /// `outputs` (the cell's outputs so far), `input` (the cell waits for
@@ -489,6 +502,51 @@ class PythonStatusDto {
           pyarrow == other.pyarrow &&
           pandas == other.pandas &&
           problem == other.problem;
+}
+
+/// A script's text as it is on disk, and whether it may run.
+class ScriptDocDto {
+  final String path;
+  final String text;
+  final bool trusted;
+
+  const ScriptDocDto({
+    required this.path,
+    required this.text,
+    required this.trusted,
+  });
+
+  @override
+  int get hashCode => path.hashCode ^ text.hashCode ^ trusted.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScriptDocDto &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          text == other.text &&
+          trusted == other.trusted;
+}
+
+/// A Python script of the project, for the Python script activity.
+class ScriptSummaryDto {
+  /// Relative to the project, e.g. `scripts/clean.py`.
+  final String path;
+  final BigInt size;
+
+  const ScriptSummaryDto({required this.path, required this.size});
+
+  @override
+  int get hashCode => path.hashCode ^ size.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScriptSummaryDto &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          size == other.size;
 }
 
 class SqlCellResultDto {

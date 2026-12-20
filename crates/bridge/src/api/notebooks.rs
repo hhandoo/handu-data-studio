@@ -1232,3 +1232,95 @@ pub fn notebook_run_sql(
         elapsed_ms,
     })
 }
+
+/// A Python script of the project, for the Python script activity.
+pub struct ScriptSummaryDto {
+    /// Relative to the project, e.g. `scripts/clean.py`.
+    pub path: String,
+    pub size: u64,
+}
+
+/// A script's text as it is on disk, and whether it may run.
+pub struct ScriptDocDto {
+    pub path: String,
+    pub text: String,
+    pub trusted: bool,
+}
+
+/// The project's Python scripts (`scripts/…/*.py`), hidden folders left out.
+pub fn scripts_list() -> Result<Vec<ScriptSummaryDto>> {
+    let root = project_root()?;
+    let mut out = Vec::new();
+    let mut todo = vec![(root.join("scripts"), 0usize)];
+    while let Some((dir, depth)) = todo.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e).with_context(|| dir.display().to_string()),
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
+            // Links are not followed: a script is a file of the project.
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if kind.is_dir() && depth < 8 {
+                todo.push((path, depth + 1));
+            } else if kind.is_file() && path.extension().is_some_and(|e| e == "py") {
+                let rel = relative(&root, &path);
+                if hds_runtime::script_path_ok(&rel) {
+                    let size = entry.metadata().map(|m| m.len()).unwrap_or_default();
+                    out.push(ScriptSummaryDto { path: rel, size });
+                }
+            }
+            if out.len() >= 2000 {
+                break;
+            }
+        }
+    }
+    out.sort_by_key(|s| s.path.to_lowercase());
+    Ok(out)
+}
+
+/// The script's text for review.
+pub fn script_open(path: String) -> Result<ScriptDocDto> {
+    let root = project_root()?;
+    let (file, text) = hds_service::notebook::read_script(&root, &path).map_err(|e| anyhow!(e))?;
+    let trusted =
+        trust_store()?.is_trusted(&file, &hds_service::notebook::script_notebook(&text))?;
+    Ok(ScriptDocDto {
+        path,
+        text,
+        trusted,
+    })
+}
+
+/// The user reviewed `shown` and allows the script to run. The file is
+/// trusted only if it still holds exactly that text.
+pub fn script_trust(path: String, shown: String) -> Result<()> {
+    let target = path.clone();
+    crate::audit_log::record(
+        "notebooks",
+        "trusted a Python script",
+        &target,
+        "",
+        script_trust_unaudited(path, shown),
+    )
+}
+
+fn script_trust_unaudited(path: String, shown: String) -> Result<()> {
+    let root = project_root()?;
+    let (file, text) = hds_service::notebook::read_script(&root, &path).map_err(|e| anyhow!(e))?;
+    if text != shown {
+        bail!(
+            "the script changed on disk since it was shown: open it again and review it before \
+             trusting it"
+        );
+    }
+    trust_store()?.trust(&file, &hds_service::notebook::script_notebook(&text))?;
+    Ok(())
+}

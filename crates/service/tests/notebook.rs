@@ -319,3 +319,93 @@ fn a_failing_cell_input_and_cancelling_end_the_run() {
         "{left:?}"
     );
 }
+
+fn script(rel: &str, parameters: Value, fingerprint: &str) -> Activity {
+    let Value::Object(parameters) = parameters else {
+        panic!("an object")
+    };
+    Activity::new(
+        "py",
+        ActivityKind::Python {
+            script: rel.into(),
+            parameters,
+            warehouse: "w".into(),
+            environment: String::new(),
+            script_fingerprint: fingerprint.into(),
+        },
+    )
+}
+
+#[test]
+fn a_trusted_script_runs_once_reviewed_and_pinned() {
+    let Some(py) = python() else { return };
+    let f = Fixture::new(py);
+    std::fs::create_dir_all(f.project.join("scripts")).expect("dirs");
+    let path = f.project.join("scripts/total.py");
+    let text = "import hds\n\
+                p = hds.params()\n\
+                df = hds.sql('SELECT sum(amount) AS s FROM orders')\n\
+                hds.output(total=float(df['s'][0]), factor=p['factor'])\n";
+    std::fs::write(&path, text).expect("write");
+    let host = f.writable();
+
+    // A new script is not trusted until reviewed.
+    let e = host
+        .run(
+            &script("scripts/total.py", json!({"factor": 2}), ""),
+            &ctx(CancelToken::new()),
+        )
+        .expect_err("untrusted");
+    assert!(
+        e.starts_with("script scripts/total.py is not trusted"),
+        "{e}"
+    );
+    let trust = f.setup.trust_store();
+    trust
+        .trust(&path, &hds_service::notebook::script_notebook(text))
+        .expect("trust");
+    let out = host
+        .run(
+            &script("scripts/total.py", json!({"factor": 2}), ""),
+            &ctx(CancelToken::new()),
+        )
+        .expect("runs");
+    assert_eq!(out, json!({"outputs": {"total": 60.5, "factor": 2}}));
+
+    // A schedule pins it; a later change is refused, as is untrusted code.
+    let mut p = Pipeline::new("nightly", "Nightly");
+    p.activities
+        .push(script("scripts/total.py", json!({"factor": 2}), ""));
+    let pinned = pin_inputs(&p, &f.project).expect("pin");
+    host.run(&pinned.activities[0], &ctx(CancelToken::new()))
+        .expect("the pinned script runs");
+    let changed = format!("{text}raise ValueError('changed')\n");
+    std::fs::write(&path, &changed).expect("write");
+    let e = host
+        .run(&pinned.activities[0], &ctx(CancelToken::new()))
+        .expect_err("changed");
+    assert!(e.contains("is not trusted"), "{e}");
+    trust
+        .trust(&path, &hds_service::notebook::script_notebook(&changed))
+        .expect("trust");
+    let e = host
+        .run(&pinned.activities[0], &ctx(CancelToken::new()))
+        .expect_err("changed since pinned");
+    assert!(e.contains("changed since this schedule was saved"), "{e}");
+
+    // A failure is reported in one line; paths outside scripts/ are refused.
+    let e = host
+        .run(
+            &script("scripts/total.py", json!({"factor": 2}), ""),
+            &ctx(CancelToken::new()),
+        )
+        .expect_err("raises");
+    assert_eq!(e, "scripts/total.py failed: ValueError: changed");
+    for bad in ["notebooks/x.py", "scripts/../x.py", "scripts/x.txt"] {
+        let e = host
+            .run(&script(bad, json!({}), ""), &ctx(CancelToken::new()))
+            .expect_err("outside");
+        assert!(e.contains("is not a Python script of this project"), "{e}");
+    }
+    host.close();
+}

@@ -183,6 +183,22 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                     }
                 }
             }
+            ActivityKind::Python {
+                script,
+                parameters,
+                environment,
+                ..
+            } => {
+                if !script_path_ok(script) {
+                    issue("choose a Python script of the project (scripts/….py)".into());
+                }
+                if parameters.keys().any(|name| name.trim().is_empty()) {
+                    issue("a parameter has no name".into());
+                }
+                if environment != environment.trim() {
+                    issue("the environment name has spaces around it".into());
+                }
+            }
             ActivityKind::ExecutePipeline {
                 pipeline_id,
                 parameters,
@@ -347,6 +363,18 @@ pub fn notebook_path_ok(rel: &str) -> bool {
         && p.components()
             .all(|c| matches!(c, std::path::Component::Normal(_)))
         && !p.components().any(|c| c.as_os_str() == ".history")
+        && !rel.contains('\\')
+}
+
+/// A project-relative Python script path: `scripts/…/name.py`, plain
+/// names only (no `..`, roots or drive prefixes).
+pub fn script_path_ok(rel: &str) -> bool {
+    let p = std::path::Path::new(rel);
+    p.extension().is_some_and(|e| e == "py")
+        && p.components().next() == Some(std::path::Component::Normal("scripts".as_ref()))
+        && p.components().count() > 1
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
         && !rel.contains('\\')
 }
 

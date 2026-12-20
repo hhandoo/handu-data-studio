@@ -346,6 +346,15 @@ abstract interface class Engine {
   Future<void> notebookTrust(NotebookDocDto notebook);
   Future<NotebookDocDto> notebookImport(String source);
 
+  /// The project's Python scripts (`scripts/…/*.py`).
+  Future<List<ScriptSummaryDto>> scriptsList();
+
+  /// A script's text, for review, and whether it may run.
+  Future<ScriptDocDto> scriptOpen(String path);
+
+  /// Trusts the script if the file still holds [shown], the text that was reviewed.
+  Future<void> scriptTrust(String path, String shown);
+
   /// Moves the notebook into the project history; returns where it went.
   Future<String> notebookDelete(String path);
   Future<KernelDto> kernelStart(String notebook, {String? environment});
@@ -1062,6 +1071,15 @@ class BridgeEngine implements Engine {
   Future<bool> notebookSave(NotebookDocDto notebook) => rust.notebookSave(notebook: notebook);
   @override
   Future<void> notebookTrust(NotebookDocDto notebook) => rust.notebookTrust(notebook: notebook);
+
+  @override
+  Future<List<ScriptSummaryDto>> scriptsList() => rust.scriptsList();
+
+  @override
+  Future<ScriptDocDto> scriptOpen(String path) => rust.scriptOpen(path: path);
+
+  @override
+  Future<void> scriptTrust(String path, String shown) => rust.scriptTrust(path: path, shown: shown);
   @override
   Future<NotebookDocDto> notebookImport(String source) => rust.notebookImport(source: source);
   @override
