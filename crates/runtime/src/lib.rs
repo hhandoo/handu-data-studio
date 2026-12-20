@@ -31,8 +31,8 @@ pub use exec::{
     RunEvent, RunObserver, RunOptions, RunOutcome, RunStatus, Sleeper, ThreadSleeper, execute,
 };
 pub use jobs::{
-    DEFAULT_GLOBAL_LIMIT, FILE_POLL_SECS, JobError, JobHost, JobResult, JobService, JobStatus,
-    StepReport, TriggerInfo, next_due, preview,
+    DEFAULT_GLOBAL_LIMIT, DeferCheck, FILE_POLL_SECS, JobError, JobHost, JobResult, JobService,
+    JobStatus, StepReport, TriggerInfo, next_due, preview,
 };
 pub use pipeline::{
     Activity, ActivityKind, Condition, Dependency, PIPELINE_FORMAT_VERSION, Pipeline, Position,

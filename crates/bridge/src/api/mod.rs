@@ -1,4 +1,5 @@
 pub mod app;
+pub mod background;
 pub mod connections;
 pub mod explorer;
 pub mod git;

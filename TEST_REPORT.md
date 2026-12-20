@@ -787,6 +787,64 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Background runtime (Phase 6, unreleased, 2026-12-20)
+
+Environment: as for "Event triggers" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB, and `HDS_TEST_PYTHON`. The container has `systemctl` and `loginctl` but no systemd user session ("Failed to connect to bus"). Nothing was pushed and nothing ran on GitHub. ADR-0028.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | first run **failed**: one assertion in `crates/runtime/tests/jobs.rs` was not formatted. Formatted with `cargo fmt --all`; the check then passes. Only whitespace changed |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 300 passed, 0 failed. New: 10, listed below. The PostgreSQL test in `crates/service` ran against the local server |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 168 tests. New: `test/background_runtime_test.dart` (5) |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 10 tests |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass, in the suite and again with screenshots. New shot 08b: the Settings card as the real engine reports it in a test build. It shows "Not running", "Not set to start with the system", Program "Not included in this build" (the test bundle has no `hds-runtime` next to it) and Start with the system turned off. The shot was looked at. It showed the heading "Connections runs may open without the app", reworded to "Connections that runs may open without the app", and a scroll that hid the card's title, fixed in the tour. Both were re-run: `flutter analyze`, the 5 widget tests and the tour pass, and the new shot was looked at again |
+
+Found and fixed before this run (before any release):
+
+- HDS-048: opening the run store, or starting the scheduler, ended the runs and requests of another live process (a second app window, or the runtime). See ISSUE_REGISTER.md. The new tests cover it; they were not re-run against the code before the fix.
+- `crates/bridge/tests/background.rs` first took 101 s: after installing, the app kept a 2 s cached "runtime not answering", and the runtime only looked for new work on its 30 s wake. The settings calls now clear the cache and wake the runtime; the test takes 42 s.
+
+Not verified:
+
+- A real systemd user session: `systemctl --user` and `loginctl enable-linger` were replaced by recording fakes, and the unit file was checked as text. Starting at login or at boot, and `systemctl --user` reading the unit, were not run.
+- The OS vault from a process started by systemd (Secret Service needs the session's D-Bus). The vault tests used the vault the test process could reach.
+- Windows and macOS: no runtime adapter is built for them; the app says so.
+- A packaged build: no package ships `hds-runtime` yet (Phases 10–11), so an installed app finds no program.
+- Long runs of the runtime (soak), sleep and resume, and the runtime killed while it holds runs (covered with the file lock released by a dropped store, and by a real process stopped with SIGTERM, not SIGKILL).
+
+### New Rust tests
+
+`crates/runtime/tests/jobs.rs` (2):
+- **a process that starts leaves the runs of a live process alone** (HDS-048): a second process opens the same database and recovers. The first process's run stays `running`, and no request is failed. The first process then finishes its run as usual, and two stores cannot claim the same host. A run whose process is gone is still ended: `runs_a_crash_left_running_are_marked_interrupted_and_can_resume` and `requests_left_running_by_a_stopped_process_are_failed_on_start` still pass;
+- **a deferring service hands the lease over once its runs end:** while its run is in progress it keeps the lease without renewing it and reports `deferred`, and another instance cannot lead. Once the run ends, it gives the lease up at its next step and the other instance leads. While it defers, queued requests wait for the leader. Once the other instance is gone, it leads again.
+
+`crates/runtime/tests/pipelines.rs` (1): **run history from before run hosts is kept and its leftover runs end:** a version 3 database with a finished run and a running run is upgraded. A backup is made, the finished run is kept, the running run (no host) is interrupted, and new runs record their host.
+
+`crates/service/tests/ipc.rs` (3):
+- **requests need the token and the files are private:** the folder is 0700, the socket and token 0600. A second server for the same folder is refused and leaves the first one's files alone. A missing or wrong token is refused, an unknown method is refused, and text that is not JSON gets a parse error. A client that sends more than 64 KiB is cut off and the server goes on. When the server stops, the socket and token are removed and a new server may start;
+- **the systemd unit is written, enabled, reported and removed** (fake `systemctl` and `loginctl`): manual, at login and at boot (lingering) are reported from what systemd says. A data folder with spaces, `%` and `$` is quoted in `ExecStart`, and a path with a line break is refused. A unit without the app's marker is neither replaced nor removed;
+- **an unreachable user session is reported, not guessed:** the unit file is written, and the status says that systemd could not be asked.
+
+`crates/service/tests/runtime.rs` (3):
+- **runs open only allowed connections, with passwords from the OS vault:** a connection that is not allowed is refused by name. Once allowed, a local SQLite connection runs SQL, local DuckDB activities share one session for the run, and a copy works. Turning it off again applies to the next connection opened. A password in the encrypted credential file is refused with the reason. With database connections blocked in the network settings, a PostgreSQL connection is refused;
+- **a PostgreSQL password comes from the OS vault** (with `HDS_TEST_PG`);
+- **the runtime process leads, runs and stops while the app defers:** the real `hds-runtime` binary takes the lead, and a second one for the same data folder exits with "already running". The app's service defers. Run now from the app is carried out by the runtime, with host `runtime:…` and the expected CSV. `cancel_run` on an ended run returns false, and invalid parameters are refused. `hds-runtime status` reports the lead. `hds-runtime stop` ends the process, removes the socket, and the app leads again at once. SIGTERM, as systemd sends it, stops it cleanly too.
+
+`crates/bridge/tests/background.rs` (1, Linux): **the app defers to the background runtime and runs go there:** with the real binary and a fake `systemctl`, the settings API reports "not installed", and an unknown connection cannot be allowed. The app runs the schedules until the runtime is installed. Installing writes the unit with the data folder and enables it, and the app stops leading. Run now goes to the runtime, which opens the allowed connection itself; a run on a connection that is not allowed fails with the reason. Cancelling from the app reaches a run in the runtime. Stopping the runtime ends the process and the app leads again. Removing deletes the unit, and a deleted connection is no longer allowed.
+
+### New Dart tests
+
+`test/background_runtime_test.dart` (5), on the fake engine:
+- setting up shows what the system reports. Install asks first, and Cancel changes nothing. Once installed, the card shows "Running the schedules", "Starts when you log in" and the process id. The Schedules page says the background runtime runs the schedules. Stop keeps the start-up entry, and Remove (after confirmation) deletes it;
+- connections are allowed one by one, and a password in the encrypted credential file is called out;
+- a build without the runtime program cannot install it;
+- a platform without the runtime says so;
+- a failed install shows the reason and claims nothing.
+
 ## Event triggers (Phase 6, unreleased, 2026-12-20)
 
 Environment: as for "Schedules hosted in the app" below. Nothing was pushed and nothing ran on GitHub. ADR-0027.

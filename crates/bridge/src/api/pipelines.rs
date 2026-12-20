@@ -1,31 +1,23 @@
 //! Pipelines: documents in the project (`pipelines/<id>.hdp.json`), runs
 //! started from the app (debug runs), and their history in the app's
-//! `runtime.sqlite`. The executor is `hds_runtime`. This module holds
-//! only the activity host, which carries out SQL, Copy and Run-recipe
-//! activities through the open connections and DuckDB sessions.
+//! `runtime.sqlite`. The executor is `hds_runtime` and the activity host
+//! `hds_service::RunHost`; in the app, activities on a connection use the
+//! connection's open session.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 use anyhow::{Context, Result};
-use hds_file_engine::export::{ExportFormat, ExportOutcome};
-use hds_file_engine::FileEngineError;
 use hds_runtime::files;
 use hds_runtime::{
-    Activity, ActivityContext, ActivityHost, ActivityKind, CancelToken, JobHost, NoObserver,
-    Pipeline, RunStore, ThreadSleeper,
+    ActivityHost, CancelToken, JobHost, NoObserver, Pipeline, RunStore, ThreadSleeper,
 };
 use hds_scheduler::{SystemClock, TargetRow};
+use hds_service::{ConnWork, Connections, RunHost};
 use parking_lot::Mutex;
 
 use crate::state;
-
-/// DuckDB sessions of pipeline runs are numbered from here (Explorer
-/// consoles from 1, SQL Studio from 2^20, recipes from 2^21).
-const RUN_SESSION_BASE: i64 = 1 << 23;
 
 pub struct PipelineSummaryDto {
     pub id: String,
@@ -98,6 +90,19 @@ fn new_id() -> String {
 
 static STORE: Mutex<Option<Arc<RunStore>>> = Mutex::new(None);
 
+/// This app process's name in the scheduler lease and on the runs it
+/// carries out (`app:<pid>:<random>`).
+pub(crate) fn process_holder() -> &'static str {
+    static HOLDER: OnceLock<String> = OnceLock::new();
+    HOLDER.get_or_init(|| {
+        format!(
+            "app:{}:{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        )
+    })
+}
+
 /// The app's `runtime.sqlite`, opened (and migrated, backup first) on first use.
 pub(crate) fn store() -> Result<Arc<RunStore>> {
     let mut guard = STORE.lock();
@@ -105,10 +110,11 @@ pub(crate) fn store() -> Result<Arc<RunStore>> {
         return Ok(s.clone());
     }
     let st = state::get()?;
-    let s = Arc::new(RunStore::open(
+    let s = Arc::new(RunStore::open_as(
         &st.paths.data_dir.join("runtime.sqlite"),
         &st.paths.backups_dir(),
         Arc::new(SystemClock),
+        process_holder(),
     )?);
     *guard = Some(s.clone());
     Ok(s)
@@ -197,12 +203,14 @@ pub fn start_pipeline_run(pipeline_json: String, resume_from: Option<i64>) -> Re
     let snapshot = store.publish(&pipeline)?;
     let prepared = store.prepare_run(snapshot.id, "debug run", resume_from)?;
     let run_id = prepared.run_id;
+    // Recipes of a debug run come from the open project.
+    let recipes = open_project_recipes_dir().map_err(|e| format!("{e:#}"));
     let cancel = CancelToken::new();
     active().lock().insert(run_id, cancel.clone());
     std::thread::Builder::new()
         .name(format!("pipeline-run-{run_id}"))
         .spawn(move || {
-            let host = Arc::new(AppHost::new(run_id));
+            let host = Arc::new(RunHost::new(Arc::new(OpenSessions), recipes));
             let result = store.execute_prepared(
                 prepared,
                 host.clone(),
@@ -275,250 +283,47 @@ pub fn pipeline_run_attempts(run_id: i64) -> Result<Vec<ActivityAttemptDto>> {
 
 // ---- the activity host ------------------------------------------------------------------
 
-/// Carries out SQL, Copy and Run-recipe activities of one run. Activities
-/// on a connection use its open session; activities on Local DuckDB share
-/// one DuckDB session for the run, closed when the run ends.
-/// Recipes are read from `project` (the project a trigger was saved in) or,
-/// for debug runs, from the open project.
-struct AppHost {
-    session: i64,
-    project: Option<PathBuf>,
-}
+/// The app's open connections: an activity on a connection runs on the
+/// connection's open session (the app never opens one for a run).
+struct OpenSessions;
 
-impl AppHost {
-    fn new(run_id: i64) -> Self {
-        Self {
-            session: RUN_SESSION_BASE + run_id,
-            project: None,
-        }
-    }
-
-    fn close(&self) {
-        close_run_session(self.session);
-    }
-
-    fn recipes_dir(&self) -> Result<PathBuf> {
-        match &self.project {
-            Some(root) => Ok(root.join("recipes")),
-            None => open_project_recipes_dir(),
-        }
-    }
-
-    fn local(&self) -> Result<Arc<state::SqlSession>, String> {
-        state::get()
-            .and_then(|st| Ok(st.sql_sessions.get_or_create(self.session)?))
-            .map_err(|e| format!("{e:#}"))
-    }
-}
-
-/// Run `work`, calling `stop` once if `ctx` is cancelled before it returns.
-fn watched<T>(
-    ctx: &ActivityContext,
-    stop: impl Fn() + Send + 'static,
-    work: impl FnOnce() -> T,
-) -> T {
-    let done = Arc::new(AtomicBool::new(false));
-    let (d, token) = (done.clone(), ctx.cancel.clone());
-    let watcher = std::thread::spawn(move || {
-        while !d.load(Ordering::SeqCst) {
-            if token.is_cancelled() {
-                stop();
-                return;
+impl Connections for OpenSessions {
+    fn with_conn(&self, id: &str, work: &mut ConnWork<'_>) -> Result<serde_json::Value, String> {
+        crate::api::connections::with_conn(id, |c, cfg| work(c, cfg)).map_err(|e| {
+            let text = format!("{e:#}");
+            if text.contains("connection is not open") {
+                format!("connection {id} is not open; connect it before running the pipeline")
+            } else {
+                text
             }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    });
-    let out = work();
-    done.store(true, Ordering::SeqCst);
-    let _ = watcher.join();
-    out
-}
-
-fn format_of(token: &str) -> Result<ExportFormat, String> {
-    match token {
-        "csv" => Ok(ExportFormat::Csv),
-        "jsonl" => Ok(ExportFormat::JsonLines),
-        "parquet" => Ok(ExportFormat::Parquet),
-        other => Err(format!("\"{other}\" is not a file format")),
-    }
-}
-
-fn written(out: ExportOutcome) -> Result<serde_json::Value, String> {
-    if out.already_exists {
-        return Err(format!(
-            "{} already exists; turn on Replace to overwrite it",
-            out.path
-        ));
-    }
-    Ok(serde_json::json!({ "rows": out.rows, "path": out.path }))
-}
-
-fn connection_error(id: &str, e: anyhow::Error) -> String {
-    let text = format!("{e:#}");
-    if text.contains("connection is not open") {
-        format!("connection {id} is not open; connect it before running the pipeline")
-    } else {
-        text
-    }
-}
-
-impl ActivityHost for AppHost {
-    fn run(&self, a: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String> {
-        if ctx.cancel.is_cancelled() {
-            return Err("cancelled".into());
-        }
-        match &a.kind {
-            ActivityKind::Sql {
-                connection_id,
-                database,
-                sql,
-            } if !connection_id.is_empty() => {
-                let id = connection_id.clone();
-                let stop_id = id.clone();
-                let db = (!database.is_empty()).then(|| database.clone());
-                let out = watched(
-                    ctx,
-                    move || {
-                        let _ = crate::api::connections::cancel_connection_work(stop_id.clone());
-                    },
-                    || {
-                        crate::api::connections::with_conn(&id, |c, cfg| {
-                            hds_connectors::execute_with_timeout(
-                                c,
-                                db.as_deref(),
-                                sql,
-                                1,
-                                cfg.query_timeout_secs,
-                            )
-                        })
-                    },
-                )
-                .map_err(|e| connection_error(&id, e))?;
-                Ok(serde_json::json!({
-                    "statements": out.statements_executed,
-                    "rows_affected": out.rows_affected,
-                }))
-            }
-            ActivityKind::Sql { sql, .. } => {
-                let console = self.local()?;
-                let interrupt = console.interrupt.clone();
-                let out = watched(
-                    ctx,
-                    move || interrupt.interrupt(),
-                    || console.analytics.lock().run(sql, 1),
-                )
-                .map_err(|e| e.to_string())?;
-                Ok(serde_json::json!({ "statements": out.statements_executed }))
-            }
-            ActivityKind::Copy {
-                connection_id,
-                database,
-                sql,
-                dest,
-                format,
-                overwrite,
-            } => {
-                let format = format_of(format)?;
-                let dest = PathBuf::from(dest);
-                if connection_id.is_empty() {
-                    let console = self.local()?;
-                    let interrupt = console.interrupt.clone();
-                    let out = watched(
-                        ctx,
-                        move || interrupt.interrupt(),
-                        || {
-                            console
-                                .analytics
-                                .lock()
-                                .export(sql, &dest, format, *overwrite)
-                        },
-                    )
-                    .map_err(|e| match e {
-                        FileEngineError::Cancelled => "cancelled".to_string(),
-                        other => other.to_string(),
-                    })?;
-                    written(out)
-                } else {
-                    let id = connection_id.clone();
-                    let stop_id = id.clone();
-                    let db = (!database.is_empty()).then(|| database.clone());
-                    let out = watched(
-                        ctx,
-                        move || {
-                            let _ =
-                                crate::api::connections::cancel_connection_work(stop_id.clone());
-                        },
-                        || {
-                            crate::api::connections::with_conn(&id, |c, _| {
-                                hds_connectors::export_query(
-                                    c,
-                                    db.as_deref(),
-                                    sql,
-                                    &dest,
-                                    format,
-                                    *overwrite,
-                                )
-                            })
-                        },
-                    )
-                    .map_err(|e| connection_error(&id, e))?;
-                    written(out)
-                }
-            }
-            ActivityKind::RunRecipe {
-                recipe_id,
-                dest,
-                format,
-                overwrite,
-            } => {
-                let format = format_of(format)?;
-                let dir = self.recipes_dir().map_err(|e| format!("{e:#}"))?;
-                let recipe = hds_prep::recipe_path(&dir, recipe_id)
-                    .and_then(|p| hds_prep::load_recipe(&p))
-                    .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
-                let console = self.local()?;
-                let interrupt = console.interrupt.clone();
-                let dest = PathBuf::from(dest);
-                let out = watched(
-                    ctx,
-                    move || interrupt.interrupt(),
-                    || {
-                        let analytics = console.analytics.lock();
-                        crate::api::prep::stage_for_run(&analytics, &recipe).and_then(|_| {
-                            hds_prep::run_to_file(&analytics, &recipe, &dest, format, *overwrite)
-                        })
-                    },
-                )
-                .map_err(|e| e.to_string())?;
-                written(out)
-            }
-            ActivityKind::Wait { .. }
-            | ActivityKind::SetVariable { .. }
-            | ActivityKind::Fail { .. } => {
-                Err("this activity is carried out by the executor".into())
-            }
-        }
-    }
-}
-
-fn close_run_session(session: i64) {
-    if let Ok(st) = state::get() {
-        st.sql_sessions.remove(session);
-    }
-}
-
-/// Activity hosts for runs started by schedules.
-pub(crate) struct ScheduledHosts;
-
-impl JobHost for ScheduledHosts {
-    fn host_for(&self, run_id: i64, target: &TargetRow) -> Arc<dyn ActivityHost> {
-        Arc::new(AppHost {
-            session: RUN_SESSION_BASE + run_id,
-            project: Some(PathBuf::from(&target.project_path)),
         })
     }
 
+    fn cancel(&self, id: &str) {
+        let _ = crate::api::connections::cancel_connection_work(id.to_string());
+    }
+}
+
+/// Activity hosts for runs started by schedules while the app leads.
+/// Recipes are read from the project the trigger was saved in.
+#[derive(Default)]
+pub(crate) struct ScheduledHosts {
+    runs: Mutex<HashMap<i64, Arc<RunHost>>>,
+}
+
+impl JobHost for ScheduledHosts {
+    fn host_for(&self, run_id: i64, target: &TargetRow) -> Arc<dyn ActivityHost> {
+        let host = Arc::new(RunHost::new(
+            Arc::new(OpenSessions),
+            Ok(PathBuf::from(&target.project_path).join("recipes")),
+        ));
+        self.runs.lock().insert(run_id, host.clone());
+        host
+    }
+
     fn finished(&self, run_id: i64) {
-        close_run_session(RUN_SESSION_BASE + run_id);
+        if let Some(h) = self.runs.lock().remove(&run_id) {
+            h.close();
+        }
     }
 }

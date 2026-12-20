@@ -1,12 +1,13 @@
-//! Schedules: triggers that run published pipeline versions while the app
-//! is open. The scheduler and dispatcher are `hds_runtime::JobService`
-//! over the app's `runtime.sqlite`; this module converts DTOs and supplies
-//! the activity host (`pipelines::ScheduledHosts`).
+//! Schedules: triggers that run published pipeline versions. The scheduler
+//! and dispatcher are `hds_runtime::JobService` over the app's
+//! `runtime.sqlite`; this module converts DTOs and supplies the activity
+//! host (`pipelines::ScheduledHosts`).
 //!
 //! Started by the app after the engine is ready ([`scheduler_start`]) and
 //! stopped before it exits ([`scheduler_stop`]). Only one process leads at a
-//! time (the lease); a second instance of the app lists and edits triggers
-//! but does not run them.
+//! time (the lease). While the background runtime answers, the app defers
+//! to it: the runtime runs the schedules, and the app passes on app starts,
+//! "run now", finished debug runs and cancellations (`background`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +18,8 @@ use hds_runtime::{files, JobService, DEFAULT_GLOBAL_LIMIT};
 use hds_scheduler::{Ledger, SystemClock, TriggerDefinition};
 use parking_lot::Mutex;
 
-use crate::api::pipelines::{pipelines_dir, store, ScheduledHosts};
+use crate::api::background::{runtime_answers, tell_runtime};
+use crate::api::pipelines::{pipelines_dir, process_holder, store, ScheduledHosts};
 use crate::state;
 
 pub struct SchedulerStatusDto {
@@ -30,6 +32,8 @@ pub struct SchedulerStatusDto {
     pub last_tick: Option<String>,
     pub next_wake: Option<String>,
     pub last_error: Option<String>,
+    /// The app stands back: the background runtime runs the schedules.
+    pub deferring: bool,
     /// The computer's IANA time zone, for new schedules.
     pub local_timezone: String,
 }
@@ -100,37 +104,57 @@ fn service() -> Result<Arc<JobService>> {
         &st.paths.data_dir.join("runtime.sqlite"),
         &st.paths.backups_dir(),
     )?;
-    let holder = format!(
-        "app:{}:{}",
-        std::process::id(),
-        uuid::Uuid::new_v4().simple()
-    );
     let s = Arc::new(JobService::new(
         ledger,
         store()?,
         Arc::new(SystemClock),
-        holder,
-        Arc::new(ScheduledHosts),
+        process_holder(),
+        Arc::new(ScheduledHosts::default()),
         Arc::new(hds_runtime::ThreadSleeper),
         DEFAULT_GLOBAL_LIMIT,
     ));
+    s.set_defer(Some(Box::new(runtime_answers)));
     *guard = Some(s.clone());
     Ok(s)
 }
 
-/// Wake the scheduler, if it runs (a debug run finished: triggers that wait
-/// for that pipeline may count it).
-pub(crate) fn poke_scheduler() {
-    if let Some(s) = SERVICE.lock().as_ref() {
+/// Wake this app's scheduler, if it runs.
+pub(crate) fn poke_local() {
+    let s = SERVICE.lock().clone();
+    if let Some(s) = s {
         s.poke();
     }
 }
 
+/// Wake the scheduler that leads, here or in the background runtime (a run
+/// was queued, a trigger changed, or a debug run finished: triggers that
+/// wait for that pipeline may count it).
+pub(crate) fn poke_scheduler() {
+    poke_local();
+    if runtime_answers() {
+        tell_runtime("poke", serde_json::Value::Null);
+    }
+}
+
+/// Cancel a run a schedule started, here or in the background runtime.
 pub(crate) fn cancel_scheduled_run(run_id: i64) -> bool {
-    SERVICE
-        .lock()
-        .as_ref()
-        .is_some_and(|s| s.cancel_run(run_id))
+    let s = SERVICE.lock().clone();
+    if s.is_some_and(|s| s.cancel_run(run_id)) {
+        return true;
+    }
+    tell_runtime("cancel_run", serde_json::json!({ "run_id": run_id }))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// Cancel a trigger's runs in the background runtime. Returns how many.
+fn cancel_runtime_runs(id: &str) -> usize {
+    tell_runtime(
+        "cancel_trigger_runs",
+        serde_json::json!({ "trigger_id": id }),
+    )
+    .and_then(|v| v.as_u64())
+    .map_or(0, |n| n as usize)
 }
 
 fn local_timezone() -> String {
@@ -150,6 +174,7 @@ fn status_dto(s: &JobService) -> SchedulerStatusDto {
         last_tick: st.last_tick.map(time),
         next_wake: st.next_wake.map(time),
         last_error: st.last_error,
+        deferring: st.deferred,
         local_timezone: local_timezone(),
     }
 }
@@ -159,6 +184,11 @@ fn status_dto(s: &JobService) -> SchedulerStatusDto {
 pub fn scheduler_start() -> Result<SchedulerStatusDto> {
     let s = service()?;
     s.start_loop()?;
+    // While the background runtime runs the schedules, it counts the app's
+    // start (this app's own note is dropped when it defers).
+    if runtime_answers() {
+        tell_runtime("app_started", serde_json::Value::Null);
+    }
     // The first step runs on the loop thread; report what is known now.
     Ok(status_dto(&s))
 }
@@ -260,14 +290,14 @@ pub fn scheduler_save_trigger(
         &project_root,
         max_concurrent,
     )?;
-    s.poke();
+    poke_scheduler();
     Ok(id)
 }
 
 pub fn scheduler_set_enabled(id: String, enabled: bool) -> Result<()> {
     let s = service()?;
     s.set_enabled(&id, enabled)?;
-    s.poke();
+    poke_scheduler();
     Ok(())
 }
 
@@ -275,17 +305,21 @@ pub fn scheduler_set_enabled(id: String, enabled: bool) -> Result<()> {
 /// its history is kept.
 pub fn scheduler_delete_trigger(id: String) -> Result<()> {
     service()?.delete_trigger(&id)?;
+    cancel_runtime_runs(&id);
     Ok(())
 }
 
 /// Queue a run of the trigger now. Returns the request id.
 pub fn scheduler_run_now(id: String) -> Result<i64> {
-    Ok(service()?.run_now(&id)?)
+    let request = service()?.run_now(&id)?;
+    poke_scheduler();
+    Ok(request)
 }
 
 /// Cancel the trigger's runs in progress. Returns how many.
 pub fn scheduler_cancel_runs(id: String) -> Result<u32> {
-    Ok(service()?.cancel_runs(&id) as u32)
+    let here = service()?.cancel_runs(&id);
+    Ok((here + cancel_runtime_runs(&id)) as u32)
 }
 
 /// The trigger's occurrences, newest first.

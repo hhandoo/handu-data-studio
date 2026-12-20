@@ -622,6 +622,10 @@ pub fn delete_connection(id: String) -> Result<()> {
     let p = st.store.lock().get_connection(&id)?;
     st.store.lock().delete_connection(&id)?;
     forget_password(st, &p);
+    // A removed connection is no longer allowed for runs without the app.
+    if let Err(e) = hds_service::set_connection_allowed(&st.store.lock(), &id, false) {
+        tracing::warn!(error = %e, "could not update the connections allowed without the app");
+    }
     Ok(())
 }
 

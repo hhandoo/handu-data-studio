@@ -137,6 +137,7 @@ class _ModeBanner extends StatelessWidget {
     final (label, tone) = switch (s) {
       null => ('Starting', HdsTone.neutral),
       SchedulerStatusDto(running: false) => ('Stopped', HdsTone.warning),
+      SchedulerStatusDto(deferring: true) => ('Background runtime runs the schedules', HdsTone.success),
       SchedulerStatusDto(leader: false, lastTick: != null) => ('Another window runs the schedules', HdsTone.warning),
       _ => ('Running', HdsTone.success),
     };
@@ -153,8 +154,12 @@ class _ModeBanner extends StatelessWidget {
           const SizedBox(width: HdsSpace.sm),
           Expanded(
             child: Text(
-              'Schedules run while handu Data Studio is open. Runs missed while it is closed or asleep follow each '
-              'trigger\'s missed-run policy when it opens again.',
+              s?.deferring ?? false
+                  ? 'The background runtime runs these schedules, also while the app is closed. Runs there open only the '
+                        'connections allowed in Settings, Background runtime.'
+                  : 'Schedules run while handu Data Studio is open. Runs missed while it is closed or asleep follow each '
+                        'trigger\'s missed-run policy when it opens again. To run them while it is closed, set up the '
+                        'background runtime in Settings.',
               style: TextStyle(color: c.textMuted),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -776,7 +781,8 @@ class _TriggerDialogState extends State<TriggerDialog> {
   String _eventNote(ScheduleDraft d) => switch (d.kind) {
     ScheduleKind.appStart =>
       'Runs once each time the app starts while the trigger is on (not when you save it). '
-          'If another copy of the app is running the schedules, that copy\'s start counts instead.',
+          'If another copy of the app is running the schedules, that copy\'s start counts instead. '
+          'The background runtime counts starts of the app, not its own.',
     ScheduleKind.pipelineFinished =>
       'Runs each time a run of that pipeline ${switch (d.upstreamOn) {
             UpstreamOn.succeeded => 'succeeds',

@@ -7,9 +7,9 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `active`, `close_run_session`, `close`, `connection_error`, `format_of`, `local`, `new_id`, `new`, `open_project_recipes_dir`, `parse`, `pipelines_dir`, `recipes_dir`, `store`, `time`, `watched`, `written`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppHost`, `ScheduledHosts`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `finished`, `host_for`, `run`
+// These functions are ignored because they are not marked as `pub`: `active`, `new_id`, `open_project_recipes_dir`, `parse`, `pipelines_dir`, `process_holder`, `store`, `time`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `OpenSessions`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `cancel`, `finished`, `host_for`, `with_conn`
 
 Future<List<PipelineSummaryDto>> listPipelines() =>
     RustLib.instance.api.crateApiPipelinesListPipelines();
@@ -80,6 +80,12 @@ Future<List<PipelineRunDto>> pipelineRuns({
 Future<List<ActivityAttemptDto>> pipelineRunAttempts({
   required PlatformInt64 runId,
 }) => RustLib.instance.api.crateApiPipelinesPipelineRunAttempts(runId: runId);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ScheduledHosts>>
+abstract class ScheduledHosts implements RustOpaqueInterface {
+  static Future<ScheduledHosts> default_() =>
+      RustLib.instance.api.crateApiPipelinesScheduledHostsDefault();
+}
 
 /// One attempt of an activity (attempt 0: the activity did not run).
 class ActivityAttemptDto {

@@ -1,0 +1,45 @@
+[package]
+name = "hds-service"
+description = "The background runtime (hds-runtime): the activity host shared by the app and the runtime, connections opened without the app, local IPC, and OS service adapters."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hds_service"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hds-runtime"
+path = "src/main.rs"
+
+[dependencies]
+hds-core.workspace = true
+hds-metadata.workspace = true
+hds-credentials.workspace = true
+hds-connectors.workspace = true
+hds-file-engine.workspace = true
+hds-prep.workspace = true
+hds-runtime.workspace = true
+hds-scheduler.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+directories.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+signal-hook = { version = "0.3", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

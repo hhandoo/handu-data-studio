@@ -31,6 +31,12 @@ All notable changes to this project are documented here. The format follows [Kee
   Closing several SQL tabs with unsaved text asks once.
 
 ### Added
+- Background runtime (ADR-0028, Linux): `hds-runtime` runs schedules and event triggers while the app is closed.
+  - Set it up in Settings, Background runtime, which installs a systemd user unit that starts it at login. The card shows the start mode systemd reports (at login, at boot with lingering, manual or not installed), and it can stop or remove the runtime.
+  - While it runs, the app defers to it. App starts, Run now and cancellations reach it over a private local socket (owner-only, token-checked, no TCP).
+  - It opens only the connections you allow for runs without the app, with passwords from the system vault.
+  - The command line has `hds-runtime status` and `hds-runtime stop`.
+  - Not yet included in the installers, and not available on Windows or macOS.
 
 - Schedules workspace (Ctrl+0, ADR-0026): triggers that run a pipeline on a schedule while the app is open.
   - Every N minutes or hours, daily, weekdays or weekly at a time, a cron expression (in an IANA time zone, by default the computer's), once, or consecutive time windows. The editor previews the next five runs and refuses an invalid schedule with the reason.
@@ -114,6 +120,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
+- A second window of the app no longer marks the first window's runs in progress as interrupted when it starts; runs record the process that carries them out (HDS-048).
 
 - Text buttons, menu-bar and menu items, badge counts and input hints used the platform's default font instead of Inter.
 - DuckDB models with `ON DELETE CASCADE` or `SET NULL` relationships produced DDL that DuckDB rejects; validation now explains the limit (HDS-040).

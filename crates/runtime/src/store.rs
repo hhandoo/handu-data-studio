@@ -6,15 +6,21 @@
 //! - Runs always execute a snapshot, never the document being edited.
 //! - Every attempt is written as it starts and ends (the checkpoint a
 //!   resumed run reads), so a crash loses at most the attempt in progress.
-//! - Runs left `running` by a crash are marked `interrupted` when the store
-//!   is opened.
+//! - Each run records its **host**, the process carrying it out (the app or
+//!   the background runtime). A host holds an OS lock on
+//!   `hosts/<host>.lock` beside the database while its store is open. Runs
+//!   left `running` by a host that holds no lock any more (it stopped or
+//!   crashed) are marked `interrupted` when a store is opened and at each
+//!   [`RunStore::recover_orphans`]; runs of a live host are left alone.
 //!
 //! Activity messages and outputs are stored; SQL text and result rows are
 //! not.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, Utc};
 use hds_metadata::open_and_migrate;
@@ -44,6 +50,8 @@ pub enum StoreError {
     Invalid(String),
     #[error("{0}")]
     NotFound(String),
+    #[error("{0}")]
+    Io(String),
 }
 
 pub type StoreResult<T> = Result<T, StoreError>;
@@ -98,32 +106,210 @@ pub fn content_hash(p: &Pipeline) -> StoreResult<(String, String)> {
     Ok((hex::encode(Sha256::digest(hashed.as_bytes())), json))
 }
 
+/// The lock file of `host` in `dir` (host names are reduced to characters
+/// every file system accepts).
+fn host_lock_path(dir: &Path, host: &str) -> PathBuf {
+    let name: String = host
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    dir.join(format!("{name}.lock"))
+}
+
+/// Whether a process holds `host`'s lock. A missing file, or one nobody
+/// holds, means the host stopped; its file is then removed.
+fn host_alive(dir: &Path, host: &str) -> bool {
+    let path = host_lock_path(dir, host);
+    let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else {
+        return false;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            false
+        }
+        Err(TryLockError::WouldBlock) => true,
+        // A lock that cannot be checked is taken for a live host: a run is
+        // never marked interrupted on a guess.
+        Err(TryLockError::Error(_)) => true,
+    }
+}
+
+/// A host name unique to this store.
+fn default_host() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "process-{}-{nanos}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 pub struct RunStore {
     conn: Mutex<Connection>,
     clock: Arc<dyn Clock>,
+    host: String,
+    hosts_dir: PathBuf,
+    /// This store's host lock, held while the store is open.
+    lock: Mutex<Option<File>>,
+}
+
+impl Drop for RunStore {
+    fn drop(&mut self) {
+        self.release_host();
+    }
 }
 
 impl RunStore {
-    /// Open (creating or migrating) `runtime.sqlite`, and mark runs a crash
-    /// left running as interrupted.
+    /// Open (creating or migrating) `runtime.sqlite` as a new host of its
+    /// own, and mark runs of stopped hosts as interrupted.
     pub fn open(path: &Path, backup_dir: &Path, clock: Arc<dyn Clock>) -> StoreResult<Self> {
+        Self::open_as(path, backup_dir, clock, &default_host())
+    }
+
+    /// [`RunStore::open`] with a chosen host name (the scheduler's lease
+    /// holder, so the two name the same process). The name must be unique
+    /// to this process.
+    pub fn open_as(
+        path: &Path,
+        backup_dir: &Path,
+        clock: Arc<dyn Clock>,
+        host: &str,
+    ) -> StoreResult<Self> {
         let (conn, _) = open_and_migrate(path, &RUNTIME_MIGRATIONS, backup_dir)?;
-        let now = fmt_time(clock.now());
-        conn.execute(
-            "UPDATE activity_runs SET status = 'interrupted', finished_at = ?1
-             WHERE finished_at IS NULL",
-            params![now],
-        )?;
-        conn.execute(
-            "UPDATE pipeline_runs SET status = 'interrupted', finished_at = ?1,
-                 message = 'the runtime stopped before the run finished'
-             WHERE status = 'running'",
-            params![now],
-        )?;
-        Ok(Self {
+        let hosts_dir = path
+            .parent()
+            .map(|p| p.join("hosts"))
+            .unwrap_or_else(|| PathBuf::from("hosts"));
+        let store = Self {
             conn: Mutex::new(conn),
             clock,
-        })
+            host: host.to_string(),
+            hosts_dir,
+            lock: Mutex::new(None),
+        };
+        store.hold_host()?;
+        store.recover_orphans()?;
+        Ok(store)
+    }
+
+    /// The process name this store records on the runs it starts.
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// Take this store's host lock if it does not hold it.
+    fn hold_host(&self) -> StoreResult<()> {
+        let mut slot = self.lock.lock();
+        if slot.is_some() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(&self.hosts_dir).map_err(|e| {
+            StoreError::Io(format!(
+                "could not create {}: {e}",
+                self.hosts_dir.display()
+            ))
+        })?;
+        let path = host_lock_path(&self.hosts_dir, &self.host);
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|e| StoreError::Io(format!("could not open {}: {e}", path.display())))?;
+        file.try_lock().map_err(|e| {
+            StoreError::Io(format!(
+                "the run host \"{}\" is already in use: {e}",
+                self.host
+            ))
+        })?;
+        *slot = Some(file);
+        Ok(())
+    }
+
+    /// Give up this store's host lock (the process is stopping). Runs it
+    /// still has in progress count as interrupted from then on. Starting a
+    /// run takes the lock again.
+    pub fn release_host(&self) {
+        if let Some(file) = self.lock.lock().take() {
+            let _ = file.unlock();
+            drop(file);
+            let _ = std::fs::remove_file(host_lock_path(&self.hosts_dir, &self.host));
+        }
+    }
+
+    /// Mark the runs of hosts that stopped (no lock held, or no host
+    /// recorded) as interrupted, with their unfinished attempts. Runs of
+    /// this store and of other live processes are left alone. Returns the
+    /// run ids marked.
+    pub fn recover_orphans(&self) -> StoreResult<Vec<i64>> {
+        let conn = self.conn.lock();
+        let running: Vec<(i64, Option<String>)> = {
+            let mut st =
+                conn.prepare("SELECT id, host FROM pipeline_runs WHERE status = 'running'")?;
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?
+        };
+        let mut alive: BTreeMap<String, bool> = BTreeMap::new();
+        let mut orphans = Vec::new();
+        for (id, host) in running {
+            let live = match host {
+                None => false,
+                Some(h) if h == self.host => true,
+                Some(h) => *alive
+                    .entry(h.clone())
+                    .or_insert_with(|| host_alive(&self.hosts_dir, &h)),
+            };
+            if !live {
+                orphans.push(id);
+            }
+        }
+        if orphans.is_empty() {
+            return Ok(orphans);
+        }
+        let now = fmt_time(self.clock.now());
+        for id in &orphans {
+            conn.execute(
+                "UPDATE activity_runs SET status = 'interrupted', finished_at = ?2
+                 WHERE run_id = ?1 AND finished_at IS NULL",
+                params![id, now],
+            )?;
+            conn.execute(
+                "UPDATE pipeline_runs SET status = 'interrupted', finished_at = ?2,
+                     message = 'the runtime stopped before the run finished'
+                 WHERE id = ?1 AND status = 'running'",
+                params![id, now],
+            )?;
+        }
+        Ok(orphans)
+    }
+
+    /// The host (process) that carries out run `run_id`; a run in progress
+    /// in another process is cancelled there.
+    pub fn run_host(&self, run_id: i64) -> StoreResult<Option<String>> {
+        Ok(self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT host FROM pipeline_runs WHERE id = ?1",
+                params![run_id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     // ---- snapshots -----------------------------------------------------------------
@@ -231,6 +417,7 @@ impl RunStore {
         resumed_from: Option<i64>,
         request_id: Option<i64>,
     ) -> StoreResult<i64> {
+        self.hold_host()?;
         let conn = self.conn.lock();
         let pipeline_id: String = conn
             .query_row(
@@ -241,9 +428,9 @@ impl RunStore {
             .optional()?
             .ok_or_else(|| StoreError::NotFound(format!("no published version {snapshot_id}")))?;
         conn.execute(
-            "INSERT INTO pipeline_runs (snapshot_id, pipeline_id, resumed_from, request_id, started_by, started_at, status)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'running')",
-            params![snapshot_id, pipeline_id, resumed_from, request_id, started_by, fmt_time(self.clock.now())],
+            "INSERT INTO pipeline_runs (snapshot_id, pipeline_id, resumed_from, request_id, started_by, started_at, status, host)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'running', ?7)",
+            params![snapshot_id, pipeline_id, resumed_from, request_id, started_by, fmt_time(self.clock.now()), self.host],
         )?;
         Ok(conn.last_insert_rowid())
     }

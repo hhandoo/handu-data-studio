@@ -2228,12 +2228,84 @@ class FakeEngine implements Engine {
 
   SchedulerStatusDto _schedulerStatus() => SchedulerStatusDto(
     running: schedulerRunning,
-    leader: schedulerRunning,
+    leader: schedulerRunning && !runtimeRunning,
     runsInProgress: 0,
     queued: 0,
     lastTick: schedulerRunning ? '2026-12-20T08:00:00.000Z' : null,
+    deferring: schedulerRunning && runtimeRunning,
     localTimezone: 'Europe/Berlin',
   );
+
+  // ---- the background runtime ---------------------------------------------------------
+  // Installing sets it to start at login and starts it; while it runs, the
+  // app's scheduler defers to it, as the engine's does.
+
+  bool runtimeSupported = true;
+  String? runtimeBinary = '/opt/handu/hds-runtime';
+  String runtimeMode = 'not_installed';
+  bool runtimeRunning = false;
+  String? runtimeInstallError;
+  final Set<String> unattended = <String>{};
+
+  BackgroundRuntimeDto _runtimeStatus() => BackgroundRuntimeDto(
+    supported: runtimeSupported,
+    binaryPath: runtimeBinary,
+    startMode: runtimeSupported ? runtimeMode : 'unsupported',
+    serviceManager: runtimeSupported ? 'systemd user unit' : null,
+    serviceInstalled: runtimeMode != 'not_installed',
+    serviceOurs: runtimeMode != 'not_installed',
+    servicePath: runtimeSupported ? '/home/ana/.config/systemd/user/hds-runtime.service' : null,
+    running: runtimeRunning,
+    pid: runtimeRunning ? 4242 : null,
+    version: runtimeRunning ? '0.1.0-alpha.4' : null,
+    startedAt: runtimeRunning ? '2026-12-20T08:00:00.000Z' : null,
+    leader: runtimeRunning,
+    runsInProgress: 0,
+  );
+
+  @override
+  Future<BackgroundRuntimeDto> backgroundRuntimeStatus() async => _runtimeStatus();
+
+  @override
+  Future<BackgroundRuntimeDto> installBackgroundRuntime() async {
+    if (runtimeInstallError != null) {
+      throw StateError(runtimeInstallError!);
+    }
+    if (!runtimeSupported || runtimeBinary == null) {
+      throw StateError('starting the background runtime with the system is not available on this platform yet');
+    }
+    runtimeMode = 'at_login';
+    runtimeRunning = true;
+    return _runtimeStatus();
+  }
+
+  @override
+  Future<BackgroundRuntimeDto> removeBackgroundRuntime() async {
+    runtimeMode = 'not_installed';
+    runtimeRunning = false;
+    return _runtimeStatus();
+  }
+
+  @override
+  Future<BackgroundRuntimeDto> stopBackgroundRuntime() async {
+    runtimeRunning = false;
+    return _runtimeStatus();
+  }
+
+  @override
+  Future<List<String>> unattendedConnections() async => unattended.toList()..sort();
+
+  @override
+  Future<void> setUnattendedConnection(String id, bool allowed) async {
+    if (!profiles.containsKey(id)) {
+      throw StateError('no connection $id');
+    }
+    if (allowed) {
+      unattended.add(id);
+    } else {
+      unattended.remove(id);
+    }
+  }
 
   String? _scheduleProblem(String json) {
     final Object? d;

@@ -29,3 +29,4 @@
 | [0025](0025-notebooks-and-python-kernels.md) | Notebooks: Jupyter kernels over our own ZeroMQ layer, offline pip environments, trust by code fingerprint, and an SDK over stdin | Accepted |
 | [0026](0026-schedules-hosted-in-the-app.md) | Schedules hosted in the app first: triggers pinned to published pipeline versions, a dispatcher with limits, and a history that explains each run | Accepted |
 | [0027](0027-event-triggers.md) | Event triggers: app start, upstream pipeline completion and file arrival, detected by the job service and recorded once per event key | Accepted |
+| [0028](0028-background-runtime.md) | The background runtime: a separate `hds-runtime` process that leads through the same lease, a local socket with a token, connections opened only when allowed, and a systemd user unit on Linux | Accepted |

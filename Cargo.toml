@@ -15,6 +15,7 @@ members = [
     "crates/git",
     "crates/warehouse",
     "crates/kernel",
+    "crates/service",
     "crates/bridge",
 ]
 
@@ -42,6 +43,7 @@ hds-runtime = { path = "crates/runtime" }
 hds-git = { path = "crates/git" }
 hds-warehouse = { path = "crates/warehouse" }
 hds-kernel = { path = "crates/kernel" }
+hds-service = { path = "crates/service" }
 
 anyhow = "1"
 thiserror = "2"

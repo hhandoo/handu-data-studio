@@ -1,0 +1,341 @@
+//! The activity host: carries out the SQL, Copy and Run-recipe activities
+//! of one pipeline run. The app (debug runs, and scheduled runs while it
+//! leads) and the background runtime use the same host; they differ only
+//! in where database connections come from ([`Connections`]).
+//!
+//! Activities on Local DuckDB share one DuckDB session for the run, created
+//! on first use and closed with the host. Cancelling the run interrupts the
+//! running DuckDB query or cancels the connection's running statement.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use hds_connectors::{
+    ConnectionConfig, Connector, ConnectorError, ConnectorResult, ObjectPath, RowSink,
+    select_all_sql,
+};
+use hds_file_engine::FileEngineError;
+use hds_file_engine::analytics::{AnalyticsSession, InterruptHandle};
+use hds_file_engine::cells::ColumnMeta;
+use hds_file_engine::export::{ExportFormat, ExportOutcome};
+use hds_file_engine::stage::Stager;
+use hds_prep::{PrepError, Recipe, TableReader, TableSource};
+use hds_runtime::{Activity, ActivityContext, ActivityHost, ActivityKind};
+use parking_lot::Mutex;
+
+/// Work to do on a connection's connector.
+pub type ConnWork<'a> =
+    dyn FnMut(&mut dyn Connector, &ConnectionConfig) -> ConnectorResult<serde_json::Value> + 'a;
+
+/// Where a run's database connections come from.
+pub trait Connections: Send + Sync {
+    /// Run `work` on connection `id`. The message of an error names the
+    /// connection and, where it helps, what to do.
+    fn with_conn(&self, id: &str, work: &mut ConnWork<'_>) -> Result<serde_json::Value, String>;
+    /// Cancel what runs on connection `id` now (from another thread).
+    fn cancel(&self, id: &str);
+    /// Close what the run opened (called once, when the run ends).
+    fn close(&self) {}
+}
+
+/// A run's private DuckDB session.
+struct Local {
+    analytics: Mutex<AnalyticsSession>,
+    interrupt: Arc<InterruptHandle>,
+}
+
+/// Carries out the activities of one run.
+pub struct RunHost {
+    connections: Arc<dyn Connections>,
+    /// `<project>/recipes`, or why recipes cannot be read.
+    recipes: Result<PathBuf, String>,
+    local: Mutex<Option<Arc<Local>>>,
+}
+
+impl RunHost {
+    pub fn new(connections: Arc<dyn Connections>, recipes: Result<PathBuf, String>) -> Self {
+        Self {
+            connections,
+            recipes,
+            local: Mutex::new(None),
+        }
+    }
+
+    /// Release the run's DuckDB session and connections. Interrupts a query
+    /// still running in the session.
+    pub fn close(&self) {
+        if let Some(l) = self.local.lock().take() {
+            l.interrupt.interrupt();
+        }
+        self.connections.close();
+    }
+
+    fn local(&self) -> Result<Arc<Local>, String> {
+        let mut slot = self.local.lock();
+        if let Some(l) = slot.as_ref() {
+            return Ok(l.clone());
+        }
+        let analytics = AnalyticsSession::new().map_err(|e| e.to_string())?;
+        let l = Arc::new(Local {
+            interrupt: analytics.interrupt_handle(),
+            analytics: Mutex::new(analytics),
+        });
+        *slot = Some(l.clone());
+        Ok(l)
+    }
+
+    fn on_connection<T>(
+        &self,
+        ctx: &ActivityContext,
+        id: &str,
+        mut work: impl FnMut(&mut dyn Connector, &ConnectionConfig) -> ConnectorResult<T>,
+        to_json: impl Fn(T) -> serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let conns = self.connections.clone();
+        let stop_id = id.to_string();
+        watched(
+            ctx,
+            move || conns.cancel(&stop_id),
+            || {
+                self.connections
+                    .with_conn(id, &mut |c, cfg| work(c, cfg).map(&to_json))
+            },
+        )
+    }
+}
+
+/// Run `work`, calling `stop` once if `ctx` is cancelled before it returns.
+fn watched<T>(
+    ctx: &ActivityContext,
+    stop: impl Fn() + Send + 'static,
+    work: impl FnOnce() -> T,
+) -> T {
+    let done = Arc::new(AtomicBool::new(false));
+    let (d, token) = (done.clone(), ctx.cancel.clone());
+    let watcher = std::thread::spawn(move || {
+        while !d.load(Ordering::SeqCst) {
+            if token.is_cancelled() {
+                stop();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let out = work();
+    done.store(true, Ordering::SeqCst);
+    let _ = watcher.join();
+    out
+}
+
+fn format_of(token: &str) -> Result<ExportFormat, String> {
+    match token {
+        "csv" => Ok(ExportFormat::Csv),
+        "jsonl" => Ok(ExportFormat::JsonLines),
+        "parquet" => Ok(ExportFormat::Parquet),
+        other => Err(format!("\"{other}\" is not a file format")),
+    }
+}
+
+fn written(out: ExportOutcome) -> Result<serde_json::Value, String> {
+    if out.already_exists {
+        return Err(format!(
+            "{} already exists; turn on Replace to overwrite it",
+            out.path
+        ));
+    }
+    Ok(serde_json::json!({ "rows": out.rows, "path": out.path }))
+}
+
+fn written_json(out: ExportOutcome) -> serde_json::Value {
+    serde_json::json!({
+        "rows": out.rows,
+        "path": out.path,
+        "already_exists": out.already_exists,
+    })
+}
+
+/// Reads a recipe's table sources through the run's connections.
+struct ConnectionTables<'h>(&'h dyn Connections);
+
+struct StagerSink<'s, 'a>(&'s mut Stager<'a>);
+
+impl RowSink for StagerSink<'_, '_> {
+    fn columns(&mut self, columns: &[ColumnMeta]) -> ConnectorResult<()> {
+        Ok(self.0.columns(columns)?)
+    }
+    fn row(&mut self, row: &[Option<String>]) -> ConnectorResult<()> {
+        Ok(self.0.row(row)?)
+    }
+}
+
+impl TableReader for ConnectionTables<'_> {
+    fn read(&mut self, table: &TableSource, into: &mut Stager<'_>) -> Result<(), PrepError> {
+        let object = ObjectPath {
+            database: table.database.clone(),
+            schema: table.schema.clone(),
+            name: table.name.clone(),
+        };
+        let mut cancelled = false;
+        let res = self.0.with_conn(&table.connection_id, &mut |c, _| {
+            let sql = select_all_sql(c.driver(), &object);
+            match c.stream_query(Some(&table.database), &sql, &mut StagerSink(into)) {
+                Err(ConnectorError::Cancelled) => {
+                    cancelled = true;
+                    Err(ConnectorError::Cancelled)
+                }
+                other => other.map(|_| serde_json::Value::Null),
+            }
+        });
+        match res {
+            Ok(_) => Ok(()),
+            Err(_) if cancelled => Err(PrepError::Cancelled),
+            Err(e) => Err(PrepError::Engine(e)),
+        }
+    }
+}
+
+/// Load a recipe's sheets and tables into `analytics` before it runs.
+pub fn stage_for_run(
+    analytics: &AnalyticsSession,
+    recipe: &Recipe,
+    connections: &dyn Connections,
+) -> Result<(), PrepError> {
+    hds_prep::stage_sources(analytics, recipe, &mut ConnectionTables(connections), false)
+        .map(|_| ())
+}
+
+impl ActivityHost for RunHost {
+    fn run(&self, a: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String> {
+        if ctx.cancel.is_cancelled() {
+            return Err("cancelled".into());
+        }
+        match &a.kind {
+            ActivityKind::Sql {
+                connection_id,
+                database,
+                sql,
+            } if !connection_id.is_empty() => {
+                let db = (!database.is_empty()).then(|| database.clone());
+                self.on_connection(
+                    ctx,
+                    connection_id,
+                    |c, cfg| {
+                        hds_connectors::execute_with_timeout(
+                            c,
+                            db.as_deref(),
+                            sql,
+                            1,
+                            cfg.query_timeout_secs,
+                        )
+                    },
+                    |out| {
+                        serde_json::json!({
+                            "statements": out.statements_executed,
+                            "rows_affected": out.rows_affected,
+                        })
+                    },
+                )
+            }
+            ActivityKind::Sql { sql, .. } => {
+                let local = self.local()?;
+                let interrupt = local.interrupt.clone();
+                let out = watched(
+                    ctx,
+                    move || interrupt.interrupt(),
+                    || local.analytics.lock().run(sql, 1),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(serde_json::json!({ "statements": out.statements_executed }))
+            }
+            ActivityKind::Copy {
+                connection_id,
+                database,
+                sql,
+                dest,
+                format,
+                overwrite,
+            } => {
+                let format = format_of(format)?;
+                let dest = PathBuf::from(dest);
+                if connection_id.is_empty() {
+                    let local = self.local()?;
+                    let interrupt = local.interrupt.clone();
+                    let out = watched(
+                        ctx,
+                        move || interrupt.interrupt(),
+                        || {
+                            local
+                                .analytics
+                                .lock()
+                                .export(sql, &dest, format, *overwrite)
+                        },
+                    )
+                    .map_err(|e| match e {
+                        FileEngineError::Cancelled => "cancelled".to_string(),
+                        other => other.to_string(),
+                    })?;
+                    written(out)
+                } else {
+                    let db = (!database.is_empty()).then(|| database.clone());
+                    let out = self.on_connection(
+                        ctx,
+                        connection_id,
+                        |c, _| {
+                            hds_connectors::export_query(
+                                c,
+                                db.as_deref(),
+                                sql,
+                                &dest,
+                                format,
+                                *overwrite,
+                            )
+                        },
+                        written_json,
+                    )?;
+                    if out["already_exists"].as_bool() == Some(true) {
+                        return Err(format!(
+                            "{} already exists; turn on Replace to overwrite it",
+                            out["path"].as_str().unwrap_or_default()
+                        ));
+                    }
+                    Ok(serde_json::json!({ "rows": out["rows"], "path": out["path"] }))
+                }
+            }
+            ActivityKind::RunRecipe {
+                recipe_id,
+                dest,
+                format,
+                overwrite,
+            } => {
+                let format = format_of(format)?;
+                let dir = self.recipes.clone()?;
+                let recipe = hds_prep::recipe_path(&dir, recipe_id)
+                    .and_then(|p| hds_prep::load_recipe(&p))
+                    .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
+                let local = self.local()?;
+                let interrupt = local.interrupt.clone();
+                let conns = self.connections.clone();
+                let dest = PathBuf::from(dest);
+                let out = watched(
+                    ctx,
+                    move || interrupt.interrupt(),
+                    || {
+                        let analytics = local.analytics.lock();
+                        stage_for_run(&analytics, &recipe, conns.as_ref()).and_then(|_| {
+                            hds_prep::run_to_file(&analytics, &recipe, &dest, format, *overwrite)
+                        })
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+                written(out)
+            }
+            ActivityKind::Wait { .. }
+            | ActivityKind::SetVariable { .. }
+            | ActivityKind::Fail { .. } => {
+                Err("this activity is carried out by the executor".into())
+            }
+        }
+    }
+}

@@ -14,8 +14,16 @@
 //!
 //! [`JobService::start_loop`] calls `step` on a background thread, waking at
 //! the next due occurrence (at most every 30 seconds, sooner when poked).
-//! On start, requests a previous process left `dispatched` are marked
-//! failed; [`RunStore::open`] marks their runs interrupted.
+//! On start, and every minute while leading, runs of processes that
+//! stopped are marked interrupted ([`RunStore::recover_orphans`]) and the
+//! requests they leave `dispatched` are marked failed. Runs of a live
+//! process (the app while the background runtime leads, or the other way
+//! round) are left to that process.
+//!
+//! A service can **defer** to another process ([`JobService::set_defer`]):
+//! while the check says so, it does not lead, and it gives the lease up as
+//! soon as it has no run in progress. The app defers to the background
+//! runtime while that runs.
 //!
 //! **Event triggers** are detected here, in each step, by the process that
 //! holds the lease, and recorded with [`Ledger::commit_events`] (once per
@@ -56,6 +64,9 @@ use crate::watch::{self, FilePattern, ScanError};
 
 /// Longest time between two scheduler ticks of the loop.
 pub const MAX_WAKE: StdDuration = StdDuration::from_secs(30);
+
+/// How often the leader looks for runs of stopped processes.
+const RECOVERY_EVERY: StdDuration = StdDuration::from_secs(60);
 
 /// Most runs started by schedules at once, by default.
 pub const DEFAULT_GLOBAL_LIMIT: usize = 2;
@@ -127,6 +138,8 @@ pub struct JobStatus {
     pub next_wake: Option<DateTime<Utc>>,
     /// Why the last step failed, if it did.
     pub last_error: Option<String>,
+    /// The service defers to another process (the background runtime).
+    pub deferred: bool,
 }
 
 /// What one step did.
@@ -189,7 +202,15 @@ pub struct JobService {
     /// When the app started the loop, until the next step handles it.
     startup: Mutex<Option<DateTime<Utc>>>,
     watch: Mutex<HashMap<String, WatchState>>,
+    /// Whether to stand back for another process now.
+    defer: Mutex<Option<DeferCheck>>,
+    /// Whether starting the loop counts as an app start.
+    counts_own_start: AtomicBool,
+    last_recovery: Mutex<Option<Instant>>,
 }
+
+/// Says whether a service should stand back now (see [`JobService::set_defer`]).
+pub type DeferCheck = Box<dyn Fn() -> bool + Send + Sync>;
 
 fn started_by(trigger: &str, key: &str) -> String {
     let what = match key.split(':').next() {
@@ -255,7 +276,24 @@ impl JobService {
             recovered: AtomicBool::new(false),
             startup: Mutex::new(None),
             watch: Mutex::new(HashMap::new()),
+            defer: Mutex::new(None),
+            counts_own_start: AtomicBool::new(true),
+            last_recovery: Mutex::new(None),
         }
+    }
+
+    /// Stand back while `check` returns true: do not lead, and give the
+    /// lease up once no run of this service is in progress. Called at each
+    /// step, so it must be quick.
+    pub fn set_defer(&self, check: Option<DeferCheck>) {
+        *self.defer.lock() = check;
+    }
+
+    /// Whether the first [`JobService::start_loop`] records an app start
+    /// (true by default). The background runtime turns it off: it is told
+    /// of app starts by the app.
+    pub fn set_counts_own_start(&self, counts: bool) {
+        self.counts_own_start.store(counts, Ordering::SeqCst);
     }
 
     fn now(&self) -> DateTime<Utc> {
@@ -264,16 +302,49 @@ impl JobService {
 
     // ---- the loop --------------------------------------------------------------------
 
-    /// Mark requests a previous process left running as failed. Call once
-    /// before the first step. Returns how many.
+    /// Mark the runs of stopped processes interrupted and the requests they
+    /// leave as failed. Called before the first step and every minute while
+    /// leading. Returns how many requests were failed.
     pub fn recover(&self) -> JobResult<usize> {
+        self.store.recover_orphans()?;
         let mut s = self.sched.lock();
         let now = s.clock().now();
-        Ok(s.ledger_mut().fail_abandoned(now)?)
+        let n = s.ledger_mut().fail_abandoned(now)?;
+        *self.last_recovery.lock() = Some(Instant::now());
+        Ok(n)
+    }
+
+    fn deferring(&self) -> bool {
+        self.defer.lock().as_ref().is_some_and(|check| check())
+    }
+
+    /// One step while deferring: lead nothing, and give the lease up once
+    /// idle (with runs in progress it is not renewed, so it lapses).
+    fn stand_back(&self) -> JobResult<StepReport> {
+        let running = self.running.lock().len();
+        if running == 0 {
+            let _ = self.sched.lock().shutdown();
+        }
+        // The other process counts app starts; this one's would be lost.
+        self.startup.lock().take();
+        let queued = self.sched.lock().ledger().requests("queued", 10_000)?.len();
+        let now = self.now();
+        let mut st = self.status.lock();
+        st.leader = false;
+        st.deferred = true;
+        st.last_tick = Some(now);
+        st.next_wake = None;
+        st.running = running;
+        st.queued = queued;
+        st.last_error = None;
+        Ok(StepReport::default())
     }
 
     /// Evaluate the triggers and start what is queued, within the limits.
     pub fn step(self: &Arc<Self>) -> JobResult<StepReport> {
+        if self.deferring() {
+            return self.stand_back();
+        }
         let tick = self.sched.lock().tick();
         let tick = match tick {
             Ok(t) => t,
@@ -287,6 +358,13 @@ impl JobService {
             ..Default::default()
         };
         if report.tick.leader {
+            let due = self
+                .last_recovery
+                .lock()
+                .is_none_or(|t| t.elapsed() >= RECOVERY_EVERY);
+            if due {
+                self.recover()?;
+            }
             self.detect(&mut report)?;
             if report.tick.leader {
                 self.dispatch(&mut report)?;
@@ -305,6 +383,7 @@ impl JobService {
         st.running = running;
         st.queued = queued;
         st.last_error = None;
+        st.deferred = false;
         Ok(report)
     }
 
@@ -470,7 +549,8 @@ impl JobService {
 
     /// Record that the app started, for app-start triggers: the next step
     /// that holds the lease starts them. [`JobService::start_loop`] calls
-    /// this on its first start in a process.
+    /// this on its first start in a process, unless turned off with
+    /// [`JobService::set_counts_own_start`].
     pub fn note_app_start(&self) {
         *self.startup.lock() = Some(self.now());
     }
@@ -840,7 +920,9 @@ impl JobService {
         // this process, dispatched requests are this process's own runs.
         if !self.recovered.swap(true, Ordering::SeqCst) {
             self.recover()?;
-            self.note_app_start();
+            if self.counts_own_start.load(Ordering::SeqCst) {
+                self.note_app_start();
+            }
         }
         *self.wake.lock() = Wake::default();
         let me = self.clone();

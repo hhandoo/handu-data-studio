@@ -1,0 +1,202 @@
+//! The background runtime process: the scheduler, the trigger engine, the
+//! job queue and the workers of [`hds_runtime::JobService`], hosted outside
+//! the app, with the run history in the same `runtime.sqlite`.
+//!
+//! - One runtime per data folder (an OS file lock); it answers on the local
+//!   socket ([`crate::ipc`]).
+//! - It leads through the same lease as the app. While it runs, the app
+//!   defers to it; when it stops (or crashes), the app leads again within
+//!   the lease's lifetime.
+//! - Runs open connections themselves, only those the user allowed
+//!   ([`crate::unattended`]).
+//! - App-start triggers count app starts, which the app reports
+//!   (`app_started`), not starts of the runtime.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
+use hds_core::AppPaths;
+use hds_credentials::SecretStore;
+use hds_metadata::AppStore;
+use hds_runtime::{
+    ActivityHost, DEFAULT_GLOBAL_LIMIT, JobHost, JobService, RunStore, ThreadSleeper,
+};
+use hds_scheduler::{Ledger, SystemClock, TargetRow};
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+
+use crate::activities::RunHost;
+use crate::ipc::{Handler, RpcError, RuntimeDir, codes};
+use crate::unattended::UnattendedConnections;
+
+/// How long runs in progress get to stop when the runtime is asked to.
+pub const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// Activity hosts of runs the runtime starts: connections opened from
+/// saved profiles, recipes from the trigger's project.
+pub struct RuntimeHosts {
+    store: Arc<Mutex<AppStore>>,
+    os_vault: Arc<dyn SecretStore>,
+    runs: Mutex<HashMap<i64, Arc<RunHost>>>,
+}
+
+impl RuntimeHosts {
+    pub fn new(store: Arc<Mutex<AppStore>>, os_vault: Arc<dyn SecretStore>) -> Self {
+        Self {
+            store,
+            os_vault,
+            runs: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl JobHost for RuntimeHosts {
+    fn host_for(&self, run_id: i64, target: &TargetRow) -> Arc<dyn ActivityHost> {
+        let conns = Arc::new(UnattendedConnections::new(
+            self.store.clone(),
+            self.os_vault.clone(),
+        ));
+        let recipes = Ok(std::path::PathBuf::from(&target.project_path).join("recipes"));
+        let host = Arc::new(RunHost::new(conns, recipes));
+        self.runs.lock().insert(run_id, host.clone());
+        host
+    }
+
+    fn finished(&self, run_id: i64) {
+        if let Some(h) = self.runs.lock().remove(&run_id) {
+            h.close();
+        }
+    }
+}
+
+/// Answers the IPC methods.
+struct RuntimeHandler {
+    svc: Arc<JobService>,
+    holder: String,
+    started_at: DateTime<Utc>,
+    stop: Arc<AtomicBool>,
+}
+
+fn time(t: Option<DateTime<Utc>>) -> Value {
+    t.map(|t| Value::String(t.to_rfc3339()))
+        .unwrap_or(Value::Null)
+}
+
+impl Handler for RuntimeHandler {
+    fn call(&self, method: &str, params: &Value) -> Result<Value, RpcError> {
+        match method {
+            "status" => {
+                let st = self.svc.status();
+                Ok(json!({
+                    "version": hds_core::APP_VERSION,
+                    "pid": std::process::id(),
+                    "holder": self.holder,
+                    "started_at": self.started_at.to_rfc3339(),
+                    "looping": st.looping,
+                    "leader": st.leader,
+                    "running": st.running,
+                    "queued": st.queued,
+                    "last_tick": time(st.last_tick),
+                    "next_wake": time(st.next_wake),
+                    "last_error": st.last_error,
+                }))
+            }
+            "poke" => {
+                self.svc.poke();
+                Ok(Value::Bool(true))
+            }
+            "app_started" => {
+                self.svc.note_app_start();
+                self.svc.poke();
+                Ok(Value::Bool(true))
+            }
+            "cancel_run" => {
+                let id = params
+                    .get("run_id")
+                    .and_then(Value::as_i64)
+                    .ok_or_else(|| RpcError {
+                        code: codes::BAD_PARAMS,
+                        message: "run_id must be a number".into(),
+                    })?;
+                Ok(Value::Bool(self.svc.cancel_run(id)))
+            }
+            "cancel_trigger_runs" => {
+                let id = params
+                    .get("trigger_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| RpcError {
+                        code: codes::BAD_PARAMS,
+                        message: "trigger_id must be text".into(),
+                    })?;
+                Ok(json!(self.svc.cancel_runs(id)))
+            }
+            "shutdown" => {
+                self.stop.store(true, Ordering::SeqCst);
+                Ok(Value::Bool(true))
+            }
+            other => Err(RpcError {
+                code: codes::NO_METHOD,
+                message: format!("no method \"{other}\""),
+            }),
+        }
+    }
+}
+
+/// Run the background runtime until `stop` is set (by `shutdown`, or by
+/// the caller on a signal). `os_vault` is where saved passwords are read.
+#[cfg(unix)]
+pub fn run(paths: &AppPaths, os_vault: Arc<dyn SecretStore>, stop: Arc<AtomicBool>) -> Result<()> {
+    paths.ensure().context("creating the data folders")?;
+    let rt = RuntimeDir::new(&paths.data_dir);
+    // The lock first: a second runtime stops here, before touching data.
+    let server = crate::ipc::Server::bind(&rt)?;
+    let (app_store, _) = AppStore::open(&paths.app_database(), &paths.backups_dir())
+        .context("opening the application metadata")?;
+    let app_store = Arc::new(Mutex::new(app_store));
+    let holder = format!(
+        "runtime:{}:{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let db = paths.data_dir.join("runtime.sqlite");
+    let store = Arc::new(
+        RunStore::open_as(&db, &paths.backups_dir(), Arc::new(SystemClock), &holder)
+            .context("opening the run history")?,
+    );
+    let ledger = Ledger::open(&db, &paths.backups_dir()).context("opening the scheduler")?;
+    let svc = Arc::new(JobService::new(
+        ledger,
+        store,
+        Arc::new(SystemClock),
+        holder.clone(),
+        Arc::new(RuntimeHosts::new(app_store, os_vault)),
+        Arc::new(ThreadSleeper),
+        DEFAULT_GLOBAL_LIMIT,
+    ));
+    svc.set_counts_own_start(false);
+    svc.start_loop().context("starting the scheduler")?;
+    tracing::info!(
+        version = hds_core::APP_VERSION,
+        "background runtime started"
+    );
+    let handler = Arc::new(RuntimeHandler {
+        svc: svc.clone(),
+        holder,
+        started_at: Utc::now(),
+        stop: stop.clone(),
+    });
+    server.serve(handler, stop);
+    tracing::info!("background runtime stopping");
+    svc.stop(STOP_GRACE);
+    drop(server);
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn run(_: &AppPaths, _: Arc<dyn SecretStore>, _: Arc<AtomicBool>) -> Result<()> {
+    anyhow::bail!("the background runtime is not available on this platform yet")
+}

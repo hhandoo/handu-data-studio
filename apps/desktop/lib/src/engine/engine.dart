@@ -16,6 +16,8 @@ import '../rust/api/prep.dart';
 import '../rust/api/prep.dart' as rust;
 import '../rust/api/projects.dart';
 import '../rust/api/projects.dart' as rust;
+import '../rust/api/background.dart';
+import '../rust/api/background.dart' as rust;
 import '../rust/api/scheduler.dart';
 import '../rust/api/scheduler.dart' as rust;
 import '../rust/api/updates.dart';
@@ -32,6 +34,7 @@ export '../rust/api/notebooks.dart';
 export '../rust/api/pipelines.dart';
 export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
+export '../rust/api/background.dart';
 export '../rust/api/scheduler.dart';
 export '../rust/api/updates.dart';
 export '../rust/api/warehouse.dart';
@@ -370,6 +373,21 @@ abstract interface class Engine {
   /// The next [count] occurrences from now; throws with the reason when the schedule is invalid.
   Future<List<PreviewDto>> schedulerPreview(String definitionJson, {int count = 5});
   Future<List<String>> schedulerTimezones();
+
+  // The background runtime (hds-runtime): runs schedules while the app is
+  // closed. Its start mode is what the system reports.
+  Future<BackgroundRuntimeDto> backgroundRuntimeStatus();
+
+  /// Has the system start the runtime (and starts it now).
+  Future<BackgroundRuntimeDto> installBackgroundRuntime();
+
+  /// Stops the runtime and removes its start-up entry.
+  Future<BackgroundRuntimeDto> removeBackgroundRuntime();
+  Future<BackgroundRuntimeDto> stopBackgroundRuntime();
+
+  /// Ids of the connections runs may open without the app.
+  Future<List<String>> unattendedConnections();
+  Future<void> setUnattendedConnection(String id, bool allowed);
 
   // Data Preparation: recipes cross the boundary as JSON documents. Previews,
   // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
@@ -965,6 +983,24 @@ class BridgeEngine implements Engine {
   @override
   Future<SqlCellResultDto> notebookRunSql(String notebook, String? warehouse, String sql) =>
       rust.notebookRunSql(notebook: notebook, warehouse: warehouse, sql: sql);
+
+  @override
+  Future<BackgroundRuntimeDto> backgroundRuntimeStatus() => rust.backgroundRuntimeStatus();
+
+  @override
+  Future<BackgroundRuntimeDto> installBackgroundRuntime() => rust.installBackgroundRuntime();
+
+  @override
+  Future<BackgroundRuntimeDto> removeBackgroundRuntime() => rust.removeBackgroundRuntime();
+
+  @override
+  Future<BackgroundRuntimeDto> stopBackgroundRuntime() => rust.stopBackgroundRuntime();
+
+  @override
+  Future<List<String>> unattendedConnections() => rust.unattendedConnections();
+
+  @override
+  Future<void> setUnattendedConnection(String id, bool allowed) => rust.setUnattendedConnection(id: id, allowed: allowed);
 
   @override
   Future<SchedulerStatusDto> schedulerStart() => rust.schedulerStart();

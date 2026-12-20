@@ -815,6 +815,53 @@ fn an_existing_scheduler_database_is_backed_up_and_migrated() {
 }
 
 #[test]
+fn run_history_from_before_run_hosts_is_kept_and_its_leftover_runs_end() {
+    // A runtime.sqlite at version 3, as the previous release left it: one
+    // finished run and one left `running` by a process that is gone.
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("runtime.sqlite");
+    let backups = dir.path().join("backups");
+    {
+        let v3 = hds_metadata::MigrationSet {
+            name: "runtime",
+            migrations: &hds_scheduler::RUNTIME_MIGRATIONS.migrations[..3],
+        };
+        let (conn, _) = hds_metadata::open_and_migrate(&path, &v3, &backups).expect("v3");
+        conn.execute_batch(
+            "INSERT INTO pipeline_snapshots (id, pipeline_id, version, content_hash, document, published_at)
+                 VALUES (1, 'p', 1, 'h', '{}', '2026-12-18T08:00:00.000000Z');
+             INSERT INTO pipeline_runs (id, snapshot_id, pipeline_id, started_by, started_at, finished_at, status, message)
+                 VALUES (1, 1, 'p', 'debug run', '2026-12-18T08:00:00.000000Z', '2026-12-18T08:01:00.000000Z', 'succeeded', 'done'),
+                        (2, 1, 'p', 'schedule: t', '2026-12-18T09:00:00.000000Z', NULL, 'running', '');",
+        )
+        .expect("rows");
+    }
+    let clock = ManualClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 19, 8, 0, 0)
+            .single()
+            .expect("time"),
+    );
+    let s = store(&dir, &clock);
+    assert_eq!(
+        std::fs::read_dir(&backups).expect("backups").count(),
+        1,
+        "a backup was taken before migrating"
+    );
+    let done = s.run(1).expect("run 1");
+    assert_eq!(
+        (done.status.as_str(), done.message.as_str()),
+        ("succeeded", "done")
+    );
+    assert_eq!(s.run_host(1).expect("host"), None);
+    // No process is recorded for it, so it cannot be live: interrupted.
+    assert_eq!(s.run(2).expect("run 2").status, "interrupted");
+    // New runs record their host.
+    let snap = s.publish(&pipeline(vec![sql("a")])).expect("publish");
+    let id = s.start_run(snap.id, "debug run", None).expect("start");
+    assert_eq!(s.run_host(id).expect("host").as_deref(), Some(s.host()));
+}
+
+#[test]
 fn resuming_after_an_edit_reruns_the_edited_activity_and_what_follows() {
     let dir = tempfile::tempdir().expect("tmp");
     let clock = ManualClock::new(

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `poke_scheduler`, `service`, `status_dto`, `time`
+// These functions are ignored because they are not marked as `pub`: `cancel_runtime_runs`, `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `poke_local`, `poke_scheduler`, `service`, `status_dto`, `time`
 
 /// Start running schedules in this app (requests a previous run of the app
 /// left in progress are marked failed first).
@@ -219,6 +219,9 @@ class SchedulerStatusDto {
   final String? nextWake;
   final String? lastError;
 
+  /// The app stands back: the background runtime runs the schedules.
+  final bool deferring;
+
   /// The computer's IANA time zone, for new schedules.
   final String localTimezone;
 
@@ -230,6 +233,7 @@ class SchedulerStatusDto {
     this.lastTick,
     this.nextWake,
     this.lastError,
+    required this.deferring,
     required this.localTimezone,
   });
 
@@ -242,6 +246,7 @@ class SchedulerStatusDto {
       lastTick.hashCode ^
       nextWake.hashCode ^
       lastError.hashCode ^
+      deferring.hashCode ^
       localTimezone.hashCode;
 
   @override
@@ -256,6 +261,7 @@ class SchedulerStatusDto {
           lastTick == other.lastTick &&
           nextWake == other.nextWake &&
           lastError == other.lastError &&
+          deferring == other.deferring &&
           localTimezone == other.localTimezone;
 }
 

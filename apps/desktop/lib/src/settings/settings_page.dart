@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
 import '../app/scope.dart';
+import '../connections/connection_dialogs.dart' show confirmAction;
 import '../engine/engine.dart';
+import '../scheduler/background_controller.dart';
 import '../shell/actions.dart';
 import '../updates/update_dialog.dart';
 
@@ -30,6 +34,8 @@ class SettingsPage extends StatelessWidget {
                 _Appearance(),
                 SizedBox(height: HdsSpace.xl),
                 _Network(),
+                SizedBox(height: HdsSpace.xl),
+                _BackgroundRuntime(),
                 SizedBox(height: HdsSpace.xl),
                 _Updates(),
                 SizedBox(height: HdsSpace.xl),
@@ -385,6 +391,211 @@ class _About extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: TextButton(onPressed: AppActions(context).showAbout, child: const Text('Licenses and about…')),
         ),
+      ],
+    );
+  }
+}
+
+/// The background runtime: what runs the schedules, how the system starts
+/// it (as the system reports it), and the connections runs may open
+/// without the app.
+class _BackgroundRuntime extends StatefulWidget {
+  const _BackgroundRuntime();
+
+  @override
+  State<_BackgroundRuntime> createState() => _BackgroundRuntimeState();
+}
+
+class _BackgroundRuntimeState extends State<_BackgroundRuntime> {
+  BackgroundRuntimeController? _ctl;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ctl == null) {
+      final ctl = BackgroundRuntimeController(AppScope.of(context).engine);
+      _ctl = ctl;
+      unawaited(ctl.refresh());
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctl?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _install() async {
+    final ok = await confirmAction(
+      context,
+      title: 'Start the background runtime with the system?',
+      message:
+          'A start-up entry (a systemd user unit) is added for your account, and the runtime starts now. It runs '
+          'schedules and triggers while the app is closed, and opens only the connections you allow below. '
+          'You can remove it here at any time.',
+      confirm: 'Start with the system',
+    );
+    if (!ok || !mounted) {
+      return;
+    }
+    await _ctl?.install();
+    if (mounted) {
+      unawaited(AppScope.of(context).scheduler.refresh());
+    }
+  }
+
+  Future<void> _remove() async {
+    final ok = await confirmAction(
+      context,
+      title: 'Remove the background runtime?',
+      message:
+          'The runtime stops (runs in progress there are cancelled) and its start-up entry is removed. Schedules then '
+          'run only while the app is open.',
+      confirm: 'Remove',
+    );
+    if (!ok || !mounted) {
+      return;
+    }
+    await _ctl?.remove();
+    if (mounted) {
+      unawaited(AppScope.of(context).scheduler.refresh());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = _ctl!;
+    return ListenableBuilder(listenable: ctl, builder: (BuildContext context, _) => _build(context, ctl));
+  }
+
+  Widget _build(BuildContext context, BackgroundRuntimeController ctl) {
+    final c = context.hds;
+    final s = ctl.status;
+    final muted = context.text.bodySmall?.copyWith(color: c.textMuted);
+    final running = s?.running ?? false;
+    final (label, tone) = switch (s) {
+      null => ('Checking', HdsTone.neutral),
+      BackgroundRuntimeDto(running: true, leader: true) => ('Running the schedules', HdsTone.success),
+      BackgroundRuntimeDto(running: true) => ('Running, standing by', HdsTone.accent),
+      _ => ('Not running', HdsTone.neutral),
+    };
+    final canInstall =
+        s != null &&
+        s.supported &&
+        s.binaryPath != null &&
+        s.serviceManager != null &&
+        (!s.serviceInstalled || (s.serviceOurs && s.startMode == 'manual'));
+    return _Card(
+      title: 'Background runtime',
+      icon: Icons.dns_outlined,
+      description:
+          'Runs schedules and triggers while the app is closed. Without it, schedules run only while the app is open. '
+          'It runs on this computer under your account and adds no network access.',
+      trailing: <Widget>[StatusBadge(key: const ValueKey<String>('bg-state'), label: label, tone: tone, dot: true)],
+      children: <Widget>[
+        const SizedBox(height: HdsSpace.sm),
+        if (s != null)
+          KeyValueTable(
+            key: const ValueKey<String>('bg-facts'),
+            selectable: true,
+            rows: <(String, String)>[
+              ('Starts', describeStartMode(s.startMode)),
+              if (s.serviceManager != null) ('Start-up entry', s.serviceInstalled ? '${s.servicePath}' : 'none'),
+              if (running) ('Process', 'pid ${s.pid}, version ${s.version}, since ${s.startedAt?.replaceFirst('T', ' ').split('.').first}'),
+              if (running) ('Runs in progress', '${s.runsInProgress}'),
+              ('Program', s.binaryPath ?? 'Not included in this build'),
+            ],
+          ),
+        if (s != null && !s.supported)
+          Padding(
+            padding: const EdgeInsets.only(top: HdsSpace.sm),
+            child: Text(
+              key: const ValueKey<String>('bg-unsupported'),
+              'The background runtime is not available on this platform yet. Schedules run while the app is open.',
+              style: TextStyle(color: c.warning),
+            ),
+          ),
+        if (s?.serviceProblem != null)
+          Padding(
+            padding: const EdgeInsets.only(top: HdsSpace.sm),
+            child: Text(
+              s!.serviceProblem!,
+              key: const ValueKey<String>('bg-service-problem'),
+              style: TextStyle(color: c.warning),
+            ),
+          ),
+        if (s?.problem != null)
+          Padding(
+            padding: const EdgeInsets.only(top: HdsSpace.sm),
+            child: Text(s!.problem!, style: TextStyle(color: c.warning)),
+          ),
+        const SizedBox(height: HdsSpace.md),
+        Wrap(
+          spacing: HdsSpace.md,
+          runSpacing: HdsSpace.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            if (s == null || !s.serviceInstalled || !s.serviceOurs)
+              FilledButton.icon(
+                key: const ValueKey<String>('bg-install'),
+                onPressed: canInstall && !ctl.busy ? _install : null,
+                icon: const Icon(Icons.play_arrow, size: 16),
+                label: const Text('Start with the system'),
+              ),
+            if (s != null && s.serviceInstalled && s.serviceOurs)
+              OutlinedButton.icon(
+                key: const ValueKey<String>('bg-remove'),
+                onPressed: ctl.busy ? null : _remove,
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('Remove'),
+              ),
+            if (running)
+              TextButton(key: const ValueKey<String>('bg-stop'), onPressed: ctl.busy ? null : ctl.stop, child: const Text('Stop now')),
+            TextButton(key: const ValueKey<String>('bg-refresh'), onPressed: ctl.busy ? null : ctl.refresh, child: const Text('Refresh')),
+            if (ctl.busy) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+          ],
+        ),
+        if (ctl.error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: HdsSpace.sm),
+            child: Text(
+              ctl.error!,
+              key: const ValueKey<String>('bg-error'),
+              style: TextStyle(color: c.danger),
+            ),
+          ),
+        const SizedBox(height: HdsSpace.lg),
+        Text('Connections that runs may open without the app', style: context.text.titleSmall),
+        const SizedBox(height: HdsSpace.xs),
+        Text(
+          'The runtime opens only the connections allowed here, with their saved settings. Their password must be saved in '
+          'the system vault: a password in the encrypted credential file needs its passphrase, which only the app asks for. '
+          'Read-only connections stay read-only.',
+          style: muted,
+        ),
+        if (ctl.connections.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: HdsSpace.sm),
+            child: Text('No saved connections.', style: muted),
+          ),
+        for (final (int i, ConnectionProfileDto p) in ctl.connections.indexed)
+          SettingRow(
+            key: ValueKey<String>('bg-conn-${p.id}'),
+            title: p.name,
+            description: switch (p.passwordStorage) {
+              'file' => '${p.driverLabel}. Its password is in the encrypted credential file, so runs without the app cannot use it.',
+              'os' => '${p.driverLabel}. Password in the system vault.',
+              _ => '${p.driverLabel}. No saved password.',
+            },
+            divider: i > 0,
+            onTap: () => ctl.setAllowed(p.id, !ctl.allowed.contains(p.id)),
+            control: HdsSwitch(
+              key: ValueKey<String>('bg-allow-${p.id}'),
+              value: ctl.allowed.contains(p.id),
+              onChanged: (bool v) => ctl.setAllowed(p.id, v),
+              semanticLabel: 'Allow ${p.name} without the app',
+            ),
+          ),
       ],
     );
   }

@@ -36,6 +36,7 @@ hds-scheduler.workspace = true
 hds-git.workspace = true
 hds-warehouse.workspace = true
 hds-kernel.workspace = true
+hds-service.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

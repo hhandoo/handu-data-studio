@@ -407,7 +407,9 @@ fn requests_left_running_by_a_stopped_process_are_failed_on_start() {
     f.svc.run_now("t").expect("run now");
     let r = f.svc.step().expect("step");
     let run_id = r.started[0].1;
-    // The process "stops" with the run in progress: nothing is closed.
+    // The process "stops" with the run in progress: nothing is closed, but
+    // the OS lets its host lock go, as it does for a process that exits.
+    f.store.release_host();
     std::mem::forget(f.svc);
 
     let dir = f._dir;
@@ -594,4 +596,114 @@ fn saving_checks_the_trigger_and_previews_follow_the_active_period() {
     .expect("preview");
     assert_eq!(next.len(), 1);
     assert!(preview(&cron("not cron"), f.clock.now(), 3).is_err());
+}
+
+#[test]
+fn a_process_that_starts_leaves_the_runs_of_a_live_process_alone() {
+    let f = fixture(false, 2);
+    f.svc
+        .save_trigger(
+            "t",
+            "T",
+            &every_minute(&f.clock),
+            true,
+            &pipeline("p"),
+            "/p",
+            1,
+        )
+        .expect("save");
+    f.svc.run_now("t").expect("run now");
+    let run_id = f.svc.step().expect("step").started[0].1;
+    assert_eq!(
+        f.store.run_host(run_id).expect("host").as_deref(),
+        Some(f.store.host())
+    );
+
+    // A second process (say, the app while the background runtime runs)
+    // opens the same database and recovers: the run is not its to end.
+    let store2 = Arc::new(
+        RunStore::open_as(
+            &f.path,
+            &f._dir.path().join("backups"),
+            Arc::new(f.clock.clone()),
+            "app:2",
+        )
+        .expect("second store"),
+    );
+    assert_eq!(store2.run(run_id).expect("run").status, "running");
+    let other = service(&f._dir, &f.clock, &store2, &f.jobs, "app:2", 2);
+    assert_eq!(other.recover().expect("recover"), 0);
+    assert!(store2.recover_orphans().expect("recover").is_empty());
+    assert_eq!(
+        other.history("t", 5).expect("history")[0]
+            .request_state
+            .as_deref(),
+        Some("dispatched")
+    );
+
+    // The first process finishes its run as usual.
+    f.jobs.open.store(true, Ordering::SeqCst);
+    settle(&f.svc);
+    let h = other.history("t", 5).expect("history");
+    assert_eq!(h[0].request_state.as_deref(), Some("succeeded"));
+    assert_eq!(h[0].run_status.as_deref(), Some("succeeded"));
+
+    // Two stores cannot claim the same host.
+    assert!(
+        RunStore::open_as(
+            &f.path,
+            &f._dir.path().join("backups"),
+            Arc::new(f.clock.clone()),
+            "app:2",
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_deferring_service_hands_the_lease_over_once_its_runs_end() {
+    let f = fixture(false, 2);
+    f.svc
+        .save_trigger(
+            "t",
+            "T",
+            &every_minute(&f.clock),
+            true,
+            &pipeline("p"),
+            "/p",
+            1,
+        )
+        .expect("save");
+    f.svc.run_now("t").expect("run now");
+    assert_eq!(f.svc.step().expect("step").started.len(), 1);
+
+    let defer = Arc::new(AtomicBool::new(true));
+    let d = defer.clone();
+    f.svc
+        .set_defer(Some(Box::new(move || d.load(Ordering::SeqCst))));
+    let other = service(&f._dir, &f.clock, &f.store, &f.jobs, "runtime:1", 2);
+
+    // With a run in progress the lease is kept (not renewed) ...
+    let r = f.svc.step().expect("step");
+    assert!(!r.tick.leader && r.started.is_empty());
+    assert!(f.svc.status().deferred);
+    assert!(!other.step().expect("step").tick.leader);
+
+    // ... and given up at the first step once the run ended.
+    f.jobs.open.store(true, Ordering::SeqCst);
+    settle(&f.svc);
+    f.svc.step().expect("step");
+    assert!(other.step().expect("step").tick.leader);
+
+    // While deferring, queued requests wait for the leader.
+    f.svc.run_now("t").expect("run now");
+    assert!(f.svc.step().expect("step").started.is_empty());
+    assert_eq!(other.step().expect("step").started.len(), 1);
+    settle(&other);
+
+    // Once the other process is gone, the service leads again.
+    other.stop(StdDuration::from_secs(5));
+    defer.store(false, Ordering::SeqCst);
+    assert!(f.svc.step().expect("step").tick.leader);
+    assert!(!f.svc.status().deferred);
 }

@@ -140,6 +140,17 @@ pub static RUNTIME_MIGRATIONS: MigrationSet = MigrationSet {
             );
         ",
         },
+        // Which process carries out a run (the app or the background
+        // runtime), so one process never takes another's live run for a
+        // crashed one.
+        Migration {
+            version: 4,
+            name: "run hosts",
+            sql: "
+            ALTER TABLE pipeline_runs ADD COLUMN host TEXT;
+            CREATE INDEX pipeline_runs_running ON pipeline_runs (status) WHERE status = 'running';
+        ",
+        },
     ],
 };
 
@@ -503,8 +514,11 @@ impl Ledger {
         Ok(id)
     }
 
-    /// Requests a previous process left `dispatched` (it stopped while they
-    /// ran) are marked failed, with an event each. Returns how many.
+    /// Requests left `dispatched` with no run in progress (the process that
+    /// carried them out stopped) are marked failed, with an event each.
+    /// Mark the runs of stopped processes interrupted first; a request whose
+    /// run is still `running` belongs to a live process and is kept.
+    /// Returns how many.
     pub fn fail_abandoned(&mut self, now: DateTime<Utc>) -> LedgerResult<usize> {
         let at = fmt_time(now);
         let tx = self
@@ -512,7 +526,10 @@ impl Ledger {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let ids: Vec<(i64, String)> = {
             let mut st = tx.prepare(
-                "SELECT id, trigger_id FROM execution_requests WHERE state = 'dispatched' ORDER BY id",
+                "SELECT id, trigger_id FROM execution_requests r WHERE state = 'dispatched'
+                   AND NOT EXISTS (SELECT 1 FROM pipeline_runs p
+                                   WHERE p.request_id = r.id AND p.status = 'running')
+                 ORDER BY id",
             )?;
             st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<Result<_, _>>()?

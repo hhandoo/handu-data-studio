@@ -13,13 +13,19 @@ static GUARD: OnceLock<WorkerGuard> = OnceLock::new();
 
 /// Initialise file logging once per process. Later calls are no-ops.
 pub fn init_file_logging(log_dir: &Path) -> CoreResult<()> {
+    init_named_file_logging(log_dir, "handu-data-studio")
+}
+
+/// [`init_file_logging`] into files named `<prefix>.<date>.log` (the
+/// background runtime keeps its own files beside the app's).
+pub fn init_named_file_logging(log_dir: &Path, prefix: &str) -> CoreResult<()> {
     if GUARD.get().is_some() {
         return Ok(());
     }
     std::fs::create_dir_all(log_dir).map_err(|e| CoreError::io(log_dir, e))?;
     let appender = tracing_appender::rolling::Builder::new()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix("handu-data-studio")
+        .filename_prefix(prefix)
         .filename_suffix("log")
         .max_log_files(14)
         .build(log_dir)

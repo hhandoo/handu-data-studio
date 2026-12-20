@@ -412,6 +412,12 @@ void main() {
 
     scope.app.setWorkspace(Workspace.settings);
     await shot('08-settings');
+    // The background runtime card, as the real engine reports it here.
+    await settle();
+    // Leave room above the card so its title is in the picture.
+    await Scrollable.ensureVisible(tester.element(find.byKey(const ValueKey<String>('bg-state'))), alignment: 0.15);
+    await settle();
+    await shot('08b-settings-background-runtime');
 
     // Dark theme.
     await scope.app.setThemeMode(ThemeMode.dark);

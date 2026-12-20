@@ -52,20 +52,20 @@ Missed-run policies: `{"policy":"skip"}`, `{"policy":"run_latest"}`, `{"policy":
 
 ## Schedules in the app
 
-Decision record: [ADR-0026](../adr/0026-schedules-hosted-in-the-app.md). The app hosts the scheduler while it is open. The background runtime process, IPC and OS services are not built.
+Decision record: [ADR-0026](../adr/0026-schedules-hosted-in-the-app.md). The app hosts the scheduler while it is open, unless the [background runtime](#the-background-runtime) runs: then the app defers to it.
 
 ```
 Flutter SchedulerController ──FRB──▶ bridge api/scheduler.rs ──▶ hds_runtime::JobService
                                                                    ├─ Scheduler (Ledger: runtime.sqlite)
                                                                    ├─ RunStore (same file)
-                                                                   └─ JobHost → AppHost (connections, DuckDB, recipes)
+                                                                   └─ JobHost → RunHost (open sessions, DuckDB, recipes)
 ```
 
 ### Lifecycle
 
-- **Start:** the app calls `scheduler_start` once the engine is ready. It marks requests a previous process left `dispatched` as failed (`abandoned` events), then starts the loop thread.
+- **Start:** the app calls `scheduler_start` once the engine is ready. It marks runs of stopped processes `interrupted` and the requests they leave `dispatched` as failed (`abandoned` events), then starts the loop thread. Runs of a live process (the background runtime) are left alone; see [Run hosts](#run-hosts).
 - **Loop:** each pass calls `step` (one tick, then dispatch). It then sleeps until the next due occurrence, for at most 30 s. "Run now", a save and a finished run wake it at once. The 90 s lease is renewed on every tick.
-- **Stop:** `scheduler_stop` runs on the window's exit request, from `prepareForExit`, and from the page's stop button. It cancels runs in progress, waits up to 5 s, and releases the lease. A run still going after that is marked `interrupted` at the next start.
+- **Stop:** `scheduler_stop` runs on the window's exit request, from `prepareForExit`, and from the page's stop button. It cancels runs in progress, waits up to 5 s, and releases the lease. A run still going after that is marked `interrupted` by the next recovery, in whichever process leads.
 
 ### Targets
 
@@ -97,8 +97,8 @@ Removed triggers keep their history (`deleted_at`).
 
 ### Limits of this slice
 
-- Schedules run only while the app is open. Missed occurrences are reconciled at the next launch by each trigger's policy.
-- SQL and Copy activities on a database connection need that connection open in the app. Otherwise the run fails, naming the connection.
+- Without the background runtime, schedules run only while the app is open. Missed occurrences are reconciled at the next launch by each trigger's policy.
+- In the app, SQL and Copy activities on a database connection need that connection open. Otherwise the run fails, naming the connection. (In the background runtime they need it allowed instead.)
 - Maintenance windows, a calendar, and SQL-condition and login triggers are not built.
 
 ## Event triggers
@@ -118,3 +118,67 @@ Detected by `JobService` in each step while it holds the lease (after the tick, 
 - Scans skip hidden entries and symbolic links, read no file contents, and are capped at 10,000 matching files (a `watch_truncated` event).
 - Settling is judged by size and modification time only. A tool that sets the final size first and then writes the content (preallocation) can make a file count early. Use a longer settle time, or have the producer write under another name (for example `.part`) and rename when done, with a pattern that leaves out the temporary name.
 - Upstream detection reads at most 10,000 finished runs per step, already filtered by outcome and by who started the run.
+
+## The background runtime
+
+Decision record: [ADR-0028](../adr/0028-background-runtime.md). `hds-runtime` (crate `crates/service`) hosts the same `JobService` outside the app, so schedules and event triggers run while the app is closed.
+
+```
+hds-runtime run ──▶ JobService (holder runtime:<pid>:<random>, runtime.sqlite)
+   │                  └─ JobHost → RunHost (UnattendedConnections, DuckDB, recipes)
+   └─ local socket <data>/runtime/hds-runtime.sock (0600, token)  ◀── app (bridge api/background.rs), `hds-runtime status|stop`
+systemd user unit ~/.config/systemd/user/hds-runtime.service ──starts──▶ hds-runtime run --data-dir … --log-dir … --cache-dir …
+```
+
+### Who leads
+
+- The lease decides, as before. While the runtime answers on its socket, the app **defers** (`JobService::set_defer`):
+  - it does not tick;
+  - it gives the lease up once its own runs have ended;
+  - the Schedules page says "Background runtime runs the schedules".
+- When the runtime stops, the app leads at its next step. If it crashes, the app leads within the 90 s lease.
+- While deferring, the app passes these on over the socket:
+  - **app start** (`app_started`; the runtime does not count its own starts);
+  - **run now**, trigger changes and finished debug runs (`poke`);
+  - **cancel** of a run (`cancel_run`) or of a removed trigger's runs (`cancel_trigger_runs`).
+- One runtime per data folder (an OS lock on `runtime/runtime.lock`).
+
+### Run hosts
+
+Migration 4 of `runtime.sqlite` adds `pipeline_runs.host`.
+- Each `RunStore` holds an OS lock on `hosts/<host>.lock` while it is open.
+- `recover_orphans` marks a `running` run interrupted only if it has no host or its host's lock is free.
+- `fail_abandoned` fails only `dispatched` requests with no run in progress.
+- The leader runs both at start and every minute.
+
+### Connections in the runtime
+
+- Only connections allowed in Settings, Background runtime (preference `runtime.unattended_connections`).
+- Their saved settings, and a password from the **OS vault** only. A password in the encrypted credential file fails the run with a message saying so.
+- Network settings are read at each connect. Each run opens a connection once and closes it when it ends.
+
+### Starting with the system
+
+Linux: a systemd user unit, with `Restart=on-failure`.
+- Settings shows the mode systemd reports:
+  - starts at login;
+  - starts at boot (lingering on);
+  - installed but manual;
+  - not installed.
+- The app never turns lingering on.
+- A unit not written by the app is left alone.
+
+macOS (launchd) and Windows (service or Task Scheduler, with a named pipe for IPC) are not built.
+
+### IPC methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `status` | | version, pid, holder, started_at, looping, leader, running, queued, last_tick, next_wake, last_error |
+| `poke` | | `true` |
+| `app_started` | | `true` |
+| `cancel_run` | `run_id` | whether a run there was cancelled |
+| `cancel_trigger_runs` | `trigger_id` | how many runs were cancelled |
+| `shutdown` | | `true`; the runtime stops (5 s grace for runs) |
+
+Every request carries `params.token` (the content of `runtime/token`, renewed at each start).
