@@ -12,6 +12,7 @@ import 'api/catalog.dart';
 import 'api/connections.dart';
 import 'api/explorer.dart';
 import 'api/git.dart';
+import 'api/lineage.dart';
 import 'api/modeler.dart';
 import 'api/notebooks.dart';
 import 'api/pipelines.dart';
@@ -341,6 +342,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KernelDto dco_decode_kernel_dto(dynamic raw);
 
   @protected
+  LineageColumnDto dco_decode_lineage_column_dto(dynamic raw);
+
+  @protected
+  LineageDeclaredDto dco_decode_lineage_declared_dto(dynamic raw);
+
+  @protected
+  LineageEdgeDto dco_decode_lineage_edge_dto(dynamic raw);
+
+  @protected
+  LineageGraphDto dco_decode_lineage_graph_dto(dynamic raw);
+
+  @protected
+  LineageNodeDto dco_decode_lineage_node_dto(dynamic raw);
+
+  @protected
+  LineageViaDto dco_decode_lineage_via_dto(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -452,6 +471,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<IndexInfoDto> dco_decode_list_index_info_dto(dynamic raw);
+
+  @protected
+  List<LineageColumnDto> dco_decode_list_lineage_column_dto(dynamic raw);
+
+  @protected
+  List<LineageEdgeDto> dco_decode_list_lineage_edge_dto(dynamic raw);
+
+  @protected
+  List<LineageNodeDto> dco_decode_list_lineage_node_dto(dynamic raw);
+
+  @protected
+  List<LineageViaDto> dco_decode_list_lineage_via_dto(dynamic raw);
 
   @protected
   List<List<String?>> dco_decode_list_list_opt_String(dynamic raw);
@@ -1145,6 +1176,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KernelDto sse_decode_kernel_dto(SseDeserializer deserializer);
 
   @protected
+  LineageColumnDto sse_decode_lineage_column_dto(SseDeserializer deserializer);
+
+  @protected
+  LineageDeclaredDto sse_decode_lineage_declared_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LineageEdgeDto sse_decode_lineage_edge_dto(SseDeserializer deserializer);
+
+  @protected
+  LineageGraphDto sse_decode_lineage_graph_dto(SseDeserializer deserializer);
+
+  @protected
+  LineageNodeDto sse_decode_lineage_node_dto(SseDeserializer deserializer);
+
+  @protected
+  LineageViaDto sse_decode_lineage_via_dto(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -1300,6 +1351,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<IndexInfoDto> sse_decode_list_index_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LineageColumnDto> sse_decode_list_lineage_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LineageEdgeDto> sse_decode_list_lineage_edge_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LineageNodeDto> sse_decode_list_lineage_node_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LineageViaDto> sse_decode_list_lineage_via_dto(
     SseDeserializer deserializer,
   );
 
@@ -2201,6 +2272,39 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_kernel_dto(KernelDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_lineage_column_dto(
+    LineageColumnDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lineage_declared_dto(
+    LineageDeclaredDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lineage_edge_dto(
+    LineageEdgeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lineage_graph_dto(
+    LineageGraphDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lineage_node_dto(
+    LineageNodeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lineage_via_dto(LineageViaDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -2404,6 +2508,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_index_info_dto(
     List<IndexInfoDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lineage_column_dto(
+    List<LineageColumnDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lineage_edge_dto(
+    List<LineageEdgeDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lineage_node_dto(
+    List<LineageNodeDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lineage_via_dto(
+    List<LineageViaDto> self,
     SseSerializer serializer,
   );
 

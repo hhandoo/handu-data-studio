@@ -3,8 +3,8 @@
 //! external Parquet data, back it up and restore it.
 
 use hds_warehouse::{
-    ExternalRequest, FileFormat, LoadMode, LoadRequest, LoadSource, ObjectKind, Scd2Request,
-    WarehouseError, WarehouseStore,
+    ExternalRequest, FileFormat, LoadInput, LoadMode, LoadRequest, LoadSource, ObjectKind,
+    Scd2Request, WarehouseError, WarehouseStore,
 };
 use std::path::Path;
 
@@ -565,4 +565,126 @@ fn tables_and_queries_export_to_parquet() {
 
 fn quote(p: &Path) -> String {
     format!("'{}'", p.display().to_string().replace('\'', "''"))
+}
+
+/// What lineage reads from a warehouse: the history says what each load
+/// read (files, and the tables a query names, never the query's text), and
+/// a view's definition is kept.
+#[test]
+fn load_history_and_view_definitions_say_what_was_read() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = WarehouseStore::new(dir.path().join("warehouses"));
+    let w = store.create("sales").expect("create");
+    let file = write(&dir.path().join("o'rders.csv"), "id,amount\n1,10\n2,20\n");
+    let load = |table: &str, source| {
+        w.load(&LoadRequest {
+            schema: "main".into(),
+            table: table.into(),
+            source,
+            mode: LoadMode::Replace,
+            create_if_missing: true,
+        })
+        .expect("load")
+    };
+    load("orders", csv(file.clone()));
+    w.create_schema("Odd \"S\"").expect("schema");
+    w.load(&LoadRequest {
+        schema: "Odd \"S\"".into(),
+        table: "big".into(),
+        source: query(
+            "WITH b AS (SELECT * FROM main.orders WHERE amount > 15) \
+             SELECT b.* FROM b JOIN read_csv('/tmp/x, y.csv') x USING (id)",
+        ),
+        mode: LoadMode::Replace,
+        create_if_missing: true,
+    })
+    .expect_err("the file does not exist");
+    load(
+        "totals",
+        query("SELECT count(*) AS n, sum(amount) AS total FROM orders"),
+    );
+    load("one", query("SELECT 1 AS x"));
+
+    let h = w.load_history(10).expect("history");
+    assert_eq!(h.len(), 3, "a failed load is not recorded");
+    let by_target = |name: &str| {
+        h.iter()
+            .find(|r| r.target_parts().is_some_and(|(_, t)| t == name))
+            .expect(name)
+    };
+    let orders = by_target("orders");
+    assert_eq!(
+        orders.target_parts(),
+        Some(("main".to_string(), "orders".to_string()))
+    );
+    assert_eq!(orders.inputs(), Some(vec![LoadInput::File(file)]));
+    let totals = by_target("totals");
+    assert_eq!(totals.source, "query reading \"orders\"");
+    assert!(
+        !totals.source.contains("sum("),
+        "the query text is not kept"
+    );
+    assert_eq!(
+        totals.inputs(),
+        Some(vec![LoadInput::Relation(vec!["orders".into()])])
+    );
+    assert_eq!(by_target("one").inputs(), Some(Vec::new()));
+
+    // Quotes and commas in names and paths survive the round trip.
+    let w2 = store.create("other").expect("create");
+    let odd = write(&dir.path().join("a, b.csv"), "id\n1\n");
+    w2.load(&LoadRequest {
+        schema: "main".into(),
+        table: "t".into(),
+        source: csv(odd.clone()),
+        mode: LoadMode::Replace,
+        create_if_missing: true,
+    })
+    .expect("load");
+    w2.create_schema("Odd \"S\"").expect("schema");
+    w2.load(&LoadRequest {
+        schema: "Odd \"S\"".into(),
+        table: "x, y".into(),
+        source: query(&format!(
+            "SELECT * FROM main.t JOIN read_csv('{}') f USING (id)",
+            odd.replace('\'', "''")
+        )),
+        mode: LoadMode::Replace,
+        create_if_missing: true,
+    })
+    .expect("load");
+    let h2 = w2.load_history(10).expect("history");
+    assert_eq!(
+        h2[0].target_parts(),
+        Some(("Odd \"S\"".to_string(), "x, y".to_string()))
+    );
+    assert_eq!(
+        h2[0].inputs(),
+        Some(vec![
+            LoadInput::Relation(vec!["main".into(), "t".into()]),
+            LoadInput::File(odd),
+        ])
+    );
+
+    // A query the parser does not read is recorded as a query, with no
+    // inputs claimed.
+    // (A positional column reference.)
+    load("firsts", query("SELECT #1 AS first_col FROM orders"));
+    let h = w.load_history(1).expect("history");
+    assert_eq!(h[0].source, "query");
+    assert_eq!(h[0].inputs(), None);
+
+    // A view keeps its definition; a table has none.
+    w.create_view(
+        "main",
+        "big_orders",
+        "SELECT id FROM main.orders WHERE amount > 15",
+    )
+    .expect("view");
+    let sql = w
+        .view_sql("main", "BIG_ORDERS")
+        .expect("sql")
+        .expect("a view");
+    assert!(sql.contains("main.orders"), "{sql}");
+    assert_eq!(w.view_sql("main", "orders").expect("sql"), None);
 }

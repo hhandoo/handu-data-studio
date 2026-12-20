@@ -307,6 +307,21 @@ impl Warehouse {
         columns_of(self.conn()?, schema, name)
     }
 
+    /// The `CREATE VIEW` text DuckDB keeps for a view (also for external
+    /// tables, which are views over files), or `None` for anything else.
+    pub fn view_sql(&self, schema: &str, name: &str) -> WarehouseResult<Option<String>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT sql FROM duckdb_views() WHERE database_name = current_database() \
+             AND NOT internal AND lower(schema_name) = lower(?) AND lower(view_name) = lower(?)",
+        )?;
+        let mut rows = stmt.query(params![schema, name])?;
+        match rows.next()? {
+            Some(r) => Ok(r.get::<_, Option<String>>(0)?),
+            None => Ok(None),
+        }
+    }
+
     /// The first `limit` rows of a table or view.
     pub fn preview(
         &self,

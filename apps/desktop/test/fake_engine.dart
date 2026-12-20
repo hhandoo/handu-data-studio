@@ -2570,6 +2570,154 @@ class FakeEngine implements Engine {
     return catalogSourceList;
   }
 
+  // ---- lineage ------------------------------------------------------------------------------
+
+  /// The project's whole lineage graph (depths are filled in per request).
+  final List<LineageNodeDto> lineageNodes = <LineageNodeDto>[];
+  final List<LineageEdgeDto> lineageEdges = <LineageEdgeDto>[];
+  final List<LineageColumnDto> lineageColumns = <LineageColumnDto>[];
+  final List<String> lineageNotes = <String>[];
+
+  /// What people declared, by key; shown as declared edges.
+  final Map<String, LineageDeclaredDto> lineageDeclarations = <String, LineageDeclaredDto>{};
+
+  /// How many times the graph was built (a request with `rebuild`).
+  int lineageBuilds = 0;
+
+  /// When set, [lineageGraph] waits for it.
+  Completer<void>? lineageGate;
+
+  List<LineageEdgeDto> _allLineageEdges() {
+    final out = <LineageEdgeDto>[...lineageEdges];
+    void add(String from, String to) {
+      final i = out.indexWhere((LineageEdgeDto e) => e.from == from && e.to == to);
+      const via = LineageViaDto(evidence: 'declared', text: 'declared in the catalogue');
+      if (i < 0) {
+        out.add(LineageEdgeDto(from: from, to: to, evidence: 'declared', via: const <LineageViaDto>[via]));
+      } else if (!out[i].via.contains(via)) {
+        final e = out[i];
+        out[i] = LineageEdgeDto(
+          from: e.from,
+          to: e.to,
+          evidence: e.evidence == 'observed' ? 'observed' : 'declared',
+          via: <LineageViaDto>[...e.via, via],
+          observedAt: e.observedAt,
+        );
+      }
+    }
+
+    for (final d in lineageDeclarations.values) {
+      for (final u in d.upstream) {
+        add(u, d.key);
+      }
+      for (final w in d.downstream) {
+        add(d.key, w);
+      }
+    }
+    return out;
+  }
+
+  LineageNodeDto _lineageNode(String key) {
+    final known = lineageNodes.where((LineageNodeDto n) => n.key == key).firstOrNull;
+    if (known != null) {
+      return known;
+    }
+    final a = catalog[key];
+    return fakeLineageNode(key, a?.kind ?? key.split(':').first, a?.name ?? key.split('/').last, catalogued: a != null);
+  }
+
+  @override
+  Future<LineageGraphDto> lineageGraph(String focus, {int up = 2, int down = 2, bool rebuild = false}) async {
+    calls.add('lineageGraph:$focus:$up:$down:$rebuild');
+    if (project == null) {
+      throw Exception('open or create a project to see its lineage');
+    }
+    await lineageGate?.future;
+    if (rebuild) {
+      lineageBuilds++;
+    }
+    final edges = _allLineageEdges();
+    final keys = <String>{
+      for (final n in lineageNodes) n.key,
+      for (final e in edges) ...<String>[e.from, e.to],
+    };
+    if (!keys.contains(focus)) {
+      throw Exception('nothing is known about where this comes from or goes; it has no lineage yet');
+    }
+    final depth = <String, int>{focus: 0};
+    final queue = <(String, int)>[(focus, 0)];
+    while (queue.isNotEmpty) {
+      final (k, d) = queue.removeAt(0);
+      if (d <= 0 && -d < up) {
+        for (final e in edges.where((LineageEdgeDto e) => e.to == k && !depth.containsKey(e.from))) {
+          depth[e.from] = d - 1;
+          queue.add((e.from, d - 1));
+        }
+      }
+      if (d >= 0 && d < down) {
+        for (final e in edges.where((LineageEdgeDto e) => e.from == k && !depth.containsKey(e.to))) {
+          depth[e.to] = d + 1;
+          queue.add((e.to, d + 1));
+        }
+      }
+    }
+    final nodes = <LineageNodeDto>[
+      for (final MapEntry<String, int>(:key, :value) in depth.entries)
+        () {
+          final n = _lineageNode(key);
+          return LineageNodeDto(
+            key: n.key,
+            kind: n.kind,
+            name: n.name,
+            location: n.location,
+            process: n.process,
+            catalogued: n.catalogued,
+            missing: n.missing,
+            columns: n.columns,
+            notes: n.notes,
+            depth: value,
+            moreUpstream: edges.any((LineageEdgeDto e) => e.to == key && !depth.containsKey(e.from)),
+            moreDownstream: edges.any((LineageEdgeDto e) => e.from == key && !depth.containsKey(e.to)),
+          );
+        }(),
+    ];
+    return LineageGraphDto(
+      focus: focus,
+      nodes: nodes,
+      edges: <LineageEdgeDto>[...edges.where((LineageEdgeDto e) => depth.containsKey(e.from) && depth.containsKey(e.to))],
+      columns: <LineageColumnDto>[...lineageColumns.where((LineageColumnDto c) => depth.containsKey(c.from) && depth.containsKey(c.to))],
+      truncated: false,
+      notes: lineageNotes,
+      builtAt: '2026-12-20T10:00:00.000Z',
+    );
+  }
+
+  @override
+  Future<LineageDeclaredDto> lineageDeclared(String key) async {
+    calls.add('lineageDeclared:$key');
+    return lineageDeclarations[key] ?? LineageDeclaredDto(key: key, upstream: const <String>[], downstream: const <String>[]);
+  }
+
+  @override
+  Future<LineageDeclaredDto> lineageDeclare(String key, List<String> upstream, List<String> downstream) async {
+    calls.add('lineageDeclare:$key:${upstream.join(',')}>${downstream.join(',')}');
+    for (final k in <String>[...upstream, ...downstream]) {
+      if (!k.contains(':')) {
+        throw Exception('"$k" is not a catalogue key');
+      }
+      if (k == key) {
+        throw Exception('an asset cannot come from or feed itself');
+      }
+    }
+    final d = LineageDeclaredDto(key: key, upstream: <String>[...upstream]..sort(), downstream: <String>[...downstream]..sort());
+    if (d.upstream.isEmpty && d.downstream.isEmpty) {
+      lineageDeclarations.remove(key);
+    } else {
+      lineageDeclarations[key] = d;
+    }
+    return d;
+  }
+
   @override
   Future<BackgroundRuntimeDto> installBackgroundRuntime() async {
     if (runtimeInstallError != null) {
@@ -3368,3 +3516,38 @@ CatalogAssetDto fakeCatalogAsset({
     drift: drift,
   );
 }
+
+/// A lineage node for tests (depth and "more" flags are filled in by the fake).
+LineageNodeDto fakeLineageNode(
+  String key,
+  String kind,
+  String name, {
+  String location = '',
+  bool process = false,
+  bool catalogued = true,
+  bool missing = false,
+  List<String> columns = const <String>[],
+  List<String> notes = const <String>[],
+}) => LineageNodeDto(
+  key: key,
+  kind: kind,
+  name: name,
+  location: location,
+  process: process,
+  catalogued: catalogued,
+  missing: missing,
+  columns: columns,
+  notes: notes,
+  depth: 0,
+  moreUpstream: false,
+  moreDownstream: false,
+);
+
+/// A lineage edge for tests, with one way it is known.
+LineageEdgeDto fakeLineageEdge(String from, String to, String evidence, String via, {String? observedAt}) => LineageEdgeDto(
+  from: from,
+  to: to,
+  evidence: evidence,
+  via: <LineageViaDto>[LineageViaDto(evidence: evidence, text: via)],
+  observedAt: observedAt,
+);

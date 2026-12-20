@@ -10,6 +10,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
+use hds_file_engine::sql_refs::{read_refs, Relation, SqlDialect, SqlRefs};
+use hds_governance::catalog::keys;
+use hds_governance::lineage::Direction;
 use hds_kernel::env::EnvStore;
 use hds_kernel::sdk::{self, SdkRequest};
 use hds_kernel::{
@@ -20,6 +23,7 @@ use hds_warehouse::{ExportSource, FileFormat, LoadMode, LoadRequest, LoadSource}
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 
+use crate::api::lineage;
 use crate::api::warehouse::open_warehouse;
 use crate::frb_generated::StreamSink;
 use crate::state;
@@ -799,24 +803,36 @@ impl CellRun<'_> {
                 limit,
             } => {
                 let (schema, table) = split_name(&name);
-                let w = open_warehouse(&self.warehouse(warehouse)?)?;
+                let wh = self.warehouse(warehouse)?;
+                let w = open_warehouse(&wh)?;
                 let dest = self.stage_file();
                 w.warehouse.lock().export_parquet(
                     &ExportSource::Table {
-                        schema,
-                        name: table,
+                        schema: schema.clone(),
+                        name: table.clone(),
                         limit,
                     },
                     &dest,
                 )?;
+                lineage::observe(
+                    &self.entry.notebook,
+                    Direction::Read,
+                    &keys::warehouse(&wh, &schema, &table),
+                    "hds.table",
+                );
                 Ok(json!(dest.display().to_string()))
             }
             SdkRequest::Sql { sql, warehouse } => {
-                let w = open_warehouse(&self.warehouse(warehouse)?)?;
+                let wh = self.warehouse(warehouse)?;
+                let w = open_warehouse(&wh)?;
                 let dest = self.stage_file();
+                // What the query reads, from its text; the text itself is
+                // not kept.
+                let refs = read_refs(&sql, SqlDialect::Duckdb);
                 w.warehouse
                     .lock()
                     .export_parquet(&ExportSource::Query(sql), &dest)?;
+                observe_sql(&self.entry.notebook, &wh, &refs, "hds.sql");
                 Ok(json!(dest.display().to_string()))
             }
             SdkRequest::Stage => Ok(json!(self.stage_file().display().to_string())),
@@ -835,10 +851,15 @@ impl CellRun<'_> {
                     other => bail!("unknown write mode {other:?}"),
                 };
                 let (schema, name) = split_name(&table);
-                let w = open_warehouse(&self.warehouse(warehouse)?)?;
+                let wh = self.warehouse(warehouse)?;
+                let w = open_warehouse(&wh)?;
+                let mode_label = match mode {
+                    LoadMode::Replace => "replace",
+                    _ => "append",
+                };
                 let report = w.warehouse.lock().load(&LoadRequest {
-                    schema,
-                    table: name,
+                    schema: schema.clone(),
+                    table: name.clone(),
                     source: LoadSource::File {
                         path: path.clone(),
                         format: FileFormat::Parquet,
@@ -848,7 +869,14 @@ impl CellRun<'_> {
                 });
                 // The staged copy is not needed once loaded (or refused).
                 let _ = std::fs::remove_file(&file);
-                Ok(json!(report?.rows_inserted))
+                let rows = report?.rows_inserted;
+                lineage::observe(
+                    &self.entry.notebook,
+                    Direction::Write,
+                    &keys::warehouse(&wh, &schema, &name),
+                    &format!("hds.write ({mode_label})"),
+                );
+                Ok(json!(rows))
             }
             SdkRequest::Params => Ok(self.params.clone()),
             SdkRequest::Output { values } => {
@@ -1027,6 +1055,35 @@ fn table_text(columns: &[String], rows: &[Vec<Option<String>>], total: usize) ->
 
 /// Run a SQL cell in the notebook's warehouse. Results are kept as a
 /// table (up to 1,000 rows) and as text. The notebook must be trusted.
+/// Records for lineage the warehouse tables and files that SQL run by
+/// `notebook` on warehouse `wh` read and wrote, as read from its text.
+fn observe_sql(notebook: &str, wh: &str, refs: &SqlRefs, detail: &str) {
+    let key = |rel: &Relation| match rel.parts.as_slice() {
+        [name] => Some(keys::warehouse(wh, "main", name)),
+        [.., schema, name] => Some(keys::warehouse(wh, schema, name)),
+        [] => None,
+    };
+    for (rels, direction) in [
+        (refs.reads(), Direction::Read),
+        (refs.writes(), Direction::Write),
+    ] {
+        for k in rels.iter().filter_map(key) {
+            lineage::observe(notebook, direction, &k, detail);
+        }
+    }
+    if let Ok(root) = project_root() {
+        for (files, direction) in [
+            (refs.files_read(), Direction::Read),
+            (refs.files_written(), Direction::Write),
+        ] {
+            for f in files {
+                let k = hds_governance::lineage::file_key(&root, &f);
+                lineage::observe(notebook, direction, &k, detail);
+            }
+        }
+    }
+}
+
 pub fn notebook_run_sql(
     notebook: String,
     warehouse: Option<String>,
@@ -1038,7 +1095,12 @@ pub fn notebook_run_sql(
     )?;
     let started = Instant::now();
     let w = open_warehouse(&name)?;
+    // What the cell reads and writes, from its text (not kept).
+    let refs = read_refs(&sql, SqlDialect::Duckdb);
     let result = w.warehouse.lock().query(&sql, SQL_CELL_ROWS);
+    if result.is_ok() {
+        observe_sql(&notebook, &name, &refs, "SQL cell");
+    }
     let elapsed_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let outputs = match result {
         Ok(q) => {

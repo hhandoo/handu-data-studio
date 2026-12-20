@@ -13,6 +13,7 @@ use crate::warehouse::{
 };
 use duckdb::{Connection, params};
 use hds_file_engine::analytics::collect;
+use hds_file_engine::sql_refs::{SqlDialect, read_refs};
 use hds_file_engine::sql_text::quote_ident;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -90,7 +91,139 @@ impl LoadSource {
     fn describe(&self) -> String {
         match self {
             LoadSource::File { path, format } => format!("{} file {path}", format.label()),
-            LoadSource::Query { .. } => "query".into(),
+            LoadSource::Query { sql } => describe_query(sql),
+        }
+    }
+}
+
+/// `query reading "main"."orders", file 'a.csv'` for a query whose text
+/// says what it reads; `query` when the text could not be read. The SQL
+/// itself is not kept.
+fn describe_query(sql: &str) -> String {
+    let refs = read_refs(sql, SqlDialect::Duckdb);
+    if !refs.complete() {
+        return "query".into();
+    }
+    let mut items: Vec<String> = refs
+        .reads()
+        .iter()
+        .map(|r| {
+            r.parts
+                .iter()
+                .map(|p| quote_ident(p))
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .collect();
+    items.extend(refs.files_read().iter().map(|f| format!("file {}", lit(f))));
+    if items.is_empty() {
+        "query reading nothing".into()
+    } else {
+        format!("query reading {}", items.join(", "))
+    }
+}
+
+/// Something a load read, as its history entry records it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadInput {
+    /// A local file or glob.
+    File(String),
+    /// A table or view of the warehouse, as the query named it (one to
+    /// three parts).
+    Relation(Vec<String>),
+}
+
+impl LoadRecord {
+    /// The schema and name of the loaded table.
+    pub fn target_parts(&self) -> Option<(String, String)> {
+        match parse_quoted_list(&self.target)?.as_slice() {
+            [Token::Ident(parts)] if parts.len() == 2 => Some((parts[0].clone(), parts[1].clone())),
+            _ => None,
+        }
+    }
+
+    /// What the load read, or `None` when its history entry does not say
+    /// (a query whose text could not be read, or one recorded before
+    /// queries were described).
+    pub fn inputs(&self) -> Option<Vec<LoadInput>> {
+        let s = self.source.as_str();
+        if let Some(rest) = s.strip_prefix("query reading ") {
+            if rest == "nothing" {
+                return Some(Vec::new());
+            }
+            return parse_quoted_list(rest).map(|tokens| {
+                tokens
+                    .into_iter()
+                    .map(|t| match t {
+                        Token::Ident(parts) => LoadInput::Relation(parts),
+                        Token::File(p) => LoadInput::File(p),
+                    })
+                    .collect()
+            });
+        }
+        for f in [FileFormat::Parquet, FileFormat::Csv, FileFormat::Json] {
+            if let Some(path) = s.strip_prefix(&format!("{} file ", f.label())) {
+                return Some(vec![LoadInput::File(path.to_string())]);
+            }
+        }
+        None
+    }
+}
+
+enum Token {
+    Ident(Vec<String>),
+    File(String),
+}
+
+/// Reads `"a"."b", file 'x', "c"` as written by `describe_query` and
+/// `qualified`. `None` for anything else.
+fn parse_quoted_list(s: &str) -> Option<Vec<Token>> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    let mut out = Vec::new();
+    let quoted = |i: &mut usize, q: char| -> Option<String> {
+        if chars.get(*i) != Some(&q) {
+            return None;
+        }
+        *i += 1;
+        let mut v = String::new();
+        loop {
+            match chars.get(*i)? {
+                c if *c == q => {
+                    if chars.get(*i + 1) == Some(&q) {
+                        v.push(q);
+                        *i += 2;
+                    } else {
+                        *i += 1;
+                        return Some(v);
+                    }
+                }
+                c => {
+                    v.push(*c);
+                    *i += 1;
+                }
+            }
+        }
+    };
+    loop {
+        if chars[i..].starts_with(&['f', 'i', 'l', 'e', ' ']) {
+            i += 5;
+            out.push(Token::File(quoted(&mut i, '\'')?));
+        } else {
+            let mut parts = vec![quoted(&mut i, '"')?];
+            while chars.get(i) == Some(&'.') {
+                i += 1;
+                parts.push(quoted(&mut i, '"')?);
+            }
+            out.push(Token::Ident(parts));
+        }
+        if i == chars.len() {
+            return Some(out);
+        }
+        if chars[i..].starts_with(&[',', ' ']) {
+            i += 2;
+        } else {
+            return None;
         }
     }
 }

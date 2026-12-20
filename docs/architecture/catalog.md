@@ -6,6 +6,7 @@ The Catalogue workspace (under Governance in the navigation, or "Go to Catalogue
 - Bridge API: `crates/bridge/src/api/catalog.rs`.
 - UI: `apps/desktop/lib/src/catalog/`.
 - Decision record: [ADR-0029](../adr/0029-data-catalogue.md).
+- The Lineage tab, and the `upstream` and `downstream` lists people declare on an asset: [lineage.md](lineage.md) (ADR-0030).
 
 ## Two stores
 
@@ -60,6 +61,7 @@ The search list joins both. An asset with notes that this computer has not found
 - Sensitivities: `personal`, `contact`, `financial`, `health`, `secret`, `other`.
 - Limits: descriptions 4,000 characters; owner, retention note and other short fields 200; 32 tags of up to 40 characters (letters, digits, space, `- _ . :`), compared without letter case; retention 1 to 36,500 days; 20 synonyms per term.
 - Terms are glossary ids. An asset can use only terms that exist, and a term that any asset or column uses cannot be removed.
+- `upstream` and `downstream` (optional) list the catalogue keys an asset is declared to come from and to feed: at most 50 each, see [lineage.md](lineage.md). Saving the other notes keeps them.
 - Empty notes remove the entry. Unknown fields are kept. A file with a newer `version` is refused and left as it is.
 - Each change takes the lock `history/catalog.lock`, reads the file again, changes one entry, and replaces the file atomically. Edits to different assets from several windows are all kept.
 
@@ -115,4 +117,5 @@ A suggestion is shown until the sensitivity is declared on the column or the ass
   - Where it was found.
 - Save and Discard appear when something changed; Ctrl+S (Cmd+S) saves. Selecting another asset with unsaved changes asks first.
 - On a missing asset: **Forget** removes this computer's record (after a confirmation), and **Move Notes** moves its notes to the asset it became, for example a renamed table.
+- **Lineage:** the graph around one asset, opened from an asset's **Lineage** button or the tab; see [lineage.md](lineage.md).
 - **Glossary:** terms with definition, synonyms and owner; "Used by" lists the assets that use a term.

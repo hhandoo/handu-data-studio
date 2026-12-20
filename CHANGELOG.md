@@ -31,6 +31,15 @@ All notable changes to this project are documented here. The format follows [Kee
   Closing several SQL tabs with unsaved text asks once.
 
 ### Added
+- Lineage, a tab of the Catalogue (ADR-0030): where an asset's data comes from and where it goes.
+  - Built from what the project already holds: warehouse loads, views and external tables; pipeline SQL, Copy and Run recipe activities and their runs; Data Preparation recipes; data models; and what notebooks read and write through the `hds` module and their SQL cells. Nothing is connected to or run to find out.
+  - Every link says how it is known: **observed** (the app did it: a load from a file, a pipeline run, a notebook's `hds.table` or `hds.write`), **declared** (a definition the app runs, or a link you declared) or **inferred** (read from SQL text, or matched by name). Lines are solid, dashed or dotted to match.
+  - Gaps are shown, not filled in: SQL the parser cannot read, a view whose definition cannot be read, a notebook with nothing seen, or a connection not saved on this computer gets a warning mark and a note.
+  - Column-level lineage where it can be read reliably (a single SELECT whose columns name their tables): pick a column to highlight where it comes from and goes, copied as is or computed.
+  - "Declare Lineage…" records what an asset comes from and feeds, for example what a notebook's Python reads, or a report another tool exports. It is kept with the asset's other notes in `catalog/assets.json`.
+  - Up to 10 steps each way and 150 nodes. Pan and zoom, focus on any node, and open catalogued nodes in Assets. An asset's details have a Lineage button.
+- SQL reading for lineage uses the `sqlparser` crate (Apache-2.0) with each engine's dialect.
+- The warehouse load history now names the tables and files a query load read, without keeping its SQL text.
 - Catalogue workspace (Governance, ADR-0029): find, describe and classify the project's data.
   - Lists the project's files, pipelines, recipes, notebooks and designed tables, and the tables and views of the local warehouses. Refresh reads them again; nothing is sent anywhere.
   - Read a Connection lists the tables and views of a database you have connected to, with their columns, never their rows, up to a limit you set. The catalogue never connects on its own.

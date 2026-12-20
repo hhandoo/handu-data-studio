@@ -31,3 +31,4 @@
 | [0027](0027-event-triggers.md) | Event triggers: app start, upstream pipeline completion and file arrival, detected by the job service and recorded once per event key | Accepted |
 | [0028](0028-background-runtime.md) | The background runtime: a separate `hds-runtime` process that leads through the same lease, a local socket with a token, connections opened only when allowed, and a systemd user unit on Linux | Accepted |
 | [0029](0029-data-catalogue.md) | The data catalogue: notes kept in the project as JSON, an inventory kept per computer, connections read only on request, and drift recorded, never acted on | Accepted |
+| [0030](0030-lineage.md) | Lineage: a graph built from what the project already holds, every link labelled observed, declared or inferred, and SQL read only by a parser | Accepted |

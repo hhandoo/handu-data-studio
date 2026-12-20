@@ -29,6 +29,8 @@ All dependencies are compatible with Apache-2.0. Versions reflect `Cargo.lock` /
 | libz-sys | 1.1.33 | MIT OR Apache-2.0 (zlib: Zlib) | compression for libgit2; uses the system zlib where present, else builds the bundled copy |
 | regex | 1.13 | MIT OR Apache-2.0 | secret scanner rules |
 | similar | 2.7 | Apache-2.0 | line and notebook-cell diffs |
+| sqlparser (with sqlparser_derive, feature `visitor`) | 0.64.0 | Apache-2.0 | reads table, file and column references from SQL text for lineage (ADR-0030); parsing only, nothing is run |
+| recursive, stacker, psm (via sqlparser) | 0.1 | MIT / MIT OR Apache-2.0 | grows the stack instead of overflowing on deeply nested SQL; psm's build uses ar_archive_writer (Apache-2.0 WITH LLVM-exception) and object at build time only |
 
 Planned, not yet added: `petgraph` (MIT/Apache-2.0, model graphs, Phase 5), `tantivy` (MIT, metadata search, Phase 4+), database drivers for Phase 3 (to be selected with an ADR each).
 

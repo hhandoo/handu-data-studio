@@ -95,6 +95,26 @@ pub static PROJECT_MIGRATIONS: MigrationSet = MigrationSet {
             );
         "#,
         },
+        Migration {
+            version: 3,
+            name: "lineage seen when notebooks run",
+            // Owned by `hds-governance` (ADR-0030). One row per notebook,
+            // direction and asset: what a notebook read or wrote through the
+            // `hds` module, when first and last, and how often. No SQL text.
+            sql: r#"
+            CREATE TABLE lineage_observed (
+                process TEXT NOT NULL,
+                direction TEXT NOT NULL CHECK (direction IN ('read', 'write')),
+                asset TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                first_at TEXT NOT NULL,
+                last_at TEXT NOT NULL,
+                times INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (process, direction, asset)
+            );
+            CREATE INDEX lineage_observed_by_asset ON lineage_observed (asset);
+        "#,
+        },
     ],
 };
 
@@ -427,7 +447,10 @@ mod tests {
         drop(conn);
 
         let p = Project::open(&root).expect("open and migrate");
-        assert_eq!(p.migration_report().to_version, 2);
+        assert_eq!(
+            p.migration_report().to_version,
+            PROJECT_MIGRATIONS.migrations.len() as u32
+        );
         let backup = p
             .migration_report()
             .backup_path
@@ -444,6 +467,48 @@ mod tests {
             .query_row("SELECT count(*) FROM catalog_assets", [], |r| r.get(0))
             .expect("catalogue table");
         assert_eq!(n, 0);
+    }
+
+    /// Migration 3 (lineage seen when notebooks run) on a project with a
+    /// catalogue: a backup is taken and the catalogue is kept.
+    #[test]
+    fn a_project_with_a_catalogue_keeps_it_when_lineage_is_added() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("cat.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("Cat")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v2 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..2],
+        };
+        let (conn, _) =
+            open_and_migrate(&root.join(METADATA), &v2, &backups_dir(&root)).expect("version 2");
+        conn.execute_batch(
+            "INSERT INTO catalog_assets (key, kind, name, source, fingerprint, first_seen, last_seen)
+               VALUES ('pipeline:p1', 'pipeline', 'Nightly', 'project', 'f', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z');
+             INSERT INTO catalog_drift (asset_key, detected_at, changes_json)
+               VALUES ('pipeline:p1', '2026-12-02T00:00:00Z', '[]');
+             INSERT INTO catalog_scans VALUES ('project', '2026-12-02T00:00:00Z', 1, 0, NULL);",
+        )
+        .expect("data");
+        drop(conn);
+
+        let p = Project::open(&root).expect("open and migrate");
+        let report = p.migration_report();
+        assert_eq!(report.from_version, 2);
+        assert_eq!(report.to_version, 3);
+        assert!(report.backup_path.as_ref().expect("a backup").is_file());
+        let count = |table: &str| -> i64 {
+            p.database()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .expect(table)
+        };
+        assert_eq!(count("catalog_assets"), 1);
+        assert_eq!(count("catalog_drift"), 1);
+        assert_eq!(count("catalog_scans"), 1);
+        assert_eq!(count("lineage_observed"), 0);
     }
 
     #[test]

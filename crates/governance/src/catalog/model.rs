@@ -169,6 +169,25 @@ pub mod keys {
         format!("model:{}/{}", esc(model_id), esc(table))
     }
 
+    /// A table that lives only in one pipeline run's own DuckDB session
+    /// (lineage only; never catalogued).
+    pub fn run_table(pipeline_id: &str, table: &str) -> String {
+        format!("run:{}/{}", esc(pipeline_id), esc(table))
+    }
+
+    /// The scheme and unescaped segments of a key made here.
+    pub fn split(key: &str) -> Option<(&str, Vec<String>)> {
+        let (scheme, rest) = key.split_once(':')?;
+        let parts = match scheme {
+            "file" | "notebook" => vec![rest.to_string()],
+            _ => rest
+                .split('/')
+                .map(|s| s.replace("%2F", "/").replace("%25", "%"))
+                .collect(),
+        };
+        Some((scheme, parts))
+    }
+
     pub fn warehouse_source(warehouse: &str) -> String {
         format!("warehouse:{warehouse}")
     }

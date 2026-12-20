@@ -787,6 +787,73 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Lineage (Phase 9, unreleased, 2026-12-20)
+
+Environment: as for "Data catalogue" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0030. New dependency: `sqlparser` 0.64 (Apache-2.0), used to read table and column references from SQL text.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 325 passed, 0 failed, 7 ignored. New: 11, listed below. Run again after the last engine changes (the evidence of SQL-read links, notebook SQL cells and the load wording) with the same result. The notebook bridge test ran against a real Python kernel, and the PostgreSQL tests against the local server |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 180 tests. New: `test/lineage_test.dart` (5) |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 12 tests, after two test fixes described below. New: the lineage test below |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass, in the suite and again with screenshots. New shots: 07r (the lineage around the orders table: a file load observed, an SCD2 load and a view inferred from their SQL), 07s (a column followed through the view) and 20d (the lineage in dark). The shots were looked at |
+
+Found and fixed before this run (before any release):
+
+- HDS-053: a warehouse load from a query, and a notebook's `hds.sql` read, were shown as observed links to the tables named in their SQL. They are inferred now, with the time they ran.
+- HDS-054: an exact notebook read (`hds.table`) would have been replaced by a later read of the same table through SQL. The exact one is kept.
+- HDS-055: recipe links read "the recipe's its input".
+- HDS-056: the "more" markers on a node could only be tapped on their inner half.
+- Load links read "a incremental load"; they now read "incremental load". The tour shots were taken again after this change.
+- The first runs of the verification script failed while building the four end-to-end suites, with "No space left on device". The disk allowance was used up by build caches. Incremental build folders and old test binaries were deleted, and the suites were run again. This was not a problem in the app.
+- The lineage e2e test passed alone, but failed when run with the whole file: the catalogue listed no `lin_wh` tables. The engine keeps one state for the whole test process, and the app reopens the workspace it last showed. So after the catalogue test, the Catalogue workspace read the new project before the test had made its warehouse. The test now reads the catalogue again before it looks. This was a test problem, not an app one: a person who makes a warehouse while the Catalogue is open presses Refresh, as for any other change.
+- HDS-057: the scheduler e2e test failed once in a full run, because it looked for the saved trigger before the engine call had returned. It now waits for it, as it already did for the preview. This was a test problem.
+
+Not verified:
+
+- Windows and macOS (no CI run, by instruction).
+- Large graphs: the tests have tens of nodes. The 150-node limit is tested, but the layout and painting of hundreds of nodes were not timed.
+- Pipelines on MySQL or MariaDB connections: SQL is read with each connection's dialect, but the lineage tests read SQLite and DuckDB pipelines only. The MySQL dialect is covered by one parser unit test.
+- SQL the parser does not understand is shown as a note on the asset ("could not read…"). Real-world SQL beyond the tested statements (vendor extensions, procedural code) may leave more links out. Such links are shown as missing; they are never guessed.
+
+### New Rust tests
+
+Unit tests in `crates/file_engine/src/sql_refs.rs` (5):
+- reads and writes of each statement kind (CREATE TABLE AS with a join, INSERT … SELECT, UPDATE … FROM, DELETE, DROP);
+- CTEs and subqueries are not tables, and a MERGE reads its source and writes its target;
+- DuckDB file readers (`read_csv`, `read_parquet` of a list, a quoted Parquet path) and `COPY … TO` and `COPY … FROM` give the files read and written;
+- column flows are kept only when certain: a plain column is "copied as is", an expression is "computed from it", and `*` is kept as `*`. A join without qualified columns, an expression with no column, and a UNION give no column flows;
+- MySQL back-quoted names and quoted names with spaces and quotes are read. Text that is not SQL is reported per statement, and what could be read is kept.
+
+`crates/warehouse/tests/scenario.rs` (1): **load history and view definitions say what was read**. A file load names its file. A query load names the tables in its query, and one with no table names none. A failed load is not recorded. Quotes and commas in names and paths survive the round trip.
+
+`crates/project/src/project.rs` (1): **a project with a catalogue keeps it when lineage is added**. A version 2 project database with catalogue assets, drift and scans is upgraded to version 3. A backup is made, everything is kept, and the new observation table is empty.
+
+`crates/governance/tests/lineage.rs` (3):
+- **every source of lineage says how it is known**: a project with a warehouse (a file load, a query load, a view, an external table), a pipeline (a Local DuckDB script, a Copy from a connection, a Run recipe), a recipe, a physical model, notebook observations and a declared link. Each link has the expected evidence level and reason: a file load and the file a Copy wrote when it ran are observed; the query load, the view, the script and the model are inferred; recipe inputs, the external table and the declaration are declared. Inferred links that ran keep the time they ran. The view's columns are mapped ("amount → doubled" computed, "id → id" copied). SQL the parser cannot read becomes a note on the pipeline, and what it could read is kept. A disabled activity adds nothing, and a notebook that never ran says so;
+- **the graph around an asset goes as far as asked**: the depth of each node, the "more upstream" and "more downstream" flags, columns only between shown nodes, upstream only, the node limit with `truncated`, and an unknown focus;
+- **declared lineage is checked and kept with other notes**: a declaration is saved with the description and kept when the description is edited. A key that is not a catalogue key, a link to itself and more than 50 links are refused. Clearing the links keeps the description. Observations refuse bad keys, count repeats, keep an exact read over one from SQL, and are forgotten with their notebook.
+
+`crates/bridge/tests/lineage.rs` (1): **lineage follows loads, views and what people declare**, through the bridge with a real app state. Without a project there is no lineage. A CSV load and a view give the file → table link (observed, "replace load", with a time), the view link (inferred, "the view's definition") and its column flows. A depth of 0 upstream flags more. A file is declared downstream and shown as declared and not catalogued, and saving the asset's notes keeps it. A bad key, a link to itself and an asset with no lineage are refused, each with its reason.
+
+`crates/bridge/tests/notebooks.rs` (extended, with `HDS_TEST_PYTHON`): after the notebook's SQL cells run, the lineage around the notebook shows the table its SQL read twice as inferred ("2 times; tables read from its SQL"), the table `hds.write` replaced as observed, and nothing for a cell whose SQL failed (`SELECT * FROM nope`).
+
+### New Dart tests
+
+`test/lineage_test.dart` (5), on the fake engine:
+- the lineage around an asset shows each link and how it is known: evidence styles, reasons in the details, a deeper step, selecting through a link, focusing on another asset, Rebuild, and a "more" marker tapped where it is hit-testable;
+- a column is followed upstream and downstream, and the other nodes fade;
+- lineage is declared by picking an asset or typing a key, one added by mistake is removed before saving, and the link is shown as declared;
+- no lineage says so and offers to declare some; an asset opens in the Assets tab; another project starts over;
+- the layout puts upstream on the left and keeps linked nodes level (a unit test).
+
+`integration_test/engine_e2e_test.dart`: **lineage follows a load, a view and its columns, and a declared link** (real engine). It loads a CSV into a warehouse table and makes a view of it, then opens Lineage from the table's details. The file is one step upstream and its load is observed ("replace load"). The view is inferred, and the column `amount` is followed to the view's `doubled`, "Computed from it". A report file is declared downstream of the view. The declaration is in `catalog/assets.json`, and after Rebuild the graph still has observed, inferred and declared links.
+
 ## Data catalogue (Phase 9, unreleased, 2026-12-20)
 
 Environment: as for "Background runtime" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0029.

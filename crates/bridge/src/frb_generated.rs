@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1901392432;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1902395828;
 
 // Section: executor
 
@@ -4454,6 +4454,125 @@ fn wire__crate__api__notebooks__kernel_start_impl(
                     (move || {
                         let output_ok =
                             crate::api::notebooks::kernel_start(api_notebook, api_environment)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__lineage__lineage_declare_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "lineage_declare",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_key = <String>::sse_decode(&mut deserializer);
+            let api_upstream = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_downstream = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::lineage::lineage_declare(
+                            api_key,
+                            api_upstream,
+                            api_downstream,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__lineage__lineage_declared_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "lineage_declared",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_key = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::lineage::lineage_declared(api_key)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__lineage__lineage_graph_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "lineage_graph",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_focus = <String>::sse_decode(&mut deserializer);
+            let api_up = <u32>::sse_decode(&mut deserializer);
+            let api_down = <u32>::sse_decode(&mut deserializer);
+            let api_rebuild = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::lineage::lineage_graph(
+                            api_focus,
+                            api_up,
+                            api_down,
+                            api_rebuild,
+                        )?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -10640,6 +10759,127 @@ impl SseDecode for crate::api::notebooks::KernelDto {
     }
 }
 
+impl SseDecode for crate::api::lineage::LineageColumnDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_from = <String>::sse_decode(deserializer);
+        let mut var_fromColumn = <String>::sse_decode(deserializer);
+        let mut var_to = <String>::sse_decode(deserializer);
+        let mut var_toColumn = <String>::sse_decode(deserializer);
+        let mut var_direct = <bool>::sse_decode(deserializer);
+        let mut var_evidence = <String>::sse_decode(deserializer);
+        let mut var_via = <String>::sse_decode(deserializer);
+        return crate::api::lineage::LineageColumnDto {
+            from: var_from,
+            from_column: var_fromColumn,
+            to: var_to,
+            to_column: var_toColumn,
+            direct: var_direct,
+            evidence: var_evidence,
+            via: var_via,
+        };
+    }
+}
+
+impl SseDecode for crate::api::lineage::LineageDeclaredDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_key = <String>::sse_decode(deserializer);
+        let mut var_upstream = <Vec<String>>::sse_decode(deserializer);
+        let mut var_downstream = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::lineage::LineageDeclaredDto {
+            key: var_key,
+            upstream: var_upstream,
+            downstream: var_downstream,
+        };
+    }
+}
+
+impl SseDecode for crate::api::lineage::LineageEdgeDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_from = <String>::sse_decode(deserializer);
+        let mut var_to = <String>::sse_decode(deserializer);
+        let mut var_evidence = <String>::sse_decode(deserializer);
+        let mut var_via = <Vec<crate::api::lineage::LineageViaDto>>::sse_decode(deserializer);
+        let mut var_observedAt = <Option<String>>::sse_decode(deserializer);
+        return crate::api::lineage::LineageEdgeDto {
+            from: var_from,
+            to: var_to,
+            evidence: var_evidence,
+            via: var_via,
+            observed_at: var_observedAt,
+        };
+    }
+}
+
+impl SseDecode for crate::api::lineage::LineageGraphDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_focus = <String>::sse_decode(deserializer);
+        let mut var_nodes = <Vec<crate::api::lineage::LineageNodeDto>>::sse_decode(deserializer);
+        let mut var_edges = <Vec<crate::api::lineage::LineageEdgeDto>>::sse_decode(deserializer);
+        let mut var_columns =
+            <Vec<crate::api::lineage::LineageColumnDto>>::sse_decode(deserializer);
+        let mut var_truncated = <bool>::sse_decode(deserializer);
+        let mut var_notes = <Vec<String>>::sse_decode(deserializer);
+        let mut var_builtAt = <String>::sse_decode(deserializer);
+        return crate::api::lineage::LineageGraphDto {
+            focus: var_focus,
+            nodes: var_nodes,
+            edges: var_edges,
+            columns: var_columns,
+            truncated: var_truncated,
+            notes: var_notes,
+            built_at: var_builtAt,
+        };
+    }
+}
+
+impl SseDecode for crate::api::lineage::LineageNodeDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_key = <String>::sse_decode(deserializer);
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_location = <String>::sse_decode(deserializer);
+        let mut var_process = <bool>::sse_decode(deserializer);
+        let mut var_catalogued = <bool>::sse_decode(deserializer);
+        let mut var_missing = <bool>::sse_decode(deserializer);
+        let mut var_columns = <Vec<String>>::sse_decode(deserializer);
+        let mut var_notes = <Vec<String>>::sse_decode(deserializer);
+        let mut var_depth = <i32>::sse_decode(deserializer);
+        let mut var_moreUpstream = <bool>::sse_decode(deserializer);
+        let mut var_moreDownstream = <bool>::sse_decode(deserializer);
+        return crate::api::lineage::LineageNodeDto {
+            key: var_key,
+            kind: var_kind,
+            name: var_name,
+            location: var_location,
+            process: var_process,
+            catalogued: var_catalogued,
+            missing: var_missing,
+            columns: var_columns,
+            notes: var_notes,
+            depth: var_depth,
+            more_upstream: var_moreUpstream,
+            more_downstream: var_moreDownstream,
+        };
+    }
+}
+
+impl SseDecode for crate::api::lineage::LineageViaDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_evidence = <String>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        return crate::api::lineage::LineageViaDto {
+            evidence: var_evidence,
+            text: var_text,
+        };
+    }
+}
+
 impl SseDecode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -11099,6 +11339,62 @@ impl SseDecode for Vec<crate::api::connections::IndexInfoDto> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::connections::IndexInfoDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::lineage::LineageColumnDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::lineage::LineageColumnDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::lineage::LineageEdgeDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::lineage::LineageEdgeDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::lineage::LineageNodeDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::lineage::LineageNodeDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::lineage::LineageViaDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::lineage::LineageViaDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -13222,369 +13518,372 @@ fn pde_ffi_dispatcher_primary_impl(
         120 => wire__crate__api__notebooks__kernel_restart_impl(port, ptr, rust_vec_len, data_len),
         121 => wire__crate__api__notebooks__kernel_shutdown_impl(port, ptr, rust_vec_len, data_len),
         122 => wire__crate__api__notebooks__kernel_start_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__explorer__list_database_objects_impl(
+        123 => wire__crate__api__lineage__lineage_declare_impl(port, ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__lineage__lineage_declared_impl(port, ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__lineage__lineage_graph_impl(port, ptr, rust_vec_len, data_len),
+        126 => wire__crate__api__explorer__list_database_objects_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        124 => {
+        127 => {
             wire__crate__api__connections__list_databases_impl(port, ptr, rust_vec_len, data_len)
         }
-        125 => {
+        128 => {
             wire__crate__api__connections__list_db_objects_impl(port, ptr, rust_vec_len, data_len)
         }
-        126 => wire__crate__api__connections__list_drivers_impl(port, ptr, rust_vec_len, data_len),
-        127 => {
+        129 => wire__crate__api__connections__list_drivers_impl(port, ptr, rust_vec_len, data_len),
+        130 => {
             wire__crate__api__modeler__list_model_versions_impl(port, ptr, rust_vec_len, data_len)
         }
-        128 => wire__crate__api__modeler__list_models_impl(port, ptr, rust_vec_len, data_len),
-        129 => wire__crate__api__pipelines__list_pipelines_impl(port, ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__projects__list_project_datasets_impl(
+        131 => wire__crate__api__modeler__list_models_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__pipelines__list_pipelines_impl(port, ptr, rust_vec_len, data_len),
+        133 => wire__crate__api__projects__list_project_datasets_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        131 => wire__crate__api__prep__list_recipes_impl(port, ptr, rust_vec_len, data_len),
-        132 => {
+        134 => wire__crate__api__prep__list_recipes_impl(port, ptr, rust_vec_len, data_len),
+        135 => {
             wire__crate__api__projects__list_saved_queries_impl(port, ptr, rust_vec_len, data_len)
         }
-        133 => wire__crate__api__connections__list_schemas_impl(port, ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__modeler__load_model_impl(port, ptr, rust_vec_len, data_len),
-        135 => {
+        136 => wire__crate__api__connections__list_schemas_impl(port, ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__modeler__load_model_impl(port, ptr, rust_vec_len, data_len),
+        138 => {
             wire__crate__api__modeler__load_model_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        136 => wire__crate__api__pipelines__load_pipeline_impl(port, ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__prep__load_recipe_impl(port, ptr, rust_vec_len, data_len),
-        138 => wire__crate__api__connections__lock_credential_file_impl(
+        139 => wire__crate__api__pipelines__load_pipeline_impl(port, ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__prep__load_recipe_impl(port, ptr, rust_vec_len, data_len),
+        141 => wire__crate__api__connections__lock_credential_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        139 => {
+        142 => {
             wire__crate__api__connections__move_connection_impl(port, ptr, rust_vec_len, data_len)
         }
-        140 => wire__crate__api__connections__move_connection_folder_impl(
+        143 => wire__crate__api__connections__move_connection_folder_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        141 => wire__crate__api__prep__new_recipe_source_impl(port, ptr, rust_vec_len, data_len),
-        142 => {
+        144 => wire__crate__api__prep__new_recipe_source_impl(port, ptr, rust_vec_len, data_len),
+        145 => {
             wire__crate__api__prep__new_recipe_table_source_impl(port, ptr, rust_vec_len, data_len)
         }
-        143 => wire__crate__api__notebooks__notebook_create_impl(port, ptr, rust_vec_len, data_len),
-        144 => wire__crate__api__notebooks__notebook_delete_impl(port, ptr, rust_vec_len, data_len),
-        145 => wire__crate__api__notebooks__notebook_import_impl(port, ptr, rust_vec_len, data_len),
-        146 => wire__crate__api__notebooks__notebook_open_impl(port, ptr, rust_vec_len, data_len),
-        147 => {
+        146 => wire__crate__api__notebooks__notebook_create_impl(port, ptr, rust_vec_len, data_len),
+        147 => wire__crate__api__notebooks__notebook_delete_impl(port, ptr, rust_vec_len, data_len),
+        148 => wire__crate__api__notebooks__notebook_import_impl(port, ptr, rust_vec_len, data_len),
+        149 => wire__crate__api__notebooks__notebook_open_impl(port, ptr, rust_vec_len, data_len),
+        150 => {
             wire__crate__api__notebooks__notebook_run_sql_impl(port, ptr, rust_vec_len, data_len)
         }
-        148 => wire__crate__api__notebooks__notebook_save_impl(port, ptr, rust_vec_len, data_len),
-        149 => wire__crate__api__notebooks__notebook_trust_impl(port, ptr, rust_vec_len, data_len),
-        150 => wire__crate__api__notebooks__notebooks_list_impl(port, ptr, rust_vec_len, data_len),
-        151 => {
+        151 => wire__crate__api__notebooks__notebook_save_impl(port, ptr, rust_vec_len, data_len),
+        152 => wire__crate__api__notebooks__notebook_trust_impl(port, ptr, rust_vec_len, data_len),
+        153 => wire__crate__api__notebooks__notebooks_list_impl(port, ptr, rust_vec_len, data_len),
+        154 => {
             wire__crate__api__explorer__open_database_table_impl(port, ptr, rust_vec_len, data_len)
         }
-        152 => wire__crate__api__explorer__open_dataset_impl(port, ptr, rust_vec_len, data_len),
-        153 => wire__crate__api__projects__open_project_impl(port, ptr, rust_vec_len, data_len),
-        154 => wire__crate__api__connections__open_sessions_impl(port, ptr, rust_vec_len, data_len),
-        155 => wire__crate__api__explorer__open_workbook_impl(port, ptr, rust_vec_len, data_len),
-        156 => wire__crate__api__pipelines__pipeline_run_attempts_impl(
+        155 => wire__crate__api__explorer__open_dataset_impl(port, ptr, rust_vec_len, data_len),
+        156 => wire__crate__api__projects__open_project_impl(port, ptr, rust_vec_len, data_len),
+        157 => wire__crate__api__connections__open_sessions_impl(port, ptr, rust_vec_len, data_len),
+        158 => wire__crate__api__explorer__open_workbook_impl(port, ptr, rust_vec_len, data_len),
+        159 => wire__crate__api__pipelines__pipeline_run_attempts_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        157 => wire__crate__api__pipelines__pipeline_runs_impl(port, ptr, rust_vec_len, data_len),
-        158 => wire__crate__api__prep__prep_analyze_impl(port, ptr, rust_vec_len, data_len),
-        159 => wire__crate__api__prep__prep_count_impl(port, ptr, rust_vec_len, data_len),
-        160 => wire__crate__api__prep__prep_preview_impl(port, ptr, rust_vec_len, data_len),
-        161 => wire__crate__api__prep__prep_reload_sources_impl(port, ptr, rust_vec_len, data_len),
-        162 => wire__crate__api__prep__prep_run_to_file_impl(port, ptr, rust_vec_len, data_len),
-        163 => wire__crate__api__prep__prep_sql_impl(port, ptr, rust_vec_len, data_len),
-        164 => {
+        160 => wire__crate__api__pipelines__pipeline_runs_impl(port, ptr, rust_vec_len, data_len),
+        161 => wire__crate__api__prep__prep_analyze_impl(port, ptr, rust_vec_len, data_len),
+        162 => wire__crate__api__prep__prep_count_impl(port, ptr, rust_vec_len, data_len),
+        163 => wire__crate__api__prep__prep_preview_impl(port, ptr, rust_vec_len, data_len),
+        164 => wire__crate__api__prep__prep_reload_sources_impl(port, ptr, rust_vec_len, data_len),
+        165 => wire__crate__api__prep__prep_run_to_file_impl(port, ptr, rust_vec_len, data_len),
+        166 => wire__crate__api__prep__prep_sql_impl(port, ptr, rust_vec_len, data_len),
+        167 => {
             wire__crate__api__connections__preview_db_object_impl(port, ptr, rust_vec_len, data_len)
         }
-        165 => {
+        168 => {
             wire__crate__api__notebooks__python_env_create_impl(port, ptr, rust_vec_len, data_len)
         }
-        166 => {
+        169 => {
             wire__crate__api__notebooks__python_env_export_impl(port, ptr, rust_vec_len, data_len)
         }
-        167 => {
+        170 => {
             wire__crate__api__notebooks__python_env_install_impl(port, ptr, rust_vec_len, data_len)
         }
-        168 => {
+        171 => {
             wire__crate__api__notebooks__python_env_packages_impl(port, ptr, rust_vec_len, data_len)
         }
-        169 => {
+        172 => {
             wire__crate__api__notebooks__python_env_retire_impl(port, ptr, rust_vec_len, data_len)
         }
-        170 => wire__crate__api__notebooks__python_env_uninstall_impl(
+        173 => wire__crate__api__notebooks__python_env_uninstall_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        171 => wire__crate__api__notebooks__python_envs_impl(port, ptr, rust_vec_len, data_len),
-        172 => wire__crate__api__notebooks__python_set_interpreter_impl(
+        174 => wire__crate__api__notebooks__python_envs_impl(port, ptr, rust_vec_len, data_len),
+        175 => wire__crate__api__notebooks__python_set_interpreter_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        173 => wire__crate__api__notebooks__python_status_impl(port, ptr, rust_vec_len, data_len),
-        174 => wire__crate__api__projects__query_history_impl(port, ptr, rust_vec_len, data_len),
-        175 => wire__crate__api__explorer__reader_sql_for_impl(port, ptr, rust_vec_len, data_len),
-        176 => wire__crate__api__projects__recent_projects_impl(port, ptr, rust_vec_len, data_len),
-        177 => wire__crate__api__prep__recipe_source_sheets_impl(port, ptr, rust_vec_len, data_len),
-        178 => wire__crate__api__connections__reconnect_impl(port, ptr, rust_vec_len, data_len),
-        179 => wire__crate__api__updates__release_history_impl(port, ptr, rust_vec_len, data_len),
-        180 => {
+        176 => wire__crate__api__notebooks__python_status_impl(port, ptr, rust_vec_len, data_len),
+        177 => wire__crate__api__projects__query_history_impl(port, ptr, rust_vec_len, data_len),
+        178 => wire__crate__api__explorer__reader_sql_for_impl(port, ptr, rust_vec_len, data_len),
+        179 => wire__crate__api__projects__recent_projects_impl(port, ptr, rust_vec_len, data_len),
+        180 => wire__crate__api__prep__recipe_source_sheets_impl(port, ptr, rust_vec_len, data_len),
+        181 => wire__crate__api__connections__reconnect_impl(port, ptr, rust_vec_len, data_len),
+        182 => wire__crate__api__updates__release_history_impl(port, ptr, rust_vec_len, data_len),
+        183 => {
             wire__crate__api__updates__remind_update_later_impl(port, ptr, rust_vec_len, data_len)
         }
-        181 => wire__crate__api__background__remove_background_runtime_impl(
+        184 => wire__crate__api__background__remove_background_runtime_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        182 => wire__crate__api__projects__remove_project_dataset_impl(
+        185 => wire__crate__api__projects__remove_project_dataset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        183 => wire__crate__api__connections__rename_connection_folder_impl(
+        186 => wire__crate__api__connections__rename_connection_folder_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        184 => wire__crate__api__projects__rename_project_impl(port, ptr, rust_vec_len, data_len),
-        185 => wire__crate__api__modeler__resolve_model_many_to_many_impl(
+        187 => wire__crate__api__projects__rename_project_impl(port, ptr, rust_vec_len, data_len),
+        188 => wire__crate__api__modeler__resolve_model_many_to_many_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        186 => wire__crate__api__modeler__reverse_engineer_model_impl(
+        189 => wire__crate__api__modeler__reverse_engineer_model_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        187 => wire__crate__api__explorer__run_sql_impl(port, ptr, rust_vec_len, data_len),
-        188 => {
+        190 => wire__crate__api__explorer__run_sql_impl(port, ptr, rust_vec_len, data_len),
+        191 => {
             wire__crate__api__connections__save_connection_impl(port, ptr, rust_vec_len, data_len)
         }
-        189 => wire__crate__api__modeler__save_model_impl(port, ptr, rust_vec_len, data_len),
-        190 => {
+        192 => wire__crate__api__modeler__save_model_impl(port, ptr, rust_vec_len, data_len),
+        193 => {
             wire__crate__api__modeler__save_model_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        191 => wire__crate__api__pipelines__save_pipeline_impl(port, ptr, rust_vec_len, data_len),
-        192 => wire__crate__api__projects__save_project_as_impl(port, ptr, rust_vec_len, data_len),
-        193 => wire__crate__api__projects__save_query_impl(port, ptr, rust_vec_len, data_len),
-        194 => wire__crate__api__prep__save_recipe_impl(port, ptr, rust_vec_len, data_len),
-        195 => wire__crate__api__scheduler__scheduler_cancel_runs_impl(
+        194 => wire__crate__api__pipelines__save_pipeline_impl(port, ptr, rust_vec_len, data_len),
+        195 => wire__crate__api__projects__save_project_as_impl(port, ptr, rust_vec_len, data_len),
+        196 => wire__crate__api__projects__save_query_impl(port, ptr, rust_vec_len, data_len),
+        197 => wire__crate__api__prep__save_recipe_impl(port, ptr, rust_vec_len, data_len),
+        198 => wire__crate__api__scheduler__scheduler_cancel_runs_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        196 => wire__crate__api__scheduler__scheduler_delete_trigger_impl(
+        199 => wire__crate__api__scheduler__scheduler_delete_trigger_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        197 => {
+        200 => {
             wire__crate__api__scheduler__scheduler_events_impl(port, ptr, rust_vec_len, data_len)
         }
-        198 => {
+        201 => {
             wire__crate__api__scheduler__scheduler_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        199 => {
+        202 => {
             wire__crate__api__scheduler__scheduler_preview_impl(port, ptr, rust_vec_len, data_len)
         }
-        200 => {
+        203 => {
             wire__crate__api__scheduler__scheduler_run_now_impl(port, ptr, rust_vec_len, data_len)
         }
-        201 => wire__crate__api__scheduler__scheduler_save_trigger_impl(
+        204 => wire__crate__api__scheduler__scheduler_save_trigger_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        202 => wire__crate__api__scheduler__scheduler_set_enabled_impl(
+        205 => wire__crate__api__scheduler__scheduler_set_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        203 => wire__crate__api__scheduler__scheduler_start_impl(port, ptr, rust_vec_len, data_len),
-        204 => {
+        206 => wire__crate__api__scheduler__scheduler_start_impl(port, ptr, rust_vec_len, data_len),
+        207 => {
             wire__crate__api__scheduler__scheduler_status_impl(port, ptr, rust_vec_len, data_len)
         }
-        205 => wire__crate__api__scheduler__scheduler_stop_impl(port, ptr, rust_vec_len, data_len),
-        206 => {
+        208 => wire__crate__api__scheduler__scheduler_stop_impl(port, ptr, rust_vec_len, data_len),
+        209 => {
             wire__crate__api__scheduler__scheduler_timezones_impl(port, ptr, rust_vec_len, data_len)
         }
-        207 => {
+        210 => {
             wire__crate__api__scheduler__scheduler_triggers_impl(port, ptr, rust_vec_len, data_len)
         }
-        208 => wire__crate__api__connections__set_connection_favorite_impl(
+        211 => wire__crate__api__connections__set_connection_favorite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        209 => wire__crate__api__app__set_network_settings_impl(port, ptr, rust_vec_len, data_len),
-        210 => wire__crate__api__app__set_open_tabs_impl(port, ptr, rust_vec_len, data_len),
-        211 => wire__crate__api__app__set_theme_mode_impl(port, ptr, rust_vec_len, data_len),
-        212 => wire__crate__api__app__set_ui_layout_impl(port, ptr, rust_vec_len, data_len),
-        213 => wire__crate__api__background__set_unattended_connection_impl(
+        212 => wire__crate__api__app__set_network_settings_impl(port, ptr, rust_vec_len, data_len),
+        213 => wire__crate__api__app__set_open_tabs_impl(port, ptr, rust_vec_len, data_len),
+        214 => wire__crate__api__app__set_theme_mode_impl(port, ptr, rust_vec_len, data_len),
+        215 => wire__crate__api__app__set_ui_layout_impl(port, ptr, rust_vec_len, data_len),
+        216 => wire__crate__api__background__set_unattended_connection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        214 => wire__crate__api__updates__set_update_preferences_impl(
+        217 => wire__crate__api__updates__set_update_preferences_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        215 => {
+        218 => {
             wire__crate__api__updates__skip_update_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        216 => {
+        219 => {
             wire__crate__api__explorer__sql_session_catalog_impl(port, ptr, rust_vec_len, data_len)
         }
-        217 => {
+        220 => {
             wire__crate__api__pipelines__start_pipeline_run_impl(port, ptr, rust_vec_len, data_len)
         }
-        218 => wire__crate__api__background__stop_background_runtime_impl(
+        221 => wire__crate__api__background__stop_background_runtime_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        219 => wire__crate__api__modeler__suggest_model_relationships_impl(
+        222 => wire__crate__api__modeler__suggest_model_relationships_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        220 => {
+        223 => {
             wire__crate__api__connections__test_connection_impl(port, ptr, rust_vec_len, data_len)
         }
-        221 => wire__crate__api__explorer__text_page_impl(port, ptr, rust_vec_len, data_len),
-        222 => wire__crate__api__background__unattended_connections_impl(
+        224 => wire__crate__api__explorer__text_page_impl(port, ptr, rust_vec_len, data_len),
+        225 => wire__crate__api__background__unattended_connections_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        223 => wire__crate__api__connections__unlock_credential_file_impl(
+        226 => wire__crate__api__connections__unlock_credential_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        224 => {
+        227 => {
             wire__crate__api__projects__update_saved_query_impl(port, ptr, rust_vec_len, data_len)
         }
-        226 => wire__crate__api__modeler__validate_model_impl(port, ptr, rust_vec_len, data_len),
-        227 => {
+        229 => wire__crate__api__modeler__validate_model_impl(port, ptr, rust_vec_len, data_len),
+        230 => {
             wire__crate__api__pipelines__validate_pipeline_impl(port, ptr, rust_vec_len, data_len)
         }
-        228 => {
+        231 => {
             wire__crate__api__warehouse__warehouse_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        229 => {
+        232 => {
             wire__crate__api__warehouse__warehouse_backups_impl(port, ptr, rust_vec_len, data_len)
         }
-        230 => {
+        233 => {
             wire__crate__api__warehouse__warehouse_cancel_impl(port, ptr, rust_vec_len, data_len)
         }
-        231 => {
+        234 => {
             wire__crate__api__warehouse__warehouse_columns_impl(port, ptr, rust_vec_len, data_len)
         }
-        232 => wire__crate__api__warehouse__warehouse_count_impl(port, ptr, rust_vec_len, data_len),
-        233 => {
+        235 => wire__crate__api__warehouse__warehouse_count_impl(port, ptr, rust_vec_len, data_len),
+        236 => {
             wire__crate__api__warehouse__warehouse_create_impl(port, ptr, rust_vec_len, data_len)
         }
-        234 => wire__crate__api__warehouse__warehouse_create_schema_impl(
+        237 => wire__crate__api__warehouse__warehouse_create_schema_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        235 => wire__crate__api__warehouse__warehouse_create_table_impl(
+        238 => wire__crate__api__warehouse__warehouse_create_table_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        236 => wire__crate__api__warehouse__warehouse_create_view_impl(
+        239 => wire__crate__api__warehouse__warehouse_create_view_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        237 => wire__crate__api__warehouse__warehouse_delete_backup_impl(
+        240 => wire__crate__api__warehouse__warehouse_delete_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        238 => wire__crate__api__warehouse__warehouse_drop_object_impl(
+        241 => wire__crate__api__warehouse__warehouse_drop_object_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        239 => wire__crate__api__warehouse__warehouse_drop_schema_impl(
+        242 => wire__crate__api__warehouse__warehouse_drop_schema_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        240 => {
+        243 => {
             wire__crate__api__warehouse__warehouse_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        241 => wire__crate__api__warehouse__warehouse_list_impl(port, ptr, rust_vec_len, data_len),
-        242 => wire__crate__api__warehouse__warehouse_load_impl(port, ptr, rust_vec_len, data_len),
-        243 => {
+        244 => wire__crate__api__warehouse__warehouse_list_impl(port, ptr, rust_vec_len, data_len),
+        245 => wire__crate__api__warehouse__warehouse_load_impl(port, ptr, rust_vec_len, data_len),
+        246 => {
             wire__crate__api__warehouse__warehouse_objects_impl(port, ptr, rust_vec_len, data_len)
         }
-        244 => {
+        247 => {
             wire__crate__api__warehouse__warehouse_preview_impl(port, ptr, rust_vec_len, data_len)
         }
-        245 => wire__crate__api__warehouse__warehouse_query_impl(port, ptr, rust_vec_len, data_len),
-        246 => wire__crate__api__warehouse__warehouse_register_external_impl(
+        248 => wire__crate__api__warehouse__warehouse_query_impl(port, ptr, rust_vec_len, data_len),
+        249 => wire__crate__api__warehouse__warehouse_register_external_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        247 => {
+        250 => {
             wire__crate__api__warehouse__warehouse_restore_impl(port, ptr, rust_vec_len, data_len)
         }
-        248 => {
+        251 => {
             wire__crate__api__warehouse__warehouse_retire_impl(port, ptr, rust_vec_len, data_len)
         }
-        249 => wire__crate__api__warehouse__warehouse_scd2_impl(port, ptr, rust_vec_len, data_len),
-        250 => {
+        252 => wire__crate__api__warehouse__warehouse_scd2_impl(port, ptr, rust_vec_len, data_len),
+        253 => {
             wire__crate__api__warehouse__warehouse_schemas_impl(port, ptr, rust_vec_len, data_len)
         }
-        251 => wire__crate__api__warehouse__warehouse_usage_impl(port, ptr, rust_vec_len, data_len),
-        252 => wire__crate__api__explorer__workbook_page_impl(port, ptr, rust_vec_len, data_len),
+        254 => wire__crate__api__warehouse__warehouse_usage_impl(port, ptr, rust_vec_len, data_len),
+        255 => wire__crate__api__explorer__workbook_page_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -13599,7 +13898,7 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         2 => wire__crate__api__app__app_info_impl(ptr, rust_vec_len, data_len),
         58 => wire__crate__api__connections__explain_sql_impl(ptr, rust_vec_len, data_len),
-        225 => wire__crate__api__updates__update_source_info_impl(ptr, rust_vec_len, data_len),
+        228 => wire__crate__api__updates__update_source_info_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -15232,6 +15531,156 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::KernelDto>
     for crate::api::notebooks::KernelDto
 {
     fn into_into_dart(self) -> crate::api::notebooks::KernelDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::lineage::LineageColumnDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.from.into_into_dart().into_dart(),
+            self.from_column.into_into_dart().into_dart(),
+            self.to.into_into_dart().into_dart(),
+            self.to_column.into_into_dart().into_dart(),
+            self.direct.into_into_dart().into_dart(),
+            self.evidence.into_into_dart().into_dart(),
+            self.via.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::lineage::LineageColumnDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::lineage::LineageColumnDto>
+    for crate::api::lineage::LineageColumnDto
+{
+    fn into_into_dart(self) -> crate::api::lineage::LineageColumnDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::lineage::LineageDeclaredDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.key.into_into_dart().into_dart(),
+            self.upstream.into_into_dart().into_dart(),
+            self.downstream.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::lineage::LineageDeclaredDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::lineage::LineageDeclaredDto>
+    for crate::api::lineage::LineageDeclaredDto
+{
+    fn into_into_dart(self) -> crate::api::lineage::LineageDeclaredDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::lineage::LineageEdgeDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.from.into_into_dart().into_dart(),
+            self.to.into_into_dart().into_dart(),
+            self.evidence.into_into_dart().into_dart(),
+            self.via.into_into_dart().into_dart(),
+            self.observed_at.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::lineage::LineageEdgeDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::lineage::LineageEdgeDto>
+    for crate::api::lineage::LineageEdgeDto
+{
+    fn into_into_dart(self) -> crate::api::lineage::LineageEdgeDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::lineage::LineageGraphDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.focus.into_into_dart().into_dart(),
+            self.nodes.into_into_dart().into_dart(),
+            self.edges.into_into_dart().into_dart(),
+            self.columns.into_into_dart().into_dart(),
+            self.truncated.into_into_dart().into_dart(),
+            self.notes.into_into_dart().into_dart(),
+            self.built_at.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::lineage::LineageGraphDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::lineage::LineageGraphDto>
+    for crate::api::lineage::LineageGraphDto
+{
+    fn into_into_dart(self) -> crate::api::lineage::LineageGraphDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::lineage::LineageNodeDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.key.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.location.into_into_dart().into_dart(),
+            self.process.into_into_dart().into_dart(),
+            self.catalogued.into_into_dart().into_dart(),
+            self.missing.into_into_dart().into_dart(),
+            self.columns.into_into_dart().into_dart(),
+            self.notes.into_into_dart().into_dart(),
+            self.depth.into_into_dart().into_dart(),
+            self.more_upstream.into_into_dart().into_dart(),
+            self.more_downstream.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::lineage::LineageNodeDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::lineage::LineageNodeDto>
+    for crate::api::lineage::LineageNodeDto
+{
+    fn into_into_dart(self) -> crate::api::lineage::LineageNodeDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::lineage::LineageViaDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.evidence.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::lineage::LineageViaDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::lineage::LineageViaDto>
+    for crate::api::lineage::LineageViaDto
+{
+    fn into_into_dart(self) -> crate::api::lineage::LineageViaDto {
         self
     }
 }
@@ -17688,6 +18137,78 @@ impl SseEncode for crate::api::notebooks::KernelDto {
     }
 }
 
+impl SseEncode for crate::api::lineage::LineageColumnDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.from, serializer);
+        <String>::sse_encode(self.from_column, serializer);
+        <String>::sse_encode(self.to, serializer);
+        <String>::sse_encode(self.to_column, serializer);
+        <bool>::sse_encode(self.direct, serializer);
+        <String>::sse_encode(self.evidence, serializer);
+        <String>::sse_encode(self.via, serializer);
+    }
+}
+
+impl SseEncode for crate::api::lineage::LineageDeclaredDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.key, serializer);
+        <Vec<String>>::sse_encode(self.upstream, serializer);
+        <Vec<String>>::sse_encode(self.downstream, serializer);
+    }
+}
+
+impl SseEncode for crate::api::lineage::LineageEdgeDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.from, serializer);
+        <String>::sse_encode(self.to, serializer);
+        <String>::sse_encode(self.evidence, serializer);
+        <Vec<crate::api::lineage::LineageViaDto>>::sse_encode(self.via, serializer);
+        <Option<String>>::sse_encode(self.observed_at, serializer);
+    }
+}
+
+impl SseEncode for crate::api::lineage::LineageGraphDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.focus, serializer);
+        <Vec<crate::api::lineage::LineageNodeDto>>::sse_encode(self.nodes, serializer);
+        <Vec<crate::api::lineage::LineageEdgeDto>>::sse_encode(self.edges, serializer);
+        <Vec<crate::api::lineage::LineageColumnDto>>::sse_encode(self.columns, serializer);
+        <bool>::sse_encode(self.truncated, serializer);
+        <Vec<String>>::sse_encode(self.notes, serializer);
+        <String>::sse_encode(self.built_at, serializer);
+    }
+}
+
+impl SseEncode for crate::api::lineage::LineageNodeDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.key, serializer);
+        <String>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.location, serializer);
+        <bool>::sse_encode(self.process, serializer);
+        <bool>::sse_encode(self.catalogued, serializer);
+        <bool>::sse_encode(self.missing, serializer);
+        <Vec<String>>::sse_encode(self.columns, serializer);
+        <Vec<String>>::sse_encode(self.notes, serializer);
+        <i32>::sse_encode(self.depth, serializer);
+        <bool>::sse_encode(self.more_upstream, serializer);
+        <bool>::sse_encode(self.more_downstream, serializer);
+    }
+}
+
+impl SseEncode for crate::api::lineage::LineageViaDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.evidence, serializer);
+        <String>::sse_encode(self.text, serializer);
+    }
+}
+
 impl SseEncode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -18034,6 +18555,46 @@ impl SseEncode for Vec<crate::api::connections::IndexInfoDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::connections::IndexInfoDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::lineage::LineageColumnDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::lineage::LineageColumnDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::lineage::LineageEdgeDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::lineage::LineageEdgeDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::lineage::LineageNodeDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::lineage::LineageNodeDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::lineage::LineageViaDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::lineage::LineageViaDto>::sse_encode(item, serializer);
         }
     }
 }

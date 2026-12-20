@@ -162,6 +162,33 @@ fn notebooks_run_with_trust_the_sdk_and_sql_cells() {
     assert!(!bad.ok);
     assert!(nb::notebook_run_sql(doc.path.clone(), None, "SELECT 1".into()).is_err());
 
+    // Lineage: what the notebook wrote through the SDK is observed; what
+    // its SQL read is inferred from the text; the failed cell is not kept.
+    let me = hds_governance::catalog::keys::notebook(&doc.path);
+    let g = hds_bridge::api::lineage::lineage_graph(me.clone(), 1, 1, true).expect("lineage");
+    let orders = "warehouse:sales/main/orders";
+    let read = g
+        .edges
+        .iter()
+        .find(|e| e.from == orders && e.to == me)
+        .expect("read");
+    assert_eq!(read.evidence, "inferred");
+    assert!(
+        read.via[0]
+            .text
+            .contains("2 times; tables read from its SQL"),
+        "{:?}",
+        read.via[0].text
+    );
+    let wrote = g
+        .edges
+        .iter()
+        .find(|e| e.from == me && e.to == "warehouse:sales/main/big")
+        .expect("write");
+    assert_eq!(wrote.evidence, "observed");
+    assert_eq!(wrote.via[0].text, "hds.write (replace) in a notebook run");
+    assert!(g.nodes.iter().all(|n| !n.key.ends_with("/nope")));
+
     // Saving keeps it trusted and keeps outputs.
     let mut doc = nb::notebook_open(doc.path.clone()).expect("open");
     doc.cells[0].source = "print('saved')".into();

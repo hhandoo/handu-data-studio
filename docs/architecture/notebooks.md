@@ -83,6 +83,8 @@ Notebook code imports `hds`; it is on `PYTHONPATH`. Requests travel as `input()`
 | `hds.output(**values)` | Records JSON values shown above the cells |
 | `hds.connection`, `hds.secret`, `hds.emit` | Not built: raise `HdsError` |
 
+When a project is open, each `hds.table`, `hds.sql` and `hds.write` call, and each SQL cell that succeeds, is recorded for lineage: the notebook, the table, read or write, and when (ADR-0030, [lineage.md](lineage.md)). For SQL, only the table and file names read from the text are kept, never the text. Code that reads or writes data in other ways is not seen; its inputs and outputs can be declared in the Catalogue's Lineage view.
+
 ## Trust
 
 - A notebook made in the app is trusted.

@@ -10,6 +10,7 @@ import '../engine/engine.dart';
 import '../shell/actions.dart';
 import 'catalog_controller.dart';
 import 'catalog_dialogs.dart';
+import 'lineage_view.dart';
 
 /// "2026-12-20T09:05:00.000Z" as local "2026-12-20 10:05".
 String catalogTime(String? iso) {
@@ -128,6 +129,15 @@ Future<bool> _leaveEdit(BuildContext context, CatalogController ctl) async {
   );
 }
 
+/// Shows [key] in the Assets view (asking first if edits would be dropped).
+Future<void> _openAsset(BuildContext context, CatalogController ctl, String key) async {
+  if (key != ctl.selectedKey && !await _leaveEdit(context, ctl)) {
+    return;
+  }
+  ctl.setView(CatalogView.assets);
+  await ctl.select(key);
+}
+
 class _Workspace extends StatelessWidget {
   const _Workspace({required this.controller});
 
@@ -147,8 +157,8 @@ class _Workspace extends StatelessWidget {
             children: <Widget>[
               HdsViewTabs(
                 key: const ValueKey<String>('cat-views'),
-                labels: const <String>['Assets', 'Glossary'],
-                counts: <int?>[ctl.result?.total, ctl.glossary.length],
+                labels: const <String>['Assets', 'Lineage', 'Glossary'],
+                counts: <int?>[ctl.result?.total, null, ctl.glossary.length],
                 selected: ctl.view.index,
                 onChanged: (int i) => ctl.setView(CatalogView.values[i]),
               ),
@@ -183,7 +193,11 @@ class _Workspace extends StatelessWidget {
           ),
           if (ctl.busy != null || ctl.searching) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
           Expanded(
-            child: ctl.view == CatalogView.assets ? _AssetsView(controller: ctl) : _GlossaryView(controller: ctl),
+            child: switch (ctl.view) {
+              CatalogView.assets => _AssetsView(controller: ctl),
+              CatalogView.lineage => LineageView(controller: ctl, onOpenAsset: (String key) => unawaited(_openAsset(context, ctl, key))),
+              CatalogView.glossary => _GlossaryView(controller: ctl),
+            },
           ),
         ],
       ),
@@ -596,6 +610,15 @@ class _AssetDetail extends StatelessWidget {
               ].join(' · '),
               leading: IconTile(icon: catalogKindIcon(a.kind), size: 34),
               actions: <Widget>[
+                Tooltip(
+                  message: 'What it comes from and what it feeds',
+                  child: TextButton.icon(
+                    key: const ValueKey<String>('cat-show-lineage'),
+                    onPressed: () => unawaited(ctl.showLineage(a.key)),
+                    icon: const Icon(Icons.account_tree_outlined, size: 16),
+                    label: const Text('Lineage'),
+                  ),
+                ),
                 if (ctl.dirty) ...<Widget>[
                   TextButton(
                     key: const ValueKey<String>('cat-discard'),

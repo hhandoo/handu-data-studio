@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod connections;
 pub mod explorer;
 pub mod git;
+pub mod lineage;
 pub mod modeler;
 pub mod notebooks;
 pub mod pipelines;

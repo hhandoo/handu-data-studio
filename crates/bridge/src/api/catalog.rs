@@ -302,6 +302,8 @@ fn annotation_from(dto: CatalogAnnotationDto, before: Option<Annotation>) -> Res
                 note: dto.retention_note,
             }),
         columns,
+        upstream: before.upstream,
+        downstream: before.downstream,
         updated_at: before.updated_at,
         extra: before.extra,
     })
@@ -478,6 +480,7 @@ pub fn catalog_refresh() -> Result<CatalogScanDto> {
         }
         h.extend(harvest::project(p.root(), &p.datasets()?));
         let r = inv.apply_scan(&h.sources, &h.assets, Utc::now())?;
+        crate::api::lineage::invalidate();
         Ok(scan_dto(r, &h.sources))
     })
 }
@@ -517,6 +520,7 @@ pub fn catalog_scan_connection(
     })?;
     with_project(|p| {
         let r = Inventory::new(p.database()).apply_scan(&h.sources, &h.assets, Utc::now())?;
+        crate::api::lineage::invalidate();
         Ok(scan_dto(r, &h.sources))
     })
 }

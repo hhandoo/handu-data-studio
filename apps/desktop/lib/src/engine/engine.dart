@@ -20,6 +20,8 @@ import '../rust/api/background.dart';
 import '../rust/api/background.dart' as rust;
 import '../rust/api/catalog.dart';
 import '../rust/api/catalog.dart' as rust;
+import '../rust/api/lineage.dart';
+import '../rust/api/lineage.dart' as rust;
 import '../rust/api/scheduler.dart';
 import '../rust/api/scheduler.dart' as rust;
 import '../rust/api/updates.dart';
@@ -38,6 +40,7 @@ export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/background.dart';
 export '../rust/api/catalog.dart';
+export '../rust/api/lineage.dart';
 export '../rust/api/scheduler.dart';
 export '../rust/api/updates.dart';
 export '../rust/api/warehouse.dart';
@@ -406,6 +409,20 @@ abstract interface class Engine {
   /// Removes a term no asset uses; throws with the reason otherwise.
   Future<void> catalogDeleteTerm(String id);
   Future<List<CatalogSourceDto>> catalogSources();
+
+  // Lineage (Phase 9) of the open project: where data comes from and goes,
+  // built from what the project holds. Each edge says how it is known.
+
+  /// The graph around [focus], [up] steps upstream and [down] downstream (0 to 10).
+  /// [rebuild] reads everything again; otherwise the last graph of this project is used.
+  /// Throws when nothing is known about [focus].
+  Future<LineageGraphDto> lineageGraph(String focus, {int up = 2, int down = 2, bool rebuild = false});
+
+  /// What people declared [key] comes from and feeds.
+  Future<LineageDeclaredDto> lineageDeclared(String key);
+
+  /// Replaces what is declared about [key]; other notes about it are kept.
+  Future<LineageDeclaredDto> lineageDeclare(String key, List<String> upstream, List<String> downstream);
 
   // The background runtime (hds-runtime): runs schedules while the app is
   // closed. Its start mode is what the system reports.
@@ -1044,6 +1061,15 @@ class BridgeEngine implements Engine {
   Future<void> catalogDeleteTerm(String id) => rust.catalogDeleteTerm(id: id);
   @override
   Future<List<CatalogSourceDto>> catalogSources() => rust.catalogSources();
+
+  @override
+  Future<LineageGraphDto> lineageGraph(String focus, {int up = 2, int down = 2, bool rebuild = false}) =>
+      rust.lineageGraph(focus: focus, up: up, down: down, rebuild: rebuild);
+  @override
+  Future<LineageDeclaredDto> lineageDeclared(String key) => rust.lineageDeclared(key: key);
+  @override
+  Future<LineageDeclaredDto> lineageDeclare(String key, List<String> upstream, List<String> downstream) =>
+      rust.lineageDeclare(key: key, upstream: upstream, downstream: downstream);
 
   @override
   Future<BackgroundRuntimeDto> backgroundRuntimeStatus() => rust.backgroundRuntimeStatus();

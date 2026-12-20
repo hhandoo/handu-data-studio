@@ -211,7 +211,7 @@ pub fn connection(
 }
 
 /// The path of `p` inside the project, with `/`, or the path as given.
-fn project_path(root: &Path, p: &Path) -> String {
+pub(crate) fn project_path(root: &Path, p: &Path) -> String {
     match p.strip_prefix(root) {
         Ok(rel) => rel
             .components()

@@ -59,6 +59,10 @@ Each mode then runs:
 
 If the target does not exist and "create if missing" is on, the table is created from the source.
 
+The load history records the source without its SQL text, so lineage can follow it (ADR-0030):
+- a file: `csv file <path>` (or `parquet`, `json`);
+- a query: `query reading "schema"."table", file '<path>'`, with names quoted. The tables and files are read from the SQL by `hds_file_engine::sql_refs` when the load runs. A query that reads nothing is `query reading nothing`, and one the parser cannot read is just `query`.
+
 ## SCD2 in detail
 
 One run:

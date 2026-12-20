@@ -111,13 +111,16 @@ Unreleased; developed and tested locally. Schedules run while the app is open, a
 
 ### Phase 9: governance (IMPLEMENTATION_PLAN numbering)
 
-Unreleased; developed and tested locally. See [docs/architecture/catalog.md](docs/architecture/catalog.md) and ADR-0029.
+Unreleased; developed and tested locally. See [docs/architecture/catalog.md](docs/architecture/catalog.md), [docs/architecture/lineage.md](docs/architecture/lineage.md), ADR-0029 and ADR-0030.
 
 | Item | Status |
 | --- | --- |
 | Data catalogue (`hds-governance`): notes in the project (`catalog/assets.json`, `catalog/glossary.json`; versioned, locked, atomic, unknown fields kept); inventory in the project database (project migration 2) with assets marked missing, never deleted; refresh of project files and local warehouses; connections read only on request through an open session, up to a limit; schema drift recorded and reviewed; sensitivity suggestions from column names, applied only when accepted; search with filters and facets | ✅ 6 unit and 6 integration tests (one against PostgreSQL), the project migration test, the bridge test (Linux, 2026-12-20) |
 | Catalogue workspace (Governance group): search list and filters, asset details with an editor that saves only on Save and asks before unsaved edits are dropped, column notes and suggestions, schema changes with Mark Reviewed, Forget and Move Notes for missing assets, glossary, Read a Connection | ✅ 7 widget tests, an end-to-end test through the real engine, UI tour shots light and dark (Linux, 2026-12-20). Not verified: Windows and macOS (not built there), MySQL/MariaDB reads, catalogues of many thousands of assets |
-| Lineage (verified and inferred, column level where derivable), data quality checks and scorecards, audit log, worker network controls (D14), Scenario G | ⏳ |
+| Lineage engine (`hds_governance::lineage`, ADR-0030): one graph from warehouse loads, views and external tables, pipeline SQL/Copy/Run recipe activities with their recent successful runs, recipes, physical data models, notebook `hds` calls and SQL cells (project migration 3), and links declared in the catalogue; every link observed, declared or inferred, with its reasons and last time; gaps shown as notes; the graph around an asset up to 10 steps each way and 150 nodes | ✅ 3 integration tests, the project migration test, 2 bridge tests (one with a real Python kernel) (Linux, 2026-12-20) |
+| SQL reading (`hds_file_engine::sql_refs`, `sqlparser` 0.64): tables and files read and written per statement in five dialects, CTEs and earlier writes excluded, unreadable statements reported; column flows only for a single SELECT where certain; warehouse load history names a query's inputs without its SQL | ✅ 5 unit tests, a warehouse scenario (Linux, 2026-12-20). Not verified: MySQL/MariaDB pipelines traced against a server |
+| Lineage view (Catalogue tab): layered graph with pan and zoom, evidence line styles and legend, incomplete and uncatalogued markers, "more" markers and focus, details with reasons and times, column highlighting, Declare Lineage…, Lineage button on an asset | ✅ 5 widget and unit tests, an end-to-end test through the real engine, UI tour shots light and dark (Linux, 2026-12-20). Not verified: Windows and macOS (not built there), graphs of hundreds of nodes |
+| Data quality checks and scorecards, audit log, worker network controls (D14), Scenario G | ⏳ |
 
 ## Phases (IMPLEMENTATION_PLAN numbering)
 
@@ -134,7 +137,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 6 | Background runtime and scheduler | 🟡 schedules hosted in the app, time-based and event triggers (app start, upstream completion, file arrival), the background runtime with a systemd user unit on Linux (unreleased, see above); Windows and macOS start-up adapters, installer packaging and the other event kinds not built |
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
-| 9 | Governance and security | 🟡 data catalogue built (unreleased, see above); lineage, data quality, audit log and worker network controls not built |
+| 9 | Governance and security | 🟡 data catalogue and lineage built (unreleased, see above); data quality, audit log and worker network controls not built |
 | 10 | Packaging | ⏳ |
 | 11 | Hardening | ⏳ |
 
@@ -149,20 +152,20 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 | hds-project (.hdw) | ✅ | ✓ |
 | hds-credentials | ✅ OS vault, session vault, encrypted credential file, sealed exports | 11 |
 | hds-connectors | ✅ P0 drivers; 🟡 no SSH/proxy | 20 (3 need servers; run in CI) |
-| hds-file-engine | ✅ for listed formats, database files, export | 38 |
+| hds-file-engine | ✅ for listed formats, database files, export, SQL references (`sql_refs`) | 48 |
 | hds-modeler | ✅ | 22 unit + 1 round-trip |
 | hds-prep | ✅ | 8 (step kinds, SQL confinement, check, preview vs full-run equivalence, files) |
 | hds-scheduler (hosted by `hds_runtime::JobService` in the app or the background runtime) | ✅ core, targets, history, event triggers (app start, upstream completion, file arrival); ⏳ SQL-condition and login triggers | 17 unit + 11 scenarios |
 | hds-service (`hds-runtime` background runtime, shared activity host, IPC, systemd user unit) | ✅ Linux; ⏳ Windows IPC and adapters, macOS adapter | 6 (IPC and systemd 3, runtime 3) |
-| hds-governance (data catalogue: notes, inventory, drift, suggestions, search) | ✅ catalogue; ⏳ lineage, data quality | 6 unit + 6 integration (1 needs PostgreSQL) |
+| hds-governance (data catalogue: notes, inventory, drift, suggestions, search; lineage) | ✅ catalogue, lineage; ⏳ data quality | 6 unit + 9 integration (1 needs PostgreSQL) |
 | hds-git (libgit2, HTTPS transport, scanner) | ✅ | 8 unit + 5 scenarios (+1 manual HTTPS test) |
-| hds-warehouse (local DuckDB warehouses) | ✅ | 3 unit + 5 scenarios (+1 ignored benchmark) |
+| hds-warehouse (local DuckDB warehouses) | ✅ | 3 unit + 7 scenarios (+1 ignored benchmark) |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |
 | hds_bridge (FRB API; bindings generated by `flutter_rust_bridge_codegen` 2.13.0) | ✅ | 8 unit + via app |
 | design_system (tokens v2, loading kit, bundled fonts, shared surfaces) | ✅ | 14 |
 | data_grid | ✅ | 10 |
 | sql_editor (highlighting, statement ranges, formatter, completion) | ✅ | 21 |
-| Desktop app (Shell, Home, Explorer, SQL Studio, Notebooks, Data Preparation, Pipelines, Schedules, Data Modeler, Source Control, Connections, Warehouse, Catalogue, Settings, Update dialog) | ✅ | 175 widget, unit and golden tests, plus 14 end-to-end tests through the real engine (11 in `engine_e2e_test.dart`; two drive the Data Modeler and Data Preparation through their screens; one tours every workspace) |
+| Desktop app (Shell, Home, Explorer, SQL Studio, Notebooks, Data Preparation, Pipelines, Schedules, Data Modeler, Source Control, Connections, Warehouse, Catalogue, Settings, Update dialog) | ✅ | 180 widget, unit and golden tests, plus 15 end-to-end tests through the real engine (12 in `engine_e2e_test.dart`; two drive the Data Modeler and Data Preparation through their screens; one tours every workspace) |
 
 ## Platforms
 

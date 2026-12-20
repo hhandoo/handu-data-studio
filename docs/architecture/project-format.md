@@ -30,6 +30,7 @@ Sales Analytics.hdw/
 | --- | --- |
 | 1 | datasets, saved queries, query history |
 | 2 | the catalogue inventory: `catalog_assets`, `catalog_drift` (schema changes), `catalog_scans` (when each source was last read); see ADR-0029 |
+| 3 | `lineage_observed`: what notebooks were seen to read and write through the `hds` module (no SQL text); see ADR-0030 |
 
 Each migration takes a backup first (`history/backups/`) and has a test that upgrades a populated database of the previous version.
 

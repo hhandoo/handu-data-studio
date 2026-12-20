@@ -1,6 +1,6 @@
 [package]
 name = "hds-governance"
-description = "Governance: a data catalogue (assets from warehouses, connections and project files; descriptions, owners, tags, classifications, sensitive-data flags and a glossary kept in the project; schema drift; search)."
+description = "Governance: lineage, and a data catalogue (assets from warehouses, connections and project files; descriptions, owners, tags, classifications, sensitive-data flags and a glossary kept in the project; schema drift; search)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ hds-connectors.workspace = true
 hds-runtime.workspace = true
 hds-prep.workspace = true
 hds-modeler.workspace = true
+hds-file-engine.workspace = true
 chrono.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
@@ -26,6 +27,7 @@ tempfile.workspace = true
 
 [dev-dependencies]
 hds-core.workspace = true
+hds-scheduler.workspace = true
 
 [lints]
 workspace = true

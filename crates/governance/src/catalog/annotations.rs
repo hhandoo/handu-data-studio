@@ -170,6 +170,14 @@ pub struct Annotation {
     pub retention: Option<Retention>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub columns: BTreeMap<String, ColumnAnnotation>,
+    /// Lineage people declare (ADR-0030): keys of assets this one comes
+    /// from, where nothing the app can read says so (a notebook's inputs,
+    /// a table an outside tool fills).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub upstream: Vec<String>,
+    /// Keys of assets this one feeds.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub downstream: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub updated_at: String,
     #[serde(flatten)]
@@ -187,6 +195,8 @@ impl Annotation {
             && self.terms.is_empty()
             && self.retention.is_none()
             && self.columns.is_empty()
+            && self.upstream.is_empty()
+            && self.downstream.is_empty()
             && self.extra.is_empty()
     }
 
@@ -369,9 +379,31 @@ fn normalise(ann: &Annotation, glossary: &BTreeMap<String, Term>) -> GovernanceR
         terms: clean_terms(&ann.terms, glossary)?,
         retention,
         columns,
+        upstream: clean_links("comes from", &ann.upstream)?,
+        downstream: clean_links("feeds", &ann.downstream)?,
         updated_at: ann.updated_at.clone(),
         extra: ann.extra.clone(),
     })
+}
+
+/// At most this many declared links each way.
+pub const MAX_LINKS: usize = 50;
+
+fn clean_links(what: &str, links: &[String]) -> GovernanceResult<Vec<String>> {
+    let set: BTreeSet<String> = links
+        .iter()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .collect();
+    if set.len() > MAX_LINKS {
+        return Err(GovernanceError::Invalid(format!(
+            "at most {MAX_LINKS} assets in \"{what}\""
+        )));
+    }
+    for k in &set {
+        keys::check(k).map_err(GovernanceError::Invalid)?;
+    }
+    Ok(set.into_iter().collect())
 }
 
 /// A term id from its name: lower-case letters and digits joined by `-`.
@@ -476,11 +508,33 @@ impl CatalogFiles {
         ann: &Annotation,
         now: DateTime<Utc>,
     ) -> GovernanceResult<Option<Annotation>> {
+        self.update(key, now, |_| ann.clone())
+    }
+
+    /// Re-reads the file under the lock, replaces `key`'s annotation with
+    /// `change(current)`, validated, and writes the file.
+    fn update(
+        &self,
+        key: &str,
+        now: DateTime<Utc>,
+        change: impl FnOnce(Annotation) -> Annotation,
+    ) -> GovernanceResult<Option<Annotation>> {
         keys::check(key).map_err(GovernanceError::Invalid)?;
         let _lock = self.lock()?;
         let glossary = self.read_glossary()?.terms;
         let mut file = self.read_assets()?;
-        let mut clean = normalise(ann, &glossary)?;
+        let current = file.assets.get(key).cloned().unwrap_or_default();
+        let mut clean = normalise(&change(current), &glossary)?;
+        if clean
+            .upstream
+            .iter()
+            .chain(&clean.downstream)
+            .any(|k| k == key)
+        {
+            return Err(GovernanceError::Invalid(
+                "an asset cannot come from or feed itself".into(),
+            ));
+        }
         let stored = if clean.is_empty() {
             file.assets.remove(key);
             None
@@ -492,6 +546,22 @@ impl CatalogFiles {
         file.version = FILE_VERSION;
         write_atomic(&self.assets_path(), &file)?;
         Ok(stored)
+    }
+
+    /// Sets the lineage people declare for `key`, keeping the rest of what
+    /// is said about it.
+    pub fn save_lineage(
+        &self,
+        key: &str,
+        upstream: &[String],
+        downstream: &[String],
+        now: DateTime<Utc>,
+    ) -> GovernanceResult<Option<Annotation>> {
+        self.update(key, now, |mut ann| {
+            ann.upstream = upstream.to_vec();
+            ann.downstream = downstream.to_vec();
+            ann
+        })
     }
 
     /// Moves what is said about `from` to `to` (an asset renamed at its

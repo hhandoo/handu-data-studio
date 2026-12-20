@@ -4,9 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
 import '../engine/engine.dart';
+import 'lineage_controller.dart';
 
 /// Which list the Catalogue workspace shows.
-enum CatalogView { assets, glossary }
+enum CatalogView { assets, lineage, glossary }
 
 /// Asset kinds, as the engine names them, with the labels shown for them.
 const List<(String, String)> catalogKinds = <(String, String)>[
@@ -156,11 +157,15 @@ class CatalogController extends ChangeNotifier {
   CatalogController(this.engine, this.app, {this.searchDelay = const Duration(milliseconds: 200)}) {
     app.addListener(_onApp);
     _projectPath = app.project?.path;
+    lineage = LineageController(engine, app);
   }
 
   final Engine engine;
   final AppController app;
   final Duration searchDelay;
+
+  /// The Lineage view's graph around one asset.
+  late final LineageController lineage;
 
   CatalogView view = CatalogView.assets;
   String query = '';
@@ -232,6 +237,7 @@ class CatalogController extends ChangeNotifier {
     draftGeneration++;
     glossary = <CatalogTermDto>[];
     sources = <CatalogSourceDto>[];
+    lineage.clear();
   }
 
   /// Called when the workspace is shown: the first time for a project it
@@ -246,9 +252,25 @@ class CatalogController extends ChangeNotifier {
     }
   }
 
+  /// Shows view [v]. The Lineage view is built again from what the project
+  /// holds now, around its last focus or else the selected asset.
   void setView(CatalogView v) {
+    final entering = v == CatalogView.lineage && view != CatalogView.lineage;
     view = v;
     _notify();
+    if (entering) {
+      final key = lineage.focus ?? selectedKey;
+      if (key != null) {
+        unawaited(lineage.show(key, rebuild: true));
+      }
+    }
+  }
+
+  /// Switches to the Lineage view around [key], read afresh.
+  Future<void> showLineage(String key) async {
+    view = CatalogView.lineage;
+    _notify();
+    await lineage.show(key, rebuild: true);
   }
 
   // ---- search -------------------------------------------------------------------------
@@ -573,6 +595,7 @@ class CatalogController extends ChangeNotifier {
     _disposed = true;
     _searchTimer?.cancel();
     app.removeListener(_onApp);
+    lineage.dispose();
     super.dispose();
   }
 }

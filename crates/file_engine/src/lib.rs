@@ -11,6 +11,8 @@
 //! * [`export`] writes results to CSV, Parquet or JSON Lines without ever
 //!   replacing an existing file unless the caller confirmed it.
 //! * [`spreadsheet`] reads XLSX / XLS / ODS workbooks with calamine.
+//! * [`sql_refs`] reads what SQL text reads and writes (for lineage), without
+//!   running it.
 //! * [`text`] pages through text and log files by byte offset.
 //!
 //! DuckDB is configured so that it never installs or loads extensions at
@@ -24,6 +26,7 @@ pub mod error;
 pub mod export;
 pub mod format;
 pub mod spreadsheet;
+pub mod sql_refs;
 pub mod sql_text;
 pub mod stage;
 pub mod tabular;

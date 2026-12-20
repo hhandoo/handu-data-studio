@@ -450,6 +450,19 @@ void main() {
     await shot('07p-catalogue');
     cat.setView(CatalogView.glossary);
     await shot('07q-catalogue-glossary');
+    // Lineage of the orders table: the CSV load, the SCD2 dimension, the
+    // notebook (when Python ran), and a view whose columns are followed.
+    await scope.engine.warehouseCreateView(
+      'sales',
+      'main',
+      'large_orders',
+      'SELECT order_id, customer_id, amount FROM orders WHERE amount > 100',
+    );
+    await cat.showLineage('warehouse:sales/main/orders');
+    await shot('07r-catalogue-lineage');
+    cat.lineage.selectColumn((node: 'warehouse:sales/main/orders', column: 'amount'));
+    await shot('07s-catalogue-lineage-column');
+    cat.lineage.selectColumn(null);
     cat.setView(CatalogView.assets);
 
     scope.app.setWorkspace(Workspace.settings);
@@ -480,6 +493,9 @@ void main() {
       scope.app.setWorkspace(w);
       await shot(name);
     }
+    scope.catalog.setView(CatalogView.lineage);
+    await shot('20d-dark-catalogue-lineage');
+    scope.catalog.setView(CatalogView.assets);
 
     // Small window.
     tester.view.physicalSize = const Size(1280, 720);

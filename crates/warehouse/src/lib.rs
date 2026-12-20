@@ -26,7 +26,8 @@ pub mod warehouse;
 pub use backup::{BackupInfo, StorageUsage, TableUsage};
 pub use error::{WarehouseError, WarehouseResult};
 pub use load::{
-    FileFormat, LoadMode, LoadRecord, LoadReport, LoadRequest, LoadSource, Scd2Report, Scd2Request,
+    FileFormat, LoadInput, LoadMode, LoadRecord, LoadReport, LoadRequest, LoadSource, Scd2Report,
+    Scd2Request,
 };
 pub use store::{WarehouseInfo, WarehouseStore};
 pub use warehouse::{

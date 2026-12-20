@@ -734,6 +734,11 @@ void main() {
     expect(find.byKey(const ValueKey<String>('sch-preview-4')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('sch-save')));
     await tester.pumpAndSettle();
+    // Saving is an engine call that pumpAndSettle does not wait for.
+    for (var i = 0; i < 50 && find.byKey(const ValueKey<String>('sch-item-Morning export')).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey<String>('sch-item-Morning export')), findsOneWidget);
     expect(find.text('Hourly export · version 1'), findsOneWidget);
     final trigger = sched.current!;
@@ -1508,5 +1513,129 @@ void main() {
     await scope.app.closeProject();
     await tester.pumpAndSettle();
     await engine.warehouseRetire('cat_wh');
+  });
+
+  testWidgets('real engine: lineage follows a load, a view and its columns, and a declared link', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-lineage',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final engine = scope.engine;
+    final cat = scope.catalog;
+    final lin = cat.lineage;
+    ValueKey<String> k(String s) => ValueKey<String>(s);
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> waitFor(String what, bool Function() ok, {int seconds = 60}) async {
+      final end = DateTime.now().add(Duration(seconds: seconds));
+      while (!ok()) {
+        if (DateTime.now().isAfter(end)) {
+          fail('timed out waiting for $what');
+        }
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump();
+      }
+      await settle();
+    }
+
+    final projects = Directory('${tmp.path}/lin-projects')..createSync();
+    expect(await scope.app.createProject(projects.path, 'Traced'), isTrue);
+    final root = '${projects.path}/Traced.hdw';
+    final csv = File('${tmp.path}/lin-orders.csv')..writeAsStringSync('id,amount\n1,10\n2,20\n3,30\n');
+    await engine.warehouseCreate('lin_wh');
+    await engine.warehouseLoad(
+      'lin_wh',
+      WarehouseLoadRequestDto(
+        schema: 'main',
+        table: 'orders',
+        sourceKind: 'file',
+        sourcePath: csv.path,
+        sourceFormat: 'auto',
+        sourceSql: '',
+        mode: 'replace',
+        watermark: '',
+        keys: const <String>[],
+        deleteMissing: false,
+        createIfMissing: true,
+      ),
+    );
+    await engine.warehouseCreateView('lin_wh', 'main', 'big', 'SELECT id, amount * 2 AS doubled FROM main.orders WHERE amount > 15');
+    const ordersKey = 'warehouse:lin_wh/main/orders';
+    const bigKey = 'warehouse:lin_wh/main/big';
+    const reportKey = 'file:reports/weekly.xlsx';
+
+    scope.app.setWorkspace(Workspace.catalog);
+    await waitFor('the first read', () => cat.lastScan != null && cat.busy == null && !cat.searching);
+    // The app reopens the workspace it last showed, so after an earlier test
+    // in this process the catalogue may have read the new project before the
+    // warehouse existed: read it again. Earlier tests also leave other
+    // warehouses, so the row may be below the fold: select it directly.
+    await cat.refresh();
+    await waitFor('the warehouse in the catalogue', () => cat.hits.any((CatalogHitDto h) => h.key == ordersKey));
+    await cat.select(ordersKey);
+    await waitFor('the asset', () => cat.asset?.key == ordersKey);
+    await tester.tap(find.byKey(k('cat-show-lineage')));
+    await waitFor('the lineage', () => lin.graph?.focus == ordersKey && !lin.loading);
+
+    // The load is observed, from the CSV; the view is inferred from its SQL.
+    final g = lin.graph!;
+    final file = g.nodes.singleWhere((LineageNodeDto n) => n.kind == 'file');
+    expect(file.name, 'lin-orders.csv');
+    expect(file.depth, -1);
+    final load = g.edges.singleWhere((LineageEdgeDto e) => e.to == ordersKey);
+    expect(load.evidence, 'observed');
+    expect(load.via.single.text, contains('replace load'));
+    final view = g.edges.singleWhere((LineageEdgeDto e) => e.to == bigKey);
+    expect(view.evidence, 'inferred');
+    expect(find.byKey(k('lin-node-$bigKey')), findsOneWidget);
+    expect(find.byKey(k('lin-node-${file.key}')), findsOneWidget);
+    expect(find.byKey(k('lin-link-${file.key}>$ordersKey')), findsOneWidget);
+
+    // A column: amount is computed into the view's "doubled".
+    await tester.tap(find.byKey(k('lin-col-amount')));
+    await settle();
+    expect(find.text('orders.amount → big.doubled'), findsOneWidget);
+    expect(find.textContaining('Computed from it'), findsOneWidget);
+
+    // Declare that the view feeds a report the app cannot see.
+    await tester.tap(find.byKey(k('lin-node-$bigKey')));
+    await settle();
+    await tester.tap(find.byKey(k('lin-declare')));
+    await settle();
+    await tester.enterText(find.byKey(k('lin-pick-filter')), reportKey);
+    await settle();
+    await tester.tap(find.byKey(k('lin-pick-typed')));
+    await settle();
+    await tester.tap(find.byKey(k('lin-decl-add-down')));
+    await settle();
+    await tester.tap(find.byKey(k('lin-decl-save')));
+    await waitFor('the declaration', () => !lin.saving && !lin.loading && lin.node(reportKey) != null, seconds: 30);
+    final declared = lin.graph!.edges.singleWhere((LineageEdgeDto e) => e.to == reportKey);
+    expect(declared.evidence, 'declared');
+    expect(lin.node(reportKey)!.catalogued, isFalse);
+    // It is kept with the project's other notes on the view.
+    final assets = jsonDecode(File('$root/catalog/assets.json').readAsStringSync()) as Map<String, Object?>;
+    final ann = (assets['assets']! as Map<String, Object?>)[bigKey]! as Map<String, Object?>;
+    expect(ann['downstream'], <Object?>[reportKey]);
+
+    // Rebuilding from scratch keeps all three kinds of link.
+    await tester.tap(find.byKey(k('lin-rebuild')));
+    await waitFor('the rebuild', () => !lin.loading);
+    expect(lin.graph!.edges.map((LineageEdgeDto e) => e.evidence).toSet(), <String>{'observed', 'inferred', 'declared'});
+
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
+    await engine.warehouseRetire('lin_wh');
   });
 }

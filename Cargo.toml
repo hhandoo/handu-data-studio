@@ -77,6 +77,7 @@ walkdir = "2"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "io-util"] }
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["aws-lc-rs"] }
+sqlparser = { version = "0.64", features = ["visitor"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 mysql = { version = "28", default-features = false, features = ["minimal-rust", "rustls-tls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
