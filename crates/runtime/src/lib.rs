@@ -10,6 +10,9 @@
 //! - [`files`]: pipeline files in a project (`pipelines/<id>.hdp.json`).
 //! - [`store`]: immutable published snapshots and run history in
 //!   `runtime.sqlite`, written as the run goes.
+//! - [`jobs`]: triggers and the executor joined: timed and event triggers,
+//!   dispatch within limits, the background loop.
+//! - [`watch`]: folder scans for file-arrival triggers.
 //!
 //! Activities that need connections or sessions (`sql`, `copy`,
 //! `run_recipe`) are carried out by an [`ActivityHost`] the caller
@@ -21,14 +24,15 @@ pub mod jobs;
 pub mod pipeline;
 pub mod store;
 pub mod validate;
+pub mod watch;
 
 pub use exec::{
     ActivityContext, ActivityHost, ActivityResult, ActivityStatus, CancelToken, NoObserver,
     RunEvent, RunObserver, RunOptions, RunOutcome, RunStatus, Sleeper, ThreadSleeper, execute,
 };
 pub use jobs::{
-    DEFAULT_GLOBAL_LIMIT, JobError, JobHost, JobResult, JobService, JobStatus, StepReport,
-    TriggerInfo, next_due, preview,
+    DEFAULT_GLOBAL_LIMIT, FILE_POLL_SECS, JobError, JobHost, JobResult, JobService, JobStatus,
+    StepReport, TriggerInfo, next_due, preview,
 };
 pub use pipeline::{
     Activity, ActivityKind, Condition, Dependency, PIPELINE_FORMAT_VERSION, Pipeline, Position,

@@ -120,6 +120,91 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
     let runs = pipelines::pipeline_runs(pid.clone(), 5).expect("runs");
     assert_eq!(runs[0].started_by, "run now: Hourly load");
 
+    // Event triggers: a second pipeline follows the first one's runs, and a
+    // third waits for files in a folder.
+    let follow = |name: &str, dest: &std::path::Path| -> String {
+        let mut q: serde_json::Value =
+            serde_json::from_str(&pipelines::create_pipeline(name.into()).expect("create"))
+                .expect("json");
+        q["activities"] = json!([
+            { "id": "copy", "name": "Copy", "type": "copy", "sql": "SELECT 42 AS answer",
+              "dest": dest.display().to_string(), "format": "csv", "overwrite": true }
+        ]);
+        pipelines::save_pipeline(q.to_string()).expect("save");
+        q["id"].as_str().expect("id").to_string()
+    };
+    let after_out = dir.path().join("after.csv");
+    let after_pid = follow("After", &after_out);
+    let on_finish = json!({ "schedule": { "type": "pipeline_finished", "pipeline_id": pid,
+        "on": "succeeded", "include_manual": true } })
+    .to_string();
+    // A pipeline cannot follow itself.
+    assert!(sch::scheduler_save_trigger(
+        None,
+        "Loop".into(),
+        on_finish.clone(),
+        true,
+        pid.clone(),
+        1
+    )
+    .is_err());
+    let after =
+        sch::scheduler_save_trigger(None, "After load".into(), on_finish, true, after_pid, 1)
+            .expect("save after");
+    // A debug run of the first pipeline counts (include_manual) and wakes the scheduler.
+    pipelines::start_pipeline_run(p.to_string(), None).expect("debug run");
+    let h = wait_for_runs(&after, 1);
+    assert_eq!(
+        h[0].run_status.as_deref(),
+        Some("succeeded"),
+        "{:?}",
+        h[0].run_message
+    );
+    assert!(
+        h[0].reason
+            .contains("of the pipeline it waits for succeeded"),
+        "{}",
+        h[0].reason
+    );
+    assert!(after_out.exists());
+
+    let inbox = dir.path().join("inbox");
+    std::fs::create_dir(&inbox).expect("inbox");
+    std::fs::write(inbox.join("before.csv"), "x\n").expect("before");
+    let inbox_out = dir.path().join("inbox-out.csv");
+    let inbox_pid = follow("Inbox", &inbox_out);
+    let on_file = json!({ "schedule": { "type": "file_arrival",
+        "folder": inbox.display().to_string(), "pattern": "*.csv", "stable_secs": 0 } })
+    .to_string();
+    let watcher = sch::scheduler_save_trigger(None, "Inbox".into(), on_file, true, inbox_pid, 1)
+        .expect("save watcher");
+    // The file already there is noted, not run.
+    let start = Instant::now();
+    while sch::scheduler_history(watcher.clone(), 10)
+        .expect("history")
+        .is_empty()
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "the folder was not looked at"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let h = sch::scheduler_history(watcher.clone(), 10).expect("history");
+    assert_eq!(h[0].decision, "skipped");
+    std::fs::write(inbox.join("new.csv"), "y\n").expect("new");
+    let h = wait_for_runs(&watcher, 1);
+    assert_eq!(h[0].reason, "new.csv arrived (2 bytes)");
+    assert_eq!(
+        h[0].run_status.as_deref(),
+        Some("succeeded"),
+        "{:?}",
+        h[0].run_message
+    );
+    assert!(inbox_out.exists());
+    sch::scheduler_delete_trigger(after).expect("delete");
+    sch::scheduler_delete_trigger(watcher).expect("delete");
+
     // With the project closed, the trigger still runs its pinned version and
     // reads the recipe from the project it was saved in.
     projects::close_project().expect("close");

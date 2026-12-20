@@ -11,9 +11,12 @@
 //!   execution requests written in the same transaction.
 //! - [`engine`]: the tick that ties them together.
 //!
-//! Event-driven triggers (file arrival, upstream completion, SQL
-//! conditions, startup, login, …) and the runtime process that hosts this
-//! crate are later steps; see IMPLEMENTATION_PLAN.md, Phase 6.
+//! Event triggers (app start, upstream completion, file arrival) are
+//! [`Schedule`] variants with no occurrences on the clock: `hds-runtime`
+//! detects their events and records them with [`Ledger::commit_events`],
+//! with the same once-only keys, lease and transaction as timed ones. SQL
+//! conditions, login and the separate runtime process are later steps; see
+//! IMPLEMENTATION_PLAN.md, Phase 6.
 
 pub mod clock;
 pub mod engine;
@@ -24,10 +27,12 @@ pub mod schedule;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{Scheduler, SchedulerConfig, TickReport};
 pub use ledger::{
-    Committed, EventRow, HistoryRow, Lease, Ledger, LedgerError, LedgerResult, OccurrenceRow,
-    RUNTIME_MIGRATIONS, RequestRow, TargetRow, TriggerRow, fmt_time, parse_time,
+    Committed, DetectedEvent, EventRow, FinishedRun, HistoryRow, Lease, Ledger, LedgerError,
+    LedgerResult, OccurrenceRow, RUNTIME_MIGRATIONS, RequestRow, TargetRow, TriggerRow, fmt_time,
+    parse_time,
 };
 pub use policy::{MissedRunPolicy, Plan, TriggerDefinition, plan};
 pub use schedule::{
-    Compiled, DstPolicy, FoldPolicy, GapPolicy, Occurrence, Schedule, ScheduleError,
+    Compiled, DstPolicy, FoldPolicy, GapPolicy, MAX_STABLE_SECS, Occurrence, Schedule,
+    ScheduleError, UpstreamOutcome,
 };

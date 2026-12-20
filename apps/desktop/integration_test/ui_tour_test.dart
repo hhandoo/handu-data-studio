@@ -253,6 +253,25 @@ void main() {
       ),
       isNull,
     );
+    // An event trigger: files arriving in a drop folder.
+    final incoming = Directory('${tmp.path}/incoming')..createSync();
+    File('${incoming.path}/orders_2026-12-19.csv').writeAsStringSync('id,amount\n1,10\n');
+    expect(
+      await sched.save(
+        name: 'Incoming orders',
+        definitionJson: ScheduleDraft(
+          kind: ScheduleKind.fileArrival,
+          folder: incoming.path,
+          pattern: 'orders_*.csv',
+          stableSecs: 30,
+        ).toJson(),
+        enabled: true,
+        pipelineId: pipes.pipeline!.id,
+        maxConcurrent: 1,
+      ),
+      isNull,
+    );
+    final watcher = sched.selected!;
     await scope.engine.schedulerRunNow(nightly);
     for (var i = 0; i < 100; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -266,6 +285,17 @@ void main() {
     await sched.refresh();
     await sched.select(nightly);
     await shot('07m-schedules');
+    // The file trigger notes the file already there; its editor explains what starts it.
+    for (var i = 0; i < 100 && (await scope.engine.schedulerHistory(watcher)).isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    await sched.select(watcher);
+    await shot('07n-schedules-file-trigger');
+    await tester.tap(find.byKey(const ValueKey<String>('sch-edit')));
+    await shot('07o-schedules-event-editor');
+    await tester.tap(find.text('Cancel'));
+    await settle();
+    await sched.select(nightly);
 
     // Source Control: version the project, commit, then change a notebook cell.
     final scm = scope.sourceControl;

@@ -787,6 +787,81 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Event triggers (Phase 6, unreleased, 2026-12-20)
+
+Environment: as for "Schedules hosted in the app" below. Nothing was pushed and nothing ran on GitHub. ADR-0027.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 290 passed, 0 failed. New: 9, listed below |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (unchanged) |
+| App: format, `flutter analyze`, `flutter test` | pass, 163 tests. New: 3 in `test/scheduler_test.dart` (now 13) |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 10 tests. The schedules test now also creates a file-arrival trigger in the editor. The file already in the folder is recorded as skipped. A new file runs the pipeline once it settles (1 s), and the run says "file arrival: …" |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass, run in the suite and again with screenshots. The tour adds a file-arrival trigger on a folder that already holds a file. Shots 07n (its detail and history) and 07o (the editor in event mode), plus 07m, 20b and 27b, were looked at |
+
+The suite ran with `HDS_TEST_PG`, `HDS_TEST_MYSQL` and `HDS_TEST_PYTHON` set, as before.
+
+Found and fixed before this run (before any release):
+
+- HDS-047 (review): an upstream trigger counting only trigger-started runs could stall behind more than 100 runs started by hand. The new test covers it; it was not re-run against the code before the fix.
+- The end-to-end test could tap Remove before the page was idle, because `pumpAndSettle` does not wait for engine calls. It failed once at the second removal. The test now waits for the button to be enabled.
+- The first end-to-end attempt stopped with "No space left on device" while building the native library. Build caches (stale DuckDB builds, incremental directories, old test binaries) were removed, and the test was run again.
+
+Not verified: Windows and macOS (path and case rules in folder scans; modification-time resolution on FAT/exFAT and network shares), folders on network shares, very large folders (only the 10,000 cap's logic, not its speed), and event triggers with the app closed (no runtime process yet).
+
+### New Rust tests
+
+`crates/runtime/tests/events.rs` (6), with an injected clock:
+- **an app-start trigger runs once per start of the app:**
+  - saving it is not a start;
+  - a noted start runs it once, with "app start: …" and the reason "the app started";
+  - one outside its active period is recorded as skipped;
+  - a restarted service's loop runs it again;
+- **a finished upstream run starts the downstream pipeline:**
+  - a succeeded upstream run starts the success trigger once, however many steps follow, and a failed one starts the failure trigger;
+  - runs started by hand count only with `include_manual`;
+  - changing what a trigger waits for starts from then;
+  - runs that end while the trigger is off do not count after it is turned on;
+- **many runs started by hand do not hide a trigger run** (HDS-047);
+- **upstream chains that would loop are refused:** a pipeline after itself, a → b → c → a; re-saving a link is allowed, and so is c → a once a link is removed;
+- **arriving files start runs once they settle:**
+  - a file already there is recorded as skipped;
+  - a new file runs only after 10 s unchanged, and the wait restarts when it grows;
+  - a non-matching file is ignored;
+  - nothing runs twice, also after a restart;
+  - a file that arrived during the restart runs;
+  - a replaced file runs again;
+- **watching a folder that is missing or turned off:**
+  - a missing folder is shown as the trigger's problem;
+  - files in it once it exists run (settle time 0), with a `watch_ok` event;
+  - files that arrived while the trigger was off are noted, not run;
+  - relative folders, invalid patterns, blank patterns and empty folders are refused at save.
+
+`crates/runtime/src/watch.rs` (2 unit tests): pattern matching by name and by relative path, `;` lists, `?` and `{a,b}`, invalid patterns; scans honour depth, hidden entries and the pattern, and report a missing folder or a path that is not a folder.
+
+`crates/scheduler/tests/scenarios.rs` (1): **event triggers are recorded once under the lease and never ticked:**
+- the stored JSON forms and their defaults;
+- no occurrences on the clock;
+- a tick leaves them unevaluated;
+- `commit_events` is refused without the lease, queues only `run` events, and counts repeats as duplicates;
+- restarting the evaluation resets it;
+- a removed trigger refuses events.
+
+`crates/bridge/tests/scheduler.rs` (extended), with real runs on the real clock:
+- a second pipeline follows the first one's debug run (`include_manual`), and the bridge wakes the scheduler when the debug run ends;
+- a pipeline following itself is refused;
+- a file-arrival trigger notes the file already there and runs a new one.
+
+### New Dart tests
+
+`test/scheduler_test.dart` (3):
+- event drafts round-trip through the engine JSON, describe themselves, and report what is missing;
+- a file-arrival trigger made in the editor: folder by Browse, pattern, settle time and subfolders; no missed-run policy, an explanation instead of a preview; the problem shown in the list and the detail; a relative folder refused with the engine's reason;
+- a trigger following another pipeline: following itself is refused with the engine's reason; outcome "fails" and "count runs you start too" are saved as JSON.
+
 ## Schedules hosted in the app (Phase 6, unreleased, 2026-12-20)
 
 Environment: as for Notebooks above: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0026.

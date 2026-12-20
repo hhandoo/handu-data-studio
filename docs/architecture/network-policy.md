@@ -73,3 +73,5 @@ GitHub API rate-limit responses (403/429 with `x-ratelimit-remaining: 0`) are re
 ## Schedules
 
 Scheduled pipeline runs (ADR-0026) add no network path. They run inside the app, use only database connections the user has opened, and never open a connection or read a credential themselves. A scheduled SQL or Copy activity on a closed connection fails, naming the connection. Offline mode applies to them as to any other work.
+
+Event triggers (ADR-0027) add no network path either. A file-arrival trigger lists the folder the user chose every few seconds through the operating system, and reads no file contents. If that folder is on a network share, the OS reaches the share, as for any file the user opens. Nothing is uploaded.

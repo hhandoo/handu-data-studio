@@ -2249,6 +2249,9 @@ class FakeEngine implements Engine {
     if (s['type'] == 'cron' && (s['expression']! as String).trim().split(RegExp(r'\s+')).length != 5) {
       return 'cron expression "${s['expression']}" is not valid';
     }
+    if (s['type'] == 'file_arrival' && !(s['folder']! as String).startsWith('/')) {
+      return 'choose the folder to watch by its full path';
+    }
     return null;
   }
 
@@ -2284,9 +2287,10 @@ class FakeEngine implements Engine {
         pipelineVersion: t['version'] as int?,
         projectPath: t['project'] as String?,
         maxConcurrent: t['max']! as int,
-        nextRun: t['enabled']! as bool ? '2026-12-21T08:00:00.000Z' : null,
+        nextRun: t['enabled']! as bool && !_isEventDefinition(t['definition']! as String) ? '2026-12-21T08:00:00.000Z' : null,
         last: triggerHistory[id]?.firstOrNull,
         runsInProgress: 0,
+        problem: triggerProblems[id],
       ),
   ];
 
@@ -2309,6 +2313,10 @@ class FakeEngine implements Engine {
     if (problem != null) {
       throw Exception(problem);
     }
+    final schedule = (jsonDecode(definitionJson) as Map<String, Object?>)['schedule']! as Map<String, Object?>;
+    if (schedule['type'] == 'pipeline_finished' && schedule['pipeline_id'] == pipelineId) {
+      throw Exception('a pipeline cannot be started by its own runs finishing; choose another pipeline to wait for');
+    }
     if (name.trim().isEmpty) {
       throw Exception('give the trigger a name');
     }
@@ -2329,6 +2337,14 @@ class FakeEngine implements Engine {
       'max': maxConcurrent,
     };
     return tid;
+  }
+
+  /// Why a file trigger's folder cannot be watched, by trigger id.
+  final Map<String, String> triggerProblems = <String, String>{};
+
+  bool _isEventDefinition(String json) {
+    final type = ((jsonDecode(json) as Map<String, Object?>)['schedule'] as Map<String, Object?>?)?['type'];
+    return type == 'app_start' || type == 'pipeline_finished' || type == 'file_arrival';
   }
 
   Map<String, Object?> _trigger(String id) => triggerRows[id] ?? (throw Exception('no trigger "$id"'));

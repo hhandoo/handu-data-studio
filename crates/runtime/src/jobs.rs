@@ -16,8 +16,26 @@
 //! the next due occurrence (at most every 30 seconds, sooner when poked).
 //! On start, requests a previous process left `dispatched` are marked
 //! failed; [`RunStore::open`] marks their runs interrupted.
+//!
+//! **Event triggers** are detected here, in each step, by the process that
+//! holds the lease, and recorded with [`Ledger::commit_events`] (once per
+//! event key, in one transaction with their requests):
+//!
+//! - *app start* (`start:<instant>`): once, at the first step after the app
+//!   started the loop.
+//! - *pipeline finished* (`run:<run id>`): runs of the upstream pipeline that
+//!   finished with the chosen outcome since the trigger was last evaluated.
+//!   Chains that would loop are refused when the trigger is saved.
+//! - *file arrival* (`file:<path>:<size>:<mtime>`): the watched folder is
+//!   scanned every few seconds; a file counts once its size and time have
+//!   not changed for the trigger's settle time. Files already there when the
+//!   trigger starts watching are recorded as skipped, not run.
+//!
+//! Events of a turned-off trigger are not detected; turning it on again
+//! starts from then.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -25,20 +43,40 @@ use std::time::{Duration as StdDuration, Instant};
 
 use chrono::{DateTime, Duration, Utc};
 use hds_scheduler::{
-    Clock, EventRow, HistoryRow, Ledger, LedgerError, Occurrence, Schedule, Scheduler,
-    SchedulerConfig, TargetRow, TickReport, TriggerDefinition, TriggerRow,
+    Clock, Committed, DetectedEvent, EventRow, HistoryRow, Ledger, LedgerError, Occurrence,
+    Schedule, Scheduler, SchedulerConfig, TargetRow, TickReport, TriggerDefinition, TriggerRow,
+    UpstreamOutcome, fmt_time,
 };
 use parking_lot::{Condvar, Mutex};
 
 use crate::exec::{ActivityHost, CancelToken, NoObserver, RunStatus, Sleeper};
 use crate::pipeline::Pipeline;
 use crate::store::{RunStore, StoreError};
+use crate::watch::{self, FilePattern, ScanError};
 
 /// Longest time between two scheduler ticks of the loop.
 pub const MAX_WAKE: StdDuration = StdDuration::from_secs(30);
 
 /// Most runs started by schedules at once, by default.
 pub const DEFAULT_GLOBAL_LIMIT: usize = 2;
+
+/// How often watched folders are scanned.
+pub const FILE_POLL_SECS: i64 = 5;
+
+/// Most arrived files of one trigger turned into runs per step; the rest
+/// wait for the next step.
+pub const MAX_EVENT_RUNS: usize = 100;
+
+/// Upstream runs finished this recently are looked at again in the next
+/// step, so a run whose end was being written during a step is not missed
+/// (event keys keep it from counting twice).
+const UPSTREAM_OVERLAP_SECS: i64 = 60;
+
+/// Most finished upstream runs read in one step. Runs finish only while the
+/// app runs, so between two steps there are a handful at most.
+const UPSTREAM_PAGE: usize = 10_000;
+
+const OUTSIDE_PERIOD: &str = "outside the trigger's active period";
 
 #[derive(Debug, thiserror::Error)]
 pub enum JobError {
@@ -72,6 +110,8 @@ pub struct TriggerInfo {
     pub last: Option<HistoryRow>,
     /// Runs of this trigger in progress.
     pub running: usize,
+    /// For a file-arrival trigger: why its folder cannot be watched now.
+    pub problem: Option<String>,
 }
 
 /// What the service is doing, for the status bar and the page banner.
@@ -97,12 +137,33 @@ pub struct StepReport {
     pub started: Vec<(i64, i64)>,
     /// Requests that could not start and were ended, with why.
     pub dropped: Vec<(i64, String)>,
+    /// (trigger id, event key) of events queued to run in this step.
+    pub detected: Vec<(String, String)>,
 }
 
 struct Running {
     trigger_id: String,
     run_id: i64,
     cancel: CancelToken,
+}
+
+/// A file seen with this size and time since `since`.
+struct Pending {
+    size: u64,
+    modified_ms: i64,
+    since: DateTime<Utc>,
+}
+
+/// What the service remembers between scans of one file-arrival trigger.
+#[derive(Default)]
+struct WatchState {
+    /// Folder, pattern and depth the state is for.
+    sig: String,
+    /// Event keys already in the ledger.
+    known: Option<HashSet<String>>,
+    pending: HashMap<String, Pending>,
+    problem: Option<String>,
+    truncated_noted: bool,
 }
 
 #[derive(Default)]
@@ -125,13 +186,45 @@ pub struct JobService {
     finished_cv: Condvar,
     loop_thread: Mutex<Option<JoinHandle<()>>>,
     recovered: AtomicBool,
+    /// When the app started the loop, until the next step handles it.
+    startup: Mutex<Option<DateTime<Utc>>>,
+    watch: Mutex<HashMap<String, WatchState>>,
 }
 
 fn started_by(trigger: &str, key: &str) -> String {
-    if key.starts_with("manual:") {
-        format!("run now: {trigger}")
-    } else {
-        format!("schedule: {trigger}")
+    let what = match key.split(':').next() {
+        Some("manual") => "run now",
+        Some("start") => "app start",
+        Some("run") => "pipeline finished",
+        Some("file") => "file arrival",
+        _ => "schedule",
+    };
+    format!("{what}: {trigger}")
+}
+
+fn in_active_period(def: &TriggerDefinition, now: DateTime<Utc>) -> bool {
+    def.active_from.is_none_or(|a| now >= a) && def.active_until.is_none_or(|u| now <= u)
+}
+
+/// What an event trigger watches; a change means its evaluation restarts.
+fn event_source(schedule: &Schedule) -> Option<String> {
+    match schedule {
+        Schedule::PipelineFinished {
+            pipeline_id,
+            on,
+            include_manual,
+        } => Some(format!(
+            "run\u{1f}{pipeline_id}\u{1f}{on:?}\u{1f}{include_manual}"
+        )),
+        Schedule::FileArrival {
+            folder,
+            pattern,
+            recursive,
+            ..
+        } => Some(format!(
+            "file\u{1f}{folder}\u{1f}{pattern}\u{1f}{recursive}"
+        )),
+        _ => None,
     }
 }
 
@@ -160,6 +253,8 @@ impl JobService {
             finished_cv: Condvar::new(),
             loop_thread: Mutex::new(None),
             recovered: AtomicBool::new(false),
+            startup: Mutex::new(None),
+            watch: Mutex::new(HashMap::new()),
         }
     }
 
@@ -192,7 +287,13 @@ impl JobService {
             ..Default::default()
         };
         if report.tick.leader {
-            self.dispatch(&mut report)?;
+            self.detect(&mut report)?;
+            if report.tick.leader {
+                self.dispatch(&mut report)?;
+            }
+        } else {
+            // Another instance runs the schedules; it had its own start.
+            self.startup.lock().take();
         }
         let queued = self.sched.lock().ledger().requests("queued", 10_000)?.len();
         let now = self.now();
@@ -367,6 +468,361 @@ impl JobService {
         Ok(())
     }
 
+    /// Record that the app started, for app-start triggers: the next step
+    /// that holds the lease starts them. [`JobService::start_loop`] calls
+    /// this on its first start in a process.
+    pub fn note_app_start(&self) {
+        *self.startup.lock() = Some(self.now());
+    }
+
+    // ---- events ----------------------------------------------------------------------
+
+    fn detect(self: &Arc<Self>, report: &mut StepReport) -> JobResult<()> {
+        let (triggers, holder, now) = {
+            let s = self.sched.lock();
+            (
+                s.ledger().triggers(true)?,
+                s.holder().to_string(),
+                s.clock().now(),
+            )
+        };
+        let startup = self.startup.lock().take();
+        let mut watched = HashSet::new();
+        for t in &triggers {
+            if !report.tick.leader {
+                break;
+            }
+            match &t.definition.schedule {
+                Schedule::AppStart => {
+                    if let Some(at) = startup {
+                        let active = in_active_period(&t.definition, at);
+                        let e = DetectedEvent {
+                            key: format!("start:{}", fmt_time(at)),
+                            at,
+                            run: active,
+                            reason: if active {
+                                "the app started".into()
+                            } else {
+                                format!("the app started; {OUTSIDE_PERIOD}")
+                            },
+                        };
+                        self.commit(&holder, &t.id, &[e], at, None, now, report)?;
+                    }
+                }
+                Schedule::PipelineFinished {
+                    pipeline_id,
+                    on,
+                    include_manual,
+                } => self.detect_upstream(
+                    &holder,
+                    t,
+                    pipeline_id,
+                    *on,
+                    *include_manual,
+                    now,
+                    report,
+                )?,
+                Schedule::FileArrival {
+                    folder,
+                    pattern,
+                    stable_secs,
+                    recursive,
+                } => {
+                    watched.insert(t.id.clone());
+                    self.detect_files(
+                        &holder,
+                        t,
+                        (folder, pattern, *recursive),
+                        *stable_secs,
+                        now,
+                        report,
+                    )?;
+                }
+                _ => {}
+            }
+        }
+        self.watch.lock().retain(|id, _| watched.contains(id));
+        Ok(())
+    }
+
+    /// Commit events; `None` when the lease was lost (detection stops) or
+    /// the trigger was removed meanwhile.
+    #[allow(clippy::too_many_arguments)]
+    fn commit(
+        &self,
+        holder: &str,
+        id: &str,
+        events: &[DetectedEvent],
+        until: DateTime<Utc>,
+        summary: Option<(&str, &str)>,
+        now: DateTime<Utc>,
+        report: &mut StepReport,
+    ) -> JobResult<Option<Committed>> {
+        let mut s = self.sched.lock();
+        match s
+            .ledger_mut()
+            .commit_events(holder, id, events, until, summary, now)
+        {
+            Ok(c) => {
+                report
+                    .detected
+                    .extend(c.queued.iter().map(|k| (id.to_string(), k.clone())));
+                Ok(Some(c))
+            }
+            Err(LedgerError::LeaseLost) => {
+                report.tick.leader = false;
+                Ok(None)
+            }
+            Err(LedgerError::NoTrigger(_)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn detect_upstream(
+        &self,
+        holder: &str,
+        t: &TriggerRow,
+        pipeline_id: &str,
+        on: UpstreamOutcome,
+        include_manual: bool,
+        now: DateTime<Utc>,
+        report: &mut StepReport,
+    ) -> JobResult<()> {
+        let since = t
+            .last_evaluated_at
+            .map_or(t.created_at, |l| l.max(t.created_at));
+        let runs = self.sched.lock().ledger().finished_runs(
+            pipeline_id,
+            since,
+            on.statuses(),
+            include_manual,
+            UPSTREAM_PAGE,
+        )?;
+        // A full page (only after a very long gap): continue after its last
+        // run in the next step.
+        let page_end = (runs.len() >= UPSTREAM_PAGE)
+            .then(|| runs.last().map(|r| r.finished_at))
+            .flatten();
+        let mut events = Vec::new();
+        for r in runs {
+            let active = in_active_period(&t.definition, r.finished_at);
+            let what = format!("run {} of the pipeline it waits for {}", r.id, r.status);
+            events.push(DetectedEvent {
+                key: format!("run:{}", r.id),
+                at: r.finished_at,
+                run: active,
+                reason: if active {
+                    what
+                } else {
+                    format!("{what}; {OUTSIDE_PERIOD}")
+                },
+            });
+        }
+        let until = page_end.unwrap_or(now - Duration::seconds(UPSTREAM_OVERLAP_SECS));
+        if events.is_empty() && until - since < Duration::hours(1) {
+            return Ok(());
+        }
+        self.commit(holder, &t.id, &events, until, None, now, report)?;
+        if page_end.is_some() {
+            report.tick.next_wake = Some(now);
+        }
+        Ok(())
+    }
+
+    fn note_problem(&self, id: &str, problem: Option<String>, now: DateTime<Utc>) {
+        let changed = {
+            let mut w = self.watch.lock();
+            let st = w.entry(id.to_string()).or_default();
+            if st.problem == problem {
+                false
+            } else {
+                st.problem = problem.clone();
+                true
+            }
+        };
+        if changed {
+            let (kind, detail) = match &problem {
+                Some(p) => ("watch_problem", p.clone()),
+                None => ("watch_ok", "the folder can be watched again".to_string()),
+            };
+            let _ = self
+                .sched
+                .lock()
+                .ledger()
+                .record_event(Some(id), kind, &detail, now);
+        }
+    }
+
+    fn detect_files(
+        &self,
+        holder: &str,
+        t: &TriggerRow,
+        (folder, pattern, recursive): (&str, &str, bool),
+        stable_secs: u64,
+        now: DateTime<Utc>,
+        report: &mut StepReport,
+    ) -> JobResult<()> {
+        let poll = now + Duration::seconds(FILE_POLL_SECS);
+        report.tick.next_wake = Some(report.tick.next_wake.map_or(poll, |w| w.min(poll)));
+        let matcher = match FilePattern::new(pattern) {
+            Ok(m) => m,
+            Err(why) => {
+                self.note_problem(&t.id, Some(why), now);
+                return Ok(());
+            }
+        };
+        let sig = event_source(&t.definition.schedule).unwrap_or_default();
+        let need_known = {
+            let mut w = self.watch.lock();
+            let st = w.entry(t.id.clone()).or_default();
+            if st.sig != sig {
+                *st = WatchState {
+                    sig,
+                    ..WatchState::default()
+                };
+            }
+            st.known.is_none()
+        };
+        if need_known {
+            let keys = self.sched.lock().ledger().occurrence_keys(&t.id, "file:")?;
+            if let Some(st) = self.watch.lock().get_mut(&t.id) {
+                st.known = Some(keys);
+            }
+        }
+        let baseline = t.last_evaluated_at.is_none();
+        // The folder is read with no lock held.
+        let scan = match watch::scan(Path::new(folder), &matcher, recursive) {
+            Ok(scan) => scan,
+            Err(ScanError::Missing) if baseline => {
+                self.note_problem(&t.id, Some("the folder does not exist yet".into()), now);
+                let detail = format!(
+                    "watching {folder} for {pattern}; the folder does not exist yet, so every matching file that appears in it will start a run"
+                );
+                self.commit(
+                    holder,
+                    &t.id,
+                    &[],
+                    now,
+                    Some(("watching", &detail)),
+                    now,
+                    report,
+                )?;
+                return Ok(());
+            }
+            Err(e) => {
+                self.note_problem(&t.id, Some(e.to_string()), now);
+                return Ok(());
+            }
+        };
+        self.note_problem(&t.id, None, now);
+        let settle = Duration::seconds(stable_secs.min(i64::MAX as u64) as i64);
+        let active = in_active_period(&t.definition, now);
+        let mut events = Vec::new();
+        let mut more = false;
+        let mut truncated_now = false;
+        {
+            let mut w = self.watch.lock();
+            let Some(st) = w.get_mut(&t.id) else {
+                return Ok(());
+            };
+            if scan.truncated && !st.truncated_noted {
+                st.truncated_noted = true;
+                truncated_now = true;
+            }
+            let known = st.known.get_or_insert_with(HashSet::new);
+            let mut present = HashSet::new();
+            for f in &scan.files {
+                present.insert(f.rel.clone());
+                let key = f.key();
+                if known.contains(&key) {
+                    st.pending.remove(&f.rel);
+                    continue;
+                }
+                if baseline {
+                    events.push(DetectedEvent {
+                        key,
+                        at: now,
+                        run: false,
+                        reason: format!(
+                            "{} was already in the folder when the trigger started watching",
+                            f.rel
+                        ),
+                    });
+                    continue;
+                }
+                let since = match st.pending.get(&f.rel) {
+                    Some(p) if p.size == f.size && p.modified_ms == f.modified_ms => p.since,
+                    _ => {
+                        st.pending.insert(
+                            f.rel.clone(),
+                            Pending {
+                                size: f.size,
+                                modified_ms: f.modified_ms,
+                                since: now,
+                            },
+                        );
+                        now
+                    }
+                };
+                if now - since < settle {
+                    let due = since + settle;
+                    report.tick.next_wake = Some(report.tick.next_wake.map_or(due, |w| w.min(due)));
+                    continue;
+                }
+                if events.len() >= MAX_EVENT_RUNS {
+                    more = true;
+                    continue;
+                }
+                st.pending.remove(&f.rel);
+                let what = format!("{} arrived ({} bytes)", f.rel, f.size);
+                events.push(DetectedEvent {
+                    key,
+                    at: now,
+                    run: active,
+                    reason: if active {
+                        what
+                    } else {
+                        format!("{what}; {OUTSIDE_PERIOD}")
+                    },
+                });
+            }
+            st.pending.retain(|rel, _| present.contains(rel));
+        }
+        if truncated_now {
+            let _ = self.sched.lock().ledger().record_event(
+                Some(&t.id),
+                "watch_truncated",
+                &format!(
+                    "the folder holds more than {} matching files; only the first {} by path are watched",
+                    watch::MAX_SCAN_FILES,
+                    watch::MAX_SCAN_FILES
+                ),
+                now,
+            );
+        }
+        if more {
+            report.tick.next_wake = Some(now);
+        }
+        if !baseline && events.is_empty() {
+            return Ok(());
+        }
+        let detail = format!(
+            "watching {folder} for {pattern}; {} file(s) already there will not start runs",
+            events.len()
+        );
+        let summary = baseline.then_some(("watching", detail.as_str()));
+        if self
+            .commit(holder, &t.id, &events, now, summary, now, report)?
+            .is_some()
+            && let Some(st) = self.watch.lock().get_mut(&t.id)
+            && let Some(known) = st.known.as_mut()
+        {
+            known.extend(events.into_iter().map(|e| e.key));
+        }
+        Ok(())
+    }
+
     /// Wake the loop now (a run was queued or finished).
     pub fn poke(&self) {
         self.wake.lock().poke = true;
@@ -384,6 +840,7 @@ impl JobService {
         // this process, dispatched requests are this process's own runs.
         if !self.recovered.swap(true, Ordering::SeqCst) {
             self.recover()?;
+            self.note_app_start();
         }
         *self.wake.lock() = Wake::default();
         let me = self.clone();
@@ -514,6 +971,22 @@ impl JobService {
                 "runs at once must be between 1 and 16".into(),
             ));
         }
+        match &def.schedule {
+            Schedule::FileArrival {
+                folder, pattern, ..
+            } => {
+                if !Path::new(folder.trim()).is_absolute() {
+                    return Err(JobError::Invalid(
+                        "choose the folder to watch by its full path".into(),
+                    ));
+                }
+                FilePattern::new(pattern).map_err(JobError::Invalid)?;
+            }
+            Schedule::PipelineFinished { pipeline_id, .. } => {
+                self.check_chain(id, pipeline_id, &pipeline.id)?;
+            }
+            _ => {}
+        }
         let snapshot = self.store.publish(pipeline)?;
         let target = TargetRow {
             pipeline_id: pipeline.id.clone(),
@@ -523,15 +996,90 @@ impl JobService {
         };
         let mut s = self.sched.lock();
         let now = s.clock().now();
+        let before = s
+            .ledger()
+            .trigger(id)
+            .ok()
+            .and_then(|t| event_source(&t.definition.schedule));
         s.ledger_mut()
             .save_trigger(id, name, def, enabled, &target, now)?;
+        let after = event_source(&def.schedule);
+        if after.is_some() && after != before {
+            // It watches something new: events from before do not count.
+            Self::restart_events(s.ledger(), id, &def.schedule, now)?;
+            self.watch.lock().remove(id);
+        }
         Ok(snapshot.version)
+    }
+
+    /// Start an event trigger's detection afresh from `now`: upstream runs
+    /// that finished before do not count, and files already in the folder
+    /// are noted, not run.
+    fn restart_events(
+        ledger: &Ledger,
+        id: &str,
+        schedule: &Schedule,
+        now: DateTime<Utc>,
+    ) -> JobResult<()> {
+        match schedule {
+            Schedule::PipelineFinished { .. } => ledger.restart_evaluation(id, Some(now))?,
+            Schedule::FileArrival { .. } => ledger.restart_evaluation(id, None)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Refuse an upstream-completion trigger that would make runs start
+    /// each other in a loop.
+    fn check_chain(&self, id: &str, upstream: &str, target: &str) -> JobResult<()> {
+        if upstream == target {
+            return Err(JobError::Invalid(
+                "a pipeline cannot be started by its own runs finishing; choose another pipeline to wait for".into(),
+            ));
+        }
+        let s = self.sched.lock();
+        let mut edges: HashMap<String, Vec<String>> = HashMap::new();
+        for t in s.ledger().triggers(false)? {
+            if t.id == id {
+                continue;
+            }
+            if let Schedule::PipelineFinished { pipeline_id, .. } = &t.definition.schedule
+                && let Some(tg) = s.ledger().target(&t.id)?
+            {
+                edges
+                    .entry(pipeline_id.clone())
+                    .or_default()
+                    .push(tg.pipeline_id);
+            }
+        }
+        // Does a run of `target` lead, through other triggers, to `upstream`?
+        let mut seen = HashSet::new();
+        let mut stack = vec![target.to_string()];
+        while let Some(p) = stack.pop() {
+            if p == upstream {
+                return Err(JobError::Invalid(
+                    "other triggers already start the pipeline to wait for when this one finishes; this would make runs start each other in a loop".into(),
+                ));
+            }
+            if seen.insert(p.clone())
+                && let Some(next) = edges.get(&p)
+            {
+                stack.extend(next.iter().cloned());
+            }
+        }
+        Ok(())
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) -> JobResult<()> {
         let s = self.sched.lock();
         let now = s.clock().now();
+        let was = s.ledger().trigger(id)?;
         s.ledger().set_enabled(id, enabled, now)?;
+        if enabled && !was.enabled {
+            // Events while it was off do not count.
+            Self::restart_events(s.ledger(), id, &was.definition.schedule, now)?;
+            self.watch.lock().remove(id);
+        }
         s.ledger().record_event(
             Some(id),
             if enabled { "enabled" } else { "disabled" },
@@ -614,6 +1162,7 @@ impl JobService {
         let s = self.sched.lock();
         let now = s.clock().now();
         let running = self.running.lock();
+        let watch = self.watch.lock();
         let mut out = Vec::new();
         for t in s.ledger().triggers(false)? {
             let target = s.ledger().target(&t.id)?;
@@ -624,6 +1173,11 @@ impl JobService {
             let next_run = if t.enabled { next_due(&t, now) } else { None };
             let last = s.ledger().history(&t.id, 1)?.into_iter().next();
             let n = running.values().filter(|r| r.trigger_id == t.id).count();
+            let problem = if t.enabled {
+                watch.get(&t.id).and_then(|w| w.problem.clone())
+            } else {
+                None
+            };
             out.push(TriggerInfo {
                 trigger: t,
                 target,
@@ -631,6 +1185,7 @@ impl JobService {
                 next_run,
                 last,
                 running: n,
+                problem,
             });
         }
         Ok(out)

@@ -1,0 +1,641 @@
+//! Event triggers: app start, upstream pipeline completion and file
+//! arrival, detected by the job service and recorded once per event.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration as StdDuration;
+
+use chrono::{Duration, TimeZone, Utc};
+use hds_runtime::*;
+use hds_scheduler::{
+    Clock, Ledger, ManualClock, Schedule, TargetRow, TriggerDefinition, UpstreamOutcome,
+};
+
+struct Host {
+    fail: Arc<AtomicBool>,
+}
+
+impl ActivityHost for Host {
+    fn run(&self, _: &Activity, _: &ActivityContext) -> Result<serde_json::Value, String> {
+        if self.fail.load(Ordering::SeqCst) {
+            Err("the table is missing".into())
+        } else {
+            Ok(serde_json::json!({ "statements": 1 }))
+        }
+    }
+}
+
+struct Jobs {
+    fail: Arc<AtomicBool>,
+}
+
+impl JobHost for Jobs {
+    fn host_for(&self, _: i64, _: &TargetRow) -> Arc<dyn ActivityHost> {
+        Arc::new(Host {
+            fail: self.fail.clone(),
+        })
+    }
+
+    fn finished(&self, _: i64) {}
+}
+
+struct NoSleep;
+
+impl Sleeper for NoSleep {
+    fn sleep(&self, _: StdDuration, cancel: &CancelToken) -> bool {
+        !cancel.is_cancelled()
+    }
+}
+
+fn pipeline(id: &str) -> Pipeline {
+    let mut p = Pipeline::new(id, format!("Pipeline {id}"));
+    p.activities = vec![Activity::new(
+        "load",
+        ActivityKind::Sql {
+            connection_id: String::new(),
+            database: String::new(),
+            sql: "SELECT 1".into(),
+        },
+    )];
+    p
+}
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    clock: ManualClock,
+    store: Arc<RunStore>,
+    fail: Arc<AtomicBool>,
+    svc: Arc<JobService>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("tmp");
+        let clock = ManualClock::new(Utc.with_ymd_and_hms(2026, 3, 2, 8, 0, 0).unwrap());
+        let store = Arc::new(
+            RunStore::open(
+                &dir.path().join("runtime.sqlite"),
+                &dir.path().join("backups"),
+                Arc::new(clock.clone()),
+            )
+            .expect("store"),
+        );
+        let fail = Arc::new(AtomicBool::new(false));
+        let svc = Self::service(&dir, &clock, &store, &fail);
+        Self {
+            dir,
+            clock,
+            store,
+            fail,
+            svc,
+        }
+    }
+
+    /// A service on the same `runtime.sqlite`, as after an app restart.
+    fn service(
+        dir: &tempfile::TempDir,
+        clock: &ManualClock,
+        store: &Arc<RunStore>,
+        fail: &Arc<AtomicBool>,
+    ) -> Arc<JobService> {
+        let ledger = Ledger::open(
+            &dir.path().join("runtime.sqlite"),
+            &dir.path().join("backups"),
+        )
+        .expect("ledger");
+        Arc::new(JobService::new(
+            ledger,
+            store.clone(),
+            Arc::new(clock.clone()),
+            "app:1",
+            Arc::new(Jobs { fail: fail.clone() }),
+            Arc::new(NoSleep),
+            4,
+        ))
+    }
+
+    fn restart(&mut self) {
+        self.svc.stop(StdDuration::from_secs(5));
+        self.svc = Self::service(&self.dir, &self.clock, &self.store, &self.fail);
+    }
+
+    fn step(&self) -> StepReport {
+        let r = self.svc.step().expect("step");
+        assert!(
+            self.svc.wait_idle(StdDuration::from_secs(10)),
+            "runs did not finish"
+        );
+        r
+    }
+
+    fn reasons(&self, id: &str) -> Vec<(String, String)> {
+        let mut h: Vec<_> = self
+            .svc
+            .history(id, 100)
+            .expect("history")
+            .into_iter()
+            .map(|h| (h.decision, h.reason))
+            .collect();
+        h.reverse();
+        h
+    }
+}
+
+fn on_finish(upstream: &str, on: UpstreamOutcome, include_manual: bool) -> TriggerDefinition {
+    TriggerDefinition::new(Schedule::PipelineFinished {
+        pipeline_id: upstream.into(),
+        on,
+        include_manual,
+    })
+}
+
+fn files(folder: &std::path::Path, pattern: &str, stable_secs: u64) -> TriggerDefinition {
+    TriggerDefinition::new(Schedule::FileArrival {
+        folder: folder.to_string_lossy().into_owned(),
+        pattern: pattern.into(),
+        stable_secs,
+        recursive: false,
+    })
+}
+
+#[test]
+fn an_app_start_trigger_runs_once_per_start_of_the_app() {
+    let mut f = Fixture::new();
+    f.svc
+        .save_trigger(
+            "s",
+            "Warm up",
+            &TriggerDefinition::new(Schedule::AppStart),
+            true,
+            &pipeline("warm"),
+            "/p",
+            1,
+        )
+        .expect("save");
+    let mut off = TriggerDefinition::new(Schedule::AppStart);
+    off.active_until = Some(f.clock.now() - Duration::days(1));
+    f.svc
+        .save_trigger("old", "Ended", &off, true, &pipeline("warm"), "/p", 1)
+        .expect("save");
+
+    // Saving it does not count as a start.
+    assert!(f.step().started.is_empty());
+    assert!(f.svc.triggers().expect("list")[1].next_run.is_none());
+
+    f.svc.note_app_start();
+    let r = f.step();
+    assert_eq!(r.detected.len(), 1);
+    assert_eq!(r.started.len(), 1);
+    let run = f.store.run(r.started[0].1).expect("run");
+    assert_eq!(run.started_by, "app start: Warm up");
+    assert_eq!(run.status, "succeeded");
+    assert_eq!(
+        f.reasons("s"),
+        [("run".to_string(), "the app started".to_string())]
+    );
+    // Past its active period: recorded, not run.
+    assert_eq!(f.reasons("old")[0].0, "skipped");
+    assert!(f.reasons("old")[0].1.contains("active period"));
+
+    // Later steps of the same start do nothing.
+    f.clock.advance(Duration::minutes(5));
+    assert!(f.step().started.is_empty());
+
+    // The next start of the app runs it again; the loop notes the start.
+    f.restart();
+    f.clock.advance(Duration::hours(1));
+    f.svc.start_loop().expect("loop");
+    let deadline = std::time::Instant::now() + StdDuration::from_secs(10);
+    while f.store.runs("warm", 10).expect("runs").len() < 2 {
+        assert!(std::time::Instant::now() < deadline, "no second start");
+        std::thread::sleep(StdDuration::from_millis(20));
+    }
+    f.svc.stop(StdDuration::from_secs(5));
+    assert_eq!(f.store.runs("warm", 10).expect("runs").len(), 2);
+}
+
+#[test]
+fn a_finished_upstream_run_starts_the_downstream_pipeline() {
+    let f = Fixture::new();
+    // `up` runs every minute; `down` follows its successes, `alert` its failures.
+    f.svc
+        .save_trigger(
+            "up",
+            "Upstream",
+            &TriggerDefinition::new(Schedule::Interval {
+                every_secs: 60,
+                anchor: f.clock.now(),
+            }),
+            true,
+            &pipeline("up"),
+            "/p",
+            1,
+        )
+        .expect("save up");
+    f.svc
+        .save_trigger(
+            "down",
+            "Downstream",
+            &on_finish("up", UpstreamOutcome::Succeeded, false),
+            true,
+            &pipeline("down"),
+            "/p",
+            1,
+        )
+        .expect("save down");
+    f.svc
+        .save_trigger(
+            "alert",
+            "Alert",
+            &on_finish("up", UpstreamOutcome::Failed, false),
+            true,
+            &pipeline("alert"),
+            "/p",
+            1,
+        )
+        .expect("save alert");
+
+    f.clock.advance(Duration::seconds(61));
+    let r = f.step();
+    assert_eq!(r.started.len(), 1, "the upstream run");
+    let up_run = r.started[0].1;
+    // The next step sees it finished and starts the downstream pipeline.
+    let r = f.step();
+    assert_eq!(r.detected, [("down".to_string(), format!("run:{up_run}"))]);
+    assert_eq!(r.started.len(), 1);
+    let run = f.store.run(r.started[0].1).expect("run");
+    assert_eq!(run.pipeline_id, "down");
+    assert_eq!(run.started_by, "pipeline finished: Downstream");
+    assert_eq!(
+        f.reasons("down"),
+        [(
+            "run".to_string(),
+            format!("run {up_run} of the pipeline it waits for succeeded")
+        )]
+    );
+    // Counted once, however many steps look at it.
+    f.clock.advance(Duration::seconds(10));
+    assert!(f.step().detected.is_empty());
+    assert_eq!(f.store.runs("down", 10).expect("runs").len(), 1);
+
+    // A failed upstream run starts the alert, not the downstream pipeline.
+    f.fail.store(true, Ordering::SeqCst);
+    f.clock.advance(Duration::seconds(60));
+    f.step();
+    f.fail.store(false, Ordering::SeqCst);
+    let r = f.step();
+    assert_eq!(r.detected.len(), 1);
+    assert_eq!(r.detected[0].0, "alert");
+    assert_eq!(f.store.runs("down", 10).expect("runs").len(), 1);
+    assert_eq!(f.store.runs("alert", 10).expect("runs").len(), 1);
+
+    // A run started by hand counts only with include_manual.
+    let snap = f.store.publish(&pipeline("up")).expect("publish");
+    f.svc.set_enabled("up", false).expect("off");
+    let (manual, _) = f
+        .store
+        .run_snapshot(
+            snap.id,
+            "debug",
+            None,
+            Arc::new(Host {
+                fail: f.fail.clone(),
+            }),
+            Arc::new(NoSleep),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect("debug run");
+    assert!(f.step().detected.is_empty());
+    f.svc
+        .save_trigger(
+            "down",
+            "Downstream",
+            &on_finish("up", UpstreamOutcome::Completed, true),
+            true,
+            &pipeline("down"),
+            "/p",
+            1,
+        )
+        .expect("include manual runs");
+    // Changing what it waits for starts from now: the earlier manual run
+    // does not count, the next one does.
+    f.clock.advance(Duration::seconds(5));
+    assert!(f.step().detected.is_empty());
+    let (manual2, _) = f
+        .store
+        .run_snapshot(
+            snap.id,
+            "debug",
+            None,
+            Arc::new(Host {
+                fail: f.fail.clone(),
+            }),
+            Arc::new(NoSleep),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect("debug run");
+    assert!(manual2 > manual);
+    let r = f.step();
+    assert_eq!(r.detected, [("down".to_string(), format!("run:{manual2}"))]);
+
+    // While turned off, finished runs are not counted, even after it is on again.
+    f.svc.set_enabled("down", false).expect("off");
+    f.clock.advance(Duration::seconds(5));
+    f.store
+        .run_snapshot(
+            snap.id,
+            "debug",
+            None,
+            Arc::new(Host {
+                fail: f.fail.clone(),
+            }),
+            Arc::new(NoSleep),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+        )
+        .expect("debug run");
+    f.step();
+    f.clock.advance(Duration::seconds(5));
+    f.svc.set_enabled("down", true).expect("on");
+    assert!(f.step().detected.is_empty());
+}
+
+#[test]
+fn many_runs_started_by_hand_do_not_hide_a_trigger_run() {
+    let f = Fixture::new();
+    f.svc
+        .save_trigger(
+            "up",
+            "Upstream",
+            &TriggerDefinition::new(Schedule::AppStart),
+            false,
+            &pipeline("up"),
+            "/p",
+            1,
+        )
+        .expect("save up");
+    f.svc
+        .save_trigger(
+            "down",
+            "Downstream",
+            &on_finish("up", UpstreamOutcome::Succeeded, false),
+            true,
+            &pipeline("down"),
+            "/p",
+            1,
+        )
+        .expect("save down");
+    f.clock.advance(Duration::seconds(1));
+    let snap = f.store.publish(&pipeline("up")).expect("publish");
+    for _ in 0..150 {
+        f.store
+            .run_snapshot(
+                snap.id,
+                "debug",
+                None,
+                Arc::new(Host {
+                    fail: f.fail.clone(),
+                }),
+                Arc::new(NoSleep),
+                Arc::new(NoObserver),
+                &CancelToken::new(),
+            )
+            .expect("debug run");
+    }
+    // A trigger-started run of the upstream pipeline, after 150 started by hand.
+    f.svc.run_now("up").expect("run now");
+    assert_eq!(f.step().started.len(), 1);
+    let up_run = f.store.runs("up", 1).expect("runs")[0].id;
+    let r = f.step();
+    assert_eq!(r.detected, [("down".to_string(), format!("run:{up_run}"))]);
+    assert_eq!(f.svc.history("down", 5).expect("history").len(), 1);
+}
+
+#[test]
+fn upstream_chains_that_would_loop_are_refused() {
+    let f = Fixture::new();
+    let err = f
+        .svc
+        .save_trigger(
+            "self",
+            "Self",
+            &on_finish("a", UpstreamOutcome::Succeeded, false),
+            true,
+            &pipeline("a"),
+            "/p",
+            1,
+        )
+        .expect_err("a pipeline cannot follow itself");
+    assert!(err.to_string().contains("its own runs"), "{err}");
+    // a → b → c, then c → a closes the loop.
+    f.svc
+        .save_trigger(
+            "ab",
+            "B after A",
+            &on_finish("a", UpstreamOutcome::Succeeded, false),
+            true,
+            &pipeline("b"),
+            "/p",
+            1,
+        )
+        .expect("a → b");
+    f.svc
+        .save_trigger(
+            "bc",
+            "C after B",
+            &on_finish("b", UpstreamOutcome::Completed, false),
+            false,
+            &pipeline("c"),
+            "/p",
+            1,
+        )
+        .expect("b → c");
+    let err = f
+        .svc
+        .save_trigger(
+            "ca",
+            "A after C",
+            &on_finish("c", UpstreamOutcome::Failed, false),
+            true,
+            &pipeline("a"),
+            "/p",
+            1,
+        )
+        .expect_err("loop");
+    assert!(err.to_string().contains("loop"), "{err}");
+    // Re-saving a link of the chain is not a loop with itself.
+    f.svc
+        .save_trigger(
+            "bc",
+            "C after B",
+            &on_finish("b", UpstreamOutcome::Succeeded, false),
+            true,
+            &pipeline("c"),
+            "/p",
+            1,
+        )
+        .expect("resave b → c");
+    // Once a link is removed, c → a is allowed.
+    f.svc.delete_trigger("ab").expect("remove");
+    f.svc
+        .save_trigger(
+            "ca",
+            "A after C",
+            &on_finish("c", UpstreamOutcome::Failed, false),
+            true,
+            &pipeline("a"),
+            "/p",
+            1,
+        )
+        .expect("c → a");
+}
+
+#[test]
+fn arriving_files_start_runs_once_they_settle() {
+    let mut f = Fixture::new();
+    let inbox = tempfile::tempdir().expect("inbox");
+    let dir = inbox.path();
+    std::fs::write(dir.join("old.csv"), b"a\n1\n").expect("write");
+    f.svc
+        .save_trigger(
+            "in",
+            "Inbox",
+            &files(dir, "*.csv", 10),
+            true,
+            &pipeline("load"),
+            "/p",
+            1,
+        )
+        .expect("save");
+
+    // The first look notes what is already there; it does not run it.
+    let r = f.step();
+    assert!(r.started.is_empty());
+    assert_eq!(
+        f.reasons("in"),
+        [(
+            "skipped".to_string(),
+            "old.csv was already in the folder when the trigger started watching".to_string()
+        )]
+    );
+    assert!(
+        r.tick
+            .next_wake
+            .is_some_and(|w| w <= f.clock.now() + Duration::seconds(5))
+    );
+    let events = f.svc.events(Some("in"), 10).expect("events");
+    assert!(events.iter().any(|e| e.kind == "watching"));
+
+    // A new file runs once it has not changed for 10 seconds.
+    std::fs::write(dir.join("new.csv"), b"a\n1\n").expect("write");
+    std::fs::write(dir.join("notes.txt"), b"not matched").expect("write");
+    assert!(f.step().started.is_empty());
+    f.clock.advance(Duration::seconds(6));
+    assert!(f.step().started.is_empty());
+    // It is still being written: the wait starts again.
+    std::fs::write(dir.join("new.csv"), b"a\n1\n2\n").expect("write");
+    f.clock.advance(Duration::seconds(6));
+    assert!(f.step().started.is_empty());
+    f.clock.advance(Duration::seconds(6));
+    assert!(f.step().started.is_empty());
+    f.clock.advance(Duration::seconds(5));
+    let r = f.step();
+    assert_eq!(r.started.len(), 1);
+    assert!(r.detected[0].1.starts_with("file:new.csv:6:"));
+    let run = f.store.run(r.started[0].1).expect("run");
+    assert_eq!(run.started_by, "file arrival: Inbox");
+    assert_eq!(f.reasons("in")[1].1, "new.csv arrived (6 bytes)");
+    // Once only.
+    f.clock.advance(Duration::seconds(30));
+    assert!(f.step().started.is_empty());
+
+    // After a restart nothing runs again; a file that arrived meanwhile does.
+    std::fs::write(dir.join("later.csv"), b"x").expect("write");
+    f.restart();
+    assert!(f.step().started.is_empty());
+    f.clock.advance(Duration::seconds(11));
+    let r = f.step();
+    assert_eq!(r.detected.len(), 1);
+    assert!(r.detected[0].1.starts_with("file:later.csv:1:"));
+
+    // Replacing a file with new content is a new arrival.
+    std::fs::write(dir.join("old.csv"), b"a\n1\n2\n3\n").expect("write");
+    f.step();
+    f.clock.advance(Duration::seconds(11));
+    let r = f.step();
+    assert_eq!(r.detected.len(), 1);
+    assert!(r.detected[0].1.starts_with("file:old.csv:8:"));
+    assert_eq!(f.store.runs("load", 10).expect("runs").len(), 3);
+}
+
+#[test]
+fn watching_a_folder_that_is_missing_or_turned_off() {
+    let f = Fixture::new();
+    let root = tempfile::tempdir().expect("root");
+    let dir = root.path().join("drop");
+    f.svc
+        .save_trigger(
+            "in",
+            "Drop",
+            &files(&dir, "*.csv", 0),
+            true,
+            &pipeline("load"),
+            "/p",
+            1,
+        )
+        .expect("save");
+    f.step();
+    let info = &f.svc.triggers().expect("list")[0];
+    assert_eq!(
+        info.problem.as_deref(),
+        Some("the folder does not exist yet")
+    );
+
+    // Files in the folder once it exists all count as arrivals.
+    std::fs::create_dir(&dir).expect("mkdir");
+    std::fs::write(dir.join("a.csv"), b"1").expect("write");
+    let r = f.step();
+    assert_eq!(r.started.len(), 1, "settle time 0: runs on sight");
+    assert!(f.svc.triggers().expect("list")[0].problem.is_none());
+    let kinds: Vec<String> = f
+        .svc
+        .events(Some("in"), 10)
+        .expect("events")
+        .into_iter()
+        .map(|e| e.kind)
+        .collect();
+    assert!(kinds.contains(&"watch_ok".to_string()), "{kinds:?}");
+
+    // Files that arrive while it is off are not run when it is turned on.
+    f.svc.set_enabled("in", false).expect("off");
+    std::fs::write(dir.join("b.csv"), b"2").expect("write");
+    assert!(f.step().started.is_empty());
+    f.svc.set_enabled("in", true).expect("on");
+    assert!(f.step().started.is_empty());
+    std::fs::write(dir.join("c.csv"), b"3").expect("write");
+    let r = f.step();
+    assert_eq!(r.detected.len(), 1);
+    assert!(r.detected[0].1.starts_with("file:c.csv:"));
+
+    // Bad definitions are refused when saved.
+    for (folder, pattern, why) in [
+        ("relative/folder", "*.csv", "full path"),
+        (dir.to_str().unwrap_or_default(), "[a", "not valid"),
+        (dir.to_str().unwrap_or_default(), " ", "pattern"),
+        ("", "*.csv", "folder"),
+    ] {
+        let def = TriggerDefinition::new(Schedule::FileArrival {
+            folder: folder.into(),
+            pattern: pattern.into(),
+            stable_secs: 10,
+            recursive: false,
+        });
+        let err = f
+            .svc
+            .save_trigger("bad", "Bad", &def, true, &pipeline("load"), "/p", 1)
+            .expect_err("refused");
+        assert!(err.to_string().contains(why), "{err}");
+    }
+}

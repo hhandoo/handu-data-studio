@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `service`, `status_dto`, `time`
+// These functions are ignored because they are not marked as `pub`: `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `poke_scheduler`, `service`, `status_dto`, `time`
 
 /// Start running schedules in this app (requests a previous run of the app
 /// left in progress are marked failed first).
@@ -277,6 +277,9 @@ class TriggerDto {
   final OccurrenceDto? last;
   final int runsInProgress;
 
+  /// For a file-arrival trigger: why its folder cannot be watched now.
+  final String? problem;
+
   const TriggerDto({
     required this.id,
     required this.name,
@@ -290,6 +293,7 @@ class TriggerDto {
     this.nextRun,
     this.last,
     required this.runsInProgress,
+    this.problem,
   });
 
   @override
@@ -305,7 +309,8 @@ class TriggerDto {
       maxConcurrent.hashCode ^
       nextRun.hashCode ^
       last.hashCode ^
-      runsInProgress.hashCode;
+      runsInProgress.hashCode ^
+      problem.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -323,5 +328,6 @@ class TriggerDto {
           maxConcurrent == other.maxConcurrent &&
           nextRun == other.nextRun &&
           last == other.last &&
-          runsInProgress == other.runsInProgress;
+          runsInProgress == other.runsInProgress &&
+          problem == other.problem;
 }

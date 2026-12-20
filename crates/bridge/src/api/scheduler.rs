@@ -49,6 +49,8 @@ pub struct TriggerDto {
     pub next_run: Option<String>,
     pub last: Option<OccurrenceDto>,
     pub runs_in_progress: u32,
+    /// For a file-arrival trigger: why its folder cannot be watched now.
+    pub problem: Option<String>,
 }
 
 /// One occurrence: when it was due, what was decided and why, and the
@@ -114,6 +116,14 @@ fn service() -> Result<Arc<JobService>> {
     ));
     *guard = Some(s.clone());
     Ok(s)
+}
+
+/// Wake the scheduler, if it runs (a debug run finished: triggers that wait
+/// for that pipeline may count it).
+pub(crate) fn poke_scheduler() {
+    if let Some(s) = SERVICE.lock().as_ref() {
+        s.poke();
+    }
 }
 
 pub(crate) fn cancel_scheduled_run(run_id: i64) -> bool {
@@ -201,6 +211,7 @@ pub fn scheduler_triggers() -> Result<Vec<TriggerDto>> {
             next_run: t.next_run.map(time),
             last: t.last.map(occurrence_dto),
             runs_in_progress: t.running as u32,
+            problem: t.problem,
         });
     }
     Ok(out)

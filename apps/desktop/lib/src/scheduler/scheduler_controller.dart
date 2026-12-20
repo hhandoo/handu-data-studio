@@ -27,6 +27,10 @@ class SchedulerController extends ChangeNotifier {
 
   /// The open project's pipelines, for the trigger editor.
   List<PipelineSummaryDto> pipelines = <PipelineSummaryDto>[];
+
+  /// The name of a pipeline of the open project, or its id when it is not
+  /// one (a trigger saved in another project).
+  String pipelineName(String id) => pipelines.where((PipelineSummaryDto p) => p.id == id).firstOrNull?.name ?? id;
   List<String> timezones = <String>[];
 
   bool loaded = false;

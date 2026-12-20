@@ -18,6 +18,7 @@ import 'fake_engine.dart';
 class QueueDialogs extends FileDialogs {
   final List<String?> opens = <String?>[];
   final List<String?> saves = <String?>[];
+  final List<String?> folders = <String?>[];
 
   @override
   Future<String?> openLocation({required String label, List<String> extensions = const <String>[]}) async =>
@@ -26,6 +27,9 @@ class QueueDialogs extends FileDialogs {
   @override
   Future<String?> saveLocation({required String suggestedName, required String label, required List<String> extensions}) async =>
       saves.isEmpty ? null : saves.removeAt(0);
+
+  @override
+  Future<String?> folder({required String confirm}) async => folders.isEmpty ? null : folders.removeAt(0);
 }
 
 Future<AppScope> pumpPrep(

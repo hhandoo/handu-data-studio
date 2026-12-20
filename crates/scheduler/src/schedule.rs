@@ -34,6 +34,8 @@ pub enum ScheduleError {
     TooShort(&'static str),
     #[error("{0} is too long")]
     TooLong(&'static str),
+    #[error("{0}")]
+    Event(&'static str),
 }
 
 /// What to do with a local time that falls in a spring-forward gap.
@@ -69,6 +71,38 @@ pub struct DstPolicy {
 /// Longest interval or window accepted (about 10 years).
 const MAX_SPAN_SECS: u64 = 10 * 366 * 24 * 3600;
 
+/// Longest a file must stay unchanged before it counts as arrived.
+pub const MAX_STABLE_SECS: u64 = 24 * 3600;
+
+fn default_stable_secs() -> u64 {
+    10
+}
+
+/// Which finished runs of an upstream pipeline start a
+/// [`Schedule::PipelineFinished`] trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpstreamOutcome {
+    /// Runs that succeeded.
+    #[default]
+    Succeeded,
+    /// Runs that failed or were interrupted.
+    Failed,
+    /// Runs that succeeded, failed or were interrupted (not cancelled ones).
+    Completed,
+}
+
+impl UpstreamOutcome {
+    /// The `pipeline_runs.status` values this outcome matches.
+    pub fn statuses(self) -> &'static [&'static str] {
+        match self {
+            UpstreamOutcome::Succeeded => &["succeeded"],
+            UpstreamOutcome::Failed => &["failed", "interrupted"],
+            UpstreamOutcome::Completed => &["succeeded", "failed", "interrupted"],
+        }
+    }
+}
+
 /// A time-based schedule, as stored in a trigger definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -98,6 +132,41 @@ pub enum Schedule {
         #[serde(default)]
         delay_secs: u64,
     },
+    /// Event: when the app's scheduler starts (once per start of the app).
+    AppStart,
+    /// Event: when a run of another pipeline finishes with `on`. By default
+    /// only runs started by a trigger count; `include_manual` adds runs
+    /// started by hand (debug runs and "run now" of other triggers count as
+    /// trigger runs).
+    PipelineFinished {
+        pipeline_id: String,
+        #[serde(default)]
+        on: UpstreamOutcome,
+        #[serde(default)]
+        include_manual: bool,
+    },
+    /// Event: when a file matching `pattern` arrives in `folder`, or an
+    /// existing one changes. A file counts as arrived once its size and
+    /// modification time have stayed the same for `stable_secs`.
+    FileArrival {
+        folder: String,
+        pattern: String,
+        #[serde(default = "default_stable_secs")]
+        stable_secs: u64,
+        #[serde(default)]
+        recursive: bool,
+    },
+}
+
+impl Schedule {
+    /// Event triggers are not evaluated on the clock: the runtime detects
+    /// their events and records them with `Ledger::commit_events`.
+    pub fn is_event(&self) -> bool {
+        matches!(
+            self,
+            Schedule::AppStart | Schedule::PipelineFinished { .. } | Schedule::FileArrival { .. }
+        )
+    }
 }
 
 /// One computed occurrence of a schedule.
@@ -170,6 +239,32 @@ impl Schedule {
                     delay: Duration::seconds(*delay_secs as i64),
                 }
             }
+            Schedule::AppStart => Compiled::Event,
+            Schedule::PipelineFinished { pipeline_id, .. } => {
+                if pipeline_id.trim().is_empty() {
+                    return Err(ScheduleError::Event("choose the pipeline to wait for"));
+                }
+                Compiled::Event
+            }
+            Schedule::FileArrival {
+                folder,
+                pattern,
+                stable_secs,
+                ..
+            } => {
+                if folder.trim().is_empty() {
+                    return Err(ScheduleError::Event("choose the folder to watch"));
+                }
+                if pattern.trim().is_empty() {
+                    return Err(ScheduleError::Event(
+                        "give a file name pattern, such as *.csv",
+                    ));
+                }
+                if *stable_secs > MAX_STABLE_SECS {
+                    return Err(ScheduleError::TooLong("the wait for a file to settle"));
+                }
+                Compiled::Event
+            }
         })
     }
 }
@@ -202,6 +297,8 @@ pub enum Compiled {
         start: DateTime<Utc>,
         delay: Duration,
     },
+    /// An event trigger: it has no occurrences on the clock.
+    Event,
 }
 
 /// Largest UTC offset in either direction (with margin). Any wall time `n`
@@ -262,6 +359,7 @@ impl Compiled {
                 }
             }
             Compiled::Cron { cron, tz, dst } => scan_cron(cron, *tz, *dst, after, until, visit),
+            Compiled::Event => {}
         }
     }
 

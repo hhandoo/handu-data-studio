@@ -39,6 +39,11 @@ All notable changes to this project are documented here. The format follows [Kee
   - Run now (also on a turned-off trigger), turn on or off, cancel runs in progress, and remove with confirmation; removal keeps the history.
   - A history for each trigger lists every occurrence with when it was due, whether it ran or was skipped and why, and the run it started with its outcome. Scheduled runs also appear in the pipeline's run history and can be stopped there.
   - The scheduler stops cleanly when the window closes; runs left running by a crash are recorded as failed at the next start.
+- Event triggers in the Schedules workspace (ADR-0027):
+  - When the app starts: runs once each time the app starts.
+  - When a pipeline finishes: runs after another pipeline's run succeeds, fails, or ends either way. Only runs started by triggers count, unless you also count runs you start yourself. Chains that would make pipelines start each other in a loop are refused.
+  - When a file arrives: watches a folder you choose (optionally with its subfolders) for files matching a pattern such as `*.csv; *.parquet`. A file runs once it has stayed unchanged for a settle time you set; a file replaced with new content runs again. Files already in the folder when the trigger starts watching are noted in the history, not run. A folder that cannot be read is shown on the trigger. File contents are never read and nothing is uploaded.
+  - Each event runs at most once, also after a crash or restart, and the history says which run or file started it. Events while a trigger is turned off are not counted.
 - Notebooks workspace (Ctrl+9, ADR-0025): Jupyter notebooks in the project's `notebooks` folder, run by a local Python kernel.
   - Python, SQL, Markdown and raw cells, with run, run all (stops at the first error), interrupt, restart and shut down, execution counts and timings. Shift+Enter runs a cell and moves to the next.
   - Outputs: text, errors, tables, PNG images and Markdown. HTML, JavaScript and SVG are never rendered.

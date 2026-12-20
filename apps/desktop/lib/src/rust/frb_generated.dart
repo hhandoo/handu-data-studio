@@ -10428,8 +10428,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TriggerDto dco_decode_trigger_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return TriggerDto(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -10443,6 +10443,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       nextRun: dco_decode_opt_String(arr[9]),
       last: dco_decode_opt_box_autoadd_occurrence_dto(arr[10]),
       runsInProgress: dco_decode_u_32(arr[11]),
+      problem: dco_decode_opt_String(arr[12]),
     );
   }
 
@@ -13517,6 +13518,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_nextRun = sse_decode_opt_String(deserializer);
     var var_last = sse_decode_opt_box_autoadd_occurrence_dto(deserializer);
     var var_runsInProgress = sse_decode_u_32(deserializer);
+    var var_problem = sse_decode_opt_String(deserializer);
     return TriggerDto(
       id: var_id,
       name: var_name,
@@ -13530,6 +13532,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       nextRun: var_nextRun,
       last: var_last,
       runsInProgress: var_runsInProgress,
+      problem: var_problem,
     );
   }
 
@@ -16112,6 +16115,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.nextRun, serializer);
     sse_encode_opt_box_autoadd_occurrence_dto(self.last, serializer);
     sse_encode_u_32(self.runsInProgress, serializer);
+    sse_encode_opt_String(self.problem, serializer);
   }
 
   @protected

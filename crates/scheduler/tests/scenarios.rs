@@ -4,8 +4,9 @@
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use hds_scheduler::{
-    Clock, DstPolicy, FoldPolicy, GapPolicy, Ledger, LedgerError, ManualClock, MissedRunPolicy,
-    Schedule, Scheduler, SchedulerConfig, TriggerDefinition, plan,
+    Clock, DetectedEvent, DstPolicy, FoldPolicy, GapPolicy, Ledger, LedgerError, ManualClock,
+    MissedRunPolicy, Schedule, Scheduler, SchedulerConfig, TriggerDefinition, UpstreamOutcome,
+    plan,
 };
 
 fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
@@ -648,4 +649,140 @@ fn run_now_removal_and_abandoned_requests_keep_the_history() {
     clock.advance(Duration::hours(1));
     let r = s.tick().expect("ticks");
     assert!(r.queued.is_empty(), "a removed trigger is not evaluated");
+}
+
+#[test]
+fn event_triggers_are_recorded_once_under_the_lease_and_never_ticked() {
+    // The stored JSON forms, with their defaults.
+    let app: Schedule = serde_json::from_str(r#"{"type":"app_start"}"#).expect("app start");
+    assert_eq!(app, Schedule::AppStart);
+    let up: Schedule =
+        serde_json::from_str(r#"{"type":"pipeline_finished","pipeline_id":"load"}"#).expect("up");
+    assert_eq!(
+        up,
+        Schedule::PipelineFinished {
+            pipeline_id: "load".into(),
+            on: UpstreamOutcome::Succeeded,
+            include_manual: false
+        }
+    );
+    let file: Schedule =
+        serde_json::from_str(r#"{"type":"file_arrival","folder":"/in","pattern":"*.csv"}"#)
+            .expect("file");
+    assert!(matches!(
+        file,
+        Schedule::FileArrival {
+            stable_secs: 10,
+            recursive: false,
+            ..
+        }
+    ));
+    for s in [&app, &up, &file] {
+        assert!(s.is_event());
+        let c = s.compile().expect("compiles");
+        assert!(
+            c.next_after(utc(2026, 1, 1, 0, 0), Duration::days(400))
+                .is_none()
+        );
+    }
+    assert!(
+        Schedule::PipelineFinished {
+            pipeline_id: " ".into(),
+            on: UpstreamOutcome::Failed,
+            include_manual: false
+        }
+        .compile()
+        .is_err()
+    );
+    assert_eq!(
+        UpstreamOutcome::Failed.statuses(),
+        ["failed", "interrupted"]
+    );
+
+    let env = Env::new();
+    let clock = ManualClock::new(utc(2026, 3, 2, 8, 0));
+    let mut a = env.scheduler("a", &clock);
+    let mut b = env.scheduler("b", &clock);
+    a.ledger()
+        .upsert_trigger(
+            "e",
+            "Inbox",
+            &TriggerDefinition::new(file),
+            true,
+            clock.now(),
+        )
+        .expect("saves");
+
+    // The clock never produces occurrences for it.
+    clock.advance(Duration::days(2));
+    let r = a.tick().expect("ticks");
+    assert!(r.leader && r.queued.is_empty() && r.next_wake.is_none());
+    assert!(
+        a.ledger()
+            .trigger("e")
+            .expect("reads")
+            .last_evaluated_at
+            .is_none()
+    );
+
+    let now = clock.now();
+    let events = [
+        DetectedEvent {
+            key: "file:a.csv:1:1".into(),
+            at: now,
+            run: true,
+            reason: "a.csv arrived".into(),
+        },
+        DetectedEvent {
+            key: "file:b.csv:1:1".into(),
+            at: now,
+            run: false,
+            reason: "b.csv was already there".into(),
+        },
+    ];
+    // Only the lease holder may record them.
+    assert!(matches!(
+        b.ledger_mut()
+            .commit_events("b", "e", &events, now, None, now),
+        Err(LedgerError::LeaseLost)
+    ));
+    let c = a
+        .ledger_mut()
+        .commit_events("a", "e", &events, now, Some(("watching", "started")), now)
+        .expect("commits");
+    assert_eq!(c.queued, ["file:a.csv:1:1"]);
+    assert_eq!(queued_keys(&a), ["file:a.csv:1:1"]);
+    // Recorded once, however often they are detected.
+    let again = a
+        .ledger_mut()
+        .commit_events("a", "e", &events, now, None, now)
+        .expect("commits");
+    assert!(again.queued.is_empty());
+    assert_eq!(again.duplicates, 2);
+    assert_eq!(
+        a.ledger()
+            .occurrence_keys("e", "file:")
+            .expect("keys")
+            .len(),
+        2
+    );
+    assert_eq!(
+        a.ledger().trigger("e").expect("reads").last_evaluated_at,
+        Some(now)
+    );
+    // Restarting the evaluation never lowers it by a commit, but can reset it.
+    a.ledger().restart_evaluation("e", None).expect("restarts");
+    assert!(
+        a.ledger()
+            .trigger("e")
+            .expect("reads")
+            .last_evaluated_at
+            .is_none()
+    );
+    a.ledger_mut().delete_trigger("e", now).expect("removes");
+    assert!(matches!(
+        a.ledger_mut()
+            .commit_events("a", "e", &events, now, None, now),
+        Err(LedgerError::NoTrigger(_))
+    ));
 }

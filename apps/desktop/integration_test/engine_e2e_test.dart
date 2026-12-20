@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:data_grid/data_grid.dart';
+import 'package:design_system/design_system.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
@@ -760,10 +761,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byKey(const ValueKey<String>('sch-history-0')), matching: find.text('succeeded')), findsOneWidget);
 
+    // An event trigger: a file arriving in a watched folder runs the pipeline.
+    final drop = Directory('${tmp.path}/drop')..createSync();
+    File('${drop.path}/old.csv').writeAsStringSync('a\n1\n');
+    File(out).deleteSync();
+    await tester.tap(find.byKey(const ValueKey<String>('sch-new')).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey<String>('sch-name')), 'Drop folder');
+    await tester.tap(find.byKey(const ValueKey<String>('sch-kind')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('When a file arrives').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey<String>('sch-folder')), drop.path);
+    await tester.enterText(find.byKey(const ValueKey<String>('sch-settle')), '1');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('sch-event-note')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('sch-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('sch-item-Drop folder')), findsOneWidget);
+    final watcher = sched.current!;
+    // pumpAndSettle does not wait for engine calls: wait until the page is idle.
+    Future<void> idleDelete() async {
+      for (var i = 0; i < 100; i++) {
+        final b = tester.widget<ToolbarIconButton>(find.byKey(const ValueKey<String>('sch-delete')));
+        if (b.onPressed != null) {
+          return;
+        }
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      fail('the page stayed busy');
+    }
+
+    Future<List<OccurrenceDto>> waitFor(bool Function(List<OccurrenceDto>) done, String what) async {
+      for (var i = 0; i < 300; i++) {
+        final h = await engine.schedulerHistory(watcher.id);
+        if (done(h)) {
+          return h;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      fail(what);
+    }
+
+    // The file already there is noted, not run; a new one runs once it settles.
+    var h = await waitFor((h) => h.isNotEmpty, 'the folder was not looked at');
+    expect(h.single.decision, 'skipped');
+    expect(h.single.reason, 'old.csv was already in the folder when the trigger started watching');
+    File('${drop.path}/new.csv').writeAsStringSync('a\n1\n2\n');
+    h = await waitFor((h) => h.isNotEmpty && h.first.runStatus != null && h.first.runStatus != 'running', 'the file did not run');
+    expect(h.first.reason, 'new.csv arrived (6 bytes)');
+    expect(h.first.runStatus, 'succeeded', reason: h.first.runMessage);
+    expect(File(out).readAsLinesSync().length, 26);
+    expect((await engine.pipelineRuns(created['id']! as String)).first.startedBy, 'file arrival: Drop folder');
+    await sched.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('When *.csv arrives in ${drop.path}'), findsWidgets);
+    await idleDelete();
+    await tester.tap(find.byKey(const ValueKey<String>('sch-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('sch-item-Morning export')));
+    await tester.pumpAndSettle();
+
     // Turn it off and remove it; the history stays readable through the engine.
     await tester.tap(find.byKey(const ValueKey<String>('sch-toggle')));
     await tester.pumpAndSettle();
     expect((await engine.schedulerTriggers()).single.enabled, isFalse);
+    await idleDelete();
     await tester.tap(find.byKey(const ValueKey<String>('sch-delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Remove'));

@@ -20,6 +20,8 @@ hex.workspace = true
 thiserror.workspace = true
 parking_lot.workspace = true
 tempfile.workspace = true
+globset.workspace = true
+walkdir.workspace = true
 
 
 [lints]

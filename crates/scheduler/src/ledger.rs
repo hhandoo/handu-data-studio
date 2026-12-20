@@ -226,6 +226,28 @@ pub struct Committed {
     pub duplicates: usize,
 }
 
+/// An event the runtime detected for an event trigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetectedEvent {
+    /// Stable identity within the trigger (`start:…`, `run:…`, `file:…`).
+    pub key: String,
+    /// When the event happened.
+    pub at: DateTime<Utc>,
+    /// Queue a run (true) or record it as skipped.
+    pub run: bool,
+    pub reason: String,
+}
+
+/// A finished pipeline run, for upstream-completion triggers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinishedRun {
+    pub id: i64,
+    pub status: String,
+    pub finished_at: DateTime<Utc>,
+    /// Started by a trigger (it has an execution request).
+    pub by_trigger: bool,
+}
+
 /// What a trigger starts: a pinned (published) version of a pipeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetRow {
@@ -692,6 +714,164 @@ impl Ledger {
         }
         tx.commit()?;
         Ok(out)
+    }
+
+    /// Record detected events of an event trigger atomically, as
+    /// [`Ledger::commit_plan`] does for timed ones: occurrences (once per
+    /// key), execution requests for those to run, an optional summary event
+    /// and the trigger's new `last_evaluated_at`. Refused unless `holder`
+    /// holds an unexpired lease.
+    pub fn commit_events(
+        &mut self,
+        holder: &str,
+        trigger_id: &str,
+        events: &[DetectedEvent],
+        evaluated_until: DateTime<Utc>,
+        summary: Option<(&str, &str)>,
+        now: DateTime<Utc>,
+    ) -> LedgerResult<Committed> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let lease: Option<(String, String)> = tx
+            .query_row(
+                "SELECT holder, expires_at FROM scheduler_lease WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        match lease {
+            Some((h, expires)) if h == holder && parse_time(&expires)? > now => {}
+            _ => return Err(LedgerError::LeaseLost),
+        }
+        let live: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM triggers WHERE id = ?1 AND deleted_at IS NULL)",
+            params![trigger_id],
+            |r| r.get(0),
+        )?;
+        if !live {
+            return Err(LedgerError::NoTrigger(trigger_id.to_string()));
+        }
+        let detected = fmt_time(now);
+        let mut out = Committed::default();
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR IGNORE INTO occurrences
+                 (trigger_id, occurrence_key, scheduled_for, detected_at, decision, reason)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            let mut request = tx.prepare(
+                "INSERT INTO execution_requests (occurrence_id, trigger_id, created_at) VALUES (?1, ?2, ?3)",
+            )?;
+            for e in events {
+                let n = insert.execute(params![
+                    trigger_id,
+                    e.key,
+                    fmt_time(e.at),
+                    detected,
+                    if e.run { "run" } else { "skipped" },
+                    e.reason,
+                ])?;
+                if n == 0 {
+                    out.duplicates += 1;
+                    continue;
+                }
+                if e.run {
+                    request.execute(params![tx.last_insert_rowid(), trigger_id, detected])?;
+                    out.queued.push(e.key.clone());
+                }
+            }
+        }
+        if let Some((kind, detail)) = summary {
+            tx.execute(
+                "INSERT INTO scheduler_events (trigger_id, at, kind, detail) VALUES (?1, ?2, ?3, ?4)",
+                params![trigger_id, detected, kind, detail],
+            )?;
+        }
+        tx.execute(
+            "UPDATE triggers SET last_evaluated_at = ?2
+             WHERE id = ?1 AND (last_evaluated_at IS NULL OR last_evaluated_at < ?2)",
+            params![trigger_id, fmt_time(evaluated_until)],
+        )?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Set where the trigger's evaluation stands (`None`: as if never
+    /// evaluated). Used when an event trigger starts watching something new,
+    /// so events from before do not count.
+    pub fn restart_evaluation(&self, id: &str, at: Option<DateTime<Utc>>) -> LedgerResult<()> {
+        let n = self.conn.execute(
+            "UPDATE triggers SET last_evaluated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+            params![id, at.map(fmt_time)],
+        )?;
+        if n == 0 {
+            return Err(LedgerError::NoTrigger(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Runs of `pipeline_id` that finished after `since` with one of
+    /// `statuses`, oldest first, at most `limit`. Unless `include_manual`,
+    /// only runs started by a trigger (with an execution request).
+    pub fn finished_runs(
+        &self,
+        pipeline_id: &str,
+        since: DateTime<Utc>,
+        statuses: &[&str],
+        include_manual: bool,
+        limit: usize,
+    ) -> LedgerResult<Vec<FinishedRun>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, status, finished_at, request_id IS NOT NULL FROM pipeline_runs
+             WHERE pipeline_id = ?1 AND finished_at IS NOT NULL AND finished_at > ?2
+               AND instr(?3, ',' || status || ',') > 0
+               AND (?4 OR request_id IS NOT NULL)
+             ORDER BY finished_at, id LIMIT ?5",
+        )?;
+        let wanted = format!(",{},", statuses.join(","));
+        let rows = st.query_map(
+            params![
+                pipeline_id,
+                fmt_time(since),
+                wanted,
+                include_manual,
+                limit as i64
+            ],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            },
+        )?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, status, finished, by_trigger) = row?;
+            out.push(FinishedRun {
+                id,
+                status,
+                finished_at: parse_time(&finished)?,
+                by_trigger,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The occurrence keys of a trigger that start with `prefix`.
+    pub fn occurrence_keys(
+        &self,
+        trigger_id: &str,
+        prefix: &str,
+    ) -> LedgerResult<std::collections::HashSet<String>> {
+        let mut st = self.conn.prepare(
+            "SELECT occurrence_key FROM occurrences
+             WHERE trigger_id = ?1 AND substr(occurrence_key, 1, length(?2)) = ?2",
+        )?;
+        let rows = st.query_map(params![trigger_id, prefix], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Record a notable scheduler event (clock change, invalid definition, …).

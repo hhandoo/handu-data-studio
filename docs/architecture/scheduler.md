@@ -1,6 +1,6 @@
 # Scheduler core (`hds-scheduler`)
 
-A library that decides **when** work is due and records each decision durably. It does not run work itself: `hds_runtime::JobService` hosts it and dispatches the execution requests it queues (see [Schedules in the app](#schedules-in-the-app)). Decision records: [ADR-0015](../adr/0015-scheduler-core.md) (core) and [ADR-0026](../adr/0026-schedules-hosted-in-the-app.md) (hosting, targets, dispatch).
+A library that decides **when** work is due and records each decision durably. It does not run work itself: `hds_runtime::JobService` hosts it and dispatches the execution requests it queues (see [Schedules in the app](#schedules-in-the-app)). Decision records: [ADR-0015](../adr/0015-scheduler-core.md) (core) [ADR-0026](../adr/0026-schedules-hosted-in-the-app.md) (hosting, targets, dispatch) and [ADR-0027](../adr/0027-event-triggers.md) (event triggers).
 
 ## Trigger definition (JSON, stored in `runtime.sqlite`)
 
@@ -20,6 +20,11 @@ Other schedules:
 - `{"type":"one_time","at":"…"}`;
 - `{"type":"interval","every_secs":900,"anchor":"…"}`;
 - `{"type":"tumbling_window","size_secs":3600,"start":"…","delay_secs":300}`.
+
+Event schedules (no occurrences on the clock; see [Event triggers](#event-triggers)):
+- `{"type":"app_start"}`;
+- `{"type":"pipeline_finished","pipeline_id":"…","on":"succeeded","include_manual":false}` (`on`: `succeeded`, `failed` (also interrupted) or `completed`);
+- `{"type":"file_arrival","folder":"/abs/path","pattern":"*.csv; in/*.json","stable_secs":10,"recursive":false}`.
 
 Missed-run policies: `{"policy":"skip"}`, `{"policy":"run_latest"}`, `{"policy":"run_all","max":24}`.
 
@@ -94,4 +99,22 @@ Removed triggers keep their history (`deleted_at`).
 
 - Schedules run only while the app is open. Missed occurrences are reconciled at the next launch by each trigger's policy.
 - SQL and Copy activities on a database connection need that connection open in the app. Otherwise the run fails, naming the connection.
-- Time-based triggers only. Event triggers, maintenance windows and a calendar are not built.
+- Maintenance windows, a calendar, and SQL-condition and login triggers are not built.
+
+## Event triggers
+
+Detected by `JobService` in each step while it holds the lease (after the tick, before dispatch). They are recorded with `Ledger::commit_events`: occurrences once per key, requests, an optional summary event and `last_evaluated_at`, all in one transaction under a lease check.
+
+| Kind | Key | Detected | Notes |
+|---|---|---|---|
+| App start | `start:<instant>` | first step after the loop's first start in a process | dropped if another process holds the lease |
+| Pipeline finished | `run:<run id>` | runs of the upstream pipeline that finished after the watermark with a matching status | only trigger-started runs unless `include_manual`; watermark = now − 60 s; loops refused at save |
+| File arrival | `file:<rel path>:<size>:<mtime ms>` | a scan of the folder every 5 s | counts once size and time are unchanged for `stable_secs`; files there at the first look are recorded as skipped |
+
+- Turning a trigger on, or saving it with a different upstream, folder, pattern or depth, starts detection afresh. Upstream: from now. Folder: a new first look.
+- Events outside the active period are recorded as skipped.
+- `started_by` is `app start: …`, `pipeline finished: …` or `file arrival: …`. The reason names the run or the file.
+- A folder that cannot be read is reported as the trigger's `problem`, with `watch_problem` and `watch_ok` events.
+- Scans skip hidden entries and symbolic links, read no file contents, and are capped at 10,000 matching files (a `watch_truncated` event).
+- Settling is judged by size and modification time only. A tool that sets the final size first and then writes the content (preallocation) can make a file count early. Use a longer settle time, or have the producer write under another name (for example `.part`) and rename when done, with a pattern that leaves out the temporary name.
+- Upstream detection reads at most 10,000 finished runs per step, already filtered by outcome and by who started the run.

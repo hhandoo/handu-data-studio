@@ -212,6 +212,7 @@ pub fn start_pipeline_run(pipeline_json: String, resume_from: Option<i64>) -> Re
             );
             host.close();
             active().lock().remove(&run_id);
+            crate::api::scheduler::poke_scheduler();
             if let Err(e) = result {
                 tracing::warn!(run_id, "pipeline run ended with an error: {e}");
             }

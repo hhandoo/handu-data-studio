@@ -1,8 +1,13 @@
 import 'dart:convert';
 
 /// The kinds of schedule the editor offers. Daily, weekdays and weekly
-/// schedules are stored as cron expressions in a time zone.
-enum ScheduleKind { minutes, hours, daily, weekdays, weekly, cron, once, window }
+/// schedules are stored as cron expressions in a time zone. The last three
+/// are event triggers: they run when something happens, not on the clock.
+enum ScheduleKind { minutes, hours, daily, weekdays, weekly, cron, once, window, appStart, pipelineFinished, fileArrival }
+
+/// Which finished runs of the upstream pipeline start a
+/// [ScheduleKind.pipelineFinished] trigger.
+enum UpstreamOn { succeeded, failed, completed }
 
 const List<String> weekdayNames = <String>['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -33,6 +38,13 @@ class ScheduleDraft {
     this.activeUntil,
     this.backfillFrom,
     this.anchor,
+    this.upstreamPipelineId,
+    this.upstreamOn = UpstreamOn.succeeded,
+    this.includeManual = false,
+    this.folder = '',
+    this.pattern = '*.csv',
+    this.stableSecs = 10,
+    this.recursive = false,
   });
 
   ScheduleKind kind;
@@ -59,6 +71,23 @@ class ScheduleDraft {
 
   /// Where an interval counts from (kept when an interval trigger is edited).
   DateTime? anchor;
+
+  /// The pipeline whose finished runs start this one.
+  String? upstreamPipelineId;
+  UpstreamOn upstreamOn;
+
+  /// Count runs started by hand too, not only runs other triggers started.
+  bool includeManual;
+
+  /// The watched folder (full path) and file name pattern(s), `;`-separated.
+  String folder;
+  String pattern;
+
+  /// How long a file must stay unchanged before it counts as arrived.
+  int stableSecs;
+  bool recursive;
+
+  bool get isEvent => kind == ScheduleKind.appStart || kind == ScheduleKind.pipelineFinished || kind == ScheduleKind.fileArrival;
 
   static final RegExp _daily = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* \*$');
   static final RegExp _weekdays = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* 1-5$');
@@ -115,6 +144,25 @@ class ScheduleDraft {
           ..windowMinutes = ((s['size_secs'] as num).toInt() / 60).ceil()
           ..windowStart = time(s['start'])
           ..windowDelayMinutes = (((s['delay_secs'] as num?) ?? 0).toInt() / 60).ceil();
+      case 'app_start':
+        d.kind = ScheduleKind.appStart;
+      case 'pipeline_finished':
+        d
+          ..kind = ScheduleKind.pipelineFinished
+          ..upstreamPipelineId = s['pipeline_id'] as String?
+          ..upstreamOn = switch (s['on']) {
+            'failed' => UpstreamOn.failed,
+            'completed' => UpstreamOn.completed,
+            _ => UpstreamOn.succeeded,
+          }
+          ..includeManual = s['include_manual'] == true;
+      case 'file_arrival':
+        d
+          ..kind = ScheduleKind.fileArrival
+          ..folder = (s['folder'] as String?) ?? ''
+          ..pattern = (s['pattern'] as String?) ?? ''
+          ..stableSecs = ((s['stable_secs'] as num?) ?? 10).toInt()
+          ..recursive = s['recursive'] == true;
     }
     final missed = m['missed'] as Map<String, dynamic>?;
     switch (missed?['policy']) {
@@ -173,6 +221,22 @@ class ScheduleDraft {
         if (windowStart == null) {
           return 'Enter when the first window starts.';
         }
+      case ScheduleKind.appStart:
+        break;
+      case ScheduleKind.pipelineFinished:
+        if (upstreamPipelineId == null || upstreamPipelineId!.isEmpty) {
+          return 'Choose the pipeline to wait for.';
+        }
+      case ScheduleKind.fileArrival:
+        if (folder.trim().isEmpty) {
+          return 'Choose the folder to watch.';
+        }
+        if (pattern.trim().isEmpty) {
+          return 'Give a file name pattern, such as *.csv.';
+        }
+        if (stableSecs < 0 || stableSecs > 86400) {
+          return 'Wait between 0 and 86400 seconds for a file to settle.';
+        }
     }
     if (missed == MissedPolicy.runAll && (catchUpMax < 1 || catchUpMax > 1000)) {
       return 'Catch up between 1 and 1000 runs.';
@@ -200,6 +264,20 @@ class ScheduleDraft {
         'start': utc(windowStart!),
         'delay_secs': windowDelayMinutes * 60,
       },
+      ScheduleKind.appStart => <String, Object?>{'type': 'app_start'},
+      ScheduleKind.pipelineFinished => <String, Object?>{
+        'type': 'pipeline_finished',
+        'pipeline_id': upstreamPipelineId ?? '',
+        'on': upstreamOn.name,
+        'include_manual': includeManual,
+      },
+      ScheduleKind.fileArrival => <String, Object?>{
+        'type': 'file_arrival',
+        'folder': folder.trim(),
+        'pattern': pattern.trim(),
+        'stable_secs': stableSecs,
+        'recursive': recursive,
+      },
       _ => <String, Object?>{'type': 'cron', 'expression': cronExpression, 'timezone': timezone},
     };
     return jsonEncode(<String, Object?>{
@@ -225,7 +303,8 @@ String _local(DateTime t) {
 }
 
 /// A short description of a stored definition ("Daily at 09:00, Europe/Berlin").
-String describeSchedule(String definitionJson) {
+/// [pipelineName] names the pipeline an upstream trigger waits for.
+String describeSchedule(String definitionJson, {String Function(String id)? pipelineName}) {
   final ScheduleDraft d;
   try {
     d = ScheduleDraft.fromJson(definitionJson);
@@ -242,8 +321,22 @@ String describeSchedule(String definitionJson) {
     ScheduleKind.cron => 'cron "${d.cron}", ${d.timezone}',
     ScheduleKind.once => d.once == null ? 'once' : 'once at ${_local(d.once!)}',
     ScheduleKind.window => 'windows of ${d.windowMinutes} min${d.windowDelayMinutes > 0 ? ', ${d.windowDelayMinutes} min after each' : ''}',
+    ScheduleKind.appStart => 'when the app starts',
+    ScheduleKind.pipelineFinished => _describeUpstream(d, pipelineName),
+    ScheduleKind.fileArrival => 'when ${d.pattern} arrives in ${d.folder}${d.recursive ? ' or its subfolders' : ''}',
   };
   return text[0].toUpperCase() + text.substring(1);
+}
+
+String _describeUpstream(ScheduleDraft d, String Function(String id)? pipelineName) {
+  final id = d.upstreamPipelineId ?? '';
+  final name = pipelineName?.call(id) ?? id;
+  final how = switch (d.upstreamOn) {
+    UpstreamOn.succeeded => 'succeeds',
+    UpstreamOn.failed => 'fails',
+    UpstreamOn.completed => 'finishes',
+  };
+  return 'when "$name" $how';
 }
 
 /// Parse `yyyy-mm-dd hh:mm` (or `yyyy-mm-dd`) as local time.

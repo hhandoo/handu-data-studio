@@ -109,6 +109,48 @@ void main() {
       expect((weekly['schedule']! as Map<String, Object?>)['expression'], '0 18 * * 5');
     });
 
+    test('event kinds round-trip, describe themselves and say what is missing', () {
+      for (final d in <ScheduleDraft>[
+        ScheduleDraft(kind: ScheduleKind.appStart),
+        ScheduleDraft(kind: ScheduleKind.pipelineFinished, upstreamPipelineId: 'p2', upstreamOn: UpstreamOn.failed, includeManual: true),
+        ScheduleDraft(kind: ScheduleKind.fileArrival, folder: '/data/in', pattern: '*.csv; *.txt', stableSecs: 30, recursive: true),
+      ]) {
+        final json = d.toJson();
+        final back = ScheduleDraft.fromJson(json);
+        expect(back.kind, d.kind, reason: json);
+        expect(back.isEvent, isTrue);
+        expect(back.toJson(), json);
+      }
+      final file =
+          jsonDecode(ScheduleDraft(kind: ScheduleKind.fileArrival, folder: ' /in ', pattern: '*.csv').toJson()) as Map<String, Object?>;
+      expect(file['schedule'], <String, Object?>{
+        'type': 'file_arrival',
+        'folder': '/in',
+        'pattern': '*.csv',
+        'stable_secs': 10,
+        'recursive': false,
+      });
+      expect(ScheduleDraft(kind: ScheduleKind.daily).isEvent, isFalse);
+
+      String describe(ScheduleDraft d) => describeSchedule(d.toJson(), pipelineName: (String id) => id == 'p2' ? 'Extract' : id);
+      expect(describe(ScheduleDraft(kind: ScheduleKind.appStart)), 'When the app starts');
+      expect(describe(ScheduleDraft(kind: ScheduleKind.pipelineFinished, upstreamPipelineId: 'p2')), 'When "Extract" succeeds');
+      expect(
+        describe(ScheduleDraft(kind: ScheduleKind.pipelineFinished, upstreamPipelineId: 'p9', upstreamOn: UpstreamOn.completed)),
+        'When "p9" finishes',
+      );
+      expect(
+        describe(ScheduleDraft(kind: ScheduleKind.fileArrival, folder: '/in', pattern: '*.csv', recursive: true)),
+        'When *.csv arrives in /in or its subfolders',
+      );
+
+      expect(ScheduleDraft(kind: ScheduleKind.appStart).problem, isNull);
+      expect(ScheduleDraft(kind: ScheduleKind.pipelineFinished).problem, contains('pipeline to wait for'));
+      expect(ScheduleDraft(kind: ScheduleKind.fileArrival).problem, contains('folder'));
+      expect(ScheduleDraft(kind: ScheduleKind.fileArrival, folder: '/in', pattern: ' ').problem, contains('pattern'));
+      expect(ScheduleDraft(kind: ScheduleKind.fileArrival, folder: '/in', stableSecs: 90000).problem, contains('86400'));
+    });
+
     test('descriptions, local times and problems', () {
       String describe(ScheduleDraft d) => describeSchedule(d.toJson());
       expect(describe(ScheduleDraft(kind: ScheduleKind.minutes, every: 1)), 'Every minute');
@@ -222,6 +264,98 @@ void main() {
     expect(find.text('Nightly load · version 1'), findsOneWidget);
     expect(find.byKey(key('sch-history-empty')), findsOneWidget);
     expect(scope.app.notifications.records.any((r) => r.notice.message.contains('Trigger "Morning load" created')), isTrue);
+    await leave(tester, scope);
+  });
+
+  testWidgets('a file-arrival trigger watches a chosen folder and says when it cannot', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    (scope.dialogs as QueueDialogs).folders.add('/data/inbox');
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'Inbox');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'When a file arrives');
+    // No times to preview and no missed-run policy: it explains what starts it.
+    expect(find.byKey(key('sch-missed')), findsNothing);
+    expect(find.text('Choose the folder to watch.'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-browse')));
+    await settle(tester);
+    expect(tester.widget<TextField>(find.byKey(key('sch-folder'))).controller!.text, '/data/inbox');
+    await enter(tester, 'sch-pattern', '*.csv; *.parquet');
+    await enter(tester, 'sch-settle', '30');
+    await tester.tap(find.byKey(key('sch-recursive')));
+    await settle(tester);
+    expect(find.byKey(key('sch-event-note')), findsOneWidget);
+    expect(find.textContaining('when it has not changed for 30 seconds'), findsOneWidget);
+    expect(find.byKey(key('sch-preview-none')), findsNothing);
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    final def = jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>;
+    expect(def['schedule'], <String, Object?>{
+      'type': 'file_arrival',
+      'folder': '/data/inbox',
+      'pattern': '*.csv; *.parquet',
+      'stable_secs': 30,
+      'recursive': true,
+    });
+    const described = 'When *.csv; *.parquet arrives in /data/inbox or its subfolders';
+    expect(find.text(described), findsNWidgets(2), reason: 'in the list and the facts');
+    expect(find.text('Next run'), findsNothing);
+    expect(find.text('30 seconds'), findsOneWidget);
+
+    // A folder it cannot watch is shown in the list and the detail.
+    engine.triggerProblems['t1'] = 'the folder does not exist yet';
+    await scope.scheduler.refresh();
+    await settle(tester);
+    expect(find.byKey(key('sch-watch-problem')), findsOneWidget);
+    expect(find.text('the folder does not exist yet'), findsOneWidget);
+
+    // A relative folder is refused by the engine, with its reason.
+    await tester.tap(find.byKey(key('sch-edit')));
+    await settle(tester);
+    await enter(tester, 'sch-folder', 'inbox');
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(tester.widget<Text>(find.byKey(key('sch-save-error'))).data, contains('by its full path'));
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    await leave(tester, scope);
+  });
+
+  testWidgets('a trigger follows another pipeline, not itself', (WidgetTester tester) async {
+    final engine = withPipeline();
+    engine.pipelineFiles['p2'] = jsonEncode(<String, Object?>{
+      'format_version': 1,
+      'id': 'p2',
+      'name': 'Publish report',
+      'activities': <Object?>[
+        <String, Object?>{'id': 'load', 'name': 'Load', 'type': 'sql', 'sql': 'SELECT 2'},
+      ],
+    });
+    final scope = await pumpSchedules(tester, engine);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'After the load');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'When a pipeline finishes');
+    expect(find.text('Choose the pipeline to wait for.'), findsOneWidget);
+    // The trigger runs Nightly load (the first pipeline); waiting for it too is refused.
+    await choose<String>(tester, 'sch-upstream', 'Nightly load');
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(tester.widget<Text>(find.byKey(key('sch-save-error'))).data, contains('cannot be started by its own runs finishing'));
+    // Run "Publish report" when Nightly load fails, counting runs started by hand.
+    await choose<String>(tester, 'sch-pipeline', 'Publish report');
+    await choose<UpstreamOn>(tester, 'sch-upstream-on', 'Fails');
+    await tester.tap(find.byKey(key('sch-include-manual')));
+    await settle(tester);
+    expect(find.textContaining('fails or is interrupted. Runs you start yourself count too.'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(engine.calls, contains('schedulerSaveTrigger:t1:After the load:p2:1:true'));
+    final def = jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>;
+    expect(def['schedule'], <String, Object?>{'type': 'pipeline_finished', 'pipeline_id': 'p1', 'on': 'failed', 'include_manual': true});
+    expect(find.text('When "Nightly load" fails'), findsNWidgets(2));
+    expect(find.text('all its runs'), findsOneWidget);
     await leave(tester, scope);
   });
 

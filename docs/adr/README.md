@@ -28,3 +28,4 @@
 | [0024](0024-local-duckdb-warehouse.md) | Local warehouses: one DuckDB file per warehouse, transactional loads, and copy-based backups | Accepted |
 | [0025](0025-notebooks-and-python-kernels.md) | Notebooks: Jupyter kernels over our own ZeroMQ layer, offline pip environments, trust by code fingerprint, and an SDK over stdin | Accepted |
 | [0026](0026-schedules-hosted-in-the-app.md) | Schedules hosted in the app first: triggers pinned to published pipeline versions, a dispatcher with limits, and a history that explains each run | Accepted |
+| [0027](0027-event-triggers.md) | Event triggers: app start, upstream pipeline completion and file arrival, detected by the job service and recorded once per event key | Accepted |

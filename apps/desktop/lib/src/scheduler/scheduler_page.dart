@@ -205,7 +205,9 @@ class _NoTriggers extends StatelessWidget {
     } else if (ctl.pipelines.isEmpty) {
       message = 'This project has no pipelines yet. Make one in Pipelines, then add a trigger to run it on a schedule.';
     } else {
-      message = 'A trigger runs a pipeline daily, on weekdays, every few minutes, once, or for consecutive time windows.';
+      message =
+          'A trigger runs a pipeline daily, on weekdays, every few minutes, once, or for consecutive time windows; '
+          'or when the app starts, another pipeline finishes, or a file arrives in a folder.';
     }
     return EmptyState(
       icon: Icons.schedule,
@@ -255,10 +257,25 @@ class _TriggerList extends StatelessWidget {
             dense: true,
             selected: t.id == ctl.selected,
             selectedTileColor: c.selection,
-            leading: Icon(t.enabled ? Icons.schedule : Icons.pause_circle_outline, size: 18),
+            leading: Icon(
+              !t.enabled
+                  ? Icons.pause_circle_outline
+                  : t.problem != null
+                  ? Icons.warning_amber
+                  : _isEvent(t)
+                  ? Icons.bolt
+                  : Icons.schedule,
+              size: 18,
+            ),
             title: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(
-              t.enabled ? (t.nextRun == null ? 'No further runs' : 'Next ${describeTime(t.nextRun!)}') : 'Off',
+              !t.enabled
+                  ? 'Off'
+                  : t.problem != null
+                  ? t.problem!
+                  : _isEvent(t)
+                  ? describeSchedule(t.definitionJson, pipelineName: ctl.pipelineName)
+                  : (t.nextRun == null ? 'No further runs' : 'Next ${describeTime(t.nextRun!)}'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -291,6 +308,7 @@ class _Detail extends StatelessWidget {
     final draft = ScheduleDraft.fromJson(t.definitionJson);
     final pipeline = ctl.pipelines.where((PipelineSummaryDto p) => p.id == t.pipelineId).firstOrNull;
     final sameProject = ctl.hasProject && AppScope.of(context).app.project?.path == t.projectPath;
+    final event = draft.isEvent;
     final missed = switch (draft.missed) {
       MissedPolicy.skip => 'skip them',
       MissedPolicy.runLatest => 'run the latest once',
@@ -348,15 +366,23 @@ class _Detail extends StatelessWidget {
                 spacing: HdsSpace.xl,
                 runSpacing: HdsSpace.md,
                 children: <Widget>[
-                  _Fact('Schedule', describeSchedule(t.definitionJson), key: const ValueKey<String>('sch-fact-schedule')),
-                  _Fact('Next run', t.enabled ? (t.nextRun == null ? 'none' : describeTime(t.nextRun!)) : 'off'),
+                  _Fact(
+                    event ? 'Runs' : 'Schedule',
+                    describeSchedule(t.definitionJson, pipelineName: ctl.pipelineName),
+                    key: const ValueKey<String>('sch-fact-schedule'),
+                  ),
+                  if (!event) _Fact('Next run', t.enabled ? (t.nextRun == null ? 'none' : describeTime(t.nextRun!)) : 'off'),
+                  if (draft.kind == ScheduleKind.fileArrival)
+                    _Fact('Counts once unchanged for', draft.stableSecs == 1 ? '1 second' : '${draft.stableSecs} seconds'),
+                  if (draft.kind == ScheduleKind.pipelineFinished)
+                    _Fact('Counts', draft.includeManual ? 'all its runs' : 'runs started by triggers'),
                   _Fact(
                     'Pipeline',
                     t.pipelineId == null
                         ? 'none: edit and save the trigger'
                         : '${pipeline?.name ?? t.pipelineId!} · version ${t.pipelineVersion ?? '?'}',
                   ),
-                  _Fact('Missed runs', missed),
+                  if (!event) _Fact('Missed runs', missed),
                   _Fact('Runs at once', '${t.maxConcurrent}'),
                   if (draft.activeFrom != null || draft.activeUntil != null)
                     _Fact(
@@ -366,11 +392,29 @@ class _Detail extends StatelessWidget {
                   if (t.projectPath != null) _Fact('Project', t.projectPath!),
                 ],
               ),
+              if (t.enabled && t.problem != null) ...<Widget>[
+                const SizedBox(height: HdsSpace.lg),
+                Row(
+                  key: const ValueKey<String>('sch-watch-problem'),
+                  children: <Widget>[
+                    Icon(Icons.warning_amber, size: 18, color: c.danger),
+                    const SizedBox(width: HdsSpace.sm),
+                    Expanded(
+                      child: Text(
+                        'The folder cannot be watched: ${t.problem}. It is checked again every few seconds.',
+                        style: TextStyle(color: c.danger),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: HdsSpace.xl),
               Text('History', style: context.text.titleSmall),
               const SizedBox(height: HdsSpace.xs),
               Text(
-                'Every occurrence the scheduler saw, with what it decided and why, and the run it started.',
+                event
+                    ? 'Every event the scheduler saw, with what it decided and why, and the run it started.'
+                    : 'Every occurrence the scheduler saw, with what it decided and why, and the run it started.',
                 style: TextStyle(color: c.textMuted),
               ),
               const SizedBox(height: HdsSpace.sm),
@@ -409,6 +453,14 @@ class _Detail extends StatelessWidget {
     if (ok) {
       await controller.delete(trigger);
     }
+  }
+}
+
+bool _isEvent(TriggerDto t) {
+  try {
+    return ScheduleDraft.fromJson(t.definitionJson).isEvent;
+  } on Object {
+    return false;
   }
 }
 
@@ -535,6 +587,9 @@ class _TriggerDialogState extends State<TriggerDialog> {
   late final TextEditingController _from = TextEditingController(text: formatLocal(_d.activeFrom));
   late final TextEditingController _until = TextEditingController(text: formatLocal(_d.activeUntil));
   late final TextEditingController _concurrent = TextEditingController(text: '${widget.trigger?.maxConcurrent ?? 1}');
+  late final TextEditingController _folder = TextEditingController(text: _d.folder);
+  late final TextEditingController _pattern = TextEditingController(text: _d.pattern);
+  late final TextEditingController _settle = TextEditingController(text: '${_d.stableSecs}');
   late String? _pipeline = widget.trigger?.pipelineId ?? widget.controller.pipelines.firstOrNull?.id;
   late bool _enabled = widget.trigger?.enabled ?? true;
 
@@ -561,6 +616,9 @@ class _TriggerDialogState extends State<TriggerDialog> {
     _from,
     _until,
     _concurrent,
+    _folder,
+    _pattern,
+    _settle,
   ];
 
   @override
@@ -614,6 +672,16 @@ class _TriggerDialogState extends State<TriggerDialog> {
         ..windowStart = parseLocal(_windowStart.text)
         ..windowDelayMinutes = n(_delay) ?? 0;
     }
+    if (d.kind == ScheduleKind.fileArrival) {
+      final settle = n(_settle);
+      if (settle == null) {
+        return 'Enter how many seconds a file must stay unchanged, as a number.';
+      }
+      d
+        ..folder = _folder.text
+        ..pattern = _pattern.text
+        ..stableSecs = settle;
+    }
     d.catchUpMax = n(_catchUp) ?? 0;
     for (final (field, label) in <(TextEditingController, String)>[(_from, 'start'), (_until, 'end')]) {
       if (field.text.trim().isNotEmpty && parseLocal(field.text) == null) {
@@ -636,7 +704,8 @@ class _TriggerDialogState extends State<TriggerDialog> {
       _saveError = null;
     });
     _debounce?.cancel();
-    if (_problem != null) {
+    if (_problem != null || _d.isEvent) {
+      // Event triggers have no times to preview.
       setState(() => _preview = <PreviewDto>[]);
       return;
     }
@@ -694,6 +763,34 @@ class _TriggerDialogState extends State<TriggerDialog> {
     ),
   );
 
+  Future<void> _browse() async {
+    final picked = await AppScope.of(context).dialogs.folder(confirm: 'Watch This Folder');
+    if (!mounted || picked == null) {
+      return;
+    }
+    _folder.text = picked;
+    _changed();
+  }
+
+  /// What an event trigger does, in place of the preview of times.
+  String _eventNote(ScheduleDraft d) => switch (d.kind) {
+    ScheduleKind.appStart =>
+      'Runs once each time the app starts while the trigger is on (not when you save it). '
+          'If another copy of the app is running the schedules, that copy\'s start counts instead.',
+    ScheduleKind.pipelineFinished =>
+      'Runs each time a run of that pipeline ${switch (d.upstreamOn) {
+            UpstreamOn.succeeded => 'succeeds',
+            UpstreamOn.failed => 'fails or is interrupted',
+            UpstreamOn.completed => 'ends (succeeds, fails or is interrupted; not when cancelled)',
+          }}. ${d.includeManual ? 'Runs you start yourself count too.' : 'Only runs started by triggers count.'} '
+          'Runs that ended while the trigger was off do not count. Chains that would loop are refused.',
+    ScheduleKind.fileArrival =>
+      'Runs once for each matching file, when it has not changed for ${d.stableSecs} second${d.stableSecs == 1 ? '' : 's'}. '
+          'Files already there when the trigger starts watching (or is turned back on) are noted, not run. '
+          'A file replaced with new content runs again. The folder is checked every few seconds; nothing is uploaded.',
+    _ => '',
+  };
+
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
@@ -744,7 +841,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
                   SizedBox(
-                    width: 200,
+                    width: 230,
                     child: DropdownButtonFormField<ScheduleKind>(
                       key: const ValueKey<String>('sch-kind'),
                       isExpanded: true,
@@ -759,6 +856,9 @@ class _TriggerDialogState extends State<TriggerDialog> {
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.cron, child: Text('Cron expression')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.once, child: Text('Once')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.window, child: Text('Time windows')),
+                        DropdownMenuItem<ScheduleKind>(value: ScheduleKind.appStart, child: Text('When the app starts')),
+                        DropdownMenuItem<ScheduleKind>(value: ScheduleKind.pipelineFinished, child: Text('When a pipeline finishes')),
+                        DropdownMenuItem<ScheduleKind>(value: ScheduleKind.fileArrival, child: Text('When a file arrives')),
                       ],
                       onChanged: (ScheduleKind? v) {
                         if (v != null) {
@@ -824,6 +924,89 @@ class _TriggerDialogState extends State<TriggerDialog> {
                     _field('sch-window-start', 'First window starts', _windowStart, hint: 'yyyy-mm-dd hh:mm', width: 190),
                     _field('sch-window-delay', 'Run after (minutes)', _delay, width: 150),
                   ],
+                  if (d.kind == ScheduleKind.pipelineFinished) ...<Widget>[
+                    SizedBox(
+                      width: 240,
+                      child: DropdownButtonFormField<String>(
+                        key: const ValueKey<String>('sch-upstream'),
+                        isExpanded: true,
+                        initialValue: pipelines.any((PipelineSummaryDto p) => p.id == d.upstreamPipelineId) ? d.upstreamPipelineId : null,
+                        decoration: const InputDecoration(labelText: 'After pipeline', isDense: true, border: OutlineInputBorder()),
+                        items: <DropdownMenuItem<String>>[
+                          for (final p in pipelines)
+                            DropdownMenuItem<String>(
+                              value: p.id,
+                              child: Text(p.name, overflow: TextOverflow.ellipsis),
+                            ),
+                        ],
+                        onChanged: (String? v) {
+                          d.upstreamPipelineId = v;
+                          _changed();
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 150,
+                      child: DropdownButtonFormField<UpstreamOn>(
+                        key: const ValueKey<String>('sch-upstream-on'),
+                        isExpanded: true,
+                        initialValue: d.upstreamOn,
+                        decoration: const InputDecoration(labelText: 'When it', isDense: true, border: OutlineInputBorder()),
+                        items: const <DropdownMenuItem<UpstreamOn>>[
+                          DropdownMenuItem<UpstreamOn>(value: UpstreamOn.succeeded, child: Text('Succeeds')),
+                          DropdownMenuItem<UpstreamOn>(value: UpstreamOn.failed, child: Text('Fails')),
+                          DropdownMenuItem<UpstreamOn>(value: UpstreamOn.completed, child: Text('Ends either way')),
+                        ],
+                        onChanged: (UpstreamOn? v) {
+                          if (v != null) {
+                            d.upstreamOn = v;
+                            _changed();
+                          }
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 230,
+                      child: CheckboxListTile(
+                        key: const ValueKey<String>('sch-include-manual'),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: d.includeManual,
+                        onChanged: (bool? v) {
+                          d.includeManual = v ?? false;
+                          _changed();
+                        },
+                        title: const Text('Count runs you start too'),
+                      ),
+                    ),
+                  ],
+                  if (d.kind == ScheduleKind.fileArrival) ...<Widget>[
+                    _field('sch-folder', 'Folder (full path)', _folder, width: 420, mono: true),
+                    OutlinedButton.icon(
+                      key: const ValueKey<String>('sch-browse'),
+                      onPressed: () => unawaited(_browse()),
+                      icon: const Icon(Icons.folder_open, size: 18),
+                      label: const Text('Browse'),
+                    ),
+                    _field('sch-pattern', 'Files', _pattern, hint: '*.csv; *.parquet', width: 180, mono: true),
+                    _field('sch-settle', 'Unchanged for (seconds)', _settle, width: 180),
+                    SizedBox(
+                      width: 190,
+                      child: CheckboxListTile(
+                        key: const ValueKey<String>('sch-recursive'),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: d.recursive,
+                        onChanged: (bool? v) {
+                          d.recursive = v ?? false;
+                          _changed();
+                        },
+                        title: const Text('Include subfolders'),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: HdsSpace.lg),
@@ -832,27 +1015,32 @@ class _TriggerDialogState extends State<TriggerDialog> {
                 runSpacing: HdsSpace.md,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
-                  SizedBox(
-                    width: 260,
-                    child: DropdownButtonFormField<MissedPolicy>(
-                      key: const ValueKey<String>('sch-missed'),
-                      initialValue: d.missed,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Runs missed while closed', isDense: true, border: OutlineInputBorder()),
-                      items: const <DropdownMenuItem<MissedPolicy>>[
-                        DropdownMenuItem<MissedPolicy>(value: MissedPolicy.runLatest, child: Text('Run the latest once')),
-                        DropdownMenuItem<MissedPolicy>(value: MissedPolicy.skip, child: Text('Skip them')),
-                        DropdownMenuItem<MissedPolicy>(value: MissedPolicy.runAll, child: Text('Catch up, oldest first')),
-                      ],
-                      onChanged: (MissedPolicy? v) {
-                        if (v != null) {
-                          d.missed = v;
-                          _changed();
-                        }
-                      },
+                  if (!d.isEvent)
+                    SizedBox(
+                      width: 260,
+                      child: DropdownButtonFormField<MissedPolicy>(
+                        key: const ValueKey<String>('sch-missed'),
+                        initialValue: d.missed,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Runs missed while closed',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const <DropdownMenuItem<MissedPolicy>>[
+                          DropdownMenuItem<MissedPolicy>(value: MissedPolicy.runLatest, child: Text('Run the latest once')),
+                          DropdownMenuItem<MissedPolicy>(value: MissedPolicy.skip, child: Text('Skip them')),
+                          DropdownMenuItem<MissedPolicy>(value: MissedPolicy.runAll, child: Text('Catch up, oldest first')),
+                        ],
+                        onChanged: (MissedPolicy? v) {
+                          if (v != null) {
+                            d.missed = v;
+                            _changed();
+                          }
+                        },
+                      ),
                     ),
-                  ),
-                  if (d.missed == MissedPolicy.runAll) _field('sch-catch-up', 'At most', _catchUp, width: 100),
+                  if (!d.isEvent && d.missed == MissedPolicy.runAll) _field('sch-catch-up', 'At most', _catchUp, width: 100),
                   _field('sch-concurrent', 'Runs at once', _concurrent, width: 110),
                   _field('sch-from', 'Active from', _from, hint: 'yyyy-mm-dd hh:mm', width: 170),
                   _field('sch-until', 'Active until', _until, hint: 'yyyy-mm-dd hh:mm', width: 170),
@@ -866,16 +1054,22 @@ class _TriggerDialogState extends State<TriggerDialog> {
                 controlAffinity: ListTileControlAffinity.leading,
                 value: _enabled,
                 onChanged: (bool? v) => setState(() => _enabled = v ?? true),
-                title: const Text('On (runs on its schedule)'),
+                title: Text(d.isEvent ? 'On (watches for its event)' : 'On (runs on its schedule)'),
               ),
               const Divider(),
-              Text('Next runs', style: context.text.titleSmall),
+              Text(d.isEvent ? 'What starts it' : 'Next runs', style: context.text.titleSmall),
               const SizedBox(height: HdsSpace.xs),
               if (_problem != null)
                 Text(
                   _problem!,
                   key: const ValueKey<String>('sch-problem'),
                   style: TextStyle(color: c.danger),
+                )
+              else if (d.isEvent)
+                Text(
+                  _eventNote(d),
+                  key: const ValueKey<String>('sch-event-note'),
+                  style: TextStyle(color: c.textMuted),
                 )
               else if (_preview.isEmpty)
                 Text(

@@ -83,6 +83,11 @@ impl<C: Clock> Scheduler<C> {
         &self.clock
     }
 
+    /// Who this scheduler takes the lease as.
+    pub fn holder(&self) -> &str {
+        &self.config.holder
+    }
+
     /// Release the lease (clean shutdown).
     pub fn shutdown(&self) -> LedgerResult<()> {
         self.ledger.release_lease(&self.config.holder)
@@ -99,6 +104,10 @@ impl<C: Clock> Scheduler<C> {
         }
         report.leader = true;
         for trigger in self.ledger.triggers(true)? {
+            if trigger.definition.schedule.is_event() {
+                // Detected and recorded by the runtime, not on the clock.
+                continue;
+            }
             let compiled = match trigger.definition.schedule.compile() {
                 Ok(c) => c,
                 Err(e) => {

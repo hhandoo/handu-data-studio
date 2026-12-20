@@ -11355,6 +11355,7 @@ impl SseDecode for crate::api::scheduler::TriggerDto {
         let mut var_nextRun = <Option<String>>::sse_decode(deserializer);
         let mut var_last = <Option<crate::api::scheduler::OccurrenceDto>>::sse_decode(deserializer);
         let mut var_runsInProgress = <u32>::sse_decode(deserializer);
+        let mut var_problem = <Option<String>>::sse_decode(deserializer);
         return crate::api::scheduler::TriggerDto {
             id: var_id,
             name: var_name,
@@ -11368,6 +11369,7 @@ impl SseDecode for crate::api::scheduler::TriggerDto {
             next_run: var_nextRun,
             last: var_last,
             runs_in_progress: var_runsInProgress,
+            problem: var_problem,
         };
     }
 }
@@ -14686,6 +14688,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::scheduler::TriggerDto {
             self.next_run.into_into_dart().into_dart(),
             self.last.into_into_dart().into_dart(),
             self.runs_in_progress.into_into_dart().into_dart(),
+            self.problem.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -17080,6 +17083,7 @@ impl SseEncode for crate::api::scheduler::TriggerDto {
         <Option<String>>::sse_encode(self.next_run, serializer);
         <Option<crate::api::scheduler::OccurrenceDto>>::sse_encode(self.last, serializer);
         <u32>::sse_encode(self.runs_in_progress, serializer);
+        <Option<String>>::sse_encode(self.problem, serializer);
     }
 }
 

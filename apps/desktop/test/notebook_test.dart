@@ -16,13 +16,8 @@ import 'package:material_ui/material_ui.dart';
 import 'fake_engine.dart';
 import 'prep_test.dart' show QueueDialogs, settle;
 
-/// File dialogs that also answer folder requests.
-class NbDialogs extends QueueDialogs {
-  final List<String?> folders = <String?>[];
-
-  @override
-  Future<String?> folder({required String confirm}) async => folders.isEmpty ? null : folders.removeAt(0);
-}
+/// File dialogs that also answer folder requests ([QueueDialogs.folders]).
+class NbDialogs extends QueueDialogs {}
 
 Future<AppScope> pumpNotebooks(
   WidgetTester tester,
