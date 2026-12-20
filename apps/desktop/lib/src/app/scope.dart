@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../catalog/catalog_controller.dart';
 import '../connections/connections_controller.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
@@ -33,6 +34,7 @@ class AppScope extends InheritedWidget {
     required this.warehouse,
     required this.notebooks,
     required this.scheduler,
+    required this.catalog,
     required this.openTabs,
     this.dialogs = const FileDialogs(),
     required super.child,
@@ -51,6 +53,7 @@ class AppScope extends InheritedWidget {
   final WarehouseController warehouse;
   final NotebookController notebooks;
   final SchedulerController scheduler;
+  final CatalogController catalog;
   final OpenTabsKeeper openTabs;
   final FileDialogs dialogs;
 
@@ -75,6 +78,7 @@ class AppScope extends InheritedWidget {
       warehouse != oldWidget.warehouse ||
       notebooks != oldWidget.notebooks ||
       scheduler != oldWidget.scheduler ||
+      catalog != oldWidget.catalog ||
       openTabs != oldWidget.openTabs ||
       dialogs != oldWidget.dialogs;
 }

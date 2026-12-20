@@ -1,5 +1,6 @@
 pub mod app;
 pub mod background;
+pub mod catalog;
 pub mod connections;
 pub mod explorer;
 pub mod git;

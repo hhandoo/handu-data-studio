@@ -37,10 +37,12 @@ hds-git.workspace = true
 hds-warehouse.workspace = true
 hds-kernel.workspace = true
 hds-service.workspace = true
+hds-governance.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+rusqlite.workspace = true
 
 # Generated code (frb_generated.rs) uses unsafe FFI, so the workspace-wide
 # `unsafe_code = "deny"` lint is intentionally not inherited here.

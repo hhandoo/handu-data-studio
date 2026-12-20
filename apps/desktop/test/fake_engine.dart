@@ -2266,6 +2266,310 @@ class FakeEngine implements Engine {
   @override
   Future<BackgroundRuntimeDto> backgroundRuntimeStatus() async => _runtimeStatus();
 
+  // ---- data catalogue --------------------------------------------------------------------
+
+  /// What this computer's catalogue holds, by key.
+  final Map<String, CatalogAssetDto> catalog = <String, CatalogAssetDto>{};
+
+  /// Assets the next refresh finds for the first time.
+  final List<CatalogAssetDto> catalogPending = <CatalogAssetDto>[];
+
+  /// Assets a connection scan finds, by connection id.
+  final Map<String, List<CatalogAssetDto>> catalogConnections = <String, List<CatalogAssetDto>>{};
+  final List<CatalogTermDto> terms = <CatalogTermDto>[];
+  final List<CatalogSourceDto> catalogSourceList = <CatalogSourceDto>[];
+
+  /// When set, [catalogRefresh] waits for it.
+  Completer<void>? catalogRefreshGate;
+
+  void _catalogProject() {
+    if (project == null) {
+      throw Exception('open or create a project to keep a catalogue');
+    }
+  }
+
+  CatalogScanDto _scan(List<CatalogAssetDto> found) {
+    var added = 0;
+    for (final a in found) {
+      if (!catalog.containsKey(a.key)) {
+        added++;
+      }
+      catalog[a.key] = a;
+    }
+    return CatalogScanDto(
+      seen: found.length,
+      added: added,
+      drifted: <String>[
+        for (final a in found)
+          if (a.openDrift > 0) a.key,
+      ],
+      missing: <String>[
+        for (final a in catalog.values)
+          if (a.missingSince != null) a.key,
+      ],
+      returned: 0,
+      errors: const <String>[],
+      truncated: const <String>[],
+    );
+  }
+
+  @override
+  Future<CatalogScanDto> catalogRefresh() async {
+    calls.add('catalogRefresh');
+    _catalogProject();
+    await catalogRefreshGate?.future;
+    final found = <CatalogAssetDto>[...catalogPending, ...catalog.values.where((CatalogAssetDto a) => a.seenHere && a.source == 'project')];
+    catalogPending.clear();
+    return _scan(found);
+  }
+
+  @override
+  Future<CatalogScanDto> catalogScanConnection(String id, {String? database, int maxObjects = 1000}) async {
+    calls.add('catalogScan:$id:${database ?? ''}:$maxObjects');
+    _catalogProject();
+    return _scan(catalogConnections[id] ?? const <CatalogAssetDto>[]);
+  }
+
+  bool _matches(CatalogAssetDto a, String query, CatalogFilterDto f) {
+    final ann = a.annotation;
+    final hay = <String>[
+      a.name,
+      a.location,
+      ann.description,
+      ann.owner,
+      ...ann.tags,
+      for (final c in a.columns) c.name,
+    ].join(' ').toLowerCase();
+    final words = query.toLowerCase().split(RegExp(r'\s+')).where((String w) => w.isNotEmpty);
+    final sensitive = ann.sensitivity.isNotEmpty || ann.columns.any((CatalogColumnNoteDto c) => c.sensitivity.isNotEmpty);
+    return words.every(hay.contains) &&
+        (f.kinds.isEmpty || f.kinds.contains(a.kind)) &&
+        (f.tags.isEmpty || f.tags.every((String t) => ann.tags.any((String x) => x.toLowerCase() == t.toLowerCase()))) &&
+        (f.classifications.isEmpty || f.classifications.contains(ann.classification)) &&
+        (!f.sensitiveOnly || sensitive) &&
+        (!f.driftOnly || a.openDrift > 0) &&
+        (!f.hideMissing || a.missingSince == null) &&
+        (f.owner == null || ann.owner.toLowerCase() == f.owner!.toLowerCase()) &&
+        (f.term == null || ann.terms.contains(f.term) || ann.columns.any((CatalogColumnNoteDto c) => c.terms.contains(f.term)));
+  }
+
+  @override
+  Future<CatalogSearchDto> catalogSearch(String query, CatalogFilterDto filter, {int limit = 500}) async {
+    calls.add('catalogSearch:$query');
+    _catalogProject();
+    final found = catalog.values.where((CatalogAssetDto a) => _matches(a, query, filter)).toList()
+      ..sort((CatalogAssetDto a, CatalogAssetDto b) => a.name.compareTo(b.name));
+    final tags = <String, int>{};
+    final owners = <String, int>{};
+    for (final a in found) {
+      for (final t in a.annotation.tags) {
+        tags[t] = (tags[t] ?? 0) + 1;
+      }
+      if (a.annotation.owner.isNotEmpty) {
+        owners[a.annotation.owner] = (owners[a.annotation.owner] ?? 0) + 1;
+      }
+    }
+    return CatalogSearchDto(
+      hits: <CatalogHitDto>[
+        for (final a in found.take(limit))
+          CatalogHitDto(
+            key: a.key,
+            kind: a.kind,
+            name: a.name,
+            location: a.location,
+            matched: query.isEmpty ? const <String>[] : const <String>['name'],
+            classification: a.annotation.classification,
+            sensitive:
+                a.annotation.sensitivity.isNotEmpty || a.annotation.columns.any((CatalogColumnNoteDto c) => c.sensitivity.isNotEmpty),
+            tags: a.annotation.tags,
+            owner: a.annotation.owner,
+            described: a.annotation.description.isNotEmpty || a.sourceDescription.isNotEmpty,
+            openDrift: a.openDrift,
+            missing: a.missingSince != null,
+            seenHere: a.seenHere,
+          ),
+      ],
+      total: found.length,
+      tags: <CatalogFacetDto>[for (final e in tags.entries) CatalogFacetDto(value: e.key, count: e.value)],
+      owners: <CatalogFacetDto>[for (final e in owners.entries) CatalogFacetDto(value: e.key, count: e.value)],
+    );
+  }
+
+  @override
+  Future<CatalogAssetDto> catalogAsset(String key) async {
+    calls.add('catalogAsset:$key');
+    _catalogProject();
+    final a = catalog[key];
+    if (a == null) {
+      throw Exception('the catalogue has nothing about $key');
+    }
+    return a;
+  }
+
+  @override
+  Future<CatalogAssetDto> catalogSaveAnnotation(String key, CatalogAnnotationDto annotation) async {
+    calls.add('catalogSave:$key');
+    _catalogProject();
+    final a = await catalogAsset(key);
+    final unknown = annotation.terms.where((String t) => !terms.any((CatalogTermDto x) => x.id == t));
+    if (unknown.isNotEmpty) {
+      throw Exception('the glossary has no term "${unknown.first}"');
+    }
+    final saved = CatalogAnnotationDto(
+      description: annotation.description.trim(),
+      owner: annotation.owner.trim(),
+      classification: annotation.classification,
+      tags: annotation.tags,
+      sensitivity: annotation.sensitivity,
+      terms: annotation.terms,
+      retentionDays: annotation.retentionDays,
+      retentionNote: annotation.retentionNote,
+      updatedAt: '2026-12-20T10:00:00.000Z',
+      columns: annotation.columns,
+    );
+    return catalog[key] = fakeCatalogAsset(
+      key: a.key,
+      kind: a.kind,
+      name: a.name,
+      source: a.source,
+      location: a.location,
+      columns: a.columns,
+      annotation: saved,
+      drift: a.drift,
+      missingSince: a.missingSince,
+      seenHere: a.seenHere,
+    );
+  }
+
+  @override
+  Future<CatalogAssetDto> catalogReviewDrift(String key) async {
+    calls.add('catalogReview:$key');
+    final a = await catalogAsset(key);
+    return catalog[key] = fakeCatalogAsset(
+      key: a.key,
+      kind: a.kind,
+      name: a.name,
+      source: a.source,
+      location: a.location,
+      columns: a.columns,
+      annotation: a.annotation,
+      drift: <CatalogDriftDto>[
+        for (final d in a.drift)
+          CatalogDriftDto(id: d.id, detectedAt: d.detectedAt, changes: d.changes, reviewedAt: d.reviewedAt ?? '2026-12-20T10:00:00.000Z'),
+      ],
+      missingSince: a.missingSince,
+      seenHere: a.seenHere,
+    );
+  }
+
+  @override
+  Future<CatalogAssetDto> catalogMoveAnnotation(String from, String to) async {
+    calls.add('catalogMove:$from>$to');
+    final a = await catalogAsset(from);
+    final b = await catalogAsset(to);
+    catalog[from] = fakeCatalogAsset(
+      key: a.key,
+      kind: a.kind,
+      name: a.name,
+      source: a.source,
+      location: a.location,
+      columns: a.columns,
+      missingSince: a.missingSince,
+      seenHere: a.seenHere,
+    );
+    return catalog[to] = fakeCatalogAsset(
+      key: b.key,
+      kind: b.kind,
+      name: b.name,
+      source: b.source,
+      location: b.location,
+      columns: b.columns,
+      annotation: a.annotation,
+      drift: b.drift,
+      missingSince: b.missingSince,
+      seenHere: b.seenHere,
+    );
+  }
+
+  @override
+  Future<void> catalogForget(String key) async {
+    calls.add('catalogForget:$key');
+    final a = await catalogAsset(key);
+    if (a.missingSince == null) {
+      throw Exception('$key is still there; only a missing asset can be forgotten');
+    }
+    catalog.remove(key);
+  }
+
+  int _usedBy(String id) => catalog.values
+      .where(
+        (CatalogAssetDto a) =>
+            a.annotation.terms.contains(id) || a.annotation.columns.any((CatalogColumnNoteDto c) => c.terms.contains(id)),
+      )
+      .length;
+
+  CatalogTermDto _termWithUse(CatalogTermDto t) => CatalogTermDto(
+    id: t.id,
+    name: t.name,
+    definition: t.definition,
+    synonyms: t.synonyms,
+    owner: t.owner,
+    updatedAt: t.updatedAt,
+    usedBy: _usedBy(t.id),
+  );
+
+  @override
+  Future<List<CatalogTermDto>> catalogGlossary() async {
+    calls.add('catalogGlossary');
+    _catalogProject();
+    return <CatalogTermDto>[for (final t in terms) _termWithUse(t)]..sort((CatalogTermDto a, CatalogTermDto b) => a.name.compareTo(b.name));
+  }
+
+  @override
+  Future<CatalogTermDto> catalogSaveTerm(CatalogTermDto term) async {
+    calls.add('catalogSaveTerm:${term.id}:${term.name}');
+    _catalogProject();
+    final name = term.name.trim();
+    if (name.isEmpty) {
+      throw Exception('a term needs a name');
+    }
+    if (terms.any((CatalogTermDto t) => t.id != term.id && t.name.toLowerCase() == name.toLowerCase())) {
+      throw Exception('the glossary already has a term named "$name"');
+    }
+    final id = term.id.isEmpty ? name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-') : term.id;
+    final saved = CatalogTermDto(
+      id: id,
+      name: name,
+      definition: term.definition.trim(),
+      synonyms: term.synonyms,
+      owner: term.owner.trim(),
+      updatedAt: '2026-12-20T10:00:00.000Z',
+      usedBy: 0,
+    );
+    terms
+      ..removeWhere((CatalogTermDto t) => t.id == id)
+      ..add(saved);
+    return _termWithUse(saved);
+  }
+
+  @override
+  Future<void> catalogDeleteTerm(String id) async {
+    calls.add('catalogDeleteTerm:$id');
+    final t = terms.firstWhere((CatalogTermDto t) => t.id == id, orElse: () => throw Exception('the glossary has no term "$id"'));
+    final n = _usedBy(id);
+    if (n > 0) {
+      throw Exception('the term "${t.name}" is still used by $n asset(s); take it off them first');
+    }
+    terms.remove(t);
+  }
+
+  @override
+  Future<List<CatalogSourceDto>> catalogSources() async {
+    calls.add('catalogSources');
+    _catalogProject();
+    return catalogSourceList;
+  }
+
   @override
   Future<BackgroundRuntimeDto> installBackgroundRuntime() async {
     if (runtimeInstallError != null) {
@@ -3004,4 +3308,63 @@ class FakeWarehouse {
     saved[id] = copy(objects);
     return b;
   }
+}
+
+const CatalogAnnotationDto emptyAnnotation = CatalogAnnotationDto(
+  description: '',
+  owner: '',
+  tags: <String>[],
+  sensitivity: <String>[],
+  terms: <String>[],
+  retentionNote: '',
+  updatedAt: '',
+  columns: <CatalogColumnNoteDto>[],
+);
+
+/// A catalogue asset for [FakeEngine.catalog]. Suggestions hide the
+/// sensitivities already declared, as the engine does.
+CatalogAssetDto fakeCatalogAsset({
+  required String key,
+  String? kind = 'warehouse_table',
+  required String name,
+  String source = 'project',
+  String location = '',
+  List<CatalogAssetColumnDto> columns = const <CatalogAssetColumnDto>[],
+  CatalogAnnotationDto annotation = emptyAnnotation,
+  List<CatalogDriftDto> drift = const <CatalogDriftDto>[],
+  String? missingSince,
+  bool seenHere = true,
+}) {
+  final declared = <String>{...annotation.sensitivity};
+  List<String> declaredOn(String column) =>
+      annotation.columns.where((CatalogColumnNoteDto c) => c.column == column).expand((CatalogColumnNoteDto c) => c.sensitivity).toList();
+  return CatalogAssetDto(
+    key: key,
+    kind: kind,
+    name: name,
+    source: source,
+    location: location,
+    detail: kind == null ? '' : kind.replaceAll('_', ' '),
+    sourceDescription: '',
+    firstSeen: seenHere ? '2026-12-19T09:00:00.000Z' : null,
+    lastSeen: seenHere ? '2026-12-20T09:00:00.000Z' : null,
+    missingSince: missingSince,
+    seenHere: seenHere,
+    openDrift: drift.where((CatalogDriftDto d) => d.reviewedAt == null).length,
+    columns: <CatalogAssetColumnDto>[
+      for (final c in columns)
+        CatalogAssetColumnDto(
+          name: c.name,
+          dataType: c.dataType,
+          nullable: c.nullable,
+          sourceDescription: c.sourceDescription,
+          suggestions: <CatalogSuggestionDto>[
+            for (final s in c.suggestions)
+              if (!declared.contains(s.sensitivity) && !declaredOn(c.name).contains(s.sensitivity)) s,
+          ],
+        ),
+    ],
+    annotation: annotation,
+    drift: drift,
+  );
 }

@@ -37,6 +37,7 @@ class LayoutPrefs {
     Workspace.notebooks,
     Workspace.sourceControl,
     Workspace.warehouse,
+    Workspace.catalog,
     Workspace.connections,
   };
 

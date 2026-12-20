@@ -31,6 +31,16 @@ All notable changes to this project are documented here. The format follows [Kee
   Closing several SQL tabs with unsaved text asks once.
 
 ### Added
+- Catalogue workspace (Governance, ADR-0029): find, describe and classify the project's data.
+  - Lists the project's files, pipelines, recipes, notebooks and designed tables, and the tables and views of the local warehouses. Refresh reads them again; nothing is sent anywhere.
+  - Read a Connection lists the tables and views of a database you have connected to, with their columns, never their rows, up to a limit you set. The catalogue never connects on its own.
+  - For each asset: a description, owner, classification (public, internal, confidential, restricted), sensitive-data categories, tags, glossary terms, notes on each column, and a retention period that is declared only (the app never deletes data because of it). Changes are saved when you press Save, and you are asked before unsaved changes are dropped.
+  - All of this is kept in the project's `catalog/` folder as readable JSON, so it travels with the project and with Git. What this computer found is kept in the project database and is not committed.
+  - Column names such as `email`, `iban` or `password` suggest a sensitivity, never applied until you mark it.
+  - Schema changes (columns added, removed, retyped, made nullable or not, reordered) are recorded at each read and shown until you mark them reviewed.
+  - Assets that disappear are marked missing, not removed; Forget removes this computer's record, and Move Notes moves the notes of a renamed table to its new name.
+  - Search by name, column, description, tag, term or synonym, owner or classification, with filters for kind, classification, sensitivity, tag, owner, term, sensitive data, schema changes and missing assets.
+  - A glossary of business terms with definitions, synonyms and owners; a term in use cannot be removed.
 - Background runtime (ADR-0028, Linux): `hds-runtime` runs schedules and event triggers while the app is closed.
   - Set it up in Settings, Background runtime, which installs a systemd user unit that starts it at login. The card shows the start mode systemd reports (at login, at boot with lingering, manual or not installed), and it can stop or remove the runtime.
   - While it runs, the app defers to it. App starts, Run now and cancellations reach it over a private local socket (owner-only, token-checked, no TCP).
@@ -120,6 +130,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
+- Descriptions typed with Windows line endings are accepted in the catalogue (HDS-050).
+
 - A second window of the app no longer marks the first window's runs in progress as interrupted when it starts; runs record the process that carries them out (HDS-048).
 
 - Text buttons, menu-bar and menu items, badge counts and input hints used the platform's default font instead of Inter.

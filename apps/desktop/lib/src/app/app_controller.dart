@@ -18,6 +18,7 @@ enum Workspace {
   notebooks,
   sourceControl,
   warehouse,
+  catalog,
   settings,
 }
 

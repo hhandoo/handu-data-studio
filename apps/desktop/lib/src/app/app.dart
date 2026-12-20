@@ -4,6 +4,7 @@ import 'dart:ui' show AppExitResponse;
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../catalog/catalog_controller.dart';
 import '../connections/connections_controller.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_controller.dart';
@@ -57,6 +58,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
   late final WarehouseController _warehouse = WarehouseController(widget.engine, _app);
   late final NotebookController _notebooks = NotebookController(widget.engine, _app);
   late final SchedulerController _scheduler = SchedulerController(widget.engine, _app);
+  late final CatalogController _catalog = CatalogController(widget.engine, _app);
   late final OpenTabsKeeper _openTabs = OpenTabsKeeper(
     engine: widget.engine,
     app: _app,
@@ -106,6 +108,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
     _warehouse.dispose();
     _notebooks.dispose();
     _scheduler.dispose();
+    _catalog.dispose();
     _sqlStudio.dispose();
     _connections.dispose();
     _modeler.dispose();
@@ -131,6 +134,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       warehouse: _warehouse,
       notebooks: _notebooks,
       scheduler: _scheduler,
+      catalog: _catalog,
       openTabs: _openTabs,
       dialogs: widget.dialogs,
       child: ListenableBuilder(

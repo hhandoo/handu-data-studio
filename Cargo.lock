@@ -1771,6 +1771,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-governance"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "chrono",
+ "hds-connectors",
+ "hds-core",
+ "hds-modeler",
+ "hds-prep",
+ "hds-project",
+ "hds-runtime",
+ "hds-warehouse",
+ "hex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "hds-kernel"
 version = "0.1.0-alpha.4"
 dependencies = [
@@ -1956,6 +1977,7 @@ dependencies = [
  "hds-credentials",
  "hds-file-engine",
  "hds-git",
+ "hds-governance",
  "hds-kernel",
  "hds-metadata",
  "hds-modeler",
@@ -1968,6 +1990,7 @@ dependencies = [
  "hds-warehouse",
  "iana-time-zone",
  "parking_lot",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

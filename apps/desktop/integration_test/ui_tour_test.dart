@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
+import 'package:handu_data_studio/src/catalog/catalog_controller.dart';
 import 'package:handu_data_studio/src/app/shutdown.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/rust/frb_generated.dart';
@@ -410,6 +411,47 @@ void main() {
     }
     await shot('07l-notebook');
 
+    // Catalogue: what the project and the warehouse hold, described and searchable.
+    final cat = scope.catalog;
+    scope.app.setWorkspace(Workspace.catalog);
+    for (var i = 0; i < 300 && (cat.lastScan == null || cat.busy != null || cat.searching); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
+    expect(cat.lastScan, isNotNull);
+    expect(
+      await cat.saveTerm(
+        const CatalogTermDto(
+          id: '',
+          name: 'Order',
+          definition: 'A purchase by one customer, with one or more items.',
+          synonyms: <String>['purchase', 'sale'],
+          owner: 'Sales Operations',
+          updatedAt: '',
+          usedBy: 0,
+        ),
+      ),
+      isNotNull,
+    );
+    await cat.select('warehouse:sales/main/orders');
+    cat.editAndRebuild(
+      copyAnnotation(
+        cat.draft!,
+        description: 'One row per order, loaded from the shop export and merged by order id.',
+        owner: 'Sales Operations',
+        classification: 'internal',
+        tags: <String>['gold', 'sales'],
+        terms: <String>['order'],
+        retentionDays: 2555,
+        retentionNote: 'Seven years, for bookkeeping',
+      ),
+    );
+    expect(await cat.save(), isTrue);
+    await shot('07p-catalogue');
+    cat.setView(CatalogView.glossary);
+    await shot('07q-catalogue-glossary');
+    cat.setView(CatalogView.assets);
+
     scope.app.setWorkspace(Workspace.settings);
     await shot('08-settings');
     // The background runtime card, as the real engine reports it here.
@@ -433,6 +475,7 @@ void main() {
       ('19-dark-warehouse', Workspace.warehouse),
       ('20-dark-notebook', Workspace.notebooks),
       ('20b-dark-schedules', Workspace.scheduler),
+      ('20c-dark-catalogue', Workspace.catalog),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);

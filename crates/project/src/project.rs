@@ -19,10 +19,11 @@ const SUBDIRS: [&str; 6] = [
 
 pub static PROJECT_MIGRATIONS: MigrationSet = MigrationSet {
     name: "project",
-    migrations: &[Migration {
-        version: 1,
-        name: "datasets, saved queries, query history",
-        sql: r#"
+    migrations: &[
+        Migration {
+            version: 1,
+            name: "datasets, saved queries, query history",
+            sql: r#"
             CREATE TABLE datasets (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -53,7 +54,48 @@ pub static PROJECT_MIGRATIONS: MigrationSet = MigrationSet {
             );
             CREATE INDEX query_history_by_time ON query_history (started_at DESC);
         "#,
-    }],
+        },
+        Migration {
+            version: 2,
+            name: "catalogue inventory and schema drift",
+            // Owned by `hds-governance` (ADR-0029). What this computer found
+            // in its warehouses, connections and project files; the
+            // descriptions, tags and glossary are files under `catalog/`.
+            sql: r#"
+            CREATE TABLE catalog_assets (
+                key TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                source TEXT NOT NULL,
+                location TEXT NOT NULL DEFAULT '',
+                detail TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                columns_json TEXT NOT NULL DEFAULT '[]',
+                row_estimate INTEGER,
+                fingerprint TEXT NOT NULL,
+                first_seen TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                missing_since TEXT
+            );
+            CREATE INDEX catalog_assets_by_source ON catalog_assets (source);
+            CREATE TABLE catalog_drift (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                asset_key TEXT NOT NULL,
+                detected_at TEXT NOT NULL,
+                changes_json TEXT NOT NULL,
+                reviewed_at TEXT
+            );
+            CREATE INDEX catalog_drift_by_asset ON catalog_drift (asset_key, id DESC);
+            CREATE TABLE catalog_scans (
+                source TEXT PRIMARY KEY,
+                scanned_at TEXT NOT NULL,
+                assets INTEGER NOT NULL,
+                truncated INTEGER NOT NULL DEFAULT 0,
+                error TEXT
+            );
+        "#,
+        },
+    ],
 };
 
 /// An open project. All edits are written to `metadata.sqlite` immediately
@@ -154,6 +196,12 @@ impl Project {
             conn,
             migration,
         })
+    }
+
+    /// The project database, for crates that own tables in it (the
+    /// catalogue in `hds-governance`). Its schema is migrated here.
+    pub fn database(&self) -> &Connection {
+        &self.conn
     }
 
     pub fn root(&self) -> &Path {
@@ -350,6 +398,52 @@ mod tests {
         let copy = Project::open(&backup).expect("open backup");
         assert_eq!(copy.saved_queries().expect("list").len(), 1);
         assert_eq!(copy.manifest().id, p.manifest().id);
+    }
+
+    /// Migration 2 (catalogue tables) on a project the previous release
+    /// wrote: a backup is taken, and datasets, saved queries and history
+    /// are kept.
+    #[test]
+    fn a_project_from_before_the_catalogue_keeps_its_data() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("old.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("Old")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v1 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..1],
+        };
+        let (conn, _) =
+            open_and_migrate(&root.join(METADATA), &v1, &backups_dir(&root)).expect("version 1");
+        conn.execute_batch(
+            "INSERT INTO datasets VALUES ('d1', 'orders', '/data/orders.csv', 'csv', 'all orders', '2026-12-01T00:00:00Z');
+             INSERT INTO saved_queries VALUES ('q1', 'Top', 'SELECT 1', 'local-duckdb', '', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+             INSERT INTO query_history (sql, target, started_at, duration_ms, row_count, status)
+               VALUES ('SELECT 1', 'local-duckdb', '2026-12-01T00:00:00Z', 3, 1, 'ok');",
+        )
+        .expect("data");
+        drop(conn);
+
+        let p = Project::open(&root).expect("open and migrate");
+        assert_eq!(p.migration_report().to_version, 2);
+        let backup = p
+            .migration_report()
+            .backup_path
+            .clone()
+            .expect("a backup was taken first");
+        assert!(backup.is_file());
+        let ds = p.datasets().expect("datasets");
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].description, "all orders");
+        assert_eq!(p.saved_queries().expect("queries")[0].name, "Top");
+        assert_eq!(p.history(10).expect("history").len(), 1);
+        let n: i64 = p
+            .database()
+            .query_row("SELECT count(*) FROM catalog_assets", [], |r| r.get(0))
+            .expect("catalogue table");
+        assert_eq!(n, 0);
     }
 
     #[test]

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
+import 'package:handu_data_studio/src/catalog/catalog_controller.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
 import 'package:handu_data_studio/src/modeler/model_doc.dart';
@@ -1378,5 +1379,134 @@ void main() {
     await scope.connections.disconnect(saved.id);
     await scope.app.closeProject();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('real engine: the catalogue finds, describes and follows project and warehouse assets', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-catalog',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final engine = scope.engine;
+    final cat = scope.catalog;
+    ValueKey<String> k(String s) => ValueKey<String>(s);
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> waitFor(String what, bool Function() ok, {int seconds = 60}) async {
+      final end = DateTime.now().add(Duration(seconds: seconds));
+      while (!ok()) {
+        if (DateTime.now().isAfter(end)) {
+          fail('timed out waiting for $what');
+        }
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump();
+      }
+      await settle();
+    }
+
+    final projects = Directory('${tmp.path}/cat-projects')..createSync();
+    expect(await scope.app.createProject(projects.path, 'Governed'), isTrue);
+    final root = '${projects.path}/Governed.hdw';
+    await engine.warehouseCreate('cat_wh');
+    await engine.warehouseCreateTable('cat_wh', 'main', 'customers', "SELECT 1 AS id, 'ada@example.com' AS email, 42.5 AS spend");
+    final pipeline = jsonDecode(await engine.createPipeline('Nightly')) as Map<String, Object?>;
+    final pipelineKey = 'pipeline:${pipeline['id']}';
+    const tableKey = 'warehouse:cat_wh/main/customers';
+
+    // Opening the workspace reads the project and the local warehouses.
+    scope.app.setWorkspace(Workspace.catalog);
+    await waitFor('the first read', () => cat.lastScan != null && cat.busy == null && !cat.searching);
+    expect(cat.hits.map((CatalogHitDto h) => h.key), containsAll(<String>[tableKey, pipelineKey]));
+    expect(cat.sources.map((CatalogSourceDto s) => s.source), containsAll(<String>['project', 'warehouse:cat_wh']));
+
+    // Describe the table: a suggestion from a column name is accepted, then saved.
+    await tester.tap(find.byKey(k('cat-hit-$tableKey')));
+    await waitFor('the asset', () => cat.asset?.key == tableKey);
+    expect(cat.asset!.columns.map((CatalogAssetColumnDto c) => c.name), <String>['id', 'email', 'spend']);
+    expect(find.byKey(k('cat-suggest-email-contact')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(k('cat-suggest-email-contact')));
+    await settle();
+    await tester.tap(find.byKey(k('cat-suggest-email-contact')));
+    await settle();
+    await tester.enterText(find.byKey(k('cat-description')), 'Everyone who has bought something.\r\nOne row each.');
+    await tester.enterText(find.byKey(k('cat-owner')), 'Sales');
+    await tester.enterText(find.byKey(k('cat-tag-input')), 'gold');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle();
+    await tester.tap(find.byKey(k('cat-save')));
+    await waitFor('the save', () => cat.busy == null && !cat.dirty && cat.asset!.annotation.updatedAt.isNotEmpty);
+    expect(find.byKey(k('cat-suggest-email-contact')), findsNothing);
+
+    // It is kept in the project folder, as reviewable JSON.
+    final assets = jsonDecode(File('$root/catalog/assets.json').readAsStringSync()) as Map<String, Object?>;
+    expect(assets['format'], 'handu-data-studio-catalog');
+    final ann = (assets['assets']! as Map<String, Object?>)[tableKey]! as Map<String, Object?>;
+    expect(ann['description'], 'Everyone who has bought something.\nOne row each.');
+    expect(ann['owner'], 'Sales');
+    expect(ann['tags'], <Object?>['gold']);
+    expect(((ann['columns']! as Map<String, Object?>)['email']! as Map<String, Object?>)['sensitivity'], <Object?>['contact']);
+
+    // A glossary term, attached to the table, found by its synonym.
+    final term = await cat.saveTerm(
+      const CatalogTermDto(
+        id: '',
+        name: 'Customer',
+        definition: 'Someone who bought.',
+        synonyms: <String>['client'],
+        owner: '',
+        updatedAt: '',
+        usedBy: 0,
+      ),
+    );
+    expect(term, isNotNull);
+    expect(File('$root/catalog/glossary.json').existsSync(), isTrue);
+    cat.editAndRebuild(copyAnnotation(cat.draft!, terms: <String>[term!.id]));
+    expect(await cat.save(), isTrue);
+    await tester.enterText(find.byKey(k('cat-search')), 'client');
+    await waitFor('the search', () => cat.query == 'client' && !cat.searching && cat.hits.length == 1);
+    expect(cat.hits.single.key, tableKey);
+    await tester.enterText(find.byKey(k('cat-search')), '');
+    await waitFor('the full list', () => cat.query.isEmpty && !cat.searching && cat.hits.length >= 2);
+
+    // The table changes shape: the next refresh records it; it is reviewed.
+    await engine.warehouseDropObject('cat_wh', 'main', 'customers');
+    await engine.warehouseCreateTable('cat_wh', 'main', 'customers', "SELECT 1 AS id, 'ada@example.com' AS email, 'NL' AS country");
+    await tester.tap(find.byKey(k('cat-refresh')));
+    await waitFor('the refresh', () => cat.busy == null && (cat.asset?.openDrift ?? 0) == 1);
+    expect(cat.asset!.drift.single.changes, <String>['spend removed (was DECIMAL(3,1))', 'country added (VARCHAR)']);
+    expect(find.byKey(k('cat-drift-banner')), findsOneWidget);
+    await tester.tap(find.byKey(k('cat-review')));
+    await waitFor('the review', () => cat.busy == null && cat.asset!.openDrift == 0);
+    expect(cat.asset!.drift.single.reviewedAt, isNotNull);
+
+    // A removed pipeline is missing, not deleted, until it is forgotten.
+    await engine.deletePipeline(pipeline['id']! as String);
+    await cat.refresh();
+    await settle();
+    final missing = cat.hits.firstWhere((CatalogHitDto h) => h.key == pipelineKey);
+    expect(missing.missing, isTrue);
+    await tester.tap(find.byKey(k('cat-hit-$pipelineKey')));
+    await waitFor('the pipeline', () => cat.asset?.key == pipelineKey);
+    await tester.tap(find.byKey(k('cat-forget')));
+    await settle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+    await waitFor('the forget', () => cat.busy == null && cat.selectedKey == null && !cat.searching);
+    expect(cat.hits.map((CatalogHitDto h) => h.key), isNot(contains(pipelineKey)));
+    // What the project says about the table is still there.
+    expect(File('$root/catalog/assets.json').readAsStringSync(), contains(tableKey));
+
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
+    await engine.warehouseRetire('cat_wh');
   });
 }

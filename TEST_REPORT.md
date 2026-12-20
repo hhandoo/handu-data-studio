@@ -787,6 +787,66 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Data catalogue (Phase 9, unreleased, 2026-12-20)
+
+Environment: as for "Background runtime" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0029.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 314 passed, 0 failed. New: 14, listed below. The PostgreSQL catalogue test ran against the local server |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (20, 10 and 28 tests) |
+| App: format, `flutter analyze`, `flutter test` | pass, 175 tests. New: `test/catalog_test.dart` (7). The four golden images of the home page and SQL Studio (light and dark) were updated: the sidebar has a new Governance group with Catalogue. The differences were looked at before updating, and that entry was the only change |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 11 tests. New: the catalogue test below |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass, in the suite and again with screenshots. New shots: 07p (an orders table described as internal, tagged gold and sales, with a 2555-day retention), 07q (the glossary with the term Order) and 20c (the catalogue in dark). The shots were looked at |
+
+Found and fixed before this run (before any release):
+
+- HDS-049: the bridge's new column type had the same name as one in the database explorer, and code generation dropped the explorer's class without an error. It was renamed, and the explorer's generated file is unchanged.
+- HDS-050: a description typed with Windows line endings was refused as having control characters. The e2e test saves one.
+- HDS-052: the classification list overflowed its field by 30 pixels in the editor. Four widget tests failed on it; they pass now.
+- HDS-051: a connection table whose columns could not be read would have been recorded with no columns, and shown as drift on the next read. Such a table is now left out of that read. No test covers this directly: the servers used here describe every table they list.
+- The first e2e run failed because it tapped a suggestion below the 1280×720 window. The test now scrolls to it first. This was a test problem, not an app one.
+
+Not verified:
+
+- Windows and macOS (no CI run, by instruction).
+- Reading a MySQL or MariaDB connection into the catalogue: only SQLite (in the tests) and PostgreSQL (with `HDS_TEST_PG`) were read.
+- Large catalogues: the tests have tens of assets; search over thousands was not timed.
+- Two computers sharing notes through Git: the notes merge as text, and concurrent edits from several windows on one computer are tested, but a merge between computers was not run.
+
+### New Rust tests
+
+Unit tests in `crates/governance` (6): term ids are readable slugs; tags are trimmed, de-duplicated and sorted; column changes are listed in a stable order; a reorder alone is reported, and an unknown nullability is not a change; column names are split into words before matching; ordinary names suggest nothing.
+
+`crates/governance/tests/catalog.rs` (6):
+- **a scan lists every source and follows their changes:** a project with a dataset, a pipeline, a recipe, a notebook and a model, plus a warehouse with a table and a view, gives 7 assets with the expected keys, kinds, locations and column types. A model table carries the model's own descriptions. The same scan again changes nothing. When the table's columns change, one drift record lists the removed, retyped and added columns, until it is reviewed. A source that cannot be read leaves its assets alone and reports the error. A removed warehouse marks its assets missing. Only a missing asset can be forgotten: a pipeline that is still there is refused, and the dropped view is forgotten. A removed notebook is missing, and it is reported as returned once restored. A scan that reports an asset from a source it does not cover is refused;
+- **a connection scan reads tables and views up to its limit** (SQLite): with a limit of 2 the read is truncated and the third table is not marked missing. Another database of the same connection is another source, and names with slashes stay distinct;
+- **annotations and the glossary live in the project:** a term must exist before it is used, a second term with the same name is refused, and a different one gets its own id. The file is pretty JSON with sorted keys. Fields written by a newer version are kept when this one saves. A term in use cannot be removed. Saving an empty annotation removes the entry, and notes move to a renamed asset. Bad tags, a zero retention period and control characters are refused with a reason. A file from a newer version is reported and left unchanged;
+- **edits from several windows at once are all kept:** 8 threads, each with its own handle on the files, save 5 annotations each at the same time, and all 40 are in the file afterwards;
+- **search ranks names, columns, tags and terms:** an asset is found by a glossary synonym, by a column name, and by notes about an asset this computer has never seen. A name match ranks above a column match, and every word must match. Each filter narrows the list. An empty query lists everything by name, and the limit cuts the list but not the total;
+- **a PostgreSQL scan keeps schemas apart** (with `HDS_TEST_PG`): the schema is part of the key and the location, and drift is seen on a real server.
+
+`crates/project/src/project.rs` (1): **a project from before the catalogue keeps its data:** a version 1 project database with a dataset, a saved query and history is upgraded to version 2. A backup is made, everything is kept, and the new catalogue tables are empty.
+
+`crates/bridge/tests/catalog.rs` (1): **the catalogue lists, annotates and follows a project**, through the bridge with a real app state. Without a project there is no catalogue. A warehouse table shows its columns and suggestions from their names. A glossary term is added and the table is described; a flagged column is no longer suggested. The notes are in the project's file, and search finds the table by synonym, by tag and among the sensitive assets. A term in use cannot be removed. A connection is read only when it is open and only on request. A changed warehouse table shows drift until it is reviewed. A removed pipeline is missing and can be forgotten, and what was said about it stays in the project. The sources list when each was read.
+
+### New Dart tests
+
+`test/catalog_test.dart` (7), on the fake engine:
+- the catalogue needs a project; once one is open, it lists what reading the project found;
+- an asset is described, classified, tagged and saved only when Save is pressed;
+- column-name suggestions apply only when accepted, and column notes can be edited;
+- search words and filters narrow the list;
+- schema changes are reviewed, and a missing asset is forgotten or its notes are moved;
+- the glossary adds and edits terms, and a term in use is not removed;
+- a connection is read only through a session the person opened.
+
+`integration_test/engine_e2e_test.dart`: **the catalogue finds, describes and follows project and warehouse assets** (real engine). It creates a warehouse table and a pipeline and reads them. Then it accepts the email suggestion, saves a description typed with `\r\n`, an owner and a tag, and checks `catalog/assets.json`. It adds a glossary term with a synonym and finds the table by that synonym. It recreates the table with a column removed and one added, and the drift reads "spend removed (was DECIMAL(3,1))" and "country added (VARCHAR)" until reviewed. It deletes the pipeline, which is then missing and is forgotten, while the notes file is kept.
+
 ## Background runtime (Phase 6, unreleased, 2026-12-20)
 
 Environment: as for "Event triggers" below: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB, and `HDS_TEST_PYTHON`. The container has `systemctl` and `loginctl` but no systemd user session ("Failed to connect to bus"). Nothing was pushed and nothing ran on GitHub. ADR-0028.

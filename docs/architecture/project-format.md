@@ -5,15 +5,33 @@ A project is a **folder** whose name ends in `.hdw`. Folders are diff-friendly, 
 ```
 Sales Analytics.hdw/
 ├── project.json        manifest (format tag, format version, id, name, timestamps, app version)
-├── metadata.sqlite     datasets, saved queries, query history (versioned migrations)
+├── metadata.sqlite     datasets, saved queries, query history, the catalogue inventory (versioned migrations; machine-local)
 ├── models/             data models (<id>.hdm.json; .history/ holds versions and deleted models), see data-modeler.md
 ├── diagrams/           diagram layouts, separate from models (Phase 5)
 ├── queries/            exported .sql files                 (Phase 4)
 ├── documentation/      generated documentation
+├── recipes/            Data Preparation recipes (created when first used), see data-prep.md
+├── pipelines/          pipelines (created when first used), see pipelines.md
+├── notebooks/          notebooks (created when first used), see notebooks.md
+├── catalog/            what people say about the project's data (created when first used), see catalog.md
+│   ├── assets.json     descriptions, owners, classifications, tags, terms, column notes, retention
+│   └── glossary.json   business glossary
 ├── history/
-│   └── backups/        automatic pre-migration backups of metadata.sqlite
+│   ├── backups/        automatic pre-migration backups of metadata.sqlite
+│   └── catalog.lock    lock taken while catalog/ files are written
 └── assets/
 ```
+
+`metadata.sqlite` and `history/` describe this computer. The `.gitignore` that Source Control writes when it starts a repository keeps them out of Git. Everything else, including `catalog/`, is meant to be committed.
+
+## Project database migrations
+
+| Version | Adds |
+| --- | --- |
+| 1 | datasets, saved queries, query history |
+| 2 | the catalogue inventory: `catalog_assets`, `catalog_drift` (schema changes), `catalog_scans` (when each source was last read); see ADR-0029 |
+
+Each migration takes a backup first (`history/backups/`) and has a test that upgrades a populated database of the previous version.
 
 ## Manifest
 

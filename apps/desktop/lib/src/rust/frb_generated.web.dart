@@ -8,6 +8,7 @@
 
 import 'api/app.dart';
 import 'api/background.dart';
+import 'api/catalog.dart';
 import 'api/connections.dart';
 import 'api/explorer.dart';
 import 'api/git.dart';
@@ -80,6 +81,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
+  CatalogAnnotationDto dco_decode_box_autoadd_catalog_annotation_dto(
+    dynamic raw,
+  );
+
+  @protected
+  CatalogFilterDto dco_decode_box_autoadd_catalog_filter_dto(dynamic raw);
+
+  @protected
+  CatalogTermDto dco_decode_box_autoadd_catalog_term_dto(dynamic raw);
+
+  @protected
   ConnectionSettingsDto dco_decode_box_autoadd_connection_settings_dto(
     dynamic raw,
   );
@@ -127,7 +142,46 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CapabilitiesDto dco_decode_capabilities_dto(dynamic raw);
 
   @protected
+  CatalogAnnotationDto dco_decode_catalog_annotation_dto(dynamic raw);
+
+  @protected
+  CatalogAssetColumnDto dco_decode_catalog_asset_column_dto(dynamic raw);
+
+  @protected
+  CatalogAssetDto dco_decode_catalog_asset_dto(dynamic raw);
+
+  @protected
   CatalogColumnDto dco_decode_catalog_column_dto(dynamic raw);
+
+  @protected
+  CatalogColumnNoteDto dco_decode_catalog_column_note_dto(dynamic raw);
+
+  @protected
+  CatalogDriftDto dco_decode_catalog_drift_dto(dynamic raw);
+
+  @protected
+  CatalogFacetDto dco_decode_catalog_facet_dto(dynamic raw);
+
+  @protected
+  CatalogFilterDto dco_decode_catalog_filter_dto(dynamic raw);
+
+  @protected
+  CatalogHitDto dco_decode_catalog_hit_dto(dynamic raw);
+
+  @protected
+  CatalogScanDto dco_decode_catalog_scan_dto(dynamic raw);
+
+  @protected
+  CatalogSearchDto dco_decode_catalog_search_dto(dynamic raw);
+
+  @protected
+  CatalogSourceDto dco_decode_catalog_source_dto(dynamic raw);
+
+  @protected
+  CatalogSuggestionDto dco_decode_catalog_suggestion_dto(dynamic raw);
+
+  @protected
+  CatalogTermDto dco_decode_catalog_term_dto(dynamic raw);
 
   @protected
   CellEventDto dco_decode_cell_event_dto(dynamic raw);
@@ -293,7 +347,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ActivityAttemptDto> dco_decode_list_activity_attempt_dto(dynamic raw);
 
   @protected
+  List<CatalogAssetColumnDto> dco_decode_list_catalog_asset_column_dto(
+    dynamic raw,
+  );
+
+  @protected
   List<CatalogColumnDto> dco_decode_list_catalog_column_dto(dynamic raw);
+
+  @protected
+  List<CatalogColumnNoteDto> dco_decode_list_catalog_column_note_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<CatalogDriftDto> dco_decode_list_catalog_drift_dto(dynamic raw);
+
+  @protected
+  List<CatalogFacetDto> dco_decode_list_catalog_facet_dto(dynamic raw);
+
+  @protected
+  List<CatalogHitDto> dco_decode_list_catalog_hit_dto(dynamic raw);
+
+  @protected
+  List<CatalogSourceDto> dco_decode_list_catalog_source_dto(dynamic raw);
+
+  @protected
+  List<CatalogSuggestionDto> dco_decode_list_catalog_suggestion_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<CatalogTermDto> dco_decode_list_catalog_term_dto(dynamic raw);
 
   @protected
   List<ColumnDto> dco_decode_list_column_dto(dynamic raw);
@@ -510,6 +594,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
   ConnectionSettingsDto? dco_decode_opt_box_autoadd_connection_settings_dto(
@@ -756,6 +843,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  CatalogAnnotationDto sse_decode_box_autoadd_catalog_annotation_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CatalogFilterDto sse_decode_box_autoadd_catalog_filter_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CatalogTermDto sse_decode_box_autoadd_catalog_term_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ConnectionSettingsDto sse_decode_box_autoadd_connection_settings_dto(
     SseDeserializer deserializer,
   );
@@ -815,7 +920,54 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CapabilitiesDto sse_decode_capabilities_dto(SseDeserializer deserializer);
 
   @protected
+  CatalogAnnotationDto sse_decode_catalog_annotation_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CatalogAssetColumnDto sse_decode_catalog_asset_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CatalogAssetDto sse_decode_catalog_asset_dto(SseDeserializer deserializer);
+
+  @protected
   CatalogColumnDto sse_decode_catalog_column_dto(SseDeserializer deserializer);
+
+  @protected
+  CatalogColumnNoteDto sse_decode_catalog_column_note_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CatalogDriftDto sse_decode_catalog_drift_dto(SseDeserializer deserializer);
+
+  @protected
+  CatalogFacetDto sse_decode_catalog_facet_dto(SseDeserializer deserializer);
+
+  @protected
+  CatalogFilterDto sse_decode_catalog_filter_dto(SseDeserializer deserializer);
+
+  @protected
+  CatalogHitDto sse_decode_catalog_hit_dto(SseDeserializer deserializer);
+
+  @protected
+  CatalogScanDto sse_decode_catalog_scan_dto(SseDeserializer deserializer);
+
+  @protected
+  CatalogSearchDto sse_decode_catalog_search_dto(SseDeserializer deserializer);
+
+  @protected
+  CatalogSourceDto sse_decode_catalog_source_dto(SseDeserializer deserializer);
+
+  @protected
+  CatalogSuggestionDto sse_decode_catalog_suggestion_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CatalogTermDto sse_decode_catalog_term_dto(SseDeserializer deserializer);
 
   @protected
   CellEventDto sse_decode_cell_event_dto(SseDeserializer deserializer);
@@ -1001,7 +1153,47 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<CatalogAssetColumnDto> sse_decode_list_catalog_asset_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<CatalogColumnDto> sse_decode_list_catalog_column_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CatalogColumnNoteDto> sse_decode_list_catalog_column_note_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CatalogDriftDto> sse_decode_list_catalog_drift_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CatalogFacetDto> sse_decode_list_catalog_facet_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CatalogHitDto> sse_decode_list_catalog_hit_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CatalogSourceDto> sse_decode_list_catalog_source_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CatalogSuggestionDto> sse_decode_list_catalog_suggestion_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CatalogTermDto> sse_decode_list_catalog_term_dto(
     SseDeserializer deserializer,
   );
 
@@ -1312,6 +1504,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   ConnectionSettingsDto? sse_decode_opt_box_autoadd_connection_settings_dto(
     SseDeserializer deserializer,
   );
@@ -1607,6 +1802,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_catalog_annotation_dto(
+    CatalogAnnotationDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_catalog_filter_dto(
+    CatalogFilterDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_catalog_term_dto(
+    CatalogTermDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_connection_settings_dto(
     ConnectionSettingsDto self,
     SseSerializer serializer,
@@ -1682,8 +1898,83 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_catalog_annotation_dto(
+    CatalogAnnotationDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_asset_column_dto(
+    CatalogAssetColumnDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_asset_dto(
+    CatalogAssetDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_catalog_column_dto(
     CatalogColumnDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_column_note_dto(
+    CatalogColumnNoteDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_drift_dto(
+    CatalogDriftDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_facet_dto(
+    CatalogFacetDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_filter_dto(
+    CatalogFilterDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_hit_dto(CatalogHitDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_catalog_scan_dto(
+    CatalogScanDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_search_dto(
+    CatalogSearchDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_source_dto(
+    CatalogSourceDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_suggestion_dto(
+    CatalogSuggestionDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_catalog_term_dto(
+    CatalogTermDto self,
     SseSerializer serializer,
   );
 
@@ -1919,8 +2210,56 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_catalog_asset_column_dto(
+    List<CatalogAssetColumnDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_catalog_column_dto(
     List<CatalogColumnDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_catalog_column_note_dto(
+    List<CatalogColumnNoteDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_catalog_drift_dto(
+    List<CatalogDriftDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_catalog_facet_dto(
+    List<CatalogFacetDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_catalog_hit_dto(
+    List<CatalogHitDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_catalog_source_dto(
+    List<CatalogSourceDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_catalog_suggestion_dto(
+    List<CatalogSuggestionDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_catalog_term_dto(
+    List<CatalogTermDto> self,
     SseSerializer serializer,
   );
 
@@ -2328,6 +2667,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_connection_settings_dto(

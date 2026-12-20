@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app/app_controller.dart';
 import '../app/notifications.dart';
 import '../app/scope.dart';
+import '../catalog/catalog_page.dart';
 import '../connections/connections_page.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
@@ -68,6 +69,7 @@ const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_Workspac
       _WorkspaceInfo(Workspace.warehouse, 'Warehouse', Icons.warehouse_outlined),
     ],
   ),
+  ('Governance', <_WorkspaceInfo>[_WorkspaceInfo(Workspace.catalog, 'Catalogue', Icons.manage_search)]),
 ];
 
 class _ShellState extends State<Shell> {
@@ -313,6 +315,7 @@ class _ShellState extends State<Shell> {
         shortcut: primary(LogicalKeyboardKey.digit0),
         run: () => app.setWorkspace(Workspace.scheduler),
       ),
+      AppCommand(id: 'view.catalog', category: 'View', label: 'Go to Catalogue', run: () => app.setWorkspace(Workspace.catalog)),
       AppCommand(
         id: 'view.connections',
         category: 'View',
@@ -452,6 +455,7 @@ class _ShellState extends State<Shell> {
     Workspace.warehouse => const WarehousePage(),
     Workspace.notebooks => const NotebookPage(),
     Workspace.scheduler => const SchedulerPage(),
+    Workspace.catalog => const CatalogPage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {

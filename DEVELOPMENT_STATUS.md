@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-19 · version 0.1.0-alpha.4 (+ unreleased visual redesign)_
+_Last updated: 2026-12-20 · version 0.1.0-alpha.4 (+ unreleased work listed below)_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
@@ -109,6 +109,16 @@ Unreleased; developed and tested locally. Schedules run while the app is open, a
 | Background runtime (ADR-0028, Linux): the `hds-runtime` binary (`run`, `status`, `stop`) hosting the job service with the app closed; the app defers to it while it answers and passes on app starts, run now, pokes and cancellations; a Unix socket (0700 folder, 0600 socket, per-start token, JSON-RPC 2.0, no TCP); one runtime per data folder; connections opened only when allowed, with OS-vault passwords only; run hosts so neither process ends the other's live runs; a systemd user unit (install, remove, mode as systemd reports it); Settings card | ✅ 3 IPC/systemd tests, 3 runtime tests (one starts the real process, one uses PostgreSQL), 2 job-service tests, a migration test for run hosts, the bridge test with the real process and a stand-in `systemctl`, 5 widget tests (Linux, 2026-12-20). Not verified: a real systemd user session, the OS vault under systemd, Windows and macOS (not built there) |
 | Windows named pipe and service/Task Scheduler adapter, macOS launchd adapter, `hds-runtime` in the installers, OS file-change notifications, SQL-condition, login, resume and custom-event triggers, maintenance windows, calendar view, on-hardware Scenarios C and D | ⏳ |
 
+### Phase 9: governance (IMPLEMENTATION_PLAN numbering)
+
+Unreleased; developed and tested locally. See [docs/architecture/catalog.md](docs/architecture/catalog.md) and ADR-0029.
+
+| Item | Status |
+| --- | --- |
+| Data catalogue (`hds-governance`): notes in the project (`catalog/assets.json`, `catalog/glossary.json`; versioned, locked, atomic, unknown fields kept); inventory in the project database (project migration 2) with assets marked missing, never deleted; refresh of project files and local warehouses; connections read only on request through an open session, up to a limit; schema drift recorded and reviewed; sensitivity suggestions from column names, applied only when accepted; search with filters and facets | ✅ 6 unit and 6 integration tests (one against PostgreSQL), the project migration test, the bridge test (Linux, 2026-12-20) |
+| Catalogue workspace (Governance group): search list and filters, asset details with an editor that saves only on Save and asks before unsaved edits are dropped, column notes and suggestions, schema changes with Mark Reviewed, Forget and Move Notes for missing assets, glossary, Read a Connection | ✅ 7 widget tests, an end-to-end test through the real engine, UI tour shots light and dark (Linux, 2026-12-20). Not verified: Windows and macOS (not built there), MySQL/MariaDB reads, catalogues of many thousands of assets |
+| Lineage (verified and inferred, column level where derivable), data quality checks and scorecards, audit log, worker network controls (D14), Scenario G | ⏳ |
+
 ## Phases (IMPLEMENTATION_PLAN numbering)
 
 The earlier table here used the original Phase 0 numbering and no longer matched the plan; it is replaced by this one.
@@ -124,7 +134,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 6 | Background runtime and scheduler | 🟡 schedules hosted in the app, time-based and event triggers (app start, upstream completion, file arrival), the background runtime with a systemd user unit on Linux (unreleased, see above); Windows and macOS start-up adapters, installer packaging and the other event kinds not built |
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
-| 9 | Governance and security | ⏳ |
+| 9 | Governance and security | 🟡 data catalogue built (unreleased, see above); lineage, data quality, audit log and worker network controls not built |
 | 10 | Packaging | ⏳ |
 | 11 | Hardening | ⏳ |
 
@@ -144,6 +154,7 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 | hds-prep | ✅ | 8 (step kinds, SQL confinement, check, preview vs full-run equivalence, files) |
 | hds-scheduler (hosted by `hds_runtime::JobService` in the app or the background runtime) | ✅ core, targets, history, event triggers (app start, upstream completion, file arrival); ⏳ SQL-condition and login triggers | 17 unit + 11 scenarios |
 | hds-service (`hds-runtime` background runtime, shared activity host, IPC, systemd user unit) | ✅ Linux; ⏳ Windows IPC and adapters, macOS adapter | 6 (IPC and systemd 3, runtime 3) |
+| hds-governance (data catalogue: notes, inventory, drift, suggestions, search) | ✅ catalogue; ⏳ lineage, data quality | 6 unit + 6 integration (1 needs PostgreSQL) |
 | hds-git (libgit2, HTTPS transport, scanner) | ✅ | 8 unit + 5 scenarios (+1 manual HTTPS test) |
 | hds-warehouse (local DuckDB warehouses) | ✅ | 3 unit + 5 scenarios (+1 ignored benchmark) |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |
@@ -151,7 +162,7 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 | design_system (tokens v2, loading kit, bundled fonts, shared surfaces) | ✅ | 14 |
 | data_grid | ✅ | 10 |
 | sql_editor (highlighting, statement ranges, formatter, completion) | ✅ | 21 |
-| Desktop app (Shell, Home, Explorer, SQL Studio, Data Modeler, Data Preparation, Connections, Settings, Update dialog) | ✅ | 82 widget and unit tests (including `shell_test.dart`, `modeler_test.dart`, `sql_studio_test.dart`, `prep_test.dart` and per-console sessions), plus 7 end-to-end tests through the real engine; two drive the Data Modeler and Data Preparation through their screens, one tours every workspace |
+| Desktop app (Shell, Home, Explorer, SQL Studio, Notebooks, Data Preparation, Pipelines, Schedules, Data Modeler, Source Control, Connections, Warehouse, Catalogue, Settings, Update dialog) | ✅ | 175 widget, unit and golden tests, plus 14 end-to-end tests through the real engine (11 in `engine_e2e_test.dart`; two drive the Data Modeler and Data Preparation through their screens; one tours every workspace) |
 
 ## Platforms
 
@@ -183,6 +194,7 @@ No platform beyond Linux is claimed as supported until built and tested.
 - Data Preparation: previews show the first rows of a step, not a random sample; after unordered steps (remove duplicates, group, join) those rows can differ between runs, though counts and full runs agree. Sources are files only. A custom SQL step can read any local file the user can read, so treat custom SQL in a recipe from someone else like a query from them.
 - Data Modeler: generated DDL only creates tables; changing existing tables goes through Compare with database. That diff does not detect renames (a drop plus an add), does not change primary keys, and leaves SQLite column changes for a manual table rebuild. DuckDB cannot alter tables that other tables' foreign keys refer to. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
 - Without the background runtime, schedules run only while the app is open; occurrences missed while it is closed follow each trigger's missed-run policy at the next launch. In the app, scheduled SQL and Copy activities on a database connection need that connection open. In the background runtime they need the connection allowed for runs without the app, with its password in the OS vault (the encrypted credential file cannot be unlocked there). The background runtime is Linux-only for now (systemd user unit; no launchd or Windows adapter, no Windows IPC), and `hds-runtime` is not yet shipped in the installers, so Settings reports "Not included in this build" in packaged builds. Event triggers cover app start, upstream pipeline completion and file arrival; folders are scanned every 5 seconds (no OS file-change notifications yet), and a file counts once its size and time stay unchanged for the trigger's settle time.
+- Catalogue: columns and schema changes come only from what this computer has read; another computer shows the project's notes at once but needs its own refresh, or its own connection reads, for the rest. Schema changes are recorded from the second read of an asset. Connections are read only on request, up to a limit (1,000 by default, at most 10,000), and their assets are keyed by the connection's name. Search runs in memory over the whole catalogue and was tested only with small projects. Retention periods are declared, never enforced.
 - Notebooks: you choose the Python (3.9+ with ipykernel; pyarrow and pandas for the `hds` data calls), because no Python is bundled yet. Kernel code runs with your permissions and is not network-restricted, even in offline mode (D14 is not built). Interrupt is unavailable on Windows (HDS-041). SQL cells run only in warehouses, show at most 1,000 rows, and table outputs show 200 rows.
 
 ## Next milestones

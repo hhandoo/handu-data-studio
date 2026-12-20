@@ -113,6 +113,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 ### Phase 9: Governance and security
 - Catalogue (built from the warehouse, connections and pipelines), lineage from declared activity inputs and outputs (verified vs inferred), quality rules and scorecards, audit log, and worker network enforcement (D14).
 - **Exit:** Scenario G with traffic capture (offline verification).
+  - **Progress (unreleased, 2026-12-20):** the data catalogue is built (ADR-0029, `docs/architecture/catalog.md`). What people say about assets (descriptions, owners, classifications, sensitivity, tags, glossary terms, column notes, declared retention) is kept in the project's `catalog/` folder as versioned JSON. What this computer found (assets, columns, schema changes) is kept in the project database, read from the project's files and the local warehouses on refresh, and from a connection only when the person asks, through a session they opened. Sensitivity is suggested from column names and applied only when accepted; schema drift is recorded and reviewed, never acted on. Still to build: lineage (verified and inferred), data quality rules and scorecards, the audit log, worker network enforcement (D14), and Scenario G.
 
 ### Phase 10: Packaging
 - Per-OS, per-arch installers with all runtimes, service registration, repair, upgrade with job drain, uninstall that keeps data, SBOM (CycloneDX via `cargo-cyclonedx` + pip-licenses + bundled-binary inventory), and third-party notices.

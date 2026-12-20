@@ -18,6 +18,8 @@ import '../rust/api/projects.dart';
 import '../rust/api/projects.dart' as rust;
 import '../rust/api/background.dart';
 import '../rust/api/background.dart' as rust;
+import '../rust/api/catalog.dart';
+import '../rust/api/catalog.dart' as rust;
 import '../rust/api/scheduler.dart';
 import '../rust/api/scheduler.dart' as rust;
 import '../rust/api/updates.dart';
@@ -35,6 +37,7 @@ export '../rust/api/pipelines.dart';
 export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
 export '../rust/api/background.dart';
+export '../rust/api/catalog.dart';
 export '../rust/api/scheduler.dart';
 export '../rust/api/updates.dart';
 export '../rust/api/warehouse.dart';
@@ -373,6 +376,36 @@ abstract interface class Engine {
   /// The next [count] occurrences from now; throws with the reason when the schedule is invalid.
   Future<List<PreviewDto>> schedulerPreview(String definitionJson, {int count = 5});
   Future<List<String>> schedulerTimezones();
+
+  // The data catalogue (Phase 9) of the open project: what this computer found
+  // in the project's files, the local warehouses and the connections scanned
+  // on request, and what the project says about it (kept in its catalog/ folder).
+
+  /// Reads the project's files and the local warehouses again.
+  Future<CatalogScanDto> catalogRefresh();
+
+  /// Reads one database of an open connection, up to [maxObjects] tables and views.
+  Future<CatalogScanDto> catalogScanConnection(String id, {String? database, int maxObjects = 1000});
+  Future<CatalogSearchDto> catalogSearch(String query, CatalogFilterDto filter, {int limit = 500});
+  Future<CatalogAssetDto> catalogAsset(String key);
+
+  /// Replaces what the project says about [key]; returns the asset as now known.
+  Future<CatalogAssetDto> catalogSaveAnnotation(String key, CatalogAnnotationDto annotation);
+  Future<CatalogAssetDto> catalogReviewDrift(String key);
+
+  /// Moves the project's notes from [from] (an asset that was renamed) to [to].
+  Future<CatalogAssetDto> catalogMoveAnnotation(String from, String to);
+
+  /// Removes a missing asset from this computer's catalogue; the project's notes stay.
+  Future<void> catalogForget(String key);
+  Future<List<CatalogTermDto>> catalogGlossary();
+
+  /// Adds a term (empty id) or changes one.
+  Future<CatalogTermDto> catalogSaveTerm(CatalogTermDto term);
+
+  /// Removes a term no asset uses; throws with the reason otherwise.
+  Future<void> catalogDeleteTerm(String id);
+  Future<List<CatalogSourceDto>> catalogSources();
 
   // The background runtime (hds-runtime): runs schedules while the app is
   // closed. Its start mode is what the system reports.
@@ -983,6 +1016,34 @@ class BridgeEngine implements Engine {
   @override
   Future<SqlCellResultDto> notebookRunSql(String notebook, String? warehouse, String sql) =>
       rust.notebookRunSql(notebook: notebook, warehouse: warehouse, sql: sql);
+
+  @override
+  Future<CatalogScanDto> catalogRefresh() => rust.catalogRefresh();
+  @override
+  Future<CatalogScanDto> catalogScanConnection(String id, {String? database, int maxObjects = 1000}) =>
+      rust.catalogScanConnection(id: id, database: database, maxObjects: maxObjects);
+  @override
+  Future<CatalogSearchDto> catalogSearch(String query, CatalogFilterDto filter, {int limit = 500}) =>
+      rust.catalogSearch(query: query, filterDto: filter, limit: limit);
+  @override
+  Future<CatalogAssetDto> catalogAsset(String key) => rust.catalogAsset(key: key);
+  @override
+  Future<CatalogAssetDto> catalogSaveAnnotation(String key, CatalogAnnotationDto annotation) =>
+      rust.catalogSaveAnnotation(key: key, annotation: annotation);
+  @override
+  Future<CatalogAssetDto> catalogReviewDrift(String key) => rust.catalogReviewDrift(key: key);
+  @override
+  Future<CatalogAssetDto> catalogMoveAnnotation(String from, String to) => rust.catalogMoveAnnotation(from: from, to: to);
+  @override
+  Future<void> catalogForget(String key) => rust.catalogForget(key: key);
+  @override
+  Future<List<CatalogTermDto>> catalogGlossary() => rust.catalogGlossary();
+  @override
+  Future<CatalogTermDto> catalogSaveTerm(CatalogTermDto term) => rust.catalogSaveTerm(term: term);
+  @override
+  Future<void> catalogDeleteTerm(String id) => rust.catalogDeleteTerm(id: id);
+  @override
+  Future<List<CatalogSourceDto>> catalogSources() => rust.catalogSources();
 
   @override
   Future<BackgroundRuntimeDto> backgroundRuntimeStatus() => rust.backgroundRuntimeStatus();
