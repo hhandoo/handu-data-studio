@@ -15,10 +15,10 @@ use hds_file_engine::export::{ExportFormat, ExportOutcome};
 use hds_file_engine::FileEngineError;
 use hds_runtime::files;
 use hds_runtime::{
-    Activity, ActivityContext, ActivityHost, ActivityKind, CancelToken, NoObserver, Pipeline,
-    RunStore, ThreadSleeper,
+    Activity, ActivityContext, ActivityHost, ActivityKind, CancelToken, JobHost, NoObserver,
+    Pipeline, RunStore, ThreadSleeper,
 };
-use hds_scheduler::SystemClock;
+use hds_scheduler::{SystemClock, TargetRow};
 use parking_lot::Mutex;
 
 use crate::state;
@@ -69,7 +69,7 @@ pub struct ActivityAttemptDto {
     pub output_json: String,
 }
 
-fn pipelines_dir() -> Result<PathBuf> {
+pub(crate) fn pipelines_dir() -> Result<PathBuf> {
     let st = state::get()?;
     let guard = st.project.lock();
     let p = guard
@@ -78,7 +78,7 @@ fn pipelines_dir() -> Result<PathBuf> {
     Ok(p.root().join("pipelines"))
 }
 
-fn recipes_dir() -> Result<PathBuf> {
+fn open_project_recipes_dir() -> Result<PathBuf> {
     let st = state::get()?;
     let guard = st.project.lock();
     let p = guard
@@ -99,7 +99,7 @@ fn new_id() -> String {
 static STORE: Mutex<Option<Arc<RunStore>>> = Mutex::new(None);
 
 /// The app's `runtime.sqlite`, opened (and migrated, backup first) on first use.
-fn store() -> Result<Arc<RunStore>> {
+pub(crate) fn store() -> Result<Arc<RunStore>> {
     let mut guard = STORE.lock();
     if let Some(s) = guard.as_ref() {
         return Ok(s.clone());
@@ -220,11 +220,14 @@ pub fn start_pipeline_run(pipeline_json: String, resume_from: Option<i64>) -> Re
     Ok(run_id)
 }
 
-/// Ask a run in progress to stop. Running activities are cancelled.
+/// Ask a run in progress to stop (a debug run or one a schedule started).
+/// Running activities are cancelled.
 pub fn cancel_pipeline_run(run_id: i64) -> Result<()> {
     if let Some(c) = active().lock().get(&run_id) {
         c.cancel();
+        return Ok(());
     }
+    crate::api::scheduler::cancel_scheduled_run(run_id);
     Ok(())
 }
 
@@ -274,20 +277,29 @@ pub fn pipeline_run_attempts(run_id: i64) -> Result<Vec<ActivityAttemptDto>> {
 /// Carries out SQL, Copy and Run-recipe activities of one run. Activities
 /// on a connection use its open session; activities on Local DuckDB share
 /// one DuckDB session for the run, closed when the run ends.
+/// Recipes are read from `project` (the project a trigger was saved in) or,
+/// for debug runs, from the open project.
 struct AppHost {
     session: i64,
+    project: Option<PathBuf>,
 }
 
 impl AppHost {
     fn new(run_id: i64) -> Self {
         Self {
             session: RUN_SESSION_BASE + run_id,
+            project: None,
         }
     }
 
     fn close(&self) {
-        if let Ok(st) = state::get() {
-            st.sql_sessions.remove(self.session);
+        close_run_session(self.session);
+    }
+
+    fn recipes_dir(&self) -> Result<PathBuf> {
+        match &self.project {
+            Some(root) => Ok(root.join("recipes")),
+            None => open_project_recipes_dir(),
         }
     }
 
@@ -459,7 +471,7 @@ impl ActivityHost for AppHost {
                 overwrite,
             } => {
                 let format = format_of(format)?;
-                let dir = recipes_dir().map_err(|e| format!("{e:#}"))?;
+                let dir = self.recipes_dir().map_err(|e| format!("{e:#}"))?;
                 let recipe = hds_prep::recipe_path(&dir, recipe_id)
                     .and_then(|p| hds_prep::load_recipe(&p))
                     .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
@@ -485,5 +497,27 @@ impl ActivityHost for AppHost {
                 Err("this activity is carried out by the executor".into())
             }
         }
+    }
+}
+
+fn close_run_session(session: i64) {
+    if let Ok(st) = state::get() {
+        st.sql_sessions.remove(session);
+    }
+}
+
+/// Activity hosts for runs started by schedules.
+pub(crate) struct ScheduledHosts;
+
+impl JobHost for ScheduledHosts {
+    fn host_for(&self, run_id: i64, target: &TargetRow) -> Arc<dyn ActivityHost> {
+        Arc::new(AppHost {
+            session: RUN_SESSION_BASE + run_id,
+            project: Some(PathBuf::from(&target.project_path)),
+        })
+    }
+
+    fn finished(&self, run_id: i64) {
+        close_run_session(RUN_SESSION_BASE + run_id);
     }
 }

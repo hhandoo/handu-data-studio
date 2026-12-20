@@ -27,3 +27,4 @@
 | [0023](0023-source-control-with-git.md) | Source control: libgit2 without TLS, the app's own HTTPS transport, and a review before push | Accepted |
 | [0024](0024-local-duckdb-warehouse.md) | Local warehouses: one DuckDB file per warehouse, transactional loads, and copy-based backups | Accepted |
 | [0025](0025-notebooks-and-python-kernels.md) | Notebooks: Jupyter kernels over our own ZeroMQ layer, offline pip environments, trust by code fingerprint, and an SDK over stdin | Accepted |
+| [0026](0026-schedules-hosted-in-the-app.md) | Schedules hosted in the app first: triggers pinned to published pipeline versions, a dispatcher with limits, and a history that explains each run | Accepted |

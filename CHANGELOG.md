@@ -32,6 +32,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Schedules workspace (Ctrl+0, ADR-0026): triggers that run a pipeline on a schedule while the app is open.
+  - Every N minutes or hours, daily, weekdays or weekly at a time, a cron expression (in an IANA time zone, by default the computer's), once, or consecutive time windows. The editor previews the next five runs and refuses an invalid schedule with the reason.
+  - Saving a trigger publishes the pipeline as it is and pins that version; later edits to the pipeline take effect when the trigger is saved again.
+  - Runs missed while the app was closed follow the trigger's policy: skip, run the latest once, or catch up (oldest first, up to a limit). Runs at once can be limited per trigger (and to two overall).
+  - Run now (also on a turned-off trigger), turn on or off, cancel runs in progress, and remove with confirmation; removal keeps the history.
+  - A history for each trigger lists every occurrence with when it was due, whether it ran or was skipped and why, and the run it started with its outcome. Scheduled runs also appear in the pipeline's run history and can be stopped there.
+  - The scheduler stops cleanly when the window closes; runs left running by a crash are recorded as failed at the next start.
 - Notebooks workspace (Ctrl+9, ADR-0025): Jupyter notebooks in the project's `notebooks` folder, run by a local Python kernel.
   - Python, SQL, Markdown and raw cells, with run, run all (stops at the first error), interrupt, restart and shut down, execution counts and timings. Shift+Enter runs a cell and moves to the next.
   - Outputs: text, errors, tables, PNG images and Markdown. HTML, JavaScript and SVG are never rendered.

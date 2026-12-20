@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -882405733;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 595380052;
 
 // Section: executor
 
@@ -6505,6 +6505,476 @@ fn wire__crate__api__prep__save_recipe_impl(
         },
     )
 }
+fn wire__crate__api__scheduler__scheduler_cancel_runs_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_cancel_runs",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_cancel_runs(api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_delete_trigger_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_delete_trigger",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_delete_trigger(api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_events_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_events",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_trigger_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_limit = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::scheduler::scheduler_events(api_trigger_id, api_limit)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_history_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_history",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            let api_limit = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::scheduler::scheduler_history(api_id, api_limit)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_preview_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_preview",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_definition_json = <String>::sse_decode(&mut deserializer);
+            let api_count = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_preview(
+                            api_definition_json,
+                            api_count,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_run_now_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_run_now",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_run_now(api_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_save_trigger_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_save_trigger",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_definition_json = <String>::sse_decode(&mut deserializer);
+            let api_enabled = <bool>::sse_decode(&mut deserializer);
+            let api_pipeline_id = <String>::sse_decode(&mut deserializer);
+            let api_max_concurrent = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_save_trigger(
+                            api_id,
+                            api_name,
+                            api_definition_json,
+                            api_enabled,
+                            api_pipeline_id,
+                            api_max_concurrent,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_set_enabled_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_set_enabled",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            let api_enabled = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::scheduler::scheduler_set_enabled(api_id, api_enabled)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_start_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_start",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_start()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_status_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_status",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_status()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_stop_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_stop",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_stop()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_timezones_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_timezones",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::scheduler::scheduler_timezones())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__scheduler__scheduler_triggers_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scheduler_triggers",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::scheduler::scheduler_triggers()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__connections__set_connection_favorite_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -9595,6 +10065,20 @@ impl SseDecode for Vec<crate::api::notebooks::NotebookSummaryDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::scheduler::OccurrenceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::scheduler::OccurrenceDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<Option<String>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -9668,6 +10152,20 @@ impl SseDecode for Vec<crate::api::prep::PrepStepStateDto> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::prep::PrepStepStateDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::scheduler::PreviewDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::scheduler::PreviewDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -9795,6 +10293,20 @@ impl SseDecode for Vec<crate::api::projects::SavedQueryDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::scheduler::SchedulerEventDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::scheduler::SchedulerEventDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::connections::SessionStatusDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -9828,6 +10340,20 @@ impl SseDecode for Vec<crate::api::prep::StagedSourceDto> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::prep::StagedSourceDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::scheduler::TriggerDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::scheduler::TriggerDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -10075,6 +10601,36 @@ impl SseDecode for crate::api::notebooks::NotebookSummaryDto {
     }
 }
 
+impl SseDecode for crate::api::scheduler::OccurrenceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_key = <String>::sse_decode(deserializer);
+        let mut var_scheduledFor = <String>::sse_decode(deserializer);
+        let mut var_detectedAt = <String>::sse_decode(deserializer);
+        let mut var_decision = <String>::sse_decode(deserializer);
+        let mut var_reason = <String>::sse_decode(deserializer);
+        let mut var_requestState = <Option<String>>::sse_decode(deserializer);
+        let mut var_runId = <Option<i64>>::sse_decode(deserializer);
+        let mut var_runStatus = <Option<String>>::sse_decode(deserializer);
+        let mut var_runMessage = <Option<String>>::sse_decode(deserializer);
+        let mut var_runStartedAt = <Option<String>>::sse_decode(deserializer);
+        let mut var_runFinishedAt = <Option<String>>::sse_decode(deserializer);
+        return crate::api::scheduler::OccurrenceDto {
+            key: var_key,
+            scheduled_for: var_scheduledFor,
+            detected_at: var_detectedAt,
+            decision: var_decision,
+            reason: var_reason,
+            request_state: var_requestState,
+            run_id: var_runId,
+            run_status: var_runStatus,
+            run_message: var_runMessage,
+            run_started_at: var_runStartedAt,
+            run_finished_at: var_runFinishedAt,
+        };
+    }
+}
+
 impl SseDecode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -10115,6 +10671,19 @@ impl SseDecode for Option<i64> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<i64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::scheduler::OccurrenceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::scheduler::OccurrenceDto>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -10265,6 +10834,20 @@ impl SseDecode for crate::api::prep::PrepStepStateDto {
             columns: var_columns,
             error: var_error,
             blocked: var_blocked,
+        };
+    }
+}
+
+impl SseDecode for crate::api::scheduler::PreviewDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_at = <String>::sse_decode(deserializer);
+        let mut var_windowStart = <Option<String>>::sse_decode(deserializer);
+        let mut var_windowEnd = <Option<String>>::sse_decode(deserializer);
+        return crate::api::scheduler::PreviewDto {
+            at: var_at,
+            window_start: var_windowStart,
+            window_end: var_windowEnd,
         };
     }
 }
@@ -10513,6 +11096,46 @@ impl SseDecode for crate::api::projects::SavedQueryDto {
     }
 }
 
+impl SseDecode for crate::api::scheduler::SchedulerEventDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_triggerId = <Option<String>>::sse_decode(deserializer);
+        let mut var_at = <String>::sse_decode(deserializer);
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_detail = <String>::sse_decode(deserializer);
+        return crate::api::scheduler::SchedulerEventDto {
+            trigger_id: var_triggerId,
+            at: var_at,
+            kind: var_kind,
+            detail: var_detail,
+        };
+    }
+}
+
+impl SseDecode for crate::api::scheduler::SchedulerStatusDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_running = <bool>::sse_decode(deserializer);
+        let mut var_leader = <bool>::sse_decode(deserializer);
+        let mut var_runsInProgress = <u32>::sse_decode(deserializer);
+        let mut var_queued = <u32>::sse_decode(deserializer);
+        let mut var_lastTick = <Option<String>>::sse_decode(deserializer);
+        let mut var_nextWake = <Option<String>>::sse_decode(deserializer);
+        let mut var_lastError = <Option<String>>::sse_decode(deserializer);
+        let mut var_localTimezone = <String>::sse_decode(deserializer);
+        return crate::api::scheduler::SchedulerStatusDto {
+            running: var_running,
+            leader: var_leader,
+            runs_in_progress: var_runsInProgress,
+            queued: var_queued,
+            last_tick: var_lastTick,
+            next_wake: var_nextWake,
+            last_error: var_lastError,
+            local_timezone: var_localTimezone,
+        };
+    }
+}
+
 impl SseDecode for crate::api::connections::SessionInfoDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -10713,6 +11336,38 @@ impl SseDecode for crate::api::connections::TlsModeDto {
             2 => crate::api::connections::TlsModeDto::Require,
             3 => crate::api::connections::TlsModeDto::VerifyFull,
             _ => unreachable!("Invalid variant for TlsModeDto: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::scheduler::TriggerDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_definitionJson = <String>::sse_decode(deserializer);
+        let mut var_enabled = <bool>::sse_decode(deserializer);
+        let mut var_createdAt = <String>::sse_decode(deserializer);
+        let mut var_pipelineId = <Option<String>>::sse_decode(deserializer);
+        let mut var_pipelineVersion = <Option<i64>>::sse_decode(deserializer);
+        let mut var_projectPath = <Option<String>>::sse_decode(deserializer);
+        let mut var_maxConcurrent = <u32>::sse_decode(deserializer);
+        let mut var_nextRun = <Option<String>>::sse_decode(deserializer);
+        let mut var_last = <Option<crate::api::scheduler::OccurrenceDto>>::sse_decode(deserializer);
+        let mut var_runsInProgress = <u32>::sse_decode(deserializer);
+        return crate::api::scheduler::TriggerDto {
+            id: var_id,
+            name: var_name,
+            definition_json: var_definitionJson,
+            enabled: var_enabled,
+            created_at: var_createdAt,
+            pipeline_id: var_pipelineId,
+            pipeline_version: var_pipelineVersion,
+            project_path: var_projectPath,
+            max_concurrent: var_maxConcurrent,
+            next_run: var_nextRun,
+            last: var_last,
+            runs_in_progress: var_runsInProgress,
         };
     }
 }
@@ -11521,136 +12176,183 @@ fn pde_ffi_dispatcher_primary_impl(
         176 => wire__crate__api__projects__save_project_as_impl(port, ptr, rust_vec_len, data_len),
         177 => wire__crate__api__projects__save_query_impl(port, ptr, rust_vec_len, data_len),
         178 => wire__crate__api__prep__save_recipe_impl(port, ptr, rust_vec_len, data_len),
-        179 => wire__crate__api__connections__set_connection_favorite_impl(
+        179 => wire__crate__api__scheduler__scheduler_cancel_runs_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        180 => wire__crate__api__app__set_network_settings_impl(port, ptr, rust_vec_len, data_len),
-        181 => wire__crate__api__app__set_open_tabs_impl(port, ptr, rust_vec_len, data_len),
-        182 => wire__crate__api__app__set_theme_mode_impl(port, ptr, rust_vec_len, data_len),
-        183 => wire__crate__api__app__set_ui_layout_impl(port, ptr, rust_vec_len, data_len),
-        184 => wire__crate__api__updates__set_update_preferences_impl(
+        180 => wire__crate__api__scheduler__scheduler_delete_trigger_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        185 => {
+        181 => {
+            wire__crate__api__scheduler__scheduler_events_impl(port, ptr, rust_vec_len, data_len)
+        }
+        182 => {
+            wire__crate__api__scheduler__scheduler_history_impl(port, ptr, rust_vec_len, data_len)
+        }
+        183 => {
+            wire__crate__api__scheduler__scheduler_preview_impl(port, ptr, rust_vec_len, data_len)
+        }
+        184 => {
+            wire__crate__api__scheduler__scheduler_run_now_impl(port, ptr, rust_vec_len, data_len)
+        }
+        185 => wire__crate__api__scheduler__scheduler_save_trigger_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        186 => wire__crate__api__scheduler__scheduler_set_enabled_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        187 => wire__crate__api__scheduler__scheduler_start_impl(port, ptr, rust_vec_len, data_len),
+        188 => {
+            wire__crate__api__scheduler__scheduler_status_impl(port, ptr, rust_vec_len, data_len)
+        }
+        189 => wire__crate__api__scheduler__scheduler_stop_impl(port, ptr, rust_vec_len, data_len),
+        190 => {
+            wire__crate__api__scheduler__scheduler_timezones_impl(port, ptr, rust_vec_len, data_len)
+        }
+        191 => {
+            wire__crate__api__scheduler__scheduler_triggers_impl(port, ptr, rust_vec_len, data_len)
+        }
+        192 => wire__crate__api__connections__set_connection_favorite_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        193 => wire__crate__api__app__set_network_settings_impl(port, ptr, rust_vec_len, data_len),
+        194 => wire__crate__api__app__set_open_tabs_impl(port, ptr, rust_vec_len, data_len),
+        195 => wire__crate__api__app__set_theme_mode_impl(port, ptr, rust_vec_len, data_len),
+        196 => wire__crate__api__app__set_ui_layout_impl(port, ptr, rust_vec_len, data_len),
+        197 => wire__crate__api__updates__set_update_preferences_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        198 => {
             wire__crate__api__updates__skip_update_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        186 => {
+        199 => {
             wire__crate__api__explorer__sql_session_catalog_impl(port, ptr, rust_vec_len, data_len)
         }
-        187 => {
+        200 => {
             wire__crate__api__pipelines__start_pipeline_run_impl(port, ptr, rust_vec_len, data_len)
         }
-        188 => wire__crate__api__modeler__suggest_model_relationships_impl(
+        201 => wire__crate__api__modeler__suggest_model_relationships_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        189 => {
+        202 => {
             wire__crate__api__connections__test_connection_impl(port, ptr, rust_vec_len, data_len)
         }
-        190 => wire__crate__api__explorer__text_page_impl(port, ptr, rust_vec_len, data_len),
-        191 => wire__crate__api__connections__unlock_credential_file_impl(
+        203 => wire__crate__api__explorer__text_page_impl(port, ptr, rust_vec_len, data_len),
+        204 => wire__crate__api__connections__unlock_credential_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        192 => {
+        205 => {
             wire__crate__api__projects__update_saved_query_impl(port, ptr, rust_vec_len, data_len)
         }
-        194 => wire__crate__api__modeler__validate_model_impl(port, ptr, rust_vec_len, data_len),
-        195 => {
+        207 => wire__crate__api__modeler__validate_model_impl(port, ptr, rust_vec_len, data_len),
+        208 => {
             wire__crate__api__pipelines__validate_pipeline_impl(port, ptr, rust_vec_len, data_len)
         }
-        196 => {
+        209 => {
             wire__crate__api__warehouse__warehouse_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        197 => {
+        210 => {
             wire__crate__api__warehouse__warehouse_backups_impl(port, ptr, rust_vec_len, data_len)
         }
-        198 => {
+        211 => {
             wire__crate__api__warehouse__warehouse_cancel_impl(port, ptr, rust_vec_len, data_len)
         }
-        199 => {
+        212 => {
             wire__crate__api__warehouse__warehouse_columns_impl(port, ptr, rust_vec_len, data_len)
         }
-        200 => wire__crate__api__warehouse__warehouse_count_impl(port, ptr, rust_vec_len, data_len),
-        201 => {
+        213 => wire__crate__api__warehouse__warehouse_count_impl(port, ptr, rust_vec_len, data_len),
+        214 => {
             wire__crate__api__warehouse__warehouse_create_impl(port, ptr, rust_vec_len, data_len)
         }
-        202 => wire__crate__api__warehouse__warehouse_create_schema_impl(
+        215 => wire__crate__api__warehouse__warehouse_create_schema_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        203 => wire__crate__api__warehouse__warehouse_create_table_impl(
+        216 => wire__crate__api__warehouse__warehouse_create_table_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        204 => wire__crate__api__warehouse__warehouse_create_view_impl(
+        217 => wire__crate__api__warehouse__warehouse_create_view_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        205 => wire__crate__api__warehouse__warehouse_delete_backup_impl(
+        218 => wire__crate__api__warehouse__warehouse_delete_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        206 => wire__crate__api__warehouse__warehouse_drop_object_impl(
+        219 => wire__crate__api__warehouse__warehouse_drop_object_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        207 => wire__crate__api__warehouse__warehouse_drop_schema_impl(
+        220 => wire__crate__api__warehouse__warehouse_drop_schema_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        208 => {
+        221 => {
             wire__crate__api__warehouse__warehouse_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        209 => wire__crate__api__warehouse__warehouse_list_impl(port, ptr, rust_vec_len, data_len),
-        210 => wire__crate__api__warehouse__warehouse_load_impl(port, ptr, rust_vec_len, data_len),
-        211 => {
+        222 => wire__crate__api__warehouse__warehouse_list_impl(port, ptr, rust_vec_len, data_len),
+        223 => wire__crate__api__warehouse__warehouse_load_impl(port, ptr, rust_vec_len, data_len),
+        224 => {
             wire__crate__api__warehouse__warehouse_objects_impl(port, ptr, rust_vec_len, data_len)
         }
-        212 => {
+        225 => {
             wire__crate__api__warehouse__warehouse_preview_impl(port, ptr, rust_vec_len, data_len)
         }
-        213 => wire__crate__api__warehouse__warehouse_query_impl(port, ptr, rust_vec_len, data_len),
-        214 => wire__crate__api__warehouse__warehouse_register_external_impl(
+        226 => wire__crate__api__warehouse__warehouse_query_impl(port, ptr, rust_vec_len, data_len),
+        227 => wire__crate__api__warehouse__warehouse_register_external_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        215 => {
+        228 => {
             wire__crate__api__warehouse__warehouse_restore_impl(port, ptr, rust_vec_len, data_len)
         }
-        216 => {
+        229 => {
             wire__crate__api__warehouse__warehouse_retire_impl(port, ptr, rust_vec_len, data_len)
         }
-        217 => wire__crate__api__warehouse__warehouse_scd2_impl(port, ptr, rust_vec_len, data_len),
-        218 => {
+        230 => wire__crate__api__warehouse__warehouse_scd2_impl(port, ptr, rust_vec_len, data_len),
+        231 => {
             wire__crate__api__warehouse__warehouse_schemas_impl(port, ptr, rust_vec_len, data_len)
         }
-        219 => wire__crate__api__warehouse__warehouse_usage_impl(port, ptr, rust_vec_len, data_len),
-        220 => wire__crate__api__explorer__workbook_page_impl(port, ptr, rust_vec_len, data_len),
+        232 => wire__crate__api__warehouse__warehouse_usage_impl(port, ptr, rust_vec_len, data_len),
+        233 => wire__crate__api__explorer__workbook_page_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -11665,7 +12367,7 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         1 => wire__crate__api__app__app_info_impl(ptr, rust_vec_len, data_len),
         44 => wire__crate__api__connections__explain_sql_impl(ptr, rust_vec_len, data_len),
-        193 => wire__crate__api__updates__update_source_info_impl(ptr, rust_vec_len, data_len),
+        206 => wire__crate__api__updates__update_source_info_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -13130,6 +13832,36 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::notebooks::NotebookSummaryDto
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::scheduler::OccurrenceDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.key.into_into_dart().into_dart(),
+            self.scheduled_for.into_into_dart().into_dart(),
+            self.detected_at.into_into_dart().into_dart(),
+            self.decision.into_into_dart().into_dart(),
+            self.reason.into_into_dart().into_dart(),
+            self.request_state.into_into_dart().into_dart(),
+            self.run_id.into_into_dart().into_dart(),
+            self.run_status.into_into_dart().into_dart(),
+            self.run_message.into_into_dart().into_dart(),
+            self.run_started_at.into_into_dart().into_dart(),
+            self.run_finished_at.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::scheduler::OccurrenceDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::scheduler::OccurrenceDto>
+    for crate::api::scheduler::OccurrenceDto
+{
+    fn into_into_dart(self) -> crate::api::scheduler::OccurrenceDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::explorer::PageDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -13284,6 +14016,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::prep::PrepStepStateDto>
     for crate::api::prep::PrepStepStateDto
 {
     fn into_into_dart(self) -> crate::api::prep::PrepStepStateDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::scheduler::PreviewDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.at.into_into_dart().into_dart(),
+            self.window_start.into_into_dart().into_dart(),
+            self.window_end.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::scheduler::PreviewDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::scheduler::PreviewDto>
+    for crate::api::scheduler::PreviewDto
+{
+    fn into_into_dart(self) -> crate::api::scheduler::PreviewDto {
         self
     }
 }
@@ -13604,6 +14358,56 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::projects::SavedQueryDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::scheduler::SchedulerEventDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.trigger_id.into_into_dart().into_dart(),
+            self.at.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.detail.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::scheduler::SchedulerEventDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::scheduler::SchedulerEventDto>
+    for crate::api::scheduler::SchedulerEventDto
+{
+    fn into_into_dart(self) -> crate::api::scheduler::SchedulerEventDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::scheduler::SchedulerStatusDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.running.into_into_dart().into_dart(),
+            self.leader.into_into_dart().into_dart(),
+            self.runs_in_progress.into_into_dart().into_dart(),
+            self.queued.into_into_dart().into_dart(),
+            self.last_tick.into_into_dart().into_dart(),
+            self.next_wake.into_into_dart().into_dart(),
+            self.last_error.into_into_dart().into_dart(),
+            self.local_timezone.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::scheduler::SchedulerStatusDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::scheduler::SchedulerStatusDto>
+    for crate::api::scheduler::SchedulerStatusDto
+{
+    fn into_into_dart(self) -> crate::api::scheduler::SchedulerStatusDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::connections::SessionInfoDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -13863,6 +14667,37 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::connections::TlsModeDto>
     for crate::api::connections::TlsModeDto
 {
     fn into_into_dart(self) -> crate::api::connections::TlsModeDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::scheduler::TriggerDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.definition_json.into_into_dart().into_dart(),
+            self.enabled.into_into_dart().into_dart(),
+            self.created_at.into_into_dart().into_dart(),
+            self.pipeline_id.into_into_dart().into_dart(),
+            self.pipeline_version.into_into_dart().into_dart(),
+            self.project_path.into_into_dart().into_dart(),
+            self.max_concurrent.into_into_dart().into_dart(),
+            self.next_run.into_into_dart().into_dart(),
+            self.last.into_into_dart().into_dart(),
+            self.runs_in_progress.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::scheduler::TriggerDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::scheduler::TriggerDto>
+    for crate::api::scheduler::TriggerDto
+{
+    fn into_into_dart(self) -> crate::api::scheduler::TriggerDto {
         self
     }
 }
@@ -15368,6 +16203,16 @@ impl SseEncode for Vec<crate::api::notebooks::NotebookSummaryDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::scheduler::OccurrenceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::scheduler::OccurrenceDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<Option<String>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -15424,6 +16269,16 @@ impl SseEncode for Vec<crate::api::prep::PrepStepStateDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::prep::PrepStepStateDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::scheduler::PreviewDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::scheduler::PreviewDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -15518,6 +16373,16 @@ impl SseEncode for Vec<crate::api::projects::SavedQueryDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::scheduler::SchedulerEventDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::scheduler::SchedulerEventDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::connections::SessionStatusDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -15544,6 +16409,16 @@ impl SseEncode for Vec<crate::api::prep::StagedSourceDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::prep::StagedSourceDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::scheduler::TriggerDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::scheduler::TriggerDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -15704,6 +16579,23 @@ impl SseEncode for crate::api::notebooks::NotebookSummaryDto {
     }
 }
 
+impl SseEncode for crate::api::scheduler::OccurrenceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.key, serializer);
+        <String>::sse_encode(self.scheduled_for, serializer);
+        <String>::sse_encode(self.detected_at, serializer);
+        <String>::sse_encode(self.decision, serializer);
+        <String>::sse_encode(self.reason, serializer);
+        <Option<String>>::sse_encode(self.request_state, serializer);
+        <Option<i64>>::sse_encode(self.run_id, serializer);
+        <Option<String>>::sse_encode(self.run_status, serializer);
+        <Option<String>>::sse_encode(self.run_message, serializer);
+        <Option<String>>::sse_encode(self.run_started_at, serializer);
+        <Option<String>>::sse_encode(self.run_finished_at, serializer);
+    }
+}
+
 impl SseEncode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -15740,6 +16632,16 @@ impl SseEncode for Option<i64> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <i64>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::scheduler::OccurrenceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::scheduler::OccurrenceDto>::sse_encode(value, serializer);
         }
     }
 }
@@ -15849,6 +16751,15 @@ impl SseEncode for crate::api::prep::PrepStepStateDto {
         <Vec<crate::api::prep::PrepColumnDto>>::sse_encode(self.columns, serializer);
         <Option<String>>::sse_encode(self.error, serializer);
         <bool>::sse_encode(self.blocked, serializer);
+    }
+}
+
+impl SseEncode for crate::api::scheduler::PreviewDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.at, serializer);
+        <Option<String>>::sse_encode(self.window_start, serializer);
+        <Option<String>>::sse_encode(self.window_end, serializer);
     }
 }
 
@@ -15999,6 +16910,30 @@ impl SseEncode for crate::api::projects::SavedQueryDto {
     }
 }
 
+impl SseEncode for crate::api::scheduler::SchedulerEventDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.trigger_id, serializer);
+        <String>::sse_encode(self.at, serializer);
+        <String>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.detail, serializer);
+    }
+}
+
+impl SseEncode for crate::api::scheduler::SchedulerStatusDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.running, serializer);
+        <bool>::sse_encode(self.leader, serializer);
+        <u32>::sse_encode(self.runs_in_progress, serializer);
+        <u32>::sse_encode(self.queued, serializer);
+        <Option<String>>::sse_encode(self.last_tick, serializer);
+        <Option<String>>::sse_encode(self.next_wake, serializer);
+        <Option<String>>::sse_encode(self.last_error, serializer);
+        <String>::sse_encode(self.local_timezone, serializer);
+    }
+}
+
 impl SseEncode for crate::api::connections::SessionInfoDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -16127,6 +17062,24 @@ impl SseEncode for crate::api::connections::TlsModeDto {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::scheduler::TriggerDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.definition_json, serializer);
+        <bool>::sse_encode(self.enabled, serializer);
+        <String>::sse_encode(self.created_at, serializer);
+        <Option<String>>::sse_encode(self.pipeline_id, serializer);
+        <Option<i64>>::sse_encode(self.pipeline_version, serializer);
+        <Option<String>>::sse_encode(self.project_path, serializer);
+        <u32>::sse_encode(self.max_concurrent, serializer);
+        <Option<String>>::sse_encode(self.next_run, serializer);
+        <Option<crate::api::scheduler::OccurrenceDto>>::sse_encode(self.last, serializer);
+        <u32>::sse_encode(self.runs_in_progress, serializer);
     }
 }
 

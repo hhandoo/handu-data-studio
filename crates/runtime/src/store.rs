@@ -221,6 +221,16 @@ impl RunStore {
         started_by: &str,
         resumed_from: Option<i64>,
     ) -> StoreResult<i64> {
+        self.start_run_for(snapshot_id, started_by, resumed_from, None)
+    }
+
+    fn start_run_for(
+        &self,
+        snapshot_id: i64,
+        started_by: &str,
+        resumed_from: Option<i64>,
+        request_id: Option<i64>,
+    ) -> StoreResult<i64> {
         let conn = self.conn.lock();
         let pipeline_id: String = conn
             .query_row(
@@ -231,9 +241,9 @@ impl RunStore {
             .optional()?
             .ok_or_else(|| StoreError::NotFound(format!("no published version {snapshot_id}")))?;
         conn.execute(
-            "INSERT INTO pipeline_runs (snapshot_id, pipeline_id, resumed_from, started_by, started_at, status)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'running')",
-            params![snapshot_id, pipeline_id, resumed_from, started_by, fmt_time(self.clock.now())],
+            "INSERT INTO pipeline_runs (snapshot_id, pipeline_id, resumed_from, request_id, started_by, started_at, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'running')",
+            params![snapshot_id, pipeline_id, resumed_from, request_id, started_by, fmt_time(self.clock.now())],
         )?;
         Ok(conn.last_insert_rowid())
     }
@@ -459,6 +469,24 @@ impl RunStore {
             run_id,
             snapshot,
             reuse,
+        })
+    }
+
+    /// Record the start of a run of `snapshot_id` for the scheduler's
+    /// execution request `request_id`, so the run and the occurrence that
+    /// caused it can be joined in the trigger's history.
+    pub fn prepare_request_run(
+        &self,
+        snapshot_id: i64,
+        started_by: &str,
+        request_id: i64,
+    ) -> StoreResult<PreparedRun> {
+        let snapshot = self.snapshot(snapshot_id)?;
+        let run_id = self.start_run_for(snapshot_id, started_by, None, Some(request_id))?;
+        Ok(PreparedRun {
+            run_id,
+            snapshot,
+            reuse: BTreeMap::new(),
         })
     }
 

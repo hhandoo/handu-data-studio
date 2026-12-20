@@ -16,6 +16,8 @@ import '../rust/api/prep.dart';
 import '../rust/api/prep.dart' as rust;
 import '../rust/api/projects.dart';
 import '../rust/api/projects.dart' as rust;
+import '../rust/api/scheduler.dart';
+import '../rust/api/scheduler.dart' as rust;
 import '../rust/api/updates.dart';
 import '../rust/api/updates.dart' as rust;
 import '../rust/api/warehouse.dart';
@@ -30,6 +32,7 @@ export '../rust/api/notebooks.dart';
 export '../rust/api/pipelines.dart';
 export '../rust/api/prep.dart';
 export '../rust/api/projects.dart';
+export '../rust/api/scheduler.dart';
 export '../rust/api/updates.dart';
 export '../rust/api/warehouse.dart';
 
@@ -335,6 +338,38 @@ abstract interface class Engine {
   Future<void> kernelInputReply(int id, String value);
   Stream<CellEventDto> kernelExecute(int id, String code, {String? warehouse, String paramsJson = '{}'});
   Future<SqlCellResultDto> notebookRunSql(String notebook, String? warehouse, String sql);
+
+  // Schedules: triggers that run a pinned version of a pipeline while the
+  // app is open. Definitions cross as JSON (see `hds_scheduler::TriggerDefinition`).
+  Future<SchedulerStatusDto> schedulerStart();
+  Future<void> schedulerStop();
+  Future<SchedulerStatusDto> schedulerStatus();
+  Future<List<TriggerDto>> schedulerTriggers();
+
+  /// Creates (no [id]) or updates a trigger for [pipelineId] of the open
+  /// project; the pipeline is published as it is and that version pinned.
+  Future<String> schedulerSaveTrigger({
+    String? id,
+    required String name,
+    required String definitionJson,
+    required bool enabled,
+    required String pipelineId,
+    int maxConcurrent = 1,
+  });
+  Future<void> schedulerSetEnabled(String id, bool enabled);
+
+  /// Removes the trigger (history kept); its queued and running runs are cancelled.
+  Future<void> schedulerDeleteTrigger(String id);
+
+  /// Queues a run now; returns the request id.
+  Future<int> schedulerRunNow(String id);
+  Future<int> schedulerCancelRuns(String id);
+  Future<List<OccurrenceDto>> schedulerHistory(String id, {int limit = 100});
+  Future<List<SchedulerEventDto>> schedulerEvents({String? triggerId, int limit = 100});
+
+  /// The next [count] occurrences from now; throws with the reason when the schedule is invalid.
+  Future<List<PreviewDto>> schedulerPreview(String definitionJson, {int count = 5});
+  Future<List<String>> schedulerTimezones();
 
   // Data Preparation: recipes cross the boundary as JSON documents. Previews,
   // counts and runs use a SQL [session] (see [cancelSql], [closeSqlSession]);
@@ -930,6 +965,49 @@ class BridgeEngine implements Engine {
   @override
   Future<SqlCellResultDto> notebookRunSql(String notebook, String? warehouse, String sql) =>
       rust.notebookRunSql(notebook: notebook, warehouse: warehouse, sql: sql);
+
+  @override
+  Future<SchedulerStatusDto> schedulerStart() => rust.schedulerStart();
+  @override
+  Future<void> schedulerStop() => rust.schedulerStop();
+  @override
+  Future<SchedulerStatusDto> schedulerStatus() => rust.schedulerStatus();
+  @override
+  Future<List<TriggerDto>> schedulerTriggers() => rust.schedulerTriggers();
+  @override
+  Future<String> schedulerSaveTrigger({
+    String? id,
+    required String name,
+    required String definitionJson,
+    required bool enabled,
+    required String pipelineId,
+    int maxConcurrent = 1,
+  }) => rust.schedulerSaveTrigger(
+    id: id,
+    name: name,
+    definitionJson: definitionJson,
+    enabled: enabled,
+    pipelineId: pipelineId,
+    maxConcurrent: maxConcurrent,
+  );
+  @override
+  Future<void> schedulerSetEnabled(String id, bool enabled) => rust.schedulerSetEnabled(id: id, enabled: enabled);
+  @override
+  Future<void> schedulerDeleteTrigger(String id) => rust.schedulerDeleteTrigger(id: id);
+  @override
+  Future<int> schedulerRunNow(String id) async => (await rust.schedulerRunNow(id: id)).toInt();
+  @override
+  Future<int> schedulerCancelRuns(String id) => rust.schedulerCancelRuns(id: id);
+  @override
+  Future<List<OccurrenceDto>> schedulerHistory(String id, {int limit = 100}) => rust.schedulerHistory(id: id, limit: limit);
+  @override
+  Future<List<SchedulerEventDto>> schedulerEvents({String? triggerId, int limit = 100}) =>
+      rust.schedulerEvents(triggerId: triggerId, limit: limit);
+  @override
+  Future<List<PreviewDto>> schedulerPreview(String definitionJson, {int count = 5}) =>
+      rust.schedulerPreview(definitionJson: definitionJson, count: count);
+  @override
+  Future<List<String>> schedulerTimezones() => rust.schedulerTimezones();
 
   @override
   UpdateSourceInfo updateSourceInfo() => rust.updateSourceInfo();

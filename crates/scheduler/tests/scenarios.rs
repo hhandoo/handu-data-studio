@@ -4,8 +4,8 @@
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use hds_scheduler::{
-    DstPolicy, FoldPolicy, GapPolicy, Ledger, LedgerError, ManualClock, MissedRunPolicy, Schedule,
-    Scheduler, SchedulerConfig, TriggerDefinition, plan,
+    Clock, DstPolicy, FoldPolicy, GapPolicy, Ledger, LedgerError, ManualClock, MissedRunPolicy,
+    Schedule, Scheduler, SchedulerConfig, TriggerDefinition, plan,
 };
 
 fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
@@ -554,4 +554,98 @@ impl NowUtc for ManualClock {
     fn now_utc(&self) -> DateTime<Utc> {
         hds_scheduler::Clock::now(self)
     }
+}
+
+#[test]
+fn run_now_removal_and_abandoned_requests_keep_the_history() {
+    let env = Env::new();
+    let clock = ManualClock::new(utc(2026, 6, 1, 10, 0));
+    let mut s = env.scheduler("app:1", &clock);
+    s.ledger()
+        .upsert_trigger(
+            "t1",
+            "Nightly",
+            &every_15_min(MissedRunPolicy::Skip),
+            true,
+            clock.now(),
+        )
+        .expect("adds");
+
+    // Run now is an occurrence with its reason and a queued request.
+    let a = s
+        .ledger_mut()
+        .queue_manual("t1", clock.now(), "run now by the person")
+        .expect("queues");
+    let b = s
+        .ledger_mut()
+        .queue_manual("t1", clock.now(), "run now by the person")
+        .expect("queues a second in the same instant");
+    assert_ne!(a, b);
+    let occ = s.ledger().occurrences("t1", 10).expect("reads");
+    assert_eq!(occ.len(), 2);
+    assert!(
+        occ.iter()
+            .all(|o| o.reason == "run now by the person" && o.decision == "run")
+    );
+    assert_eq!(queued_keys(&s).len(), 2);
+    assert!(matches!(
+        s.ledger_mut().queue_manual("nope", clock.now(), "x"),
+        Err(LedgerError::NoTrigger(_))
+    ));
+
+    // A request still dispatched when the process stopped is marked failed.
+    assert!(
+        s.ledger()
+            .transition_request(a, "queued", "dispatched")
+            .expect("moves")
+    );
+    assert_eq!(
+        s.ledger_mut().fail_abandoned(clock.now()).expect("marks"),
+        1
+    );
+    assert!(
+        s.ledger()
+            .requests("failed", 10)
+            .expect("reads")
+            .iter()
+            .any(|r| r.id == a)
+    );
+    assert!(
+        s.ledger()
+            .events(Some("t1"), 10)
+            .expect("reads")
+            .iter()
+            .any(|e| e.kind == "abandoned")
+    );
+
+    // Removal cancels what is still queued, stops scheduling, keeps history.
+    s.ledger_mut()
+        .delete_trigger("t1", clock.now())
+        .expect("removes");
+    assert!(
+        s.ledger()
+            .requests("cancelled", 10)
+            .expect("reads")
+            .iter()
+            .any(|r| r.id == b)
+    );
+    assert!(s.ledger().triggers(false).expect("reads").is_empty());
+    assert_eq!(
+        s.ledger()
+            .occurrences("t1", 10)
+            .expect("history stays")
+            .len(),
+        2
+    );
+    assert!(matches!(
+        s.ledger().set_enabled("t1", true, clock.now()),
+        Err(LedgerError::NoTrigger(_))
+    ));
+    assert!(matches!(
+        s.ledger_mut().delete_trigger("t1", clock.now()),
+        Err(LedgerError::NoTrigger(_))
+    ));
+    clock.advance(Duration::hours(1));
+    let r = s.tick().expect("ticks");
+    assert!(r.queued.is_empty(), "a removed trigger is not evaluated");
 }

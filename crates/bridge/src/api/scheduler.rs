@@ -1,0 +1,326 @@
+//! Schedules: triggers that run published pipeline versions while the app
+//! is open. The scheduler and dispatcher are `hds_runtime::JobService`
+//! over the app's `runtime.sqlite`; this module converts DTOs and supplies
+//! the activity host (`pipelines::ScheduledHosts`).
+//!
+//! Started by the app after the engine is ready ([`scheduler_start`]) and
+//! stopped before it exits ([`scheduler_stop`]). Only one process leads at a
+//! time (the lease); a second instance of the app lists and edits triggers
+//! but does not run them.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{anyhow, Context, Result};
+use chrono::{DateTime, Utc};
+use hds_runtime::{files, JobService, DEFAULT_GLOBAL_LIMIT};
+use hds_scheduler::{Ledger, SystemClock, TriggerDefinition};
+use parking_lot::Mutex;
+
+use crate::api::pipelines::{pipelines_dir, store, ScheduledHosts};
+use crate::state;
+
+pub struct SchedulerStatusDto {
+    /// The scheduler is running in this app.
+    pub running: bool,
+    /// This app runs the schedules (false: another instance of the app does).
+    pub leader: bool,
+    pub runs_in_progress: u32,
+    pub queued: u32,
+    pub last_tick: Option<String>,
+    pub next_wake: Option<String>,
+    pub last_error: Option<String>,
+    /// The computer's IANA time zone, for new schedules.
+    pub local_timezone: String,
+}
+
+pub struct TriggerDto {
+    pub id: String,
+    pub name: String,
+    /// The definition as JSON (schedule, missed-run policy, grace, period).
+    pub definition_json: String,
+    pub enabled: bool,
+    pub created_at: String,
+    pub pipeline_id: Option<String>,
+    /// The pinned (published) version of the pipeline.
+    pub pipeline_version: Option<i64>,
+    pub project_path: Option<String>,
+    pub max_concurrent: u32,
+    pub next_run: Option<String>,
+    pub last: Option<OccurrenceDto>,
+    pub runs_in_progress: u32,
+}
+
+/// One occurrence: when it was due, what was decided and why, and the
+/// request and run it led to.
+pub struct OccurrenceDto {
+    pub key: String,
+    pub scheduled_for: String,
+    pub detected_at: String,
+    /// `run` or `skipped`.
+    pub decision: String,
+    pub reason: String,
+    pub request_state: Option<String>,
+    pub run_id: Option<i64>,
+    pub run_status: Option<String>,
+    pub run_message: Option<String>,
+    pub run_started_at: Option<String>,
+    pub run_finished_at: Option<String>,
+}
+
+pub struct SchedulerEventDto {
+    pub trigger_id: Option<String>,
+    pub at: String,
+    pub kind: String,
+    pub detail: String,
+}
+
+pub struct PreviewDto {
+    pub at: String,
+    pub window_start: Option<String>,
+    pub window_end: Option<String>,
+}
+
+static SERVICE: Mutex<Option<Arc<JobService>>> = Mutex::new(None);
+
+fn time(t: DateTime<Utc>) -> String {
+    t.to_rfc3339()
+}
+
+/// The service, created on first use (not started).
+fn service() -> Result<Arc<JobService>> {
+    let mut guard = SERVICE.lock();
+    if let Some(s) = guard.as_ref() {
+        return Ok(s.clone());
+    }
+    let st = state::get()?;
+    let ledger = Ledger::open(
+        &st.paths.data_dir.join("runtime.sqlite"),
+        &st.paths.backups_dir(),
+    )?;
+    let holder = format!(
+        "app:{}:{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let s = Arc::new(JobService::new(
+        ledger,
+        store()?,
+        Arc::new(SystemClock),
+        holder,
+        Arc::new(ScheduledHosts),
+        Arc::new(hds_runtime::ThreadSleeper),
+        DEFAULT_GLOBAL_LIMIT,
+    ));
+    *guard = Some(s.clone());
+    Ok(s)
+}
+
+pub(crate) fn cancel_scheduled_run(run_id: i64) -> bool {
+    SERVICE
+        .lock()
+        .as_ref()
+        .is_some_and(|s| s.cancel_run(run_id))
+}
+
+fn local_timezone() -> String {
+    iana_time_zone::get_timezone()
+        .ok()
+        .filter(|z| z.parse::<chrono_tz::Tz>().is_ok())
+        .unwrap_or_else(|| "UTC".to_string())
+}
+
+fn status_dto(s: &JobService) -> SchedulerStatusDto {
+    let st = s.status();
+    SchedulerStatusDto {
+        running: st.looping,
+        leader: st.leader,
+        runs_in_progress: st.running as u32,
+        queued: st.queued as u32,
+        last_tick: st.last_tick.map(time),
+        next_wake: st.next_wake.map(time),
+        last_error: st.last_error,
+        local_timezone: local_timezone(),
+    }
+}
+
+/// Start running schedules in this app (requests a previous run of the app
+/// left in progress are marked failed first).
+pub fn scheduler_start() -> Result<SchedulerStatusDto> {
+    let s = service()?;
+    s.start_loop()?;
+    // The first step runs on the loop thread; report what is known now.
+    Ok(status_dto(&s))
+}
+
+/// Stop running schedules: runs in progress are cancelled (waiting up to
+/// five seconds) and the lease is given up.
+pub fn scheduler_stop() -> Result<()> {
+    let s = SERVICE.lock().clone();
+    if let Some(s) = s {
+        s.stop(Duration::from_secs(5));
+    }
+    Ok(())
+}
+
+pub fn scheduler_status() -> Result<SchedulerStatusDto> {
+    let s = service()?;
+    Ok(status_dto(&s))
+}
+
+fn occurrence_dto(h: hds_scheduler::HistoryRow) -> OccurrenceDto {
+    OccurrenceDto {
+        key: h.key,
+        scheduled_for: time(h.scheduled_for),
+        detected_at: time(h.detected_at),
+        decision: h.decision,
+        reason: h.reason,
+        request_state: h.request_state,
+        run_id: h.run_id,
+        run_status: h.run_status,
+        run_message: h.run_message,
+        run_started_at: h.run_started_at.map(time),
+        run_finished_at: h.run_finished_at.map(time),
+    }
+}
+
+pub fn scheduler_triggers() -> Result<Vec<TriggerDto>> {
+    let s = service()?;
+    let mut out = Vec::new();
+    for t in s.triggers()? {
+        out.push(TriggerDto {
+            id: t.trigger.id,
+            name: t.trigger.name,
+            definition_json: serde_json::to_string(&t.trigger.definition)?,
+            enabled: t.trigger.enabled,
+            created_at: time(t.trigger.created_at),
+            pipeline_id: t.target.as_ref().map(|g| g.pipeline_id.clone()),
+            pipeline_version: t.version,
+            project_path: t.target.as_ref().map(|g| g.project_path.clone()),
+            max_concurrent: t.target.as_ref().map_or(1, |g| g.max_concurrent),
+            next_run: t.next_run.map(time),
+            last: t.last.map(occurrence_dto),
+            runs_in_progress: t.running as u32,
+        });
+    }
+    Ok(out)
+}
+
+fn parse_definition(json: &str) -> Result<TriggerDefinition> {
+    serde_json::from_str(json).map_err(|e| anyhow!("the schedule is not valid: {e}"))
+}
+
+/// Create (no `id`) or update a trigger for pipeline `pipeline_id` of the
+/// open project. The pipeline is published as it is now and that version is
+/// pinned. Returns the trigger id.
+pub fn scheduler_save_trigger(
+    id: Option<String>,
+    name: String,
+    definition_json: String,
+    enabled: bool,
+    pipeline_id: String,
+    max_concurrent: u32,
+) -> Result<String> {
+    let def = parse_definition(&definition_json)?;
+    let path = files::pipeline_path(&pipelines_dir()?, &pipeline_id)?;
+    let pipeline = files::load_pipeline(&path)
+        .with_context(|| format!("pipeline {pipeline_id} could not be read"))?;
+    let project_root = {
+        let st = state::get()?;
+        let guard = st.project.lock();
+        guard
+            .as_ref()
+            .context("open the project the pipeline belongs to")?
+            .root()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let id = id.unwrap_or_else(|| {
+        let hex = uuid::Uuid::new_v4().simple().to_string();
+        format!("t{}", &hex[..12])
+    });
+    let s = service()?;
+    s.save_trigger(
+        &id,
+        &name,
+        &def,
+        enabled,
+        &pipeline,
+        &project_root,
+        max_concurrent,
+    )?;
+    s.poke();
+    Ok(id)
+}
+
+pub fn scheduler_set_enabled(id: String, enabled: bool) -> Result<()> {
+    let s = service()?;
+    s.set_enabled(&id, enabled)?;
+    s.poke();
+    Ok(())
+}
+
+/// Remove a trigger. Its queued runs and runs in progress are cancelled;
+/// its history is kept.
+pub fn scheduler_delete_trigger(id: String) -> Result<()> {
+    service()?.delete_trigger(&id)?;
+    Ok(())
+}
+
+/// Queue a run of the trigger now. Returns the request id.
+pub fn scheduler_run_now(id: String) -> Result<i64> {
+    Ok(service()?.run_now(&id)?)
+}
+
+/// Cancel the trigger's runs in progress. Returns how many.
+pub fn scheduler_cancel_runs(id: String) -> Result<u32> {
+    Ok(service()?.cancel_runs(&id) as u32)
+}
+
+/// The trigger's occurrences, newest first.
+pub fn scheduler_history(id: String, limit: u32) -> Result<Vec<OccurrenceDto>> {
+    Ok(service()?
+        .history(&id, limit as usize)?
+        .into_iter()
+        .map(occurrence_dto)
+        .collect())
+}
+
+/// Scheduler events (clock changes, removals, cancelled or failed requests),
+/// newest first; of one trigger or of all.
+pub fn scheduler_events(trigger_id: Option<String>, limit: u32) -> Result<Vec<SchedulerEventDto>> {
+    Ok(service()?
+        .events(trigger_id.as_deref(), limit as usize)?
+        .into_iter()
+        .map(|e| SchedulerEventDto {
+            trigger_id: e.trigger_id,
+            at: time(e.at),
+            kind: e.kind,
+            detail: e.detail,
+        })
+        .collect())
+}
+
+/// The next `count` occurrences of a definition from now (the editor's
+/// preview). An invalid schedule is an error with the reason.
+pub fn scheduler_preview(definition_json: String, count: u32) -> Result<Vec<PreviewDto>> {
+    let def = parse_definition(&definition_json)?;
+    let next = hds_runtime::preview(&def, Utc::now(), count.clamp(1, 50) as usize)
+        .map_err(anyhow::Error::msg)?;
+    Ok(next
+        .into_iter()
+        .map(|o| PreviewDto {
+            at: time(o.scheduled_for),
+            window_start: o.window.map(|w| time(w.0)),
+            window_end: o.window.map(|w| time(w.1)),
+        })
+        .collect())
+}
+
+/// IANA time zone names, for the schedule editor.
+pub fn scheduler_timezones() -> Vec<String> {
+    chrono_tz::TZ_VARIANTS
+        .iter()
+        .map(|z| z.name().to_string())
+        .collect()
+}

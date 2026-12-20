@@ -51,7 +51,7 @@ Unreleased; committed locally. See [docs/architecture/pipelines.md](docs/archite
 | --- | --- |
 | Pipeline runtime (`hds-runtime`): pipeline documents and validation, DAG executor with dependency conditions, parallel branches, retries with backoff, timeouts, cancellation and resume; published snapshots and run history in `runtime.sqlite` (migration 2, crash recovery) | ✅ 12 Rust tests pass (Linux, 2026-12-19) |
 | Pipelines workspace: project pipeline files (import, export, delete to history), canvas with drag-to-move, inspector, live validation, debug runs in the app (SQL and Copy on an open connection or Local DuckDB, Run recipe), Stop, Resume that reruns edited activities and what follows them, run monitor with attempts and a timeline | ✅ Rust, widget and end-to-end tests pass (Linux, 2026-12-19; see TEST_REPORT.md) |
-| Notebook, Python, data-quality and control-flow activities; canvas shared with the modeler; drag-to-connect; runs that continue after the app closes (Phase 6) | ⏳ |
+| Notebook, Python, data-quality and control-flow activities; canvas shared with the modeler; drag-to-connect | ⏳ |
 
 ### Phase 8: source control (IMPLEMENTATION_PLAN numbering)
 
@@ -95,14 +95,17 @@ Unreleased; developed and tested locally. See [docs/architecture/warehouse.md](d
 | Benchmarks | ✅ measured on Linux, see [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) |
 | Spark (bundled JRE + Spark, `hds.spark()`, Spark activity), Parquet exchange with Spark/Python, the runtime as single writer, Delta/Iceberg | ⏳ |
 
-### Phase 6 groundwork (IMPLEMENTATION_PLAN numbering)
+### Phase 6: schedules (IMPLEMENTATION_PLAN numbering)
 
-Unreleased; committed locally. A library only: nothing in the app uses it yet. See [docs/architecture/scheduler.md](docs/architecture/scheduler.md) and ADR-0015.
+Unreleased; developed and tested locally. Schedules run while the app is open. See [docs/architecture/scheduler.md](docs/architecture/scheduler.md), ADR-0015 and ADR-0026.
 
 | Item | Status |
 | --- | --- |
-| Scheduler core (`hds-scheduler`): injectable clock; one-time, cron (time zones, DST gap/fold policy), interval and tumbling-window schedules; missed-run policies with grace and backfill; `runtime.sqlite` ledger with lease, `UNIQUE(trigger_id, occurrence_key)`, atomic occurrence and request writes, diagnostics | ✅ 26 deterministic tests pass (Linux, 2026-12-18) |
-| Runtime process, IPC, OS services, event triggers, concurrency limits, maintenance windows, Scheduler Studio UI | ⏳ |
+| Scheduler core (`hds-scheduler`): injectable clock; one-time, cron (time zones, DST gap/fold policy), interval and tumbling-window schedules; missed-run policies with grace and backfill; `runtime.sqlite` ledger with lease, `UNIQUE(trigger_id, occurrence_key)`, atomic occurrence and request writes, diagnostics | ✅ 27 deterministic tests pass (Linux, 2026-12-20) |
+| Trigger targets pinned to published pipeline versions (`runtime.sqlite` migration 3), soft removal that keeps history, run now, recovery of requests a stopped process left running | ✅ Rust tests pass (Linux, 2026-12-20) |
+| Job service (`hds_runtime::JobService`): tick and dispatch, global and per-trigger concurrency limits, runs linked to requests, cancel on removal, a loop that wakes at the next occurrence, clean stop that releases the lease, preview of next runs | ✅ 7 Rust tests with an injected clock and a bridge test with real runs (Linux, 2026-12-20) |
+| Schedules workspace (Ctrl+0): mode banner with start/stop, trigger list, editor (interval, daily, weekdays, weekly, cron with time zone, once, tumbling windows; missed-run policy, runs at once, active period) with an engine preview, run now, on/off, removal with confirmation, "why did or didn't this run" history and events | ✅ 10 widget and unit tests and an end-to-end test pass (Linux, 2026-12-20; see TEST_REPORT.md) |
+| `hds-runtime` binary, IPC, OS service adapters (schedules with the app closed), event triggers, maintenance windows, calendar view, on-hardware Scenarios C and D | ⏳ |
 
 ## Phases (IMPLEMENTATION_PLAN numbering)
 
@@ -116,7 +119,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 3 | SQL Studio, Data Modeler, Data Preparation | ✅ released in 0.1.0-alpha.4; later additions unreleased |
 | 4 | Python and Notebook Studio | 🟡 kernels, environments, notebooks and the SDK built (unreleased, see above); bundled Python, D14 limits and headless runs not built; verified on Linux only |
 | 5 | Pipelines and the execution engine | 🟡 runtime library and Pipelines workspace (unreleased); more activity kinds pending |
-| 6 | Background runtime and scheduler | 🟡 scheduler core library only |
+| 6 | Background runtime and scheduler | 🟡 schedules hosted in the app, time-based triggers (unreleased, see above); runtime binary, OS services and event triggers not built |
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
 | 9 | Governance and security | ⏳ |
@@ -137,7 +140,7 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 | hds-file-engine | ✅ for listed formats, database files, export | 38 |
 | hds-modeler | ✅ | 22 unit + 1 round-trip |
 | hds-prep | ✅ | 8 (step kinds, SQL confinement, check, preview vs full-run equivalence, files) |
-| hds-scheduler (library; not yet hosted) | ✅ core; ⏳ runtime, event triggers | 17 unit + 9 scenarios |
+| hds-scheduler (hosted by `hds_runtime::JobService` in the app) | ✅ core, targets, history; ⏳ event triggers | 17 unit + 10 scenarios |
 | hds-git (libgit2, HTTPS transport, scanner) | ✅ | 8 unit + 5 scenarios (+1 manual HTTPS test) |
 | hds-warehouse (local DuckDB warehouses) | ✅ | 3 unit + 5 scenarios (+1 ignored benchmark) |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |
@@ -176,6 +179,7 @@ No platform beyond Linux is claimed as supported until built and tested.
 - Restored tabs keep their text and targets but not results, filters, sort order or scroll position. A SQL Studio tab restored from a saved query is no longer linked to it. Restored tabs on a database connection wait until the user connects.
 - Data Preparation: previews show the first rows of a step, not a random sample; after unordered steps (remove duplicates, group, join) those rows can differ between runs, though counts and full runs agree. Sources are files only. A custom SQL step can read any local file the user can read, so treat custom SQL in a recipe from someone else like a query from them.
 - Data Modeler: generated DDL only creates tables; changing existing tables goes through Compare with database. That diff does not detect renames (a drop plus an add), does not change primary keys, and leaves SQLite column changes for a manual table rebuild. DuckDB cannot alter tables that other tables' foreign keys refer to. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
+- Schedules run only while the app is open (no background runtime or OS service yet); occurrences missed while it is closed follow each trigger's missed-run policy at the next launch. Scheduled SQL and Copy activities on a database connection need that connection open in the app. Only time-based triggers exist.
 - Notebooks: you choose the Python (3.9+ with ipykernel; pyarrow and pandas for the `hds` data calls), because no Python is bundled yet. Kernel code runs with your permissions and is not network-restricted, even in offline mode (D14 is not built). Interrupt is unavailable on Windows (HDS-041). SQL cells run only in warehouses, show at most 1,000 rows, and table outputs show 200 rows.
 
 ## Next milestones

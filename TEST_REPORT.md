@@ -786,3 +786,102 @@ Other crates:
 - A bundled Python and the packaging spike.
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
+
+## Schedules hosted in the app (Phase 6, unreleased, 2026-12-20)
+
+Environment: as for Notebooks above: Linux x86_64, Rust stable and 1.89, Flutter 3.50.3, local PostgreSQL and MariaDB, and `HDS_TEST_PYTHON`. Nothing was pushed and nothing ran on GitHub. ADR-0026.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo +1.89 check --workspace --locked` | pass |
+| `cargo test --workspace --locked` | pass: 281 passed, 0 failed, 7 ignored (as before). New: 9, listed below |
+| design_system, data_grid, sql_editor: format, analyze, test | pass (unchanged) |
+| App: format, `flutter analyze`, `flutter test` | pass, 160 tests. New: `test/scheduler_test.dart` (10). The four golden images were updated for the new "Schedules" sidebar entry; the new image was looked at, and only the sidebar changed |
+| `integration_test/engine_e2e_test.dart` (real engine, Xvfb) | pass, 10 tests, including the new schedules test below |
+| `integration_test/modeler_ui_test.dart`, `prep_ui_test.dart` | pass |
+| `integration_test/ui_tour_test.dart` | pass. The tour adds a daily trigger for its pipeline, runs it once now and adds a second trigger turned off. Shots 07m (light), 20b (dark) and 27b (1280×720) were looked at |
+
+Found and fixed while testing (before any release):
+
+- HDS-044: the editor's schedule-kind dropdown overflowed with "Cron expression".
+- HDS-045: a scheduler start failure disappeared when the page loaded.
+- HDS-046 (review): stopping and starting the scheduler in one session marked its own running requests abandoned. A test now fails without the fix.
+- The history's Outcome column cut "succeeded" short at 1280×720 (seen in the tour screenshot). The columns were rebalanced.
+- The tour's first scheduled run failed. This was correct behaviour: the copy refused to replace the file written by the earlier debug run, and the failure branch ran. The tour now allows the copy to replace its file.
+
+After this run, the HDS-046 fix and its test were added to `crates/runtime`. The Rust checks were run again: `cargo fmt --check`, clippy with `-D warnings` and the 1.89 check pass, and `cargo test --workspace --locked` gives 281 passed, 0 failed, 7 ignored. The integration tests above were built after the fix and ran with it.
+
+### New Rust tests
+
+`crates/scheduler/tests/scenarios.rs` (1): **run now, removal and abandoned requests keep the history**:
+- manual occurrences get distinct keys and the reason;
+- removal cancels queued requests, hides the trigger and refuses further changes;
+- dispatched requests become failed with an `abandoned` event.
+
+`crates/runtime/tests/jobs.rs` (7), with an injected clock and a gated fake host:
+- **due occurrences run the pinned version and the history explains them:**
+  - the pipeline published again does not change the trigger's version 1;
+  - the run is started by "schedule: …" with the trigger's project;
+  - the host is told when the run finishes;
+  - a failing run fails its request with the run's message;
+  - saving the trigger again pins version 2;
+- **runs wait for the global and per-trigger limits:** a catch-up of 3 plus two other triggers with a global limit of 2. Only one run of the catch-up trigger runs at a time, nothing starts while the limit is reached, and all five runs complete;
+- **run now, turning off and removing:**
+  - run now works on a turned-off trigger;
+  - a scheduled request queued behind a full limit is cancelled once the trigger is off, with a `request_cancelled` event;
+  - removal cancels the run in progress and keeps the history;
+- **requests left running by a stopped process are failed on start:** the run is `interrupted` and the request `failed`, with an `abandoned` event, after the old lease expired;
+- **a second instance does not dispatch while the first holds the lease,** and leads once the first stops cleanly;
+- **the loop runs due work and stops cleanly:** run now through the loop thread. Started again in the same process, its own running request is not marked abandoned (HDS-046);
+- **saving checks the trigger, and previews follow the active period:**
+  - empty names, invalid cron, more than 16 runs at once, invalid pipelines and a backwards period are refused, and nothing is saved;
+  - weekday 09:00 Europe/Berlin is previewed as 08:00 UTC before and 07:00 UTC after the change to summer time, cut at `active_until` and started at `active_from`.
+
+`crates/bridge/tests/scheduler.rs` (1), with real app state:
+- a project with a recipe and a pipeline (Local DuckDB copy and Run recipe);
+- time zones listed;
+- previews, and invalid definitions refused;
+- the trigger saved with version 1 and the project path;
+- the loop started, and run now succeeds and writes the recipe output;
+- with the project closed, run now still runs the pinned version and reads the recipe from the trigger's project;
+- turning off clears the next run, and removal keeps two history rows and a `removed` event;
+- stop.
+
+### Widget tests
+
+`test/scheduler_test.dart` (10), on the fake engine:
+- drafts:
+  - every schedule kind round-trips through the engine JSON (weekly gives `0 18 * * 5`);
+  - descriptions;
+  - local date parsing that refuses 31 February and 24:00;
+  - the editor's problem checks;
+- the app starts the scheduler on launch. Ctrl+0 opens Schedules, and the banner's stop and start work;
+- closing the window (an app exit request) stops the scheduler, and `prepareForExit` stops it too;
+- a scheduler that cannot start shows why, and the app still works;
+- a project without pipelines points to Pipelines;
+- creating a trigger:
+  - the computer's time zone is the default, and the engine's preview is shown;
+  - a bad time is caught locally, and an invalid cron is refused with the engine's reason, without saving;
+  - the saved definition is `30 7 * * 1-5` in Europe/Berlin with run-latest;
+  - version 1, an empty history, and a notice;
+- editing keeps the schedule. Saving after a pipeline edit pins version 2, with catch-up 5 and 2 runs at once;
+- run now shows succeeded with the run; a failure shows its message; then turning off, and removal after confirmation;
+- a trigger from another project is listed and can run now, but is edited only in its project;
+- the page fits 1280×720.
+
+### End to end
+
+`engine_e2e_test.dart`, with the real engine:
+1. The app started the scheduler.
+2. A project pipeline with a Local DuckDB copy is set up, and a weekday 07:30 trigger is created through the editor, with the engine's five-run preview.
+3. The next run falls on a weekday.
+4. Run now is dispatched by the loop. The history shows it succeeded, the CSV has 26 lines, and the pipeline's runs show "run now: Morning export".
+5. The trigger is turned off, then removed after confirmation. Its history is still readable.
+
+### Not verified
+
+- Windows and macOS (no CI run, by instruction).
+- Schedules with the app closed. This is not built: there is no runtime binary or OS service.
+- Waiting for a real daily occurrence. Due occurrences are covered with an injected clock.
+- Sleep and resume, or wall-clock jumps, on a real computer.

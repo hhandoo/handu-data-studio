@@ -7,9 +7,9 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `active`, `close`, `connection_error`, `format_of`, `local`, `new_id`, `new`, `parse`, `pipelines_dir`, `recipes_dir`, `store`, `time`, `watched`, `written`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppHost`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `run`
+// These functions are ignored because they are not marked as `pub`: `active`, `close_run_session`, `close`, `connection_error`, `format_of`, `local`, `new_id`, `new`, `open_project_recipes_dir`, `parse`, `pipelines_dir`, `recipes_dir`, `store`, `time`, `watched`, `written`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppHost`, `ScheduledHosts`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `finished`, `host_for`, `run`
 
 Future<List<PipelineSummaryDto>> listPipelines() =>
     RustLib.instance.api.crateApiPipelinesListPipelines();
@@ -61,7 +61,8 @@ Future<PlatformInt64> startPipelineRun({
   resumeFrom: resumeFrom,
 );
 
-/// Ask a run in progress to stop. Running activities are cancelled.
+/// Ask a run in progress to stop (a debug run or one a schedule started).
+/// Running activities are cancelled.
 Future<void> cancelPipelineRun({required PlatformInt64 runId}) =>
     RustLib.instance.api.crateApiPipelinesCancelPipelineRun(runId: runId);
 

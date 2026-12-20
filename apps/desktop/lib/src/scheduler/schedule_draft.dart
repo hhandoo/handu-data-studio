@@ -1,0 +1,277 @@
+import 'dart:convert';
+
+/// The kinds of schedule the editor offers. Daily, weekdays and weekly
+/// schedules are stored as cron expressions in a time zone.
+enum ScheduleKind { minutes, hours, daily, weekdays, weekly, cron, once, window }
+
+const List<String> weekdayNames = <String>['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/// What to do with occurrences missed while the app was closed or asleep.
+enum MissedPolicy { skip, runLatest, runAll }
+
+String _two(int v) => v.toString().padLeft(2, '0');
+
+/// An editable trigger definition, converted to and from the engine's JSON
+/// (`hds_scheduler::TriggerDefinition`).
+class ScheduleDraft {
+  ScheduleDraft({
+    this.kind = ScheduleKind.daily,
+    this.every = 15,
+    this.hour = 9,
+    this.minute = 0,
+    this.weekday = 1,
+    this.cron = '0 9 * * *',
+    this.timezone = 'UTC',
+    this.once,
+    this.windowMinutes = 60,
+    this.windowStart,
+    this.windowDelayMinutes = 0,
+    this.missed = MissedPolicy.runLatest,
+    this.catchUpMax = 10,
+    this.graceSecs = 60,
+    this.activeFrom,
+    this.activeUntil,
+    this.backfillFrom,
+    this.anchor,
+  });
+
+  ScheduleKind kind;
+
+  /// Minutes or hours between runs.
+  int every;
+  int hour;
+  int minute;
+
+  /// 0 = Sunday … 6 = Saturday (cron numbering).
+  int weekday;
+  String cron;
+  String timezone;
+  DateTime? once;
+  int windowMinutes;
+  DateTime? windowStart;
+  int windowDelayMinutes;
+  MissedPolicy missed;
+  int catchUpMax;
+  int graceSecs;
+  DateTime? activeFrom;
+  DateTime? activeUntil;
+  DateTime? backfillFrom;
+
+  /// Where an interval counts from (kept when an interval trigger is edited).
+  DateTime? anchor;
+
+  static final RegExp _daily = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* \*$');
+  static final RegExp _weekdays = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* 1-5$');
+  static final RegExp _weekly = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* ([0-6])$');
+
+  /// Read a stored definition. Unknown shapes are kept as cron or interval.
+  static ScheduleDraft fromJson(String json) {
+    final d = ScheduleDraft();
+    final m = jsonDecode(json) as Map<String, dynamic>;
+    final s = m['schedule'] as Map<String, dynamic>;
+    DateTime? time(Object? v) => v is String ? DateTime.tryParse(v) : null;
+    switch (s['type']) {
+      case 'cron':
+        final expr = (s['expression'] as String).trim();
+        d
+          ..cron = expr
+          ..timezone = s['timezone'] as String;
+        RegExpMatch? hit;
+        if ((hit = _daily.firstMatch(expr)) != null) {
+          d.kind = ScheduleKind.daily;
+        } else if ((hit = _weekdays.firstMatch(expr)) != null) {
+          d.kind = ScheduleKind.weekdays;
+        } else if ((hit = _weekly.firstMatch(expr)) != null) {
+          d
+            ..kind = ScheduleKind.weekly
+            ..weekday = int.parse(hit!.group(3)!);
+        } else {
+          d.kind = ScheduleKind.cron;
+        }
+        if (hit != null) {
+          d
+            ..minute = int.parse(hit.group(1)!)
+            ..hour = int.parse(hit.group(2)!);
+        }
+      case 'interval':
+        final secs = (s['every_secs'] as num).toInt();
+        d.anchor = time(s['anchor']);
+        if (secs % 3600 == 0) {
+          d
+            ..kind = ScheduleKind.hours
+            ..every = secs ~/ 3600;
+        } else {
+          d
+            ..kind = ScheduleKind.minutes
+            ..every = (secs / 60).ceil();
+        }
+      case 'one_time':
+        d
+          ..kind = ScheduleKind.once
+          ..once = time(s['at']);
+      case 'tumbling_window':
+        d
+          ..kind = ScheduleKind.window
+          ..windowMinutes = ((s['size_secs'] as num).toInt() / 60).ceil()
+          ..windowStart = time(s['start'])
+          ..windowDelayMinutes = (((s['delay_secs'] as num?) ?? 0).toInt() / 60).ceil();
+    }
+    final missed = m['missed'] as Map<String, dynamic>?;
+    switch (missed?['policy']) {
+      case 'skip':
+        d.missed = MissedPolicy.skip;
+      case 'run_all':
+        d
+          ..missed = MissedPolicy.runAll
+          ..catchUpMax = (missed!['max'] as num).toInt();
+      default:
+        d.missed = MissedPolicy.runLatest;
+    }
+    d
+      ..graceSecs = ((m['grace_secs'] as num?) ?? 60).toInt()
+      ..activeFrom = time(m['active_from'])
+      ..activeUntil = time(m['active_until'])
+      ..backfillFrom = time(m['backfill_from']);
+    return d;
+  }
+
+  /// The cron expression the draft stands for, if it is a cron kind.
+  String? get cronExpression => switch (kind) {
+    ScheduleKind.daily => '$minute $hour * * *',
+    ScheduleKind.weekdays => '$minute $hour * * 1-5',
+    ScheduleKind.weekly => '$minute $hour * * $weekday',
+    ScheduleKind.cron => cron.trim(),
+    _ => null,
+  };
+
+  /// What the editor can tell without the engine; the engine checks the rest.
+  String? get problem {
+    switch (kind) {
+      case ScheduleKind.minutes:
+      case ScheduleKind.hours:
+        if (every < 1) {
+          return 'The interval must be at least 1.';
+        }
+      case ScheduleKind.daily:
+      case ScheduleKind.weekdays:
+      case ScheduleKind.weekly:
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+          return 'Give a time between 00:00 and 23:59.';
+        }
+      case ScheduleKind.cron:
+        if (cron.trim().isEmpty) {
+          return 'Enter a cron expression.';
+        }
+      case ScheduleKind.once:
+        if (once == null) {
+          return 'Enter when to run (yyyy-mm-dd hh:mm).';
+        }
+      case ScheduleKind.window:
+        if (windowMinutes < 1) {
+          return 'The window must be at least 1 minute.';
+        }
+        if (windowStart == null) {
+          return 'Enter when the first window starts.';
+        }
+    }
+    if (missed == MissedPolicy.runAll && (catchUpMax < 1 || catchUpMax > 1000)) {
+      return 'Catch up between 1 and 1000 runs.';
+    }
+    if (activeFrom != null && activeUntil != null && !activeUntil!.isAfter(activeFrom!)) {
+      return 'The end of the active period must be after its start.';
+    }
+    return null;
+  }
+
+  String toJson({DateTime? now}) {
+    String utc(DateTime t) => t.toUtc().toIso8601String();
+    final clock = now ?? DateTime.now();
+    final Map<String, Object?> schedule = switch (kind) {
+      ScheduleKind.minutes || ScheduleKind.hours => <String, Object?>{
+        'type': 'interval',
+        'every_secs': every * (kind == ScheduleKind.hours ? 3600 : 60),
+        // Count from the whole minute the trigger was made, unless kept.
+        'anchor': utc(anchor ?? DateTime(clock.year, clock.month, clock.day, clock.hour, clock.minute)),
+      },
+      ScheduleKind.once => <String, Object?>{'type': 'one_time', 'at': utc(once!)},
+      ScheduleKind.window => <String, Object?>{
+        'type': 'tumbling_window',
+        'size_secs': windowMinutes * 60,
+        'start': utc(windowStart!),
+        'delay_secs': windowDelayMinutes * 60,
+      },
+      _ => <String, Object?>{'type': 'cron', 'expression': cronExpression, 'timezone': timezone},
+    };
+    return jsonEncode(<String, Object?>{
+      'schedule': schedule,
+      'missed': switch (missed) {
+        MissedPolicy.skip => <String, Object?>{'policy': 'skip'},
+        MissedPolicy.runLatest => <String, Object?>{'policy': 'run_latest'},
+        MissedPolicy.runAll => <String, Object?>{'policy': 'run_all', 'max': catchUpMax},
+      },
+      'grace_secs': graceSecs,
+      'active_from': activeFrom == null ? null : utc(activeFrom!),
+      'active_until': activeUntil == null ? null : utc(activeUntil!),
+      'backfill_from': backfillFrom == null ? null : utc(backfillFrom!),
+    });
+  }
+}
+
+String _plural(int n, String unit) => n == 1 ? 'every $unit' : 'every $n ${unit}s';
+
+String _local(DateTime t) {
+  final l = t.toLocal();
+  return '${l.year}-${_two(l.month)}-${_two(l.day)} ${_two(l.hour)}:${_two(l.minute)}';
+}
+
+/// A short description of a stored definition ("Daily at 09:00, Europe/Berlin").
+String describeSchedule(String definitionJson) {
+  final ScheduleDraft d;
+  try {
+    d = ScheduleDraft.fromJson(definitionJson);
+  } on Object {
+    return 'Schedule not readable';
+  }
+  final at = '${_two(d.hour)}:${_two(d.minute)}';
+  final text = switch (d.kind) {
+    ScheduleKind.minutes => _plural(d.every, 'minute'),
+    ScheduleKind.hours => _plural(d.every, 'hour'),
+    ScheduleKind.daily => 'daily at $at, ${d.timezone}',
+    ScheduleKind.weekdays => 'weekdays at $at, ${d.timezone}',
+    ScheduleKind.weekly => '${weekdayNames[d.weekday]}s at $at, ${d.timezone}',
+    ScheduleKind.cron => 'cron "${d.cron}", ${d.timezone}',
+    ScheduleKind.once => d.once == null ? 'once' : 'once at ${_local(d.once!)}',
+    ScheduleKind.window => 'windows of ${d.windowMinutes} min${d.windowDelayMinutes > 0 ? ', ${d.windowDelayMinutes} min after each' : ''}',
+  };
+  return text[0].toUpperCase() + text.substring(1);
+}
+
+/// Parse `yyyy-mm-dd hh:mm` (or `yyyy-mm-dd`) as local time.
+DateTime? parseLocal(String text) {
+  final t = text.trim();
+  if (t.isEmpty) {
+    return null;
+  }
+  final m = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$').firstMatch(t);
+  if (m == null) {
+    return null;
+  }
+  if (int.parse(m.group(4) ?? '0') > 23 || int.parse(m.group(5) ?? '0') > 59) {
+    return null;
+  }
+  final v = DateTime(
+    int.parse(m.group(1)!),
+    int.parse(m.group(2)!),
+    int.parse(m.group(3)!),
+    int.parse(m.group(4) ?? '0'),
+    int.parse(m.group(5) ?? '0'),
+  );
+  // DateTime normalises 2026-02-31 to March; refuse it instead.
+  if (v.month != int.parse(m.group(2)!) || v.day != int.parse(m.group(3)!)) {
+    return null;
+  }
+  return v;
+}
+
+/// A local `yyyy-mm-dd hh:mm`, for editing.
+String formatLocal(DateTime? t) => t == null ? '' : _local(t);

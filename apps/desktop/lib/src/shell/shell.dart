@@ -16,6 +16,7 @@ import '../modeler/modeler_page.dart';
 import '../pipelines/pipelines_page.dart';
 import '../source_control/source_control_page.dart';
 import '../notebooks/notebook_page.dart';
+import '../scheduler/scheduler_page.dart';
 import '../warehouse/warehouse_page.dart';
 import '../prep/prep_page.dart';
 import '../sql_studio/sql_studio_page.dart';
@@ -55,6 +56,7 @@ const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_Workspac
       _WorkspaceInfo(Workspace.notebooks, 'Notebooks', Icons.menu_book_outlined),
       _WorkspaceInfo(Workspace.prep, 'Data Preparation', Icons.auto_fix_high_outlined),
       _WorkspaceInfo(Workspace.pipelines, 'Pipelines', Icons.account_tree_outlined),
+      _WorkspaceInfo(Workspace.scheduler, 'Schedules', Icons.schedule),
       _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.schema_outlined),
     ],
   ),
@@ -305,6 +307,13 @@ class _ShellState extends State<Shell> {
         run: () => app.setWorkspace(Workspace.notebooks),
       ),
       AppCommand(
+        id: 'view.scheduler',
+        category: 'View',
+        label: 'Go to Schedules',
+        shortcut: primary(LogicalKeyboardKey.digit0),
+        run: () => app.setWorkspace(Workspace.scheduler),
+      ),
+      AppCommand(
         id: 'view.connections',
         category: 'View',
         label: 'Go to Connection Manager',
@@ -442,6 +451,7 @@ class _ShellState extends State<Shell> {
     Workspace.sourceControl => const SourceControlPage(),
     Workspace.warehouse => const WarehousePage(),
     Workspace.notebooks => const NotebookPage(),
+    Workspace.scheduler => const SchedulerPage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {

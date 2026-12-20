@@ -1,0 +1,310 @@
+import 'dart:convert';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:design_system/design_system.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:handu_data_studio/src/app/app.dart';
+import 'package:handu_data_studio/src/app/app_controller.dart';
+import 'package:handu_data_studio/src/app/scope.dart';
+import 'package:handu_data_studio/src/app/shutdown.dart';
+import 'package:handu_data_studio/src/scheduler/schedule_draft.dart';
+import 'package:handu_data_studio/src/scheduler/scheduler_page.dart';
+import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_engine.dart';
+import 'prep_test.dart' show QueueDialogs, settle;
+
+ValueKey<String> key(String k) => ValueKey<String>(k);
+
+/// An engine with a project pipeline "Nightly load" (id p1).
+FakeEngine withPipeline() {
+  final e = FakeEngine();
+  e.pipelineFiles['p1'] = jsonEncode(<String, Object?>{
+    'format_version': 1,
+    'id': 'p1',
+    'name': 'Nightly load',
+    'activities': <Object?>[
+      <String, Object?>{'id': 'load', 'name': 'Load', 'type': 'sql', 'sql': 'SELECT 1'},
+    ],
+  });
+  return e;
+}
+
+Future<AppScope> pumpSchedules(WidgetTester tester, FakeEngine engine, {bool project = true}) async {
+  tester.view.physicalSize = const Size(1600, 1000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: QueueDialogs()));
+  await tester.pumpAndSettle();
+  final scope = AppScope.of(tester.element(find.byType(Shell)));
+  if (project) {
+    await scope.app.createProject('/home/projects', 'Demo');
+  }
+  scope.app.setWorkspace(Workspace.scheduler);
+  await settle(tester);
+  return scope;
+}
+
+/// Leave the page so its refresh timer stops before the test ends.
+Future<void> leave(WidgetTester tester, AppScope scope) async {
+  scope.app.setWorkspace(Workspace.home);
+  await settle(tester);
+}
+
+String badge(WidgetTester tester, String k) => tester.widget<StatusBadge>(find.byKey(key(k))).label;
+
+bool enabled(WidgetTester tester, String k) => tester.widget<ToolbarIconButton>(find.byKey(key(k))).onPressed != null;
+
+Future<void> enter(WidgetTester tester, String k, String text) async {
+  await tester.enterText(find.byKey(key(k)), text);
+  await settle(tester);
+}
+
+Future<void> choose<T>(WidgetTester tester, String k, String label) async {
+  await tester.tap(find.byKey(key(k)));
+  await settle(tester);
+  await tester.tap(find.text(label).last);
+  await settle(tester);
+}
+
+/// Create "Morning load" running on weekdays at 07:30.
+Future<void> createWeekdayTrigger(WidgetTester tester) async {
+  await tester.tap(find.byKey(key('sch-new')).first);
+  await settle(tester);
+  await enter(tester, 'sch-name', 'Morning load');
+  await choose<ScheduleKind>(tester, 'sch-kind', 'Weekdays');
+  await enter(tester, 'sch-time', '07:30');
+  await tester.tap(find.byKey(key('sch-save')));
+  await settle(tester);
+}
+
+void main() {
+  group('schedule drafts', () {
+    test('every kind round-trips through the engine JSON', () {
+      for (final d in <ScheduleDraft>[
+        ScheduleDraft(kind: ScheduleKind.minutes, every: 15, anchor: DateTime.utc(2026, 1, 1)),
+        ScheduleDraft(kind: ScheduleKind.hours, every: 6, anchor: DateTime.utc(2026, 1, 1)),
+        ScheduleDraft(kind: ScheduleKind.daily, hour: 9, minute: 5, timezone: 'Europe/Berlin'),
+        ScheduleDraft(kind: ScheduleKind.weekdays, hour: 7, minute: 30),
+        ScheduleDraft(kind: ScheduleKind.weekly, weekday: 5, hour: 18, minute: 0, timezone: 'America/New_York'),
+        ScheduleDraft(kind: ScheduleKind.cron, cron: '*/10 8-18 * * 1-5'),
+        ScheduleDraft(kind: ScheduleKind.once, once: DateTime.utc(2027, 1, 2, 3, 4)),
+        ScheduleDraft(kind: ScheduleKind.window, windowMinutes: 60, windowStart: DateTime.utc(2026, 12, 1), windowDelayMinutes: 5),
+      ]) {
+        d
+          ..missed = MissedPolicy.runAll
+          ..catchUpMax = 7
+          ..activeUntil = DateTime.utc(2027, 6, 1);
+        final json = d.toJson();
+        final back = ScheduleDraft.fromJson(json);
+        expect(back.kind, d.kind, reason: json);
+        expect(back.toJson(), json);
+        expect(back.missed, MissedPolicy.runAll);
+        expect(back.catchUpMax, 7);
+        expect(back.activeUntil, DateTime.utc(2027, 6, 1));
+      }
+      final weekly = jsonDecode(ScheduleDraft(kind: ScheduleKind.weekly, weekday: 5, hour: 18, minute: 0).toJson()) as Map<String, Object?>;
+      expect((weekly['schedule']! as Map<String, Object?>)['expression'], '0 18 * * 5');
+    });
+
+    test('descriptions, local times and problems', () {
+      String describe(ScheduleDraft d) => describeSchedule(d.toJson());
+      expect(describe(ScheduleDraft(kind: ScheduleKind.minutes, every: 1)), 'Every minute');
+      expect(describe(ScheduleDraft(kind: ScheduleKind.hours, every: 6)), 'Every 6 hours');
+      expect(
+        describe(ScheduleDraft(kind: ScheduleKind.daily, hour: 9, minute: 5, timezone: 'Europe/Berlin')),
+        'Daily at 09:05, Europe/Berlin',
+      );
+      expect(describe(ScheduleDraft(kind: ScheduleKind.weekly, weekday: 1, hour: 6, minute: 0)), 'Mondays at 06:00, UTC');
+      expect(describe(ScheduleDraft(kind: ScheduleKind.cron, cron: '0 */2 * * *')), 'Cron "0 */2 * * *", UTC');
+      expect(describeSchedule('not json'), 'Schedule not readable');
+
+      expect(parseLocal('2026-03-29 02:30'), DateTime(2026, 3, 29, 2, 30));
+      expect(parseLocal('2026-03-29'), DateTime(2026, 3, 29));
+      expect(parseLocal('2026-02-31 10:00'), isNull);
+      expect(parseLocal('2026-02-01 24:00'), isNull);
+      expect(parseLocal('tomorrow'), isNull);
+
+      expect(ScheduleDraft(kind: ScheduleKind.daily, hour: 24).problem, contains('00:00'));
+      expect(ScheduleDraft(kind: ScheduleKind.once).problem, contains('when to run'));
+      expect(ScheduleDraft(kind: ScheduleKind.cron, cron: ' ').problem, contains('cron'));
+      expect(ScheduleDraft(activeFrom: DateTime(2026, 2), activeUntil: DateTime(2026, 1)).problem, contains('after its start'));
+      expect(ScheduleDraft(missed: MissedPolicy.runAll, catchUpMax: 0).problem, contains('Catch up'));
+      expect(ScheduleDraft().problem, isNull);
+    });
+  });
+
+  testWidgets('the app starts the scheduler, Ctrl+0 opens Schedules, and exit stops it', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpSchedules(tester, engine, project: false);
+    expect(engine.calls, contains('schedulerStart'));
+    expect(badge(tester, 'sch-mode'), 'Running');
+    expect(find.text('No schedules yet'), findsOneWidget);
+    expect(find.textContaining('Open a project and make a pipeline'), findsOneWidget);
+    expect(find.byKey(key('sch-new')), findsNothing);
+
+    scope.app.setWorkspace(Workspace.home);
+    await settle(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit0);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+    await settle(tester);
+    expect(scope.app.workspace, Workspace.scheduler);
+
+    // Stop and start from the banner.
+    await tester.tap(find.byKey(key('sch-stop')));
+    await settle(tester);
+    expect(badge(tester, 'sch-mode'), 'Stopped');
+    await tester.tap(find.byKey(key('sch-start')));
+    await settle(tester);
+    expect(badge(tester, 'sch-mode'), 'Running');
+
+    await leave(tester, scope);
+    // Closing the window stops the scheduler, so the next launch leads at once.
+    expect(await tester.binding.handleRequestAppExit(), AppExitResponse.exit);
+    expect(engine.schedulerRunning, isFalse);
+    await scope.scheduler.start();
+    expect(engine.schedulerRunning, isTrue);
+    await prepareForExit(scope);
+    expect(engine.calls.last == 'schedulerStop' || engine.calls.contains('schedulerStop'), isTrue);
+    expect(engine.schedulerRunning, isFalse);
+  });
+
+  testWidgets('a scheduler that cannot start says why and the app still works', (WidgetTester tester) async {
+    final engine = FakeEngine()..schedulerStartError = 'runtime.sqlite is read-only';
+    final scope = await pumpSchedules(tester, engine, project: false);
+    expect(find.textContaining('The scheduler could not start: runtime.sqlite is read-only'), findsOneWidget);
+    expect(badge(tester, 'sch-mode'), 'Stopped');
+    await leave(tester, scope);
+    expect(find.byType(Shell), findsOneWidget);
+  });
+
+  testWidgets('a project without pipelines points to Pipelines', (WidgetTester tester) async {
+    final scope = await pumpSchedules(tester, FakeEngine());
+    expect(find.textContaining('This project has no pipelines yet'), findsOneWidget);
+    await leave(tester, scope);
+  });
+
+  testWidgets('creating a trigger previews its runs and pins the pipeline', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    // The pipeline is chosen, the zone is the computer's, and runs are previewed.
+    expect(find.text('Nightly load'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(key('sch-tz'))).controller!.text, 'Europe/Berlin');
+    await settle(tester);
+    expect(find.byKey(key('sch-preview-0')), findsOneWidget);
+
+    // A wrong time is caught before anything is sent.
+    await enter(tester, 'sch-time', '7.30');
+    expect(find.text('Enter the time as hh:mm.'), findsOneWidget);
+    expect(find.byKey(key('sch-preview-0')), findsNothing);
+    // An invalid cron expression is refused by the engine, with its reason.
+    await choose<ScheduleKind>(tester, 'sch-kind', 'Cron expression');
+    await enter(tester, 'sch-cron', '0 9 * *');
+    expect(find.textContaining('cron expression "0 9 * *" is not valid'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(engine.calls.where((String c) => c.startsWith('schedulerSaveTrigger')), isEmpty);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+
+    await createWeekdayTrigger(tester);
+    expect(engine.calls, contains('schedulerSaveTrigger:t1:Morning load:p1:1:true'));
+    final def = jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>;
+    expect(def['schedule'], <String, Object?>{'type': 'cron', 'expression': '30 7 * * 1-5', 'timezone': 'Europe/Berlin'});
+    expect((def['missed']! as Map<String, Object?>)['policy'], 'run_latest');
+    expect(find.byKey(key('sch-item-Morning load')), findsOneWidget);
+    expect(find.text('Weekdays at 07:30, Europe/Berlin'), findsOneWidget);
+    expect(find.text('Nightly load · version 1'), findsOneWidget);
+    expect(find.byKey(key('sch-history-empty')), findsOneWidget);
+    expect(scope.app.notifications.records.any((r) => r.notice.message.contains('Trigger "Morning load" created')), isTrue);
+    await leave(tester, scope);
+  });
+
+  testWidgets('editing keeps the schedule and saving pins the edited pipeline', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await createWeekdayTrigger(tester);
+
+    final doc = jsonDecode(engine.pipelineFiles['p1']!) as Map<String, Object?>;
+    doc['description'] = 'changed';
+    engine.pipelineFiles['p1'] = jsonEncode(doc);
+
+    await tester.tap(find.byKey(key('sch-edit')));
+    await settle(tester);
+    expect(tester.widget<TextField>(find.byKey(key('sch-name'))).controller!.text, 'Morning load');
+    expect(tester.widget<TextField>(find.byKey(key('sch-time'))).controller!.text, '07:30');
+    await choose<MissedPolicy>(tester, 'sch-missed', 'Catch up, oldest first');
+    await enter(tester, 'sch-catch-up', '5');
+    await enter(tester, 'sch-concurrent', '2');
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(engine.calls, contains('schedulerSaveTrigger:t1:Morning load:p1:2:true'));
+    expect(find.text('Nightly load · version 2'), findsOneWidget);
+    expect(find.text('run up to 5, oldest first'), findsOneWidget);
+    await leave(tester, scope);
+  });
+
+  testWidgets('run now, its history, turning off and removing', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await createWeekdayTrigger(tester);
+
+    await tester.tap(find.byKey(key('sch-run-now')));
+    await settle(tester);
+    expect(engine.calls, contains('schedulerRunNow:t1'));
+    final row = find.byKey(key('sch-history-0'));
+    expect(find.descendant(of: row, matching: find.text('run now, by you')), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('succeeded')), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining('Run 1, ended')), findsOneWidget);
+
+    engine.schedulerRunFailure = 'load: the table is missing';
+    await tester.tap(find.byKey(key('sch-run-now')));
+    await settle(tester);
+    final failed = find.byKey(key('sch-history-0'));
+    expect(find.descendant(of: failed, matching: find.text('failed')), findsOneWidget);
+    expect(find.descendant(of: failed, matching: find.textContaining('the table is missing')), findsOneWidget);
+
+    await tester.tap(find.byKey(key('sch-toggle')));
+    await settle(tester);
+    expect(engine.calls, contains('schedulerSetEnabled:t1:false'));
+    expect(find.text('Off'), findsWidgets);
+
+    await tester.tap(find.byKey(key('sch-delete')));
+    await settle(tester);
+    expect(find.textContaining('Its history and the pipeline are kept'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await settle(tester);
+    expect(engine.calls, contains('schedulerDeleteTrigger:t1'));
+    expect(find.text('No schedules yet'), findsOneWidget);
+    await leave(tester, scope);
+  });
+
+  testWidgets('a trigger from another project is shown but edited only there', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await createWeekdayTrigger(tester);
+    expect(enabled(tester, 'sch-edit'), isTrue);
+    await scope.app.createProject('/home/projects', 'Other');
+    await settle(tester);
+    expect(find.byKey(key('sch-item-Morning load')), findsOneWidget);
+    expect(enabled(tester, 'sch-edit'), isFalse);
+    expect(enabled(tester, 'sch-run-now'), isTrue, reason: 'it still runs its pinned version');
+    await leave(tester, scope);
+  });
+
+  testWidgets('the page fits the smallest supported window', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await createWeekdayTrigger(tester);
+    tester.view.physicalSize = const Size(1280, 720);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SchedulerPage), findsOneWidget);
+    await leave(tester, scope);
+  });
+}

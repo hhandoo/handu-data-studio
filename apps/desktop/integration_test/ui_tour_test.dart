@@ -15,6 +15,7 @@ import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/app/shutdown.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/rust/frb_generated.dart';
+import 'package:handu_data_studio/src/scheduler/schedule_draft.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:handu_data_studio/src/source_control/source_control_controller.dart';
 import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
@@ -225,6 +226,47 @@ void main() {
     await shot('07b-pipelines');
     pipes.select(null);
 
+    // Schedules: the pipeline on a daily trigger, run once now; a second trigger turned off.
+    // The debug run wrote the file already; scheduled runs replace it.
+    pipes.setField('copy_1', 'overwrite', true);
+    await pipes.flush();
+    final sched = scope.scheduler;
+    final zone = (await scope.engine.schedulerStatus()).localTimezone;
+    expect(
+      await sched.save(
+        name: 'Nightly summary',
+        definitionJson: ScheduleDraft(kind: ScheduleKind.daily, hour: 6, minute: 30, timezone: zone).toJson(),
+        enabled: true,
+        pipelineId: pipes.pipeline!.id,
+        maxConcurrent: 1,
+      ),
+      isNull,
+    );
+    final nightly = sched.selected!;
+    expect(
+      await sched.save(
+        name: 'Hourly refresh',
+        definitionJson: ScheduleDraft(kind: ScheduleKind.hours, every: 1, missed: MissedPolicy.skip).toJson(),
+        enabled: false,
+        pipelineId: pipes.pipeline!.id,
+        maxConcurrent: 1,
+      ),
+      isNull,
+    );
+    await scope.engine.schedulerRunNow(nightly);
+    for (var i = 0; i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final h = await scope.engine.schedulerHistory(nightly);
+      if (h.isNotEmpty && h.first.requestState != 'queued' && h.first.requestState != 'dispatched') {
+        expect(h.first.runStatus, 'succeeded', reason: h.first.runMessage);
+        break;
+      }
+    }
+    scope.app.setWorkspace(Workspace.scheduler);
+    await sched.refresh();
+    await sched.select(nightly);
+    await shot('07m-schedules');
+
     // Source Control: version the project, commit, then change a notebook cell.
     final scm = scope.sourceControl;
     scope.app.setWorkspace(Workspace.sourceControl);
@@ -354,6 +396,7 @@ void main() {
       ('18-dark-source-control', Workspace.sourceControl),
       ('19-dark-warehouse', Workspace.warehouse),
       ('20-dark-notebook', Workspace.notebooks),
+      ('20b-dark-schedules', Workspace.scheduler),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);
@@ -370,6 +413,7 @@ void main() {
       ('25-small-source-control', Workspace.sourceControl),
       ('26-small-warehouse', Workspace.warehouse),
       ('27-small-notebook', Workspace.notebooks),
+      ('27b-small-schedules', Workspace.scheduler),
     ]) {
       scope.app.setWorkspace(w);
       await shot(name);

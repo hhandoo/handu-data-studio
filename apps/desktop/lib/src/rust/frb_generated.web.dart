@@ -15,6 +15,7 @@ import 'api/notebooks.dart';
 import 'api/pipelines.dart';
 import 'api/prep.dart';
 import 'api/projects.dart';
+import 'api/scheduler.dart';
 import 'api/updates.dart';
 import 'api/warehouse.dart';
 
@@ -74,6 +75,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NotebookDocDto dco_decode_box_autoadd_notebook_doc_dto(dynamic raw);
+
+  @protected
+  OccurrenceDto dco_decode_box_autoadd_occurrence_dto(dynamic raw);
 
   @protected
   ProjectSummary dco_decode_box_autoadd_project_summary(dynamic raw);
@@ -367,6 +371,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NotebookSummaryDto> dco_decode_list_notebook_summary_dto(dynamic raw);
 
   @protected
+  List<OccurrenceDto> dco_decode_list_occurrence_dto(dynamic raw);
+
+  @protected
   List<String?> dco_decode_list_opt_String(dynamic raw);
 
   @protected
@@ -383,6 +390,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PrepStepStateDto> dco_decode_list_prep_step_state_dto(dynamic raw);
+
+  @protected
+  List<PreviewDto> dco_decode_list_preview_dto(dynamic raw);
 
   @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
@@ -414,6 +424,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SavedQueryDto> dco_decode_list_saved_query_dto(dynamic raw);
 
   @protected
+  List<SchedulerEventDto> dco_decode_list_scheduler_event_dto(dynamic raw);
+
+  @protected
   List<SessionStatusDto> dco_decode_list_session_status_dto(dynamic raw);
 
   @protected
@@ -421,6 +434,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<StagedSourceDto> dco_decode_list_staged_source_dto(dynamic raw);
+
+  @protected
+  List<TriggerDto> dco_decode_list_trigger_dto(dynamic raw);
 
   @protected
   List<WarehouseBackupDto> dco_decode_list_warehouse_backup_dto(dynamic raw);
@@ -470,6 +486,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NotebookSummaryDto dco_decode_notebook_summary_dto(dynamic raw);
 
   @protected
+  OccurrenceDto dco_decode_occurrence_dto(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -482,6 +501,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  OccurrenceDto? dco_decode_opt_box_autoadd_occurrence_dto(dynamic raw);
 
   @protected
   ProjectSummary? dco_decode_opt_box_autoadd_project_summary(dynamic raw);
@@ -512,6 +534,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PrepStepStateDto dco_decode_prep_step_state_dto(dynamic raw);
+
+  @protected
+  PreviewDto dco_decode_preview_dto(dynamic raw);
 
   @protected
   ProjectSummary dco_decode_project_summary(dynamic raw);
@@ -553,6 +578,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SavedQueryDto dco_decode_saved_query_dto(dynamic raw);
 
   @protected
+  SchedulerEventDto dco_decode_scheduler_event_dto(dynamic raw);
+
+  @protected
+  SchedulerStatusDto dco_decode_scheduler_status_dto(dynamic raw);
+
+  @protected
   SessionInfoDto dco_decode_session_info_dto(dynamic raw);
 
   @protected
@@ -584,6 +615,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TlsModeDto dco_decode_tls_mode_dto(dynamic raw);
+
+  @protected
+  TriggerDto dco_decode_trigger_dto(dynamic raw);
 
   @protected
   int dco_decode_u_16(dynamic raw);
@@ -701,6 +735,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NotebookDocDto sse_decode_box_autoadd_notebook_doc_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OccurrenceDto sse_decode_box_autoadd_occurrence_dto(
     SseDeserializer deserializer,
   );
 
@@ -1068,6 +1107,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<OccurrenceDto> sse_decode_list_occurrence_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<String?> sse_decode_list_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -1094,6 +1138,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PrepStepStateDto> sse_decode_list_prep_step_state_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<PreviewDto> sse_decode_list_preview_dto(SseDeserializer deserializer);
 
   @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
@@ -1137,6 +1184,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SchedulerEventDto> sse_decode_list_scheduler_event_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SessionStatusDto> sse_decode_list_session_status_dto(
     SseDeserializer deserializer,
   );
@@ -1148,6 +1200,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StagedSourceDto> sse_decode_list_staged_source_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<TriggerDto> sse_decode_list_trigger_dto(SseDeserializer deserializer);
 
   @protected
   List<WarehouseBackupDto> sse_decode_list_warehouse_backup_dto(
@@ -1211,6 +1266,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OccurrenceDto sse_decode_occurrence_dto(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -1225,6 +1283,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  OccurrenceDto? sse_decode_opt_box_autoadd_occurrence_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ProjectSummary? sse_decode_opt_box_autoadd_project_summary(
@@ -1261,6 +1324,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PrepStepStateDto sse_decode_prep_step_state_dto(SseDeserializer deserializer);
+
+  @protected
+  PreviewDto sse_decode_preview_dto(SseDeserializer deserializer);
 
   @protected
   ProjectSummary sse_decode_project_summary(SseDeserializer deserializer);
@@ -1308,6 +1374,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SavedQueryDto sse_decode_saved_query_dto(SseDeserializer deserializer);
 
   @protected
+  SchedulerEventDto sse_decode_scheduler_event_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SchedulerStatusDto sse_decode_scheduler_status_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SessionInfoDto sse_decode_session_info_dto(SseDeserializer deserializer);
 
   @protected
@@ -1339,6 +1415,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TlsModeDto sse_decode_tls_mode_dto(SseDeserializer deserializer);
+
+  @protected
+  TriggerDto sse_decode_trigger_dto(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_16(SseDeserializer deserializer);
@@ -1491,6 +1570,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_notebook_doc_dto(
     NotebookDocDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_occurrence_dto(
+    OccurrenceDto self,
     SseSerializer serializer,
   );
 
@@ -1963,6 +2048,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_occurrence_dto(
+    List<OccurrenceDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_opt_String(List<String?> self, SseSerializer serializer);
 
   @protected
@@ -1992,6 +2083,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prep_step_state_dto(
     List<PrepStepStateDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_preview_dto(
+    List<PreviewDto> self,
     SseSerializer serializer,
   );
 
@@ -2050,6 +2147,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_scheduler_event_dto(
+    List<SchedulerEventDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_session_status_dto(
     List<SessionStatusDto> self,
     SseSerializer serializer,
@@ -2061,6 +2164,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_staged_source_dto(
     List<StagedSourceDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_trigger_dto(
+    List<TriggerDto> self,
     SseSerializer serializer,
   );
 
@@ -2152,6 +2261,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_occurrence_dto(OccurrenceDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -2169,6 +2281,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_occurrence_dto(
+    OccurrenceDto? self,
     SseSerializer serializer,
   );
 
@@ -2222,6 +2340,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PrepStepStateDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_preview_dto(PreviewDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_project_summary(
@@ -2293,6 +2414,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_saved_query_dto(SavedQueryDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_scheduler_event_dto(
+    SchedulerEventDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scheduler_status_dto(
+    SchedulerStatusDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_session_info_dto(
     SessionInfoDto self,
     SseSerializer serializer,
@@ -2339,6 +2472,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_tls_mode_dto(TlsModeDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_trigger_dto(TriggerDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_16(int self, SseSerializer serializer);

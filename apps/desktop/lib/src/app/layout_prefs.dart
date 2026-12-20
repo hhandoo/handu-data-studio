@@ -33,6 +33,7 @@ class LayoutPrefs {
     Workspace.modeler,
     Workspace.prep,
     Workspace.pipelines,
+    Workspace.scheduler,
     Workspace.notebooks,
     Workspace.sourceControl,
     Workspace.warehouse,

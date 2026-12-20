@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,7 @@ import '../prep/prep_controller.dart';
 import '../shell/shell.dart';
 import '../updates/update_controller.dart';
 import '../notebooks/notebook_controller.dart';
+import '../scheduler/scheduler_controller.dart';
 import '../warehouse/warehouse_controller.dart';
 import 'app_controller.dart';
 import 'open_tabs.dart';
@@ -54,6 +56,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
   late final SourceControlController _sourceControl = SourceControlController(widget.engine, _app);
   late final WarehouseController _warehouse = WarehouseController(widget.engine, _app);
   late final NotebookController _notebooks = NotebookController(widget.engine, _app);
+  late final SchedulerController _scheduler = SchedulerController(widget.engine, _app);
   late final OpenTabsKeeper _openTabs = OpenTabsKeeper(
     engine: widget.engine,
     app: _app,
@@ -62,10 +65,20 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
     connections: _connections,
   );
 
+  AppLifecycleListener? _lifecycle;
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
     unawaited(_start());
+  }
+
+  /// The window is closing: stop running schedules (cancelling scheduled runs
+  /// in progress) so the scheduler lease is free for the next launch at once.
+  Future<AppExitResponse> _onExitRequested() async {
+    await _scheduler.stop().timeout(const Duration(seconds: 8), onTimeout: () {});
+    return AppExitResponse.exit;
   }
 
   Future<void> _start() async {
@@ -74,6 +87,9 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       return;
     }
     unawaited(_openTabs.restore());
+    // Schedules run while the app is open; a failure to start is shown on
+    // the Schedules page and never blocks startup.
+    unawaited(_scheduler.start());
     if (widget.checkUpdatesOnLaunch) {
       // Fire-and-forget: never blocks startup or the UI.
       unawaited(_updates.checkOnLaunch());
@@ -82,12 +98,14 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     _openTabs.dispose();
     _prep.dispose();
     _pipelines.dispose();
     _sourceControl.dispose();
     _warehouse.dispose();
     _notebooks.dispose();
+    _scheduler.dispose();
     _sqlStudio.dispose();
     _connections.dispose();
     _modeler.dispose();
@@ -112,6 +130,7 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       sourceControl: _sourceControl,
       warehouse: _warehouse,
       notebooks: _notebooks,
+      scheduler: _scheduler,
       openTabs: _openTabs,
       dialogs: widget.dialogs,
       child: ListenableBuilder(

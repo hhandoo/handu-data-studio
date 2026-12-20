@@ -123,6 +123,23 @@ pub static RUNTIME_MIGRATIONS: MigrationSet = MigrationSet {
             CREATE INDEX activity_runs_by_run ON activity_runs (run_id, id);
         ",
         },
+        // What a trigger starts (a pinned pipeline version), and removal
+        // that keeps the trigger's history.
+        Migration {
+            version: 3,
+            name: "trigger targets",
+            sql: "
+            ALTER TABLE triggers ADD COLUMN deleted_at TEXT;
+            CREATE TABLE trigger_targets (
+                trigger_id TEXT PRIMARY KEY REFERENCES triggers(id),
+                kind TEXT NOT NULL CHECK (kind IN ('pipeline')),
+                pipeline_id TEXT NOT NULL,
+                snapshot_id INTEGER NOT NULL REFERENCES pipeline_snapshots(id),
+                project_path TEXT NOT NULL,
+                max_concurrent INTEGER NOT NULL DEFAULT 1 CHECK (max_concurrent BETWEEN 1 AND 16)
+            );
+        ",
+        },
     ],
 };
 
@@ -209,6 +226,38 @@ pub struct Committed {
     pub duplicates: usize,
 }
 
+/// What a trigger starts: a pinned (published) version of a pipeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetRow {
+    pub pipeline_id: String,
+    /// The published snapshot the trigger runs (`pipeline_snapshots.id`).
+    pub snapshot_id: i64,
+    /// The project folder the pipeline belongs to (recipes are read from it).
+    pub project_path: String,
+    /// Most runs of this trigger at once (1–16).
+    pub max_concurrent: u32,
+}
+
+/// One line of a trigger's history: an occurrence, what was decided, and
+/// the request and run it led to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryRow {
+    pub key: String,
+    pub scheduled_for: DateTime<Utc>,
+    pub detected_at: DateTime<Utc>,
+    /// `run` or `skipped`.
+    pub decision: String,
+    pub reason: String,
+    pub request_id: Option<i64>,
+    /// `queued`, `dispatched`, `succeeded`, `failed` or `cancelled`.
+    pub request_state: Option<String>,
+    pub run_id: Option<i64>,
+    pub run_status: Option<String>,
+    pub run_message: Option<String>,
+    pub run_started_at: Option<DateTime<Utc>>,
+    pub run_finished_at: Option<DateTime<Utc>>,
+}
+
 pub struct Ledger {
     conn: Connection,
 }
@@ -244,9 +293,75 @@ impl Ledger {
         Ok(())
     }
 
+    /// Create or update a trigger and what it starts, in one transaction.
+    pub fn save_trigger(
+        &mut self,
+        id: &str,
+        name: &str,
+        def: &TriggerDefinition,
+        enabled: bool,
+        target: &TargetRow,
+        now: DateTime<Utc>,
+    ) -> LedgerResult<()> {
+        let json = serde_json::to_string(def)?;
+        let at = fmt_time(now);
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let deleted: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM triggers WHERE id = ?1 AND deleted_at IS NOT NULL)",
+            params![id],
+            |r| r.get(0),
+        )?;
+        if deleted {
+            return Err(LedgerError::NoTrigger(id.to_string()));
+        }
+        tx.execute(
+            "INSERT INTO triggers (id, name, definition, enabled, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+             ON CONFLICT (id) DO UPDATE SET name = ?2, definition = ?3, enabled = ?4, updated_at = ?5",
+            params![id, name, json, enabled, at],
+        )?;
+        tx.execute(
+            "INSERT INTO trigger_targets (trigger_id, kind, pipeline_id, snapshot_id, project_path, max_concurrent)
+             VALUES (?1, 'pipeline', ?2, ?3, ?4, ?5)
+             ON CONFLICT (trigger_id) DO UPDATE SET
+                 pipeline_id = ?2, snapshot_id = ?3, project_path = ?4, max_concurrent = ?5",
+            params![
+                id,
+                target.pipeline_id,
+                target.snapshot_id,
+                target.project_path,
+                target.max_concurrent.clamp(1, 16)
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// What `trigger_id` starts, if it was saved with a target.
+    pub fn target(&self, trigger_id: &str) -> LedgerResult<Option<TargetRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT pipeline_id, snapshot_id, project_path, max_concurrent FROM trigger_targets
+                 WHERE trigger_id = ?1",
+                params![trigger_id],
+                |r| {
+                    Ok(TargetRow {
+                        pipeline_id: r.get(0)?,
+                        snapshot_id: r.get(1)?,
+                        project_path: r.get(2)?,
+                        max_concurrent: r.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     pub fn set_enabled(&self, id: &str, enabled: bool, now: DateTime<Utc>) -> LedgerResult<()> {
         let n = self.conn.execute(
-            "UPDATE triggers SET enabled = ?2, updated_at = ?3 WHERE id = ?1",
+            "UPDATE triggers SET enabled = ?2, updated_at = ?3 WHERE id = ?1 AND deleted_at IS NULL",
             params![id, enabled, fmt_time(now)],
         )?;
         if n == 0 {
@@ -258,7 +373,7 @@ impl Ledger {
     pub fn triggers(&self, enabled_only: bool) -> LedgerResult<Vec<TriggerRow>> {
         let mut st = self.conn.prepare(
             "SELECT id, name, definition, enabled, created_at, last_evaluated_at FROM triggers
-             WHERE ?1 = 0 OR enabled = 1 ORDER BY id",
+             WHERE deleted_at IS NULL AND (?1 = 0 OR enabled = 1) ORDER BY id",
         )?;
         let rows = st.query_map(params![enabled_only], |r| {
             Ok((
@@ -290,6 +405,112 @@ impl Ledger {
             .into_iter()
             .find(|t| t.id == id)
             .ok_or_else(|| LedgerError::NoTrigger(id.to_string()))
+    }
+
+    /// Remove a trigger from scheduling. Its occurrences, events and runs
+    /// stay, so its history can still be read; requests still queued are
+    /// cancelled in the same transaction.
+    pub fn delete_trigger(&mut self, id: &str, now: DateTime<Utc>) -> LedgerResult<()> {
+        let at = fmt_time(now);
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let n = tx.execute(
+            "UPDATE triggers SET deleted_at = ?2, enabled = 0, updated_at = ?2
+             WHERE id = ?1 AND deleted_at IS NULL",
+            params![id, at],
+        )?;
+        if n == 0 {
+            return Err(LedgerError::NoTrigger(id.to_string()));
+        }
+        let cancelled = tx.execute(
+            "UPDATE execution_requests SET state = 'cancelled' WHERE trigger_id = ?1 AND state = 'queued'",
+            params![id],
+        )?;
+        tx.execute(
+            "INSERT INTO scheduler_events (trigger_id, at, kind, detail) VALUES (?1, ?2, 'removed', ?3)",
+            params![
+                id,
+                at,
+                format!("the trigger was removed; {cancelled} queued run(s) cancelled")
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Queue a run of `trigger_id` now, outside its schedule ("run now").
+    /// It is recorded as an occurrence like any other, with `reason`, so it
+    /// shows in the trigger's history. Returns the request id.
+    pub fn queue_manual(
+        &mut self,
+        trigger_id: &str,
+        now: DateTime<Utc>,
+        reason: &str,
+    ) -> LedgerResult<i64> {
+        let at = fmt_time(now);
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM triggers WHERE id = ?1 AND deleted_at IS NULL)",
+            params![trigger_id],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(LedgerError::NoTrigger(trigger_id.to_string()));
+        }
+        // Two manual runs in the same instant still get distinct keys.
+        let seq: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM occurrences WHERE trigger_id = ?1 AND occurrence_key LIKE 'manual:%'",
+            params![trigger_id],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "INSERT INTO occurrences
+             (trigger_id, occurrence_key, scheduled_for, detected_at, decision, reason)
+             VALUES (?1, ?2, ?3, ?3, 'run', ?4)",
+            params![trigger_id, format!("manual:{}:{}", at, seq + 1), at, reason],
+        )?;
+        tx.execute(
+            "INSERT INTO execution_requests (occurrence_id, trigger_id, created_at) VALUES (?1, ?2, ?3)",
+            params![tx.last_insert_rowid(), trigger_id, at],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Requests a previous process left `dispatched` (it stopped while they
+    /// ran) are marked failed, with an event each. Returns how many.
+    pub fn fail_abandoned(&mut self, now: DateTime<Utc>) -> LedgerResult<usize> {
+        let at = fmt_time(now);
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids: Vec<(i64, String)> = {
+            let mut st = tx.prepare(
+                "SELECT id, trigger_id FROM execution_requests WHERE state = 'dispatched' ORDER BY id",
+            )?;
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?
+        };
+        for (id, trigger) in &ids {
+            tx.execute(
+                "UPDATE execution_requests SET state = 'failed' WHERE id = ?1",
+                params![id],
+            )?;
+            tx.execute(
+                "INSERT INTO scheduler_events (trigger_id, at, kind, detail) VALUES (?1, ?2, 'abandoned', ?3)",
+                params![
+                    trigger,
+                    at,
+                    format!("run request {id} was running when the scheduler stopped; marked failed")
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(ids.len())
     }
 
     // ---- lease ---------------------------------------------------------------------
@@ -559,6 +780,96 @@ impl Ledger {
             params![id, from, to],
         )?;
         Ok(n == 1)
+    }
+
+    /// The trigger's most recent occurrences with the request and run each
+    /// led to, newest first: the answer to "why did (or didn't) it run?".
+    pub fn history(&self, trigger_id: &str, limit: usize) -> LedgerResult<Vec<HistoryRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT o.occurrence_key, o.scheduled_for, o.detected_at, o.decision, o.reason,
+                    r.id, r.state, p.id, p.status, p.message, p.started_at, p.finished_at
+             FROM occurrences o
+             LEFT JOIN execution_requests r ON r.occurrence_id = o.id
+             LEFT JOIN pipeline_runs p ON p.request_id = r.id
+             WHERE o.trigger_id = ?1
+             ORDER BY o.detected_at DESC, o.id DESC LIMIT ?2",
+        )?;
+        type Raw = (
+            String,
+            String,
+            String,
+            String,
+            String,
+            Option<i64>,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
+        let rows = st.query_map(
+            params![trigger_id, limit as i64],
+            |r| -> rusqlite::Result<Raw> {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
+                    r.get(11)?,
+                ))
+            },
+        )?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (key, s, d, decision, reason, rid, rstate, pid, pstatus, pmsg, pstart, pend) = row?;
+            out.push(HistoryRow {
+                key,
+                scheduled_for: parse_time(&s)?,
+                detected_at: parse_time(&d)?,
+                decision,
+                reason,
+                request_id: rid,
+                request_state: rstate,
+                run_id: pid,
+                run_status: pstatus,
+                run_message: pmsg,
+                run_started_at: pstart.as_deref().map(parse_time).transpose()?,
+                run_finished_at: pend.as_deref().map(parse_time).transpose()?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The trigger a request belongs to and the occurrence key, whatever its state.
+    pub fn request(&self, id: i64) -> LedgerResult<Option<RequestRow>> {
+        let row: Option<(i64, String, String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT r.id, r.trigger_id, o.occurrence_key, o.scheduled_for, r.state
+                 FROM execution_requests r JOIN occurrences o ON o.id = r.occurrence_id
+                 WHERE r.id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+        row.map(|(id, trigger_id, occurrence_key, s, state)| {
+            Ok(RequestRow {
+                id,
+                trigger_id,
+                occurrence_key,
+                scheduled_for: parse_time(&s)?,
+                state,
+            })
+        })
+        .transpose()
     }
 
     pub fn events(&self, trigger_id: Option<&str>, limit: usize) -> LedgerResult<Vec<EventRow>> {

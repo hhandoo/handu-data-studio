@@ -17,6 +17,7 @@
 
 pub mod exec;
 pub mod files;
+pub mod jobs;
 pub mod pipeline;
 pub mod store;
 pub mod validate;
@@ -24,6 +25,10 @@ pub mod validate;
 pub use exec::{
     ActivityContext, ActivityHost, ActivityResult, ActivityStatus, CancelToken, NoObserver,
     RunEvent, RunObserver, RunOptions, RunOutcome, RunStatus, Sleeper, ThreadSleeper, execute,
+};
+pub use jobs::{
+    DEFAULT_GLOBAL_LIMIT, JobError, JobHost, JobResult, JobService, JobStatus, StepReport,
+    TriggerInfo, next_due, preview,
 };
 pub use pipeline::{
     Activity, ActivityKind, Condition, Dependency, PIPELINE_FORMAT_VERSION, Pipeline, Position,

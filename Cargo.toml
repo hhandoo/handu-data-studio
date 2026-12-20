@@ -55,6 +55,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 croner = { version = "5", default-features = false, features = ["std", "chrono"] }
 chrono-tz = "0.10"
+iana-time-zone = "0.1"
 rusqlite = { version = "0.44", features = ["bundled", "backup", "column_decltype"] }
 duckdb = { version = "1", default-features = false, features = ["bundled", "parquet", "json"] }
 calamine = { version = "0.40", features = ["dates"] }

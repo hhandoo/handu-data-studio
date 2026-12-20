@@ -69,3 +69,7 @@ The update client and the Git transport honour the standard `HTTPS_PROXY`/`ALL_P
 ## Rate limiting
 
 GitHub API rate-limit responses (403/429 with `x-ratelimit-remaining: 0`) are reported as "rate limited — try again later" without retries in a loop. Automatic checks run at most once per configured interval (default 24 h).
+
+## Schedules
+
+Scheduled pipeline runs (ADR-0026) add no network path. They run inside the app, use only database connections the user has opened, and never open a connection or read a credential themselves. A scheduled SQL or Copy activity on a closed connection fails, naming the connection. Offline mode applies to them as to any other work.

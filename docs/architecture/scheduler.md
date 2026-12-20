@@ -1,6 +1,6 @@
 # Scheduler core (`hds-scheduler`)
 
-A library that decides **when** work is due and records each decision durably. It does not run work. The background runtime (planned) hosts it and dispatches the execution requests it queues. Decision record: [ADR-0015](../adr/0015-scheduler-core.md).
+A library that decides **when** work is due and records each decision durably. It does not run work itself: `hds_runtime::JobService` hosts it and dispatches the execution requests it queues (see [Schedules in the app](#schedules-in-the-app)). Decision records: [ADR-0015](../adr/0015-scheduler-core.md) (core) and [ADR-0026](../adr/0026-schedules-hosted-in-the-app.md) (hosting, targets, dispatch).
 
 ## Trigger definition (JSON, stored in `runtime.sqlite`)
 
@@ -44,3 +44,54 @@ Missed-run policies: `{"policy":"skip"}`, `{"policy":"run_latest"}`, `{"policy":
 | `30 2 * * *`, gap `run_after` | runs at 03:00 local (01:00 UTC) | fold `first`: 02:30 CEST (00:30 UTC) |
 | `30 2 * * *`, gap `skip` | does not run | fold `both`: 00:30 and 01:30 UTC |
 | `*/30 * * * *` | 02:00, 02:30 and 03:00 local collapse into one run at 03:00 | every half hour of both 02:xx passes with fold `both` |
+
+## Schedules in the app
+
+Decision record: [ADR-0026](../adr/0026-schedules-hosted-in-the-app.md). The app hosts the scheduler while it is open. The background runtime process, IPC and OS services are not built.
+
+```
+Flutter SchedulerController ──FRB──▶ bridge api/scheduler.rs ──▶ hds_runtime::JobService
+                                                                   ├─ Scheduler (Ledger: runtime.sqlite)
+                                                                   ├─ RunStore (same file)
+                                                                   └─ JobHost → AppHost (connections, DuckDB, recipes)
+```
+
+### Lifecycle
+
+- **Start:** the app calls `scheduler_start` once the engine is ready. It marks requests a previous process left `dispatched` as failed (`abandoned` events), then starts the loop thread.
+- **Loop:** each pass calls `step` (one tick, then dispatch). It then sleeps until the next due occurrence, for at most 30 s. "Run now", a save and a finished run wake it at once. The 90 s lease is renewed on every tick.
+- **Stop:** `scheduler_stop` runs on the window's exit request, from `prepareForExit`, and from the page's stop button. It cancels runs in progress, waits up to 5 s, and releases the lease. A run still going after that is marked `interrupted` at the next start.
+
+### Targets
+
+`trigger_targets(trigger_id, kind='pipeline', pipeline_id, snapshot_id, project_path, max_concurrent)` is migration 3 of `runtime.sqlite` (backup first). Saving a trigger publishes the pipeline file as it is and pins that snapshot. Recipes are read from `project_path`.
+
+### Dispatch
+
+Queued requests are taken oldest first. They are subject to the global limit (2) and each trigger's `max_concurrent`; a request over a limit stays queued. Then:
+
+| Request | Outcome |
+| --- | --- |
+| Trigger removed | `cancelled`, event `request_cancelled` |
+| Trigger turned off (scheduled, not run now) | `cancelled`, event `request_cancelled` |
+| Trigger without a target | `failed`, event `request_failed` |
+| Run cannot be prepared (snapshot missing…) | `failed`, event `request_failed` with the reason |
+| Otherwise | `dispatched` → a pipeline run with `request_id` → `succeeded` / `failed` / `cancelled` as the run ends |
+
+Runs are recorded as started by `schedule: <trigger>` or `run now: <trigger>`. They show in the pipeline's run history too, and a scheduled run can be cancelled from the Pipelines run monitor.
+
+### History
+
+`Ledger::history(trigger)` joins `occurrences` → `execution_requests` → `pipeline_runs`. Each row has:
+- the key and due time;
+- the decision and reason (`due`, `missed; run by the missed-run policy`, `missed; skipped by the missed-run policy`, `run now, by you`);
+- the request state;
+- the run id, status, message and times.
+
+Removed triggers keep their history (`deleted_at`).
+
+### Limits of this slice
+
+- Schedules run only while the app is open. Missed occurrences are reconciled at the next launch by each trigger's policy.
+- SQL and Copy activities on a database connection need that connection open in the app. Otherwise the run fails, naming the connection.
+- Time-based triggers only. Event triggers, maintenance windows and a calendar are not built.

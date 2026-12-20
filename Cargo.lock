@@ -1900,6 +1900,7 @@ version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "chrono",
+ "chrono-tz",
  "flutter_rust_bridge",
  "hds-connectors",
  "hds-core",
@@ -1915,6 +1916,7 @@ dependencies = [
  "hds-scheduler",
  "hds-updater",
  "hds-warehouse",
+ "iana-time-zone",
  "parking_lot",
  "serde",
  "serde_json",

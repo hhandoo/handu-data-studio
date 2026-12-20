@@ -2212,6 +2212,213 @@ class FakeEngine implements Engine {
     return const GitPushResultDto(pushed: true, findings: <GitFindingDto>[]);
   }
 
+  // ---- schedules ----------------------------------------------------------------------
+  // Triggers by id. Run now records a finished run at once (succeeded unless
+  // [schedulerRunFailure] is set) with its occurrence, as the engine would.
+  // A cron expression must have five fields; anything else is refused, as an
+  // invalid schedule is by the engine.
+
+  bool schedulerRunning = false;
+  String? schedulerStartError;
+  final Map<String, Map<String, Object?>> triggerRows = <String, Map<String, Object?>>{};
+  final Map<String, List<OccurrenceDto>> triggerHistory = <String, List<OccurrenceDto>>{};
+  final List<SchedulerEventDto> schedulerEventRows = <SchedulerEventDto>[];
+  String? schedulerRunFailure;
+  int _triggerSeq = 0;
+
+  SchedulerStatusDto _schedulerStatus() => SchedulerStatusDto(
+    running: schedulerRunning,
+    leader: schedulerRunning,
+    runsInProgress: 0,
+    queued: 0,
+    lastTick: schedulerRunning ? '2026-12-20T08:00:00.000Z' : null,
+    localTimezone: 'Europe/Berlin',
+  );
+
+  String? _scheduleProblem(String json) {
+    final Object? d;
+    try {
+      d = jsonDecode(json);
+    } on FormatException catch (e) {
+      return 'the schedule is not valid: ${e.message}';
+    }
+    final s = d is Map<String, Object?> ? d['schedule'] : null;
+    if (s is! Map<String, Object?>) {
+      return 'the schedule is not valid: missing field `schedule`';
+    }
+    if (s['type'] == 'cron' && (s['expression']! as String).trim().split(RegExp(r'\s+')).length != 5) {
+      return 'cron expression "${s['expression']}" is not valid';
+    }
+    return null;
+  }
+
+  @override
+  Future<SchedulerStatusDto> schedulerStart() async {
+    calls.add('schedulerStart');
+    if (schedulerStartError != null) {
+      throw Exception(schedulerStartError);
+    }
+    schedulerRunning = true;
+    return _schedulerStatus();
+  }
+
+  @override
+  Future<void> schedulerStop() async {
+    calls.add('schedulerStop');
+    schedulerRunning = false;
+  }
+
+  @override
+  Future<SchedulerStatusDto> schedulerStatus() async => _schedulerStatus();
+
+  @override
+  Future<List<TriggerDto>> schedulerTriggers() async => <TriggerDto>[
+    for (final MapEntry(key: id, value: t) in triggerRows.entries)
+      TriggerDto(
+        id: id,
+        name: t['name']! as String,
+        definitionJson: t['definition']! as String,
+        enabled: t['enabled']! as bool,
+        createdAt: '2026-12-20T08:00:00.000Z',
+        pipelineId: t['pipeline'] as String?,
+        pipelineVersion: t['version'] as int?,
+        projectPath: t['project'] as String?,
+        maxConcurrent: t['max']! as int,
+        nextRun: t['enabled']! as bool ? '2026-12-21T08:00:00.000Z' : null,
+        last: triggerHistory[id]?.firstOrNull,
+        runsInProgress: 0,
+      ),
+  ];
+
+  @override
+  Future<String> schedulerSaveTrigger({
+    String? id,
+    required String name,
+    required String definitionJson,
+    required bool enabled,
+    required String pipelineId,
+    int maxConcurrent = 1,
+  }) async {
+    if (project == null) {
+      throw Exception('open the project the pipeline belongs to');
+    }
+    if (!pipelineFiles.containsKey(pipelineId)) {
+      throw Exception('pipeline $pipelineId could not be read');
+    }
+    final problem = _scheduleProblem(definitionJson);
+    if (problem != null) {
+      throw Exception(problem);
+    }
+    if (name.trim().isEmpty) {
+      throw Exception('give the trigger a name');
+    }
+    final tid = id ?? 't${++_triggerSeq}';
+    final before = triggerRows[tid];
+    final version = before == null
+        ? 1
+        : (before['pipelineJson'] == pipelineFiles[pipelineId] ? before['version']! as int : (before['version']! as int) + 1);
+    calls.add('schedulerSaveTrigger:$tid:$name:$pipelineId:$maxConcurrent:$enabled');
+    triggerRows[tid] = <String, Object?>{
+      'name': name.trim(),
+      'definition': definitionJson,
+      'enabled': enabled,
+      'pipeline': pipelineId,
+      'pipelineJson': pipelineFiles[pipelineId],
+      'version': version,
+      'project': project!.path,
+      'max': maxConcurrent,
+    };
+    return tid;
+  }
+
+  Map<String, Object?> _trigger(String id) => triggerRows[id] ?? (throw Exception('no trigger "$id"'));
+
+  @override
+  Future<void> schedulerSetEnabled(String id, bool enabled) async {
+    _trigger(id)['enabled'] = enabled;
+    calls.add('schedulerSetEnabled:$id:$enabled');
+  }
+
+  @override
+  Future<void> schedulerDeleteTrigger(String id) async {
+    _trigger(id);
+    triggerRows.remove(id);
+    calls.add('schedulerDeleteTrigger:$id');
+    schedulerEventRows.insert(
+      0,
+      SchedulerEventDto(
+        triggerId: id,
+        at: '2026-12-20T08:05:00.000Z',
+        kind: 'removed',
+        detail: 'the trigger was removed; 0 queued run(s) cancelled',
+      ),
+    );
+  }
+
+  @override
+  Future<int> schedulerRunNow(String id) async {
+    final t = _trigger(id);
+    final run = ++_runSeq;
+    final failed = schedulerRunFailure != null;
+    calls.add('schedulerRunNow:$id');
+    pipelineRunRows[run] = PipelineRunDto(
+      id: run,
+      pipelineId: t['pipeline']! as String,
+      version: t['version']! as int,
+      startedBy: 'run now: ${t['name']}',
+      startedAt: '2026-12-20T08:10:00.000Z',
+      finishedAt: '2026-12-20T08:10:05.000Z',
+      status: failed ? 'failed' : 'succeeded',
+      message: schedulerRunFailure ?? '',
+    );
+    final seq = (triggerHistory[id]?.length ?? 0) + 1;
+    triggerHistory
+        .putIfAbsent(id, () => <OccurrenceDto>[])
+        .insert(
+          0,
+          OccurrenceDto(
+            key: 'manual:2026-12-20T08:10:00.000Z:$seq',
+            scheduledFor: '2026-12-20T08:10:00.000Z',
+            detectedAt: '2026-12-20T08:10:00.000Z',
+            decision: 'run',
+            reason: 'run now, by you',
+            requestState: failed ? 'failed' : 'succeeded',
+            runId: run,
+            runStatus: failed ? 'failed' : 'succeeded',
+            runMessage: schedulerRunFailure ?? '',
+            runStartedAt: '2026-12-20T08:10:00.000Z',
+            runFinishedAt: '2026-12-20T08:10:05.000Z',
+          ),
+        );
+    return seq;
+  }
+
+  @override
+  Future<int> schedulerCancelRuns(String id) async {
+    calls.add('schedulerCancelRuns:$id');
+    return 0;
+  }
+
+  @override
+  Future<List<OccurrenceDto>> schedulerHistory(String id, {int limit = 100}) async =>
+      (triggerHistory[id] ?? const <OccurrenceDto>[]).take(limit).toList();
+
+  @override
+  Future<List<SchedulerEventDto>> schedulerEvents({String? triggerId, int limit = 100}) async =>
+      schedulerEventRows.where((SchedulerEventDto e) => triggerId == null || e.triggerId == triggerId).take(limit).toList();
+
+  @override
+  Future<List<PreviewDto>> schedulerPreview(String definitionJson, {int count = 5}) async {
+    final problem = _scheduleProblem(definitionJson);
+    if (problem != null) {
+      throw Exception(problem);
+    }
+    return <PreviewDto>[for (var i = 0; i < count; i++) PreviewDto(at: '2026-12-2${1 + i}T08:00:00.000Z')];
+  }
+
+  @override
+  Future<List<String>> schedulerTimezones() async => const <String>['America/New_York', 'Europe/Berlin', 'UTC'];
+
   // ---- notebooks ----------------------------------------------------------------------
 
   /// The base Python as the engine reports it.

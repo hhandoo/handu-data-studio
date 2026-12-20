@@ -679,6 +679,104 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('real engine: a trigger runs its pinned pipeline from the scheduler, with history', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      HanduDataStudio(
+        engine: const BridgeEngine(),
+        dataDirOverride: '${tmp.path}/data-schedules',
+        checkUpdatesOnLaunch: false,
+        healthCheckInterval: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scope = AppScope.of(tester.element(find.byType(Shell)));
+    final engine = scope.engine;
+    final sched = scope.scheduler;
+    expect(await scope.app.createProject(tmp.path, 'Schedules'), isTrue);
+    // The app started the scheduler on launch.
+    expect((await engine.schedulerStatus()).running, isTrue);
+
+    final out = '${tmp.path}/scheduled.csv';
+    final created = jsonDecode(await engine.createPipeline('Hourly export')) as Map<String, Object?>;
+    created['activities'] = <Object?>[
+      <String, Object?>{
+        'id': 'copy',
+        'name': 'Copy',
+        'type': 'copy',
+        'sql': 'SELECT range AS n FROM range(25)',
+        'dest': out,
+        'format': 'csv',
+        'overwrite': true,
+      },
+    ];
+    await engine.savePipeline(jsonEncode(created));
+
+    scope.app.setWorkspace(Workspace.scheduler);
+    await tester.pumpAndSettle();
+    await sched.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('No schedules yet'), findsOneWidget);
+
+    // Create a weekday trigger through the editor; the preview comes from the engine.
+    await tester.tap(find.byKey(const ValueKey<String>('sch-new')).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey<String>('sch-name')), 'Morning export');
+    await tester.tap(find.byKey(const ValueKey<String>('sch-kind')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Weekdays').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey<String>('sch-time')), '07:30');
+    for (var i = 0; i < 20 && find.byKey(const ValueKey<String>('sch-preview-4')).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const ValueKey<String>('sch-preview-4')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('sch-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('sch-item-Morning export')), findsOneWidget);
+    expect(find.text('Hourly export · version 1'), findsOneWidget);
+    final trigger = sched.current!;
+    expect(trigger.nextRun, isNotNull);
+    final local = DateTime.parse(trigger.nextRun!).toLocal();
+    expect(local.weekday, lessThanOrEqualTo(DateTime.friday));
+
+    // Run now: the scheduler loop dispatches it, and the history links the run.
+    await tester.tap(find.byKey(const ValueKey<String>('sch-run-now')));
+    await tester.pumpAndSettle();
+    OccurrenceDto? done;
+    for (var i = 0; i < 300 && done == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final h = await engine.schedulerHistory(trigger.id);
+      if (h.isNotEmpty && h.first.runStatus != null && h.first.runStatus != 'running') {
+        done = h.first;
+      }
+    }
+    expect(done, isNotNull, reason: 'the run did not finish');
+    expect(done!.runStatus, 'succeeded', reason: done.runMessage);
+    expect(done.requestState, 'succeeded');
+    expect(File(out).readAsLinesSync().length, 26);
+    final runs = await engine.pipelineRuns(created['id']! as String);
+    expect(runs.first.startedBy, 'run now: Morning export');
+    await sched.refresh();
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('sch-history-0')), matching: find.text('succeeded')), findsOneWidget);
+
+    // Turn it off and remove it; the history stays readable through the engine.
+    await tester.tap(find.byKey(const ValueKey<String>('sch-toggle')));
+    await tester.pumpAndSettle();
+    expect((await engine.schedulerTriggers()).single.enabled, isFalse);
+    await tester.tap(find.byKey(const ValueKey<String>('sch-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(await engine.schedulerTriggers(), isEmpty);
+    expect(await engine.schedulerHistory(trigger.id), hasLength(1));
+
+    scope.app.setWorkspace(Workspace.home);
+    await tester.pumpAndSettle();
+    await scope.app.closeProject();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('real engine: source control commits, reviews a push, pulls, and refuses sync offline', (WidgetTester tester) async {
     await tester.pumpWidget(
       HanduDataStudio(
