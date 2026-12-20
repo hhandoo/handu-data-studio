@@ -38,6 +38,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Schedules calendar:** the calendar button lists the runs due over the next 7 days, by day, with the runs a maintenance window holds or skips marked.
 - **Maintenance windows** (ADR-0042): a timed schedule can name times of the week when its runs do not start. A window holds runs until it ends, then the missed-run setting decides, or skips them. The preview marks affected runs, and the history says which window held or skipped each one.
 - **Pipelines:** drag the dot on an activity's right edge onto another activity to make it run after the first. Links that exist already or would make a loop are refused with the reason.
 - **Load to warehouse activity** (ADR-0041): pipelines load a CSV, JSON Lines or Parquet file into a warehouse table, replacing it, appending, appending rows past a watermark, or merging on key columns. The rows inserted, updated and deleted are the activity's output, so an If activity can act on them. Scenario A (SQLite and PostgreSQL sources, loads, data-quality checks and a conditional summary) now runs end to end as a test.

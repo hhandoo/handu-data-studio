@@ -81,6 +81,15 @@ pub struct SchedulerEventDto {
     pub detail: String,
 }
 
+/// One run due in the calendar.
+pub struct CalendarEntryDto {
+    pub trigger_id: String,
+    pub trigger_name: String,
+    pub at: String,
+    /// What a maintenance window does to it, if one does.
+    pub maintenance: Option<String>,
+}
+
 pub struct PreviewDto {
     pub at: String,
     pub window_start: Option<String>,
@@ -438,16 +447,49 @@ pub fn scheduler_preview(definition_json: String, count: u32) -> Result<Vec<Prev
             at: time(o.scheduled_for),
             window_start: o.window.map(|w| time(w.0)),
             window_end: o.window.map(|w| time(w.1)),
-            maintenance: hds_scheduler::maintenance::window_at(&windows, o.scheduled_for).map(
-                |(w, end)| match w.action {
-                    hds_scheduler::WindowAction::Hold => {
-                        format!("held by {} until {}", w.label(), time(end))
-                    }
-                    hds_scheduler::WindowAction::Skip => format!("skipped: due in {}", w.label()),
-                },
-            ),
+            maintenance: hds_scheduler::maintenance::note_at(&windows, o.scheduled_for),
         })
         .collect())
+}
+
+/// The runs that turned-on timed triggers are due to start over the next
+/// `days` days (1 to 31), oldest first, at most 500 per trigger and 5000 in
+/// all. A trigger whose schedule cannot be read is left out (its problem
+/// shows on the trigger).
+pub fn scheduler_calendar(days: u32) -> Result<Vec<CalendarEntryDto>> {
+    let s = service()?;
+    let now = Utc::now();
+    let until = now + chrono::Duration::days(i64::from(days.clamp(1, 31)));
+    let mut out = Vec::new();
+    for t in s.triggers()? {
+        if !t.trigger.enabled {
+            continue;
+        }
+        let Ok(list) = hds_runtime::calendar(
+            &t.trigger.definition,
+            now,
+            until,
+            hds_runtime::CALENDAR_MAX_PER_TRIGGER,
+        ) else {
+            continue;
+        };
+        for (o, note) in list {
+            out.push((
+                o.scheduled_for,
+                CalendarEntryDto {
+                    trigger_id: t.trigger.id.clone(),
+                    trigger_name: t.trigger.name.clone(),
+                    at: time(o.scheduled_for),
+                    maintenance: note,
+                },
+            ));
+        }
+    }
+    out.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.trigger_name.cmp(&b.1.trigger_name))
+    });
+    Ok(out.into_iter().take(5000).map(|(_, e)| e).collect())
 }
 
 /// IANA time zone names, for the schedule editor.

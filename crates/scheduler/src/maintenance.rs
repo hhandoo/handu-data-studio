@@ -186,6 +186,15 @@ pub fn window_at(
         .find_map(|w| w.end_if_inside(t).map(|end| (w, end)))
 }
 
+/// What a window does to an occurrence due at `t`, for previews and the
+/// calendar ("held by the maintenance window … until …"), or `None`.
+pub fn note_at(windows: &[CompiledWindow], t: DateTime<Utc>) -> Option<String> {
+    window_at(windows, t).map(|(w, end)| match w.action {
+        WindowAction::Hold => format!("held by {} until {}", w.label(), end.to_rfc3339()),
+        WindowAction::Skip => format!("skipped: due in {}", w.label()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

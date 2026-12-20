@@ -806,6 +806,26 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Schedules calendar (Phase 6, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`scheduler_calendar`, `CalendarEntryDto`).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-scheduler -p hds-runtime -p hds_bridge` | pass: 100 passed, 0 failed |
+| App: `flutter analyze`; `flutter test` (all) | pass, 214 tests. New: 1 |
+
+New tests:
+- `crates/runtime/tests/jobs.rs`: **the_calendar_lists_runs_in_range_with_window_notes_and_saving_checks_windows**. It covers:
+  - the range bounds;
+  - window notes;
+  - the limit;
+  - the active period;
+  - event triggers having no entries;
+  - save-time refusal of bad windows and of windows on event triggers.
+- `apps/desktop/test/scheduler_test.dart`: **the calendar lists the week's runs by day and opens a trigger**. It also covers the empty calendar and an error.
+
 ## Maintenance windows (Phase 6, ADR-0042, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`PreviewDto.maintenance`).

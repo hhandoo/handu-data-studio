@@ -707,3 +707,69 @@ fn a_deferring_service_hands_the_lease_over_once_its_runs_end() {
     assert!(f.svc.step().expect("step").tick.leader);
     assert!(!f.svc.status().deferred);
 }
+
+#[test]
+fn the_calendar_lists_runs_in_range_with_window_notes_and_saving_checks_windows() {
+    let at = |d: u32, h: u32| {
+        Utc.with_ymd_and_hms(2027, 1, d, h, 0, 0)
+            .single()
+            .expect("t")
+    };
+    let mut def = TriggerDefinition::new(Schedule::Cron {
+        expression: "0 */6 * * *".into(),
+        timezone: "UTC".into(),
+        dst: Default::default(),
+    });
+    def.maintenance = vec![hds_scheduler::MaintenanceWindow {
+        name: "Backups".into(),
+        days: vec!["sun".into()],
+        start: "05:00".into(),
+        end: "07:00".into(),
+        time_zone: "UTC".into(),
+        action: hds_scheduler::WindowAction::Skip,
+    }];
+    // Saturday 2 January 18:00 to Sunday 3 January 18:00 (exclusive start).
+    let list = calendar(&def, at(2, 18), at(3, 18), 100).expect("calendar");
+    let times: Vec<_> = list.iter().map(|(o, _)| o.scheduled_for).collect();
+    assert_eq!(times, [at(3, 0), at(3, 6), at(3, 12), at(3, 18)]);
+    assert_eq!(list[0].1, None);
+    assert_eq!(
+        list[1].1.as_deref(),
+        Some("skipped: due in the maintenance window \"Backups\"")
+    );
+    // The limit and the active period cut the list; event triggers have none.
+    assert_eq!(
+        calendar(&def, at(2, 18), at(3, 18), 2).expect("cut").len(),
+        2
+    );
+    def.active_until = Some(at(3, 6));
+    assert_eq!(
+        calendar(&def, at(2, 18), at(3, 18), 100).expect("ok").len(),
+        2
+    );
+    let event = TriggerDefinition::new(Schedule::AppStart);
+    assert!(
+        calendar(&event, at(2, 18), at(3, 18), 100)
+            .expect("ok")
+            .is_empty()
+    );
+
+    // Saving refuses a broken window, and windows on event triggers.
+    let f = fixture(true, 2);
+    let p = pipeline("p");
+    let mut bad = def.clone();
+    bad.active_until = None;
+    bad.maintenance[0].start = "5am".into();
+    let e = f
+        .svc
+        .save_trigger("t", "Bad window", &bad, true, &p, "/p", 1)
+        .expect_err("refused");
+    assert!(e.to_string().contains("is not HH:MM"), "{e}");
+    let mut on_event = TriggerDefinition::new(Schedule::AppStart);
+    on_event.maintenance = def.maintenance.clone();
+    let e = f
+        .svc
+        .save_trigger("t", "Event", &on_event, true, &p, "/p", 1)
+        .expect_err("refused");
+    assert!(e.to_string().contains("timed schedules only"), "{e}");
+}

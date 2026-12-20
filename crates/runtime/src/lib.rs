@@ -34,8 +34,9 @@ pub use exec::{
     execute,
 };
 pub use jobs::{
-    DEFAULT_GLOBAL_LIMIT, DeferCheck, FILE_POLL_SECS, JobError, JobHost, JobResult, JobService,
-    JobStatus, QualityRun, QualityRuns, StepReport, TriggerInfo, next_due, preview,
+    CALENDAR_MAX_PER_TRIGGER, DEFAULT_GLOBAL_LIMIT, DeferCheck, FILE_POLL_SECS, JobError, JobHost,
+    JobResult, JobService, JobStatus, QualityRun, QualityRuns, StepReport, TriggerInfo, calendar,
+    next_due, preview,
 };
 pub use pipeline::{
     Activity, ActivityKind, Condition, Dependency, FailOn, PIPELINE_FORMAT_VERSION, Pipeline,

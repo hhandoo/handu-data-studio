@@ -401,6 +401,9 @@ abstract interface class Engine {
   Future<List<PreviewDto>> schedulerPreview(String definitionJson, {int count = 5});
   Future<List<String>> schedulerTimezones();
 
+  /// Runs that turned-on timed triggers are due to start over the next [days] days.
+  Future<List<CalendarEntryDto>> schedulerCalendar({int days = 7});
+
   // The data catalogue (Phase 9) of the open project: what this computer found
   // in the project's files, the local warehouses and the connections scanned
   // on request, and what the project says about it (kept in its catalog/ folder).
@@ -1238,6 +1241,9 @@ class BridgeEngine implements Engine {
       rust.schedulerPreview(definitionJson: definitionJson, count: count);
   @override
   Future<List<String>> schedulerTimezones() => rust.schedulerTimezones();
+
+  @override
+  Future<List<CalendarEntryDto>> schedulerCalendar({int days = 7}) => rust.schedulerCalendar(days: days);
 
   @override
   UpdateSourceInfo updateSourceInfo() => rust.updateSourceInfo();

@@ -250,6 +250,17 @@ class _TriggerList extends StatelessWidget {
           title: 'Triggers',
           actions: <Widget>[
             ToolbarIconButton(
+              key: const ValueKey<String>('sch-calendar'),
+              icon: Icons.calendar_month_outlined,
+              tooltip: 'Runs due in the next 7 days',
+              onPressed: () => unawaited(
+                showDialog<void>(
+                  context: context,
+                  builder: (BuildContext context) => _CalendarDialog(controller: ctl),
+                ),
+              ),
+            ),
+            ToolbarIconButton(
               key: const ValueKey<String>('sch-new'),
               icon: Icons.add,
               tooltip: canCreate ? 'New trigger' : 'Open a project with a pipeline to add a trigger',
@@ -1444,6 +1455,120 @@ class _WindowDialogState extends State<_WindowDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(key: const ValueKey<String>('win-save'), onPressed: _save, child: const Text('Done')),
       ],
+    );
+  }
+}
+
+const List<String> _weekdayShort = <String>['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const List<String> _monthShort = <String>['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// The runs turned-on timed triggers are due to start over the next week,
+/// by day in this computer's time, with what maintenance windows do to them.
+class _CalendarDialog extends StatefulWidget {
+  const _CalendarDialog({required this.controller});
+
+  final SchedulerController controller;
+
+  @override
+  State<_CalendarDialog> createState() => _CalendarDialogState();
+}
+
+class _CalendarDialogState extends State<_CalendarDialog> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.calendar = null;
+    unawaited(widget.controller.loadCalendar());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    final ctl = widget.controller;
+    return AlertDialog(
+      title: const Text('Next 7 days'),
+      content: SizedBox(
+        width: 560,
+        height: 460,
+        child: ListenableBuilder(
+          listenable: ctl,
+          builder: (BuildContext context, _) {
+            final list = ctl.calendar;
+            if (list == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (ctl.calendarError != null) {
+              return Text(
+                'The calendar could not be read: ${ctl.calendarError}',
+                key: const ValueKey<String>('sch-calendar-error'),
+                style: TextStyle(color: c.danger),
+              );
+            }
+            if (list.isEmpty) {
+              return Text(
+                'No timed trigger that is on is due in the next 7 days. Event triggers run when their event happens.',
+                key: const ValueKey<String>('sch-calendar-empty'),
+                style: TextStyle(color: c.textMuted),
+              );
+            }
+            final days = <DateTime, List<CalendarEntryDto>>{};
+            for (final e in list) {
+              final t = DateTime.parse(e.at).toLocal();
+              days.putIfAbsent(DateTime(t.year, t.month, t.day), () => <CalendarEntryDto>[]).add(e);
+            }
+            String two(int v) => v.toString().padLeft(2, '0');
+            return ListView(
+              children: <Widget>[
+                for (final MapEntry(key: day, value: entries) in days.entries) ...<Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(top: HdsSpace.sm, bottom: HdsSpace.xs),
+                    child: Text(
+                      '${_weekdayShort[day.weekday - 1]} ${day.day} ${_monthShort[day.month - 1]} · ${entries.length} run${entries.length == 1 ? '' : 's'}',
+                      key: ValueKey<String>('sch-calendar-day-${day.year}-${two(day.month)}-${two(day.day)}'),
+                      style: context.text.titleSmall,
+                    ),
+                  ),
+                  for (final e in entries)
+                    InkWell(
+                      key: ValueKey<String>('sch-calendar-${e.triggerId}-${e.at}'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        unawaited(ctl.select(e.triggerId));
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            SizedBox(
+                              width: 56,
+                              child: Builder(
+                                builder: (BuildContext context) {
+                                  final t = DateTime.parse(e.at).toLocal();
+                                  return Text('${two(t.hour)}:${two(t.minute)}', style: context.mono);
+                                },
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(e.triggerName, overflow: TextOverflow.ellipsis),
+                                  if (e.maintenance != null) Text(e.maintenance!, style: TextStyle(color: c.warning, fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+      actions: <Widget>[TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     );
   }
 }

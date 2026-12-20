@@ -3365,6 +3365,19 @@ class FakeEngine implements Engine {
     return <PreviewDto>[for (var i = 0; i < count; i++) PreviewDto(at: '2026-12-2${1 + i}T08:00:00.000Z', maintenance: note())];
   }
 
+  /// What [schedulerCalendar] returns; null throws "the scheduler is not running".
+  List<CalendarEntryDto>? calendarEntries = <CalendarEntryDto>[];
+
+  @override
+  Future<List<CalendarEntryDto>> schedulerCalendar({int days = 7}) async {
+    calls.add('schedulerCalendar:$days');
+    final list = calendarEntries;
+    if (list == null) {
+      throw Exception('the scheduler is not running');
+    }
+    return list;
+  }
+
   @override
   Future<List<String>> schedulerTimezones() async => const <String>['America/New_York', 'Europe/Berlin', 'UTC'];
 

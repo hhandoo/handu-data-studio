@@ -1497,6 +1497,39 @@ pub fn next_due(t: &TriggerRow, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
 
 /// The next `count` occurrences of a definition after `after`, within its
 /// active period (for the editor's preview).
+/// Most occurrences [`calendar`] lists for one trigger.
+pub const CALENDAR_MAX_PER_TRIGGER: usize = 500;
+
+/// Occurrences of a timed definition with `from < at <= until`, within its
+/// active period, at most `max`, each with what a maintenance window does
+/// to it. Event triggers have none.
+pub fn calendar(
+    def: &TriggerDefinition,
+    from: DateTime<Utc>,
+    until: DateTime<Utc>,
+    max: usize,
+) -> Result<Vec<(Occurrence, Option<String>)>, String> {
+    if def.schedule.is_event() {
+        return Ok(Vec::new());
+    }
+    let compiled = def.schedule.compile().map_err(|e| e.to_string())?;
+    let windows = hds_scheduler::compile_windows(&def.maintenance)?;
+    let after = def
+        .active_from
+        .map_or(from, |a| from.max(a - Duration::milliseconds(1)));
+    let until = def.active_until.map_or(until, |u| until.min(u));
+    let mut out = Vec::new();
+    compiled.scan(after, until, &mut |o| {
+        if out.len() == max {
+            return false;
+        }
+        let note = hds_scheduler::maintenance::note_at(&windows, o.scheduled_for);
+        out.push((o, note));
+        true
+    });
+    Ok(out)
+}
+
 pub fn preview(
     def: &TriggerDefinition,
     after: DateTime<Utc>,

@@ -10,6 +10,7 @@ import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/app/shutdown.dart';
+import 'package:handu_data_studio/src/engine/engine.dart' show CalendarEntryDto;
 import 'package:handu_data_studio/src/pipelines/pipeline_doc.dart' show qualityTableLabel;
 import 'package:handu_data_studio/src/scheduler/schedule_draft.dart';
 import 'package:handu_data_studio/src/scheduler/scheduler_page.dart';
@@ -354,6 +355,50 @@ void main() {
     expect(overnight.describe(), 'Every day 22:00–02:00 (next day), UTC; runs held until it ends');
     expect(overnight.toJson(), <String, Object?>{'start': '22:00', 'end': '02:00', 'time_zone': 'UTC'});
     expect(MaintenanceDraft(start: '7:00', end: '09:00').problem, "Enter the window's start and end as hh:mm.");
+    await leave(tester, scope);
+  });
+
+  testWidgets('the calendar lists the week\'s runs by day and opens a trigger', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await createWeekdayTrigger(tester);
+    final local = DateTime(2027, 1, 4, 7, 30);
+    final later = DateTime(2027, 1, 5, 7, 30);
+    engine.calendarEntries = <CalendarEntryDto>[
+      CalendarEntryDto(triggerId: 't1', triggerName: 'Morning load', at: local.toUtc().toIso8601String()),
+      CalendarEntryDto(
+        triggerId: 't1',
+        triggerName: 'Morning load',
+        at: later.toUtc().toIso8601String(),
+        maintenance: 'skipped: due in the maintenance window "Backups"',
+      ),
+    ];
+    await tester.tap(find.byKey(key('sch-calendar')));
+    await settle(tester);
+    expect(engine.calls, contains('schedulerCalendar:7'));
+    expect(find.byKey(key('sch-calendar-day-2027-01-04')), findsOneWidget);
+    expect(find.text('Mon 4 Jan · 1 run'), findsOneWidget);
+    expect(find.text('Tue 5 Jan · 1 run'), findsOneWidget);
+    expect(find.text('07:30'), findsNWidgets(2));
+    expect(find.text('skipped: due in the maintenance window "Backups"'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-calendar-t1-${local.toUtc().toIso8601String()}')));
+    await settle(tester);
+    expect(find.text('Next 7 days'), findsNothing);
+    expect(scope.scheduler.selected, 't1');
+
+    // Nothing due, and a calendar that cannot be read, say so.
+    engine.calendarEntries = <CalendarEntryDto>[];
+    await tester.tap(find.byKey(key('sch-calendar')));
+    await settle(tester);
+    expect(find.byKey(key('sch-calendar-empty')), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+    engine.calendarEntries = null;
+    await tester.tap(find.byKey(key('sch-calendar')));
+    await settle(tester);
+    expect(find.text('The calendar could not be read: the scheduler is not running'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
     await leave(tester, scope);
   });
 

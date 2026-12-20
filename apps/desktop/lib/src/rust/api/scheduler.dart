@@ -92,9 +92,50 @@ Future<List<PreviewDto>> schedulerPreview({
   count: count,
 );
 
+/// The runs that turned-on timed triggers are due to start over the next
+/// `days` days (1 to 31), oldest first, at most 500 per trigger and 5000 in
+/// all. A trigger whose schedule cannot be read is left out (its problem
+/// shows on the trigger).
+Future<List<CalendarEntryDto>> schedulerCalendar({required int days}) =>
+    RustLib.instance.api.crateApiSchedulerSchedulerCalendar(days: days);
+
 /// IANA time zone names, for the schedule editor.
 Future<List<String>> schedulerTimezones() =>
     RustLib.instance.api.crateApiSchedulerSchedulerTimezones();
+
+/// One run due in the calendar.
+class CalendarEntryDto {
+  final String triggerId;
+  final String triggerName;
+  final String at;
+
+  /// What a maintenance window does to it, if one does.
+  final String? maintenance;
+
+  const CalendarEntryDto({
+    required this.triggerId,
+    required this.triggerName,
+    required this.at,
+    this.maintenance,
+  });
+
+  @override
+  int get hashCode =>
+      triggerId.hashCode ^
+      triggerName.hashCode ^
+      at.hashCode ^
+      maintenance.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CalendarEntryDto &&
+          runtimeType == other.runtimeType &&
+          triggerId == other.triggerId &&
+          triggerName == other.triggerName &&
+          at == other.at &&
+          maintenance == other.maintenance;
+}
 
 /// One occurrence: when it was due, what was decided and why, and the
 /// request and run it led to.

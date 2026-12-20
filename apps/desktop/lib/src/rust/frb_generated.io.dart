@@ -161,6 +161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CalendarEntryDto dco_decode_calendar_entry_dto(dynamic raw);
+
+  @protected
   CapabilitiesDto dco_decode_capabilities_dto(dynamic raw);
 
   @protected
@@ -388,6 +391,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AuditEntryDto> dco_decode_list_audit_entry_dto(dynamic raw);
+
+  @protected
+  List<CalendarEntryDto> dco_decode_list_calendar_entry_dto(dynamic raw);
 
   @protected
   List<CatalogAssetColumnDto> dco_decode_list_catalog_asset_column_dto(
@@ -1068,6 +1074,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CalendarEntryDto sse_decode_calendar_entry_dto(SseDeserializer deserializer);
+
+  @protected
   CapabilitiesDto sse_decode_capabilities_dto(SseDeserializer deserializer);
 
   @protected
@@ -1325,6 +1334,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AuditEntryDto> sse_decode_list_audit_entry_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CalendarEntryDto> sse_decode_list_calendar_entry_dto(
     SseDeserializer deserializer,
   );
 
@@ -2210,6 +2224,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_calendar_entry_dto(
+    CalendarEntryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_capabilities_dto(
     CapabilitiesDto self,
     SseSerializer serializer,
@@ -2563,6 +2583,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_audit_entry_dto(
     List<AuditEntryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_calendar_entry_dto(
+    List<CalendarEntryDto> self,
     SseSerializer serializer,
   );
 

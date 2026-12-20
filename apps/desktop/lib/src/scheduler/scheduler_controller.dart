@@ -193,6 +193,29 @@ class SchedulerController extends ChangeNotifier {
     _notify();
   }
 
+  /// The runs due over the next week, for the calendar (null until read).
+  List<CalendarEntryDto>? calendar;
+  String? calendarError;
+
+  /// Read the runs due over the next [days] days for the calendar.
+  Future<void> loadCalendar({int days = 7}) async {
+    try {
+      final list = await engine.schedulerCalendar(days: days);
+      if (_disposed) {
+        return;
+      }
+      calendar = list;
+      calendarError = null;
+    } on Object catch (e) {
+      if (_disposed) {
+        return;
+      }
+      calendar = const <CalendarEntryDto>[];
+      calendarError = describeError(e);
+    }
+    _notify();
+  }
+
   /// The next occurrences of a definition, or the reason it is not valid.
   Future<(List<PreviewDto>, String?)> preview(String definitionJson) async {
     try {

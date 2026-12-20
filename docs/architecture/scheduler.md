@@ -100,7 +100,11 @@ Removed triggers keep their history (`deleted_at`).
 
 - Without the background runtime, schedules run only while the app is open. Missed occurrences are reconciled at the next launch by each trigger's policy.
 - In the app, SQL and Copy activities on a database connection need that connection open. Otherwise the run fails, naming the connection. (In the background runtime they need it allowed instead.)
-- A calendar, and SQL-condition and login triggers are not built.
+- SQL-condition and login triggers are not built.
+
+### Calendar
+
+The calendar button of the Schedules list shows the runs that turned-on timed triggers are due to start over the next 7 days, by day in this computer's time, with what a maintenance window does to each (`scheduler_calendar`, `hds_runtime::calendar`: within each trigger's active period, at most 500 per trigger and 5000 in all). Event triggers are not on it. Choosing a run opens its trigger.
 
 ### Maintenance windows
 
