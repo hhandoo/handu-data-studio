@@ -458,9 +458,16 @@ struct Library {
 
 impl ActivityHost for Library {
     fn run(&self, a: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String> {
-        self.ran.lock().push((a.id.clone(), ctx.variables.clone()));
-        if a.id.starts_with("broken") {
+        let mut ran = self.ran.lock();
+        ran.push((a.id.clone(), ctx.variables.clone()));
+        if a.id.starts_with("broken") || ctx.variables.get("table") == Some(&json!("locked_table"))
+        {
             return Err("the table is locked".into());
+        }
+        if a.id.starts_with("count") {
+            // How many times a counting step has run so far.
+            let n = ran.iter().filter(|(id, _)| id.starts_with("count")).count();
+            return Ok(json!({ "count": n }));
         }
         Ok(json!(null))
     }
@@ -623,6 +630,315 @@ fn execute_pipeline_runs_a_child_with_parameters() {
             "b: a parameter has no name",
         ]
     );
+}
+
+fn for_each(id: &str, items: &str, child: &str, parallel: u32) -> Activity {
+    Activity::new(
+        id,
+        ActivityKind::ForEach {
+            items: items.into(),
+            pipeline_id: child.into(),
+            item_variable: "table".into(),
+            parameters: serde_json::Map::new(),
+            parallel,
+            pinned: None,
+        },
+    )
+}
+
+fn until(
+    id: &str,
+    child: &str,
+    reference: &str,
+    op: CompareOp,
+    value: serde_json::Value,
+) -> Activity {
+    Activity::new(
+        id,
+        ActivityKind::Until {
+            pipeline_id: child.into(),
+            parameters: serde_json::Map::new(),
+            reference: reference.into(),
+            op,
+            value,
+            max_iterations: 5,
+            delay_secs: 2,
+            pinned: None,
+        },
+    )
+}
+
+#[test]
+fn for_each_runs_a_child_per_item_and_until_repeats_one() {
+    let mut copy_table = named("copy_table", vec![sql("copy")]);
+    copy_table.variables.insert("table".into(), json!(""));
+    // Counts, then marks itself done once it has counted three times.
+    let mut poll = named(
+        "poll",
+        vec![
+            sql("count"),
+            test_if(
+                "enough",
+                "activities.count.output.count",
+                CompareOp::Ge,
+                json!(3),
+            )
+            .after("count", Condition::Succeeded),
+            Activity::new(
+                "mark",
+                ActivityKind::SetVariable {
+                    variable: "done".into(),
+                    value: json!(true),
+                },
+            )
+            .after("enough", Condition::True),
+        ],
+    );
+    poll.variables.insert("done".into(), json!(false));
+    let lib = Arc::new(Library {
+        pipelines: BTreeMap::from([
+            ("copy_table".to_string(), copy_table),
+            ("poll".to_string(), poll),
+        ]),
+        ran: Mutex::new(Vec::new()),
+    });
+    let sleeper = Arc::new(FakeSleeper::default());
+    let go = |p: &Pipeline| {
+        execute(
+            p,
+            lib.clone(),
+            sleeper.clone(),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+            RunOptions::default(),
+        )
+        .expect("valid")
+    };
+    let tables = |p: &mut Pipeline, list: serde_json::Value| {
+        p.variables.insert("tables".into(), list);
+    };
+
+    // One child run per item, in order when one runs at a time.
+    let mut p = named(
+        "nightly",
+        vec![for_each("each", "variables.tables", "copy_table", 1)],
+    );
+    tables(&mut p, json!(["orders", "customers", "items"]));
+    let out = go(&p);
+    assert_eq!(out.status, RunStatus::Succeeded, "{}", out.message);
+    assert_eq!(
+        out.activities["each"].output,
+        json!({"pipeline": "copy_table", "items": 3, "succeeded": 3})
+    );
+    let seen: Vec<serde_json::Value> = lib
+        .ran
+        .lock()
+        .iter()
+        .map(|(_, v)| v["table"].clone())
+        .collect();
+    assert_eq!(seen, [json!("orders"), json!("customers"), json!("items")]);
+
+    // Several at once: every item runs exactly once.
+    lib.ran.lock().clear();
+    let mut p = named(
+        "nightly",
+        vec![for_each("each", "variables.tables", "copy_table", 4)],
+    );
+    let many: Vec<String> = (0..20).map(|i| format!("t{i}")).collect();
+    tables(&mut p, json!(many));
+    let out = go(&p);
+    assert_eq!(out.status, RunStatus::Succeeded, "{}", out.message);
+    let mut seen: Vec<String> = lib
+        .ran
+        .lock()
+        .iter()
+        .map(|(_, v)| v["table"].as_str().unwrap_or_default().to_string())
+        .collect();
+    seen.sort();
+    let mut want = many.clone();
+    want.sort();
+    assert_eq!(seen, want);
+
+    // A failed item fails the activity and no later item starts.
+    lib.ran.lock().clear();
+    let mut p = named(
+        "nightly",
+        vec![for_each("each", "variables.tables", "copy_table", 1)],
+    );
+    tables(&mut p, json!(["orders", "locked_table", "items"]));
+    let out = go(&p);
+    assert_eq!(status(&out, "each"), ActivityStatus::Failed);
+    assert_eq!(
+        out.activities["each"].message,
+        "item 2 of 3: pipeline copy_table failed: copy: the table is locked"
+    );
+    assert_eq!(lib.ran.lock().len(), 2);
+
+    // The list can come from an earlier activity's output; an empty list
+    // runs nothing; a value that is not a list fails.
+    for (list, expected) in [
+        (
+            json!([]),
+            Ok(json!({"pipeline": "copy_table", "items": 0, "succeeded": 0})),
+        ),
+        (
+            json!("orders"),
+            Err("variables.tables is a text, not a list"),
+        ),
+        (json!(null), Err("variables.tables has no value")),
+    ] {
+        let mut p = named(
+            "nightly",
+            vec![for_each("each", "variables.tables", "copy_table", 2)],
+        );
+        tables(&mut p, list);
+        let out = go(&p);
+        match expected {
+            Ok(v) => assert_eq!(out.activities["each"].output, v),
+            Err(m) => assert_eq!(out.activities["each"].message, m),
+        }
+    }
+    let p = named(
+        "nightly",
+        vec![
+            Activity::new(
+                "list",
+                ActivityKind::SetVariable {
+                    variable: "tables".into(),
+                    value: json!(["a", "b"]),
+                },
+            ),
+            for_each("each", "activities.list.output", "copy_table", 1)
+                .after("list", Condition::Succeeded),
+        ],
+    );
+    let mut p = p;
+    tables(&mut p, json!([]));
+    let out = go(&p);
+    assert_eq!(out.activities["each"].output["succeeded"], json!(2));
+
+    // Until: the child runs again, with what it ended with, until its test
+    // holds; it waits between runs.
+    lib.ran.lock().clear();
+    let p = named(
+        "nightly",
+        vec![until(
+            "wait_done",
+            "poll",
+            "variables.done",
+            CompareOp::Eq,
+            json!(true),
+        )],
+    );
+    let out = go(&p);
+    assert_eq!(out.status, RunStatus::Succeeded, "{}", out.message);
+    assert_eq!(out.activities["wait_done"].output["iterations"], json!(3));
+    assert_eq!(
+        out.activities["wait_done"].output["variables"],
+        json!({"done": true})
+    );
+    assert_eq!(
+        sleeper
+            .0
+            .lock()
+            .iter()
+            .filter(|d| **d == Duration::from_secs(2))
+            .count(),
+        2
+    );
+
+    // A test of the child's output; one that never holds fails after the
+    // last run.
+    lib.ran.lock().clear();
+    let p = named(
+        "nightly",
+        vec![until(
+            "u",
+            "poll",
+            "activities.count.output.count",
+            CompareOp::Ge,
+            json!(2),
+        )],
+    );
+    assert_eq!(go(&p).activities["u"].output["iterations"], json!(2));
+    let p = named(
+        "nightly",
+        vec![until(
+            "u",
+            "poll",
+            "variables.done",
+            CompareOp::Eq,
+            json!("never"),
+        )],
+    );
+    let out = go(&p);
+    assert_eq!(
+        out.activities["u"].message,
+        "the test still did not hold after 5 runs"
+    );
+    let p = named(
+        "nightly",
+        vec![until(
+            "u",
+            "poll",
+            "variables.missing",
+            CompareOp::Gt,
+            json!(1),
+        )],
+    );
+    assert_eq!(
+        go(&p).activities["u"].message,
+        "run 1: the reference has no value in this run"
+    );
+
+    // Validation.
+    let mut bad_each = for_each("a", "variables.nope", "", 0);
+    if let ActivityKind::ForEach {
+        item_variable,
+        parameters,
+        ..
+    } = &mut bad_each.kind
+    {
+        parameters.insert("table".into(), json!("x"));
+        *item_variable = "table".into();
+    }
+    let mut bad_until = until("b", "nightly", "rows", CompareOp::Empty, json!(1));
+    if let ActivityKind::Until { max_iterations, .. } = &mut bad_until.kind {
+        *max_iterations = 0;
+    }
+    let p = named(
+        "nightly",
+        vec![
+            bad_each,
+            bad_until,
+            for_each("c", "activities.b.output", "x", 1),
+        ],
+    );
+    let issues: Vec<String> = validate(&p).iter().map(ToString::to_string).collect();
+    assert_eq!(
+        issues,
+        vec![
+            "a: choose a pipeline to run",
+            "a: there is no variable \"nope\"",
+            "a: \"table\" holds the item, so it cannot also be given a value",
+            "a: between 1 and 8 items may run at once",
+            "b: a pipeline cannot run itself",
+            "b: \"rows\" is not a reference: use variables.<name> or activities.<id>.output",
+            "b: \"is empty\" and \"is not empty\" take no value",
+            "b: a loop runs between 1 and 1000 times",
+            "c: goes through the output of \"b\", which this activity does not depend on",
+        ]
+    );
+
+    // Documents round-trip, leaving defaults out.
+    let a = for_each("each", "variables.tables", "copy_table", 1);
+    let text = serde_json::to_string(&a).expect("json");
+    assert!(!text.contains("parallel"), "{text}");
+    assert_eq!(serde_json::from_str::<Activity>(&text).expect("back"), a);
+    let a = until("u", "poll", "variables.done", CompareOp::Eq, json!(true));
+    let text = serde_json::to_string(&a).expect("json");
+    assert!(text.contains("\"type\":\"until\""), "{text}");
+    assert_eq!(serde_json::from_str::<Activity>(&text).expect("back"), a);
 }
 
 #[test]

@@ -124,13 +124,14 @@ fn order(a: &Value, b: &Value) -> Result<Ordering, String> {
         (Value::String(x), Value::String(y)) => Ok(x.cmp(y)),
         _ => Err(format!(
             "{} and {} cannot be ordered: compare two numbers or two texts",
-            kind(a),
-            kind(b)
+            kind_of(a),
+            kind_of(b)
         )),
     }
 }
 
-fn kind(v: &Value) -> &'static str {
+/// What kind of value `v` is, in words.
+pub fn kind_of(v: &Value) -> &'static str {
     match v {
         Value::Null => "nothing",
         Value::Bool(_) => "true/false",
@@ -176,8 +177,8 @@ pub fn compare(left: Option<&Value>, op: CompareOp, right: &Value) -> Result<boo
             _ => {
                 return Err(format!(
                     "{} cannot contain {}: use a text and a text, or a list",
-                    kind(left),
-                    kind(right)
+                    kind_of(left),
+                    kind_of(right)
                 ));
             }
         },

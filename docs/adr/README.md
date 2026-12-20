@@ -39,3 +39,4 @@
 | [0035](0035-notebook-activity.md) | The Notebook pipeline activity: a trusted, fingerprint-pinned notebook run cell by cell in a fresh kernel by the engine's own client, parameters through `hds.params()`, no outputs written back | Accepted |
 | [0036](0036-if-activity.md) | Branching: an If activity compares a variable or an upstream output with a constant (fixed operators, no expressions), and dependencies `when true` or `when false` choose the branch | Accepted |
 | [0037](0037-execute-pipeline.md) | Execute pipeline: a child pipeline runs inside the activity through the same host; schedules embed pinned copies of children, recursively; loops are refused and nesting stops at 8 | Accepted |
+| [0038](0038-foreach-until.md) | ForEach and Until run another pipeline of the project as the loop body, reusing Execute pipeline's child runs, pinning and loop checks; lists and tests are references, as for If | Accepted |

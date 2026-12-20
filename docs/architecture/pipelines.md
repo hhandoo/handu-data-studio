@@ -87,6 +87,15 @@ Decision record: [ADR-0037](../adr/0037-execute-pipeline.md). `{ "type": "execut
 - From the editor the child is read from the project; a saved schedule carries a pinned copy (`pinned`) of every child, recursively, and never reads the file.
 - A pipeline cannot run itself, directly or through others (checked when a schedule is saved and at run time); nesting stops at 8 levels. Child activities are not listed as attempts of their own.
 
+### For each and Until activities
+
+Decision record: [ADR-0038](../adr/0038-foreach-until.md). The loop body is another pipeline of the project, run as by Run pipeline (same host, variable checks, loop and depth limits, pinned copies in schedules).
+
+- `{ "type": "for_each", "items": "variables.tables", "pipeline_id": "copy_table", "item_variable": "table", "parallel": 2 }`: `items` must name a JSON list (at most 1000) when the activity starts; the child runs once per item with `item_variable` set to it, up to `parallel` (1–8) at once. After a failure no further item starts; the message is `item 2 of 3: pipeline copy_table failed: …`. Output: `{pipeline, items, succeeded}`.
+- `{ "type": "until", "pipeline_id": "poll", "reference": "variables.done", "op": "eq", "value": true, "max_iterations": 10, "delay_secs": 60 }`: after each child run the test is checked against that run's variables and outputs; if it does not hold the child runs again, starting with the variables it ended with, after the delay. It fails when a run fails, the test cannot be compared (`run 1: the reference has no value in this run`), or after the last run (`the test still did not hold after 10 runs`). Output: `{pipeline, iterations, variables}`.
+
+The inspector edits the list, the pipeline, the item variable, other variables and how many at once; for Until, the pipeline, the first run's variables, the test, the most runs and the wait between runs.
+
 ### If activities
 
 Decision record: [ADR-0036](../adr/0036-if-activity.md). `{ "type": "if", "reference": "activities.load.output.rows", "op": "ge", "value": 100 }`.

@@ -18,4 +18,4 @@ Phase 5's control flow includes Execute pipeline: one pipeline runs another (a s
 
 - Reuse without copying activities, with unattended runs that do exactly what was saved.
 - A schedule must be saved again to pick up a changed child.
-- Not built: per-activity history of child runs, ForEach and Until.
+- Not built: per-activity history of child runs. ForEach and Until reuse this child run (ADR-0038).

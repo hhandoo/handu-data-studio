@@ -1066,6 +1066,8 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       'notebook' => _notebook(context, a, k),
       'if' => _if(context, a, k),
       'execute_pipeline' => _runPipeline(context, a, k),
+      'for_each' => _forEach(context, a, k),
+      'until' => _until(context, a, k),
       'wait' => <Widget>[_number(k('seconds'), 'Seconds', a['seconds'], (int? n) => ctl.setField(id, 'seconds', n ?? 0))],
       'set_variable' => <Widget>[field('variable', 'Variable'), gap(), field('value', 'Value')],
       'fail' => <Widget>[field('message', 'Message', hint: 'Why the run stops here')],
@@ -1133,9 +1135,8 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     );
   }
 
-  List<Widget> _runPipeline(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
-    final c = context.hds;
-    final id = widget.id;
+  /// The other pipeline an Execute pipeline, ForEach or Until activity runs.
+  Widget _pipelineChoice(Map<String, Object?> a, Key Function(String) k) {
     final self = _ctl.pipeline?.id;
     final others = <PipelineSummaryDto>[
       for (final p in _ctl.pipelines)
@@ -1143,74 +1144,74 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     ];
     final current = a['pipeline_id'] as String? ?? '';
     final known = others.any((PipelineSummaryDto p) => p.id == current);
-    final params = a['parameters'] is Map ? a['parameters']! as Map<Object?, Object?> : const <Object?, Object?>{};
-    return <Widget>[
-      DropdownButtonFormField<String>(
-        key: k('pipeline'),
-        initialValue: known ? current : null,
+    return DropdownButtonFormField<String>(
+      key: k('pipeline'),
+      initialValue: known ? current : null,
+      isDense: true,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Pipeline',
         isDense: true,
-        isExpanded: true,
-        decoration: InputDecoration(
-          labelText: 'Pipeline',
-          isDense: true,
-          errorText: current.isEmpty || known ? null : 'The pipeline "$current" is not in this project',
-          helperText: others.isEmpty ? 'This project has no other pipelines.' : null,
-        ),
-        items: <DropdownMenuItem<String>>[
-          for (final p in others)
-            DropdownMenuItem<String>(
-              value: p.id,
-              child: Text(p.name, overflow: TextOverflow.ellipsis),
-            ),
-        ],
-        onChanged: (String? v) => v == null ? null : _ctl.setField(id, 'pipeline_id', v),
+        errorText: current.isEmpty || known ? null : 'The pipeline "$current" is not in this project',
+        helperText: others.isEmpty ? 'This project has no other pipelines.' : null,
       ),
-      const SizedBox(height: HdsSpace.md),
-      CommitField(
-        key: k('parameters'),
-        label: 'Variables',
-        hint: 'A JSON object of the other pipeline\'s variables to set',
-        mono: true,
-        maxLines: 4,
-        value: params.isEmpty ? '' : const JsonEncoder.withIndent('  ').convert(params),
-        onCommit: (String v) {
-          final t = v.trim();
-          if (t.isEmpty) {
-            _ctl.setField(id, 'parameters', null);
-            return;
-          }
-          Object? parsed;
-          try {
-            parsed = jsonDecode(t);
-          } on FormatException {
-            parsed = null;
-          }
-          if (parsed is Map<String, Object?>) {
-            _ctl.setField(id, 'parameters', parsed.isEmpty ? null : parsed);
-          } else {
-            _ctl.app.notify('Variables need a JSON object, such as {"day": "2026-12-20"}', isError: true);
-          }
-        },
-      ),
-      const SizedBox(height: HdsSpace.md),
-      Text(
-        'The other pipeline runs to the end inside this run; this activity fails if it fails. A schedule keeps a copy of it '
-        'as it is when the schedule is saved. A pipeline cannot run itself, directly or through others.',
-        style: context.text.bodySmall?.copyWith(color: c.textMuted),
-      ),
-    ];
+      items: <DropdownMenuItem<String>>[
+        for (final p in others)
+          DropdownMenuItem<String>(
+            value: p.id,
+            child: Text(p.name, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (String? v) => v == null ? null : _ctl.setField(widget.id, 'pipeline_id', v),
+    );
   }
 
-  List<Widget> _if(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
-    final c = context.hds;
+  /// The other pipeline's variables to set, as a JSON object.
+  Widget _childVariables(
+    Map<String, Object?> a,
+    Key Function(String) k, {
+    String hint = 'A JSON object of the other pipeline\'s variables to set',
+  }) {
+    final id = widget.id;
+    final params = a['parameters'] is Map ? a['parameters']! as Map<Object?, Object?> : const <Object?, Object?>{};
+    return CommitField(
+      key: k('parameters'),
+      label: 'Variables',
+      hint: hint,
+      mono: true,
+      maxLines: 4,
+      value: params.isEmpty ? '' : const JsonEncoder.withIndent('  ').convert(params),
+      onCommit: (String v) {
+        final t = v.trim();
+        if (t.isEmpty) {
+          _ctl.setField(id, 'parameters', null);
+          return;
+        }
+        Object? parsed;
+        try {
+          parsed = jsonDecode(t);
+        } on FormatException {
+          parsed = null;
+        }
+        if (parsed is Map<String, Object?>) {
+          _ctl.setField(id, 'parameters', parsed.isEmpty ? null : parsed);
+        } else {
+          _ctl.app.notify('Variables need a JSON object, such as {"day": "2026-12-20"}', isError: true);
+        }
+      },
+    );
+  }
+
+  /// The reference, comparison and value of an If or Until activity.
+  List<Widget> _test(Map<String, Object?> a, Key Function(String) k, {required String label, required String hint}) {
     final id = widget.id;
     final op = a['op'] as String? ?? 'eq';
     final takesValue = op != 'empty' && op != 'not_empty';
     return <Widget>[
       CommitField(
         key: k('reference'),
-        label: 'Test',
-        hint: 'variables.<name> or activities.<id>.output.<field>',
+        label: label,
+        hint: hint,
         mono: true,
         value: a['reference'] as String? ?? '',
         onCommit: (String v) => _ctl.setField(id, 'reference', v.trim()),
@@ -1256,14 +1257,97 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
           },
         ),
       ],
+    ];
+  }
+
+  Widget _help(BuildContext context, String text) => Text(text, style: context.text.bodySmall?.copyWith(color: context.hds.textMuted));
+
+  List<Widget> _runPipeline(BuildContext context, Map<String, Object?> a, Key Function(String) k) => <Widget>[
+    _pipelineChoice(a, k),
+    const SizedBox(height: HdsSpace.md),
+    _childVariables(a, k),
+    const SizedBox(height: HdsSpace.md),
+    _help(
+      context,
+      'The other pipeline runs to the end inside this run; this activity fails if it fails. A schedule keeps a copy of it '
+      'as it is when the schedule is saved. A pipeline cannot run itself, directly or through others.',
+    ),
+  ];
+
+  List<Widget> _forEach(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
+    final id = widget.id;
+    return <Widget>[
+      CommitField(
+        key: k('items'),
+        label: 'Items',
+        hint: 'A list: variables.<name> or activities.<id>.output.<field>',
+        mono: true,
+        value: a['items'] as String? ?? '',
+        onCommit: (String v) => _ctl.setField(id, 'items', v.trim()),
+      ),
       const SizedBox(height: HdsSpace.md),
-      Text(
-        'Activities that depend on this one "when true" or "when false" run on one branch; the others are skipped. '
-        'An output can be tested only from an activity this one runs after.',
-        style: context.text.bodySmall?.copyWith(color: c.textMuted),
+      _pipelineChoice(a, k),
+      const SizedBox(height: HdsSpace.md),
+      CommitField(
+        key: k('item_variable'),
+        label: 'Item variable',
+        hint: 'The other pipeline\'s variable that holds each item',
+        value: a['item_variable'] as String? ?? '',
+        onCommit: (String v) => _ctl.setField(id, 'item_variable', v.trim()),
+      ),
+      const SizedBox(height: HdsSpace.md),
+      _childVariables(a, k, hint: 'A JSON object of its other variables to set'),
+      const SizedBox(height: HdsSpace.md),
+      _number(
+        k('parallel'),
+        'At once (1–8)',
+        a['parallel'] ?? 1,
+        (int? n) => _ctl.setField(id, 'parallel', n == null || n == 1 ? null : n),
+      ),
+      const SizedBox(height: HdsSpace.md),
+      _help(
+        context,
+        'The other pipeline runs once for each item of the list, at most 1000. Once one run fails, no further item starts '
+        'and this activity fails.',
       ),
     ];
   }
+
+  List<Widget> _until(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
+    final id = widget.id;
+    return <Widget>[
+      _pipelineChoice(a, k),
+      const SizedBox(height: HdsSpace.md),
+      _childVariables(a, k, hint: 'A JSON object of its variables for the first run'),
+      const SizedBox(height: HdsSpace.md),
+      ..._test(a, k, label: 'Stop when', hint: 'Of the run that ended: variables.<name> or activities.<id>.output.<field>'),
+      const SizedBox(height: HdsSpace.md),
+      _number(k('max_iterations'), 'At most (runs)', a['max_iterations'] ?? 10, (int? n) => _ctl.setField(id, 'max_iterations', n ?? 10)),
+      const SizedBox(height: HdsSpace.md),
+      _number(
+        k('delay_secs'),
+        'Seconds between runs',
+        a['delay_secs'] ?? 0,
+        (int? n) => _ctl.setField(id, 'delay_secs', n == null || n == 0 ? null : n),
+      ),
+      const SizedBox(height: HdsSpace.md),
+      _help(
+        context,
+        'The other pipeline runs again, starting with the variables it ended with, until the test holds. It fails if a run fails '
+        'or the test still does not hold after the last run.',
+      ),
+    ];
+  }
+
+  List<Widget> _if(BuildContext context, Map<String, Object?> a, Key Function(String) k) => <Widget>[
+    ..._test(a, k, label: 'Test', hint: 'variables.<name> or activities.<id>.output.<field>'),
+    const SizedBox(height: HdsSpace.md),
+    _help(
+      context,
+      'Activities that depend on this one "when true" or "when false" run on one branch; the others are skipped. '
+      'An output can be tested only from an activity this one runs after.',
+    ),
+  ];
 
   List<Widget> _notebook(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
     final c = context.hds;

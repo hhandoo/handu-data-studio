@@ -146,6 +146,20 @@ final List<ActivityType> activityTypes = <ActivityType>[
     () => <String, Object?>{'pipeline_id': ''},
   ),
   ActivityType(
+    'for_each',
+    'For each',
+    Icons.repeat,
+    'Run another pipeline once for each item of a list',
+    () => <String, Object?>{'items': '', 'pipeline_id': '', 'item_variable': ''},
+  ),
+  ActivityType(
+    'until',
+    'Until',
+    Icons.loop,
+    'Run another pipeline again until a test of how it ended holds',
+    () => <String, Object?>{'pipeline_id': '', 'reference': '', 'op': 'eq', 'max_iterations': 10},
+  ),
+  ActivityType(
     'if',
     'If',
     Icons.call_split,
@@ -199,6 +213,27 @@ String describeRunPipeline(Map<String, Object?> a, String? Function(String id)? 
   return 'Run ${pipelineName?.call(id) ?? id}${params == 0 ? '' : ' with $params parameter${params == 1 ? '' : 's'}'}';
 }
 
+/// How a ForEach activity is described, given pipeline names.
+String describeForEach(Map<String, Object?> a, String? Function(String id)? pipelineName) {
+  final id = a['pipeline_id'] as String? ?? '';
+  final items = a['items'] as String? ?? '';
+  if (id.isEmpty || items.isEmpty) {
+    return 'For each item, run a pipeline';
+  }
+  final parallel = a['parallel'] as int? ?? 1;
+  return 'For each of $items, run ${pipelineName?.call(id) ?? id}${parallel > 1 ? ', $parallel at once' : ''}';
+}
+
+/// How an Until activity is described, given pipeline names.
+String describeUntil(Map<String, Object?> a, String? Function(String id)? pipelineName) {
+  final id = a['pipeline_id'] as String? ?? '';
+  final ref = a['reference'] as String? ?? '';
+  if (id.isEmpty || ref.isEmpty) {
+    return 'Run a pipeline until …';
+  }
+  return 'Run ${pipelineName?.call(id) ?? id} until ${_describeTest(a)} (at most ${a['max_iterations'] ?? 10})';
+}
+
 String conditionLabel(Object? c) =>
     <(String, String)>[
       ...dependencyConditions,
@@ -248,6 +283,8 @@ String describeActivity(Map<String, Object?> a, {String? Function(String id)? co
     'notebook' => _describeNotebook(a),
     'if' => _describeIf(a),
     'execute_pipeline' => describeRunPipeline(a, pipelineName),
+    'for_each' => describeForEach(a, pipelineName),
+    'until' => describeUntil(a, pipelineName),
     'wait' => 'Wait ${a['seconds']} s',
     'set_variable' => 'Set ${a['variable']}',
     'fail' => 'Fail: ${a['message']}',
@@ -260,9 +297,13 @@ String _describeIf(Map<String, Object?> a) {
   if (ref.isEmpty) {
     return 'If …';
   }
+  return 'If ${_describeTest(a)}';
+}
+
+String _describeTest(Map<String, Object?> a) {
   final op = ifOperators.where(((String, String) o) => o.$1 == (a['op'] ?? 'eq')).firstOrNull?.$2 ?? '${a['op']}';
   final takesValue = a['op'] != 'empty' && a['op'] != 'not_empty';
-  return 'If $ref $op${takesValue ? ' ${jsonEncode(a['value'])}' : ''}';
+  return '${a['reference']} $op${takesValue ? ' ${jsonEncode(a['value'])}' : ''}';
 }
 
 String _describeNotebook(Map<String, Object?> a) {

@@ -412,6 +412,8 @@ impl ActivityHost for RunHost {
             }
             ActivityKind::If { .. }
             | ActivityKind::ExecutePipeline { .. }
+            | ActivityKind::ForEach { .. }
+            | ActivityKind::Until { .. }
             | ActivityKind::Wait { .. }
             | ActivityKind::SetVariable { .. }
             | ActivityKind::Fail { .. } => {
@@ -464,30 +466,28 @@ fn pin_within(
                 let (_, nb) = crate::notebook::read_notebook(project_root, notebook)?;
                 *notebook_fingerprint = nb.code_fingerprint();
             }
-            ActivityKind::ExecutePipeline {
-                pipeline_id,
-                pinned: copy,
-                ..
-            } => {
-                if chain.iter().any(|c| c == pipeline_id) {
-                    return Err(format!(
-                        "pipeline {pipeline_id} would run itself ({} → {pipeline_id})",
-                        chain.join(" → ")
-                    ));
+            kind => {
+                if let Some((pipeline_id, copy)) = kind.pinned_child_mut() {
+                    let pipeline_id = pipeline_id.to_string();
+                    if chain.contains(&pipeline_id) {
+                        return Err(format!(
+                            "pipeline {pipeline_id} would run itself ({} → {pipeline_id})",
+                            chain.join(" → ")
+                        ));
+                    }
+                    if chain.len() >= hds_runtime::MAX_PIPELINE_DEPTH {
+                        return Err(format!(
+                            "pipelines may run other pipelines at most {} deep",
+                            hds_runtime::MAX_PIPELINE_DEPTH
+                        ));
+                    }
+                    let child = project_pipeline(project_root, &pipeline_id)?;
+                    chain.push(pipeline_id);
+                    let child = pin_within(&child, project_root, chain)?;
+                    chain.pop();
+                    *copy = Some(Box::new(child));
                 }
-                if chain.len() >= hds_runtime::MAX_PIPELINE_DEPTH {
-                    return Err(format!(
-                        "pipelines may run other pipelines at most {} deep",
-                        hds_runtime::MAX_PIPELINE_DEPTH
-                    ));
-                }
-                let child = project_pipeline(project_root, pipeline_id)?;
-                chain.push(pipeline_id.clone());
-                let child = pin_within(&child, project_root, chain)?;
-                chain.pop();
-                *copy = Some(Box::new(child));
             }
-            _ => {}
         }
     }
     Ok(pinned)

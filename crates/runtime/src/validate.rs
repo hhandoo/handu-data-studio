@@ -8,6 +8,12 @@ use crate::pipeline::{ActivityKind, Condition, Pipeline};
 /// The longest retry count and timeout accepted.
 pub const MAX_RETRIES: u32 = 100;
 pub const MAX_TIMEOUT_SECS: u64 = 7 * 24 * 3600;
+/// The most items of a ForEach activity that may run at once.
+pub const MAX_FOR_EACH_PARALLEL: u32 = 8;
+/// The most items a ForEach activity goes through.
+pub const MAX_FOR_EACH_ITEMS: usize = 1000;
+/// The most times an Until activity runs its pipeline.
+pub const MAX_UNTIL_ITERATIONS: u32 = 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
@@ -93,6 +99,9 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                 ));
             }
         }
+        if let Some(e) = a.kind.pinned_mismatch() {
+            issue(e);
+        }
         match &a.kind {
             ActivityKind::Sql { sql, .. } if sql.trim().is_empty() => {
                 issue("the SQL is empty".into())
@@ -177,25 +186,58 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
             ActivityKind::ExecutePipeline {
                 pipeline_id,
                 parameters,
-                pinned,
+                ..
+            } => child_issues(p, pipeline_id, parameters, &mut issue),
+            ActivityKind::ForEach {
+                items,
+                pipeline_id,
+                item_variable,
+                parameters,
+                parallel,
+                ..
             } => {
-                if pipeline_id.trim().is_empty() {
-                    issue("choose a pipeline to run".into());
-                } else if *pipeline_id == p.id {
-                    issue("a pipeline cannot run itself".into());
+                child_issues(p, pipeline_id, parameters, &mut issue);
+                if items.trim().is_empty() {
+                    issue("choose the list to go through".into());
+                } else {
+                    reference_issues(p, &a.id, items, "goes through", &mut issue);
                 }
-                for name in parameters.keys() {
-                    if name.trim().is_empty() {
-                        issue("a parameter has no name".into());
-                    }
-                }
-                if let Some(child) = pinned
-                    && child.id != *pipeline_id
-                {
+                if item_variable.trim().is_empty() {
+                    issue("choose the variable that holds each item".into());
+                } else if parameters.contains_key(item_variable) {
                     issue(format!(
-                        "the pinned copy is of pipeline {}, not {pipeline_id}",
-                        child.id
+                        "\"{item_variable}\" holds the item, so it cannot also be given a value"
                     ));
+                }
+                if !(1..=MAX_FOR_EACH_PARALLEL).contains(parallel) {
+                    issue(format!(
+                        "between 1 and {MAX_FOR_EACH_PARALLEL} items may run at once"
+                    ));
+                }
+            }
+            ActivityKind::Until {
+                pipeline_id,
+                parameters,
+                reference,
+                op,
+                value,
+                max_iterations,
+                delay_secs,
+                ..
+            } => {
+                child_issues(p, pipeline_id, parameters, &mut issue);
+                // The reference names the child run, checked when it ends.
+                if let Err(e) = crate::condition::parse_reference(reference) {
+                    issue(e);
+                }
+                op_issues(*op, value, &mut issue);
+                if !(1..=MAX_UNTIL_ITERATIONS).contains(max_iterations) {
+                    issue(format!(
+                        "a loop runs between 1 and {MAX_UNTIL_ITERATIONS} times"
+                    ));
+                }
+                if *delay_secs > MAX_TIMEOUT_SECS {
+                    issue("the wait between runs must be at most seven days".into());
                 }
             }
             ActivityKind::If {
@@ -203,25 +245,8 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                 op,
                 value,
             } => {
-                match crate::condition::parse_reference(reference) {
-                    Err(e) => issue(e),
-                    Ok(crate::condition::Reference::Variable { name, .. }) => {
-                        if !p.variables.contains_key(name) {
-                            issue(format!("there is no variable \"{name}\""));
-                        }
-                    }
-                    Ok(crate::condition::Reference::Output { activity, .. }) => {
-                        if !upstream(p, &a.id).contains(activity) {
-                            issue(format!(
-                                "tests the output of \"{activity}\", which this activity does not depend on"
-                            ));
-                        }
-                    }
-                }
-                use crate::condition::CompareOp as Op;
-                if matches!(op, Op::Empty | Op::NotEmpty) && !value.is_null() {
-                    issue("\"is empty\" and \"is not empty\" take no value".into());
-                }
+                reference_issues(p, &a.id, reference, "tests", &mut issue);
+                op_issues(*op, value, &mut issue);
             }
             ActivityKind::Wait { seconds } if *seconds > MAX_TIMEOUT_SECS => {
                 issue("a wait must be at most seven days".into())
@@ -240,6 +265,59 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
         });
     }
     issues
+}
+
+/// The checks shared by activities that run another pipeline.
+fn child_issues(
+    p: &Pipeline,
+    pipeline_id: &str,
+    parameters: &serde_json::Map<String, serde_json::Value>,
+    issue: &mut impl FnMut(String),
+) {
+    if pipeline_id.trim().is_empty() {
+        issue("choose a pipeline to run".into());
+    } else if pipeline_id == p.id {
+        issue("a pipeline cannot run itself".into());
+    }
+    if parameters.keys().any(|name| name.trim().is_empty()) {
+        issue("a parameter has no name".into());
+    }
+}
+
+/// A reference to a value of this run, read by activity `id`.
+fn reference_issues(
+    p: &Pipeline,
+    id: &str,
+    reference: &str,
+    verb: &str,
+    issue: &mut impl FnMut(String),
+) {
+    match crate::condition::parse_reference(reference) {
+        Err(e) => issue(e),
+        Ok(crate::condition::Reference::Variable { name, .. }) => {
+            if !p.variables.contains_key(name) {
+                issue(format!("there is no variable \"{name}\""));
+            }
+        }
+        Ok(crate::condition::Reference::Output { activity, .. }) => {
+            if !upstream(p, id).contains(activity) {
+                issue(format!(
+                    "{verb} the output of \"{activity}\", which this activity does not depend on"
+                ));
+            }
+        }
+    }
+}
+
+fn op_issues(
+    op: crate::condition::CompareOp,
+    value: &serde_json::Value,
+    issue: &mut impl FnMut(String),
+) {
+    use crate::condition::CompareOp as Op;
+    if matches!(op, Op::Empty | Op::NotEmpty) && !value.is_null() {
+        issue("\"is empty\" and \"is not empty\" take no value".into());
+    }
 }
 
 /// The activities `id` depends on, directly or through others.

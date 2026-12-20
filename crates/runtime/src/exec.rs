@@ -431,6 +431,17 @@ fn execute_in(
                     let _ = tx.send((a.id.clone(), r));
                     continue;
                 }
+                // A ForEach activity reads its list from the run as it is now.
+                let outputs: Arc<BTreeMap<String, serde_json::Value>> =
+                    Arc::new(if matches!(a.kind, ActivityKind::ForEach { .. }) {
+                        results
+                            .iter()
+                            .filter(|(_, r)| r.status.succeeded())
+                            .map(|(k, r)| (k.clone(), r.output.clone()))
+                            .collect()
+                    } else {
+                        BTreeMap::new()
+                    });
                 let (shared, tx, activity, vars, cancel) = (
                     shared.clone(),
                     tx.clone(),
@@ -439,7 +450,7 @@ fn execute_in(
                     cancel.clone(),
                 );
                 std::thread::spawn(move || {
-                    let r = run_activity(&shared, &activity, &vars, &cancel);
+                    let r = run_activity(&shared, &activity, &vars, &outputs, &cancel);
                     let _ = tx.send((activity.id, r));
                 });
             }
@@ -553,14 +564,15 @@ fn readiness(a: &Activity, results: &BTreeMap<String, ActivityResult>) -> Readin
     }
 }
 
-/// Run a child pipeline to the end, through the same host.
+/// Run a child pipeline to the end, through the same host. Its outcome is
+/// returned whatever it is; [`finish_child`] turns it into the activity's.
 fn run_child(
     shared: &Shared,
     id: &str,
     parameters: &serde_json::Map<String, serde_json::Value>,
     pinned: Option<&Pipeline>,
     ctx: &ActivityContext,
-) -> Result<serde_json::Value, String> {
+) -> Result<RunOutcome, String> {
     if shared.chain.iter().any(|c| c == id) {
         return Err(format!(
             "pipeline {id} is already running in this run ({} → {id}); a pipeline cannot run itself",
@@ -593,7 +605,7 @@ fn run_child(
         grace: Some(shared.grace),
         ..RunOptions::default()
     };
-    let out = execute_in(
+    execute_in(
         &child,
         shared.host.clone(),
         shared.sleeper.clone(),
@@ -605,7 +617,11 @@ fn run_child(
     .map_err(|issues| {
         let first: Vec<String> = issues.iter().take(3).map(ToString::to_string).collect();
         format!("pipeline {id} has problems: {}", first.join("; "))
-    })?;
+    })
+}
+
+/// How a child run ended, as a summary, or why it did not succeed.
+fn finish_child(id: &str, out: RunOutcome) -> Result<serde_json::Value, String> {
     let summary = serde_json::json!({
         "pipeline": id,
         "status": out.status.as_str(),
@@ -621,6 +637,152 @@ fn run_child(
         RunStatus::Cancelled => Err("stopped".into()),
         RunStatus::Failed => Err(format!("pipeline {id} failed: {}", out.message)),
     }
+}
+
+struct ForEachSpec<'a> {
+    items: &'a str,
+    id: &'a str,
+    item_variable: &'a str,
+    parameters: &'a serde_json::Map<String, serde_json::Value>,
+    parallel: u32,
+    pinned: Option<&'a Pipeline>,
+}
+
+/// Run the child once per item, up to `parallel` at a time. After a run
+/// fails or the attempt is stopped, no further item starts.
+fn for_each(
+    shared: &Shared,
+    spec: ForEachSpec<'_>,
+    outputs: &BTreeMap<String, serde_json::Value>,
+    ctx: &ActivityContext,
+) -> Result<serde_json::Value, String> {
+    use crate::validate::{MAX_FOR_EACH_ITEMS, MAX_FOR_EACH_PARALLEL};
+    let reference = crate::condition::parse_reference(spec.items)?;
+    let list = match crate::condition::resolve(&reference, &ctx.variables, outputs) {
+        Some(serde_json::Value::Array(list)) => list.clone(),
+        Some(serde_json::Value::Null) | None => {
+            return Err(format!("{} has no value", spec.items));
+        }
+        Some(other) => {
+            return Err(format!(
+                "{} is {}, not a list",
+                spec.items,
+                crate::condition::kind_of(other)
+            ));
+        }
+    };
+    if list.len() > MAX_FOR_EACH_ITEMS {
+        return Err(format!(
+            "{} has {} items; a ForEach activity goes through at most {MAX_FOR_EACH_ITEMS}",
+            spec.items,
+            list.len()
+        ));
+    }
+    let workers = spec.parallel.clamp(1, MAX_FOR_EACH_PARALLEL) as usize;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let ended: std::sync::Mutex<Vec<(usize, Result<(), String>)>> =
+        std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..workers.min(list.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    if stop.load(Ordering::SeqCst) || ctx.cancel.is_cancelled() {
+                        return;
+                    }
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(item) = list.get(i) else { return };
+                    let mut parameters = spec.parameters.clone();
+                    parameters.insert(spec.item_variable.to_string(), item.clone());
+                    let r = run_child(shared, spec.id, &parameters, spec.pinned, ctx)
+                        .and_then(|out| finish_child(spec.id, out))
+                        .map(|_| ());
+                    if r.is_err() {
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                    if let Ok(mut e) = ended.lock() {
+                        e.push((i, r));
+                    }
+                }
+            });
+        }
+    });
+    let mut ended = ended
+        .into_inner()
+        .map_err(|_| "a ForEach run stopped unexpectedly")?;
+    ended.sort_by_key(|(i, _)| *i);
+    if let Some((i, Err(e))) = ended.iter().find(|(_, r)| r.is_err()) {
+        // A stop is reported as one, whichever item noticed it first.
+        if e == "stopped" || ctx.cancel.is_cancelled() {
+            return Err("stopped".into());
+        }
+        return Err(format!("item {} of {}: {e}", i + 1, list.len()));
+    }
+    if ctx.cancel.is_cancelled() {
+        return Err("stopped".into());
+    }
+    Ok(serde_json::json!({
+        "pipeline": spec.id,
+        "items": list.len(),
+        "succeeded": ended.len(),
+    }))
+}
+
+struct UntilSpec<'a> {
+    id: &'a str,
+    parameters: &'a serde_json::Map<String, serde_json::Value>,
+    reference: &'a str,
+    op: crate::condition::CompareOp,
+    value: &'a serde_json::Value,
+    max_iterations: u32,
+    delay: Duration,
+    pinned: Option<&'a Pipeline>,
+}
+
+/// Run the child until the test of how it ended holds.
+fn until(
+    shared: &Shared,
+    spec: UntilSpec<'_>,
+    ctx: &ActivityContext,
+) -> Result<serde_json::Value, String> {
+    let reference = crate::condition::parse_reference(spec.reference)?;
+    let mut parameters = spec.parameters.clone();
+    let max = spec
+        .max_iterations
+        .clamp(1, crate::validate::MAX_UNTIL_ITERATIONS);
+    for iteration in 1..=max {
+        if iteration > 1 && !spec.delay.is_zero() && !shared.sleeper.sleep(spec.delay, &ctx.cancel)
+        {
+            return Err("stopped".into());
+        }
+        if ctx.cancel.is_cancelled() {
+            return Err("stopped".into());
+        }
+        let out = run_child(shared, spec.id, &parameters, spec.pinned, ctx)?;
+        let outputs: BTreeMap<String, serde_json::Value> = out
+            .activities
+            .iter()
+            .filter(|(_, r)| r.status.succeeded())
+            .map(|(k, r)| (k.clone(), r.output.clone()))
+            .collect();
+        let variables = out.variables.clone();
+        finish_child(spec.id, out).map_err(|e| format!("run {iteration}: {e}"))?;
+        let left = crate::condition::resolve(&reference, &variables, &outputs);
+        let done = crate::condition::compare(left, spec.op, spec.value)
+            .map_err(|e| format!("run {iteration}: {e}"))?;
+        if done {
+            return Ok(serde_json::json!({
+                "pipeline": spec.id,
+                "iterations": iteration,
+                "variables": variables,
+            }));
+        }
+        parameters = variables.into_iter().collect();
+    }
+    Err(format!(
+        "the test still did not hold after {max} run{}",
+        if max == 1 { "" } else { "s" }
+    ))
 }
 
 /// The one attempt of an If activity.
@@ -669,6 +831,7 @@ fn run_activity(
     shared: &Arc<Shared>,
     a: &Activity,
     variables: &BTreeMap<String, serde_json::Value>,
+    outputs: &Arc<BTreeMap<String, serde_json::Value>>,
     run_cancel: &CancelToken,
 ) -> ActivityResult {
     let attempts = 1 + a.retry.count;
@@ -704,7 +867,7 @@ fn run_activity(
             cancel: token.clone(),
             variables: variables.clone(),
         };
-        let (status, message, output) = attempt_once(shared, a, ctx, &token);
+        let (status, message, output) = attempt_once(shared, a, ctx, outputs, &token);
         shared.observer.event(&RunEvent::AttemptFinished {
             activity: a.id.clone(),
             attempt,
@@ -739,11 +902,12 @@ fn attempt_once(
     shared: &Arc<Shared>,
     a: &Activity,
     ctx: ActivityContext,
+    outputs: &Arc<BTreeMap<String, serde_json::Value>>,
     token: &CancelToken,
 ) -> (ActivityStatus, String, serde_json::Value) {
     let (tx, rx) = mpsc::channel();
     {
-        let (shared, a) = (shared.clone(), a.clone());
+        let (shared, a, outputs) = (shared.clone(), a.clone(), outputs.clone());
         std::thread::spawn(move || {
             let r = match &a.kind {
                 ActivityKind::Wait { seconds } => {
@@ -763,7 +927,51 @@ fn attempt_once(
                     pipeline_id,
                     parameters,
                     pinned,
-                } => run_child(&shared, pipeline_id, parameters, pinned.as_deref(), &ctx),
+                } => run_child(&shared, pipeline_id, parameters, pinned.as_deref(), &ctx)
+                    .and_then(|out| finish_child(pipeline_id, out)),
+                ActivityKind::ForEach {
+                    items,
+                    pipeline_id,
+                    item_variable,
+                    parameters,
+                    parallel,
+                    pinned,
+                } => for_each(
+                    &shared,
+                    ForEachSpec {
+                        items,
+                        id: pipeline_id,
+                        item_variable,
+                        parameters,
+                        parallel: *parallel,
+                        pinned: pinned.as_deref(),
+                    },
+                    &outputs,
+                    &ctx,
+                ),
+                ActivityKind::Until {
+                    pipeline_id,
+                    parameters,
+                    reference,
+                    op,
+                    value,
+                    max_iterations,
+                    delay_secs,
+                    pinned,
+                } => until(
+                    &shared,
+                    UntilSpec {
+                        id: pipeline_id,
+                        parameters,
+                        reference,
+                        op: *op,
+                        value,
+                        max_iterations: *max_iterations,
+                        delay: Duration::from_secs(*delay_secs),
+                        pinned: pinned.as_deref(),
+                    },
+                    &ctx,
+                ),
                 ActivityKind::Sql { .. }
                 | ActivityKind::Copy { .. }
                 | ActivityKind::RunRecipe { .. }

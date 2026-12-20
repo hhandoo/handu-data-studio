@@ -126,7 +126,7 @@ impl Activity {
 
 /// What an activity does. `sql`, `copy`, `run_recipe`, `data_quality` and
 /// `notebook` are carried out by the host ([`crate::exec::ActivityHost`]), which owns
-/// connections, sessions and warehouses; `if`, `wait`, `set_variable` and `fail` are carried out by the
+/// connections, sessions and warehouses; `if`, `execute_pipeline`, `for_each`, `until`, `wait`, `set_variable` and `fail` are carried out by the
 /// executor itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -209,6 +209,47 @@ pub enum ActivityKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pinned: Option<Box<Pipeline>>,
     },
+    /// Run another pipeline once for each item of a list of the run, with
+    /// one of its variables set to the item. Up to `parallel` runs at once;
+    /// after one fails no further item starts, and the activity fails.
+    ForEach {
+        /// `variables.<name>[.path]` or `activities.<id>.output[.path]`,
+        /// naming a JSON list (as for an If activity).
+        items: String,
+        pipeline_id: String,
+        /// The child variable that holds the item.
+        item_variable: String,
+        /// Starting values for the child's other variables.
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        parameters: serde_json::Map<String, serde_json::Value>,
+        #[serde(default = "one_u32", skip_serializing_if = "is_one")]
+        parallel: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pinned: Option<Box<Pipeline>>,
+    },
+    /// Run another pipeline again and again until a test of how it ended
+    /// holds, at most `max_iterations` times. Each run starts with the
+    /// variables the one before ended with.
+    Until {
+        pipeline_id: String,
+        /// Starting values for the first run's variables.
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        parameters: serde_json::Map<String, serde_json::Value>,
+        /// `variables.<name>[.path]` or `activities.<id>.output[.path]` of
+        /// the child run that just ended.
+        reference: String,
+        #[serde(default)]
+        op: crate::condition::CompareOp,
+        #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+        value: serde_json::Value,
+        #[serde(default = "ten")]
+        max_iterations: u32,
+        /// Seconds to wait between runs.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        delay_secs: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pinned: Option<Box<Pipeline>>,
+    },
     /// Test one value of the run against a constant. It succeeds with
     /// output `{"result": true|false}`; activities that depend on it
     /// `when true` or `when false` run on one branch and are skipped on
@@ -243,10 +284,77 @@ impl ActivityKind {
             Self::Notebook { .. } => "notebook",
             Self::If { .. } => "if",
             Self::ExecutePipeline { .. } => "execute_pipeline",
+            Self::ForEach { .. } => "for_each",
+            Self::Until { .. } => "until",
             Self::Wait { .. } => "wait",
             Self::SetVariable { .. } => "set_variable",
             Self::Fail { .. } => "fail",
         }
+    }
+}
+
+fn one_u32() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
+
+fn ten() -> u32 {
+    10
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+impl ActivityKind {
+    /// The pipeline an Execute pipeline, ForEach or Until activity runs.
+    pub fn child_pipeline(&self) -> Option<&str> {
+        match self {
+            Self::ExecutePipeline { pipeline_id, .. }
+            | Self::ForEach { pipeline_id, .. }
+            | Self::Until { pipeline_id, .. } => Some(pipeline_id),
+            _ => None,
+        }
+    }
+
+    /// Where such an activity keeps the pinned copy of its child.
+    pub fn pinned_child_mut(&mut self) -> Option<(&str, &mut Option<Box<Pipeline>>)> {
+        match self {
+            Self::ExecutePipeline {
+                pipeline_id,
+                pinned,
+                ..
+            }
+            | Self::ForEach {
+                pipeline_id,
+                pinned,
+                ..
+            }
+            | Self::Until {
+                pipeline_id,
+                pinned,
+                ..
+            } => Some((pipeline_id.as_str(), pinned)),
+            _ => None,
+        }
+    }
+
+    fn pinned_child(&self) -> Option<&Pipeline> {
+        match self {
+            Self::ExecutePipeline { pinned, .. }
+            | Self::ForEach { pinned, .. }
+            | Self::Until { pinned, .. } => pinned.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The pinned copy, if any, checked against the chosen pipeline id.
+    pub fn pinned_mismatch(&self) -> Option<String> {
+        let (id, child) = (self.child_pipeline()?, self.pinned_child()?);
+        (child.id != id).then(|| format!("the pinned copy is of pipeline {}, not {id}", child.id))
     }
 }
 

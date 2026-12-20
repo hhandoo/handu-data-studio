@@ -595,6 +595,41 @@ fn schedules_pin_called_pipelines_and_refuse_loops() {
     };
     assert_eq!(m2.activities.len(), 1);
 
+    // ForEach and Until activities pin their pipeline the same way.
+    let mut looped = Pipeline::new("looped", "Looped");
+    looped.variables.insert("items".into(), json!([1]));
+    looped.activities.push(Activity::new(
+        "each",
+        ActivityKind::ForEach {
+            items: "variables.items".into(),
+            pipeline_id: "middle".into(),
+            item_variable: "item".into(),
+            parameters: Default::default(),
+            parallel: 1,
+            pinned: None,
+        },
+    ));
+    looped.activities.push(Activity::new(
+        "again",
+        ActivityKind::Until {
+            pipeline_id: "leaf".into(),
+            parameters: Default::default(),
+            reference: "variables.done".into(),
+            op: hds_runtime::CompareOp::Eq,
+            value: json!(true),
+            max_iterations: 3,
+            delay_secs: 0,
+            pinned: None,
+        },
+    ));
+    let pinned_loops = hds_service::pin_inputs(&looped, &project).expect("pin");
+    for a in &pinned_loops.activities {
+        let mut kind = a.kind.clone();
+        let (id, copy) = kind.pinned_child_mut().expect("runs a pipeline");
+        let id = id.to_string();
+        assert_eq!(copy.as_ref().map(|c| c.id.clone()), Some(id));
+    }
+
     // A loop through files is refused when the schedule is saved.
     let mut back = leaf.clone();
     back.activities.push(call("again", "middle"));

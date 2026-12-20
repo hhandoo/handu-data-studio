@@ -337,6 +337,50 @@ void main() {
     expect(find.text('Run Load sales with 1 parameter'), findsWidgets);
   });
 
+  testWidgets('For each and Until activities run another pipeline over a list and until a test holds', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    final copy = jsonDecode(await engine.createPipeline('Copy table')) as Map<String, Object?>;
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[]);
+    await addActivity(tester, 'for_each');
+    expect(scope.pipelines.selected, 'for_each_1');
+    expect(find.text('For each item, run a pipeline'), findsWidgets);
+    expect(find.text('choose the list to go through'), findsWidgets);
+    expect(find.text('choose the variable that holds each item'), findsWidgets);
+
+    await enter(tester, 'field-for_each_1-items', 'variables.tables');
+    await tester.tap(find.byKey(key('field-for_each_1-pipeline')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy table').last);
+    await settle(tester);
+    await enter(tester, 'field-for_each_1-item_variable', 'table');
+    expect(find.byKey(key('pipeline-issues')), findsNothing);
+    await tester.scrollUntilVisible(find.byKey(key('field-for_each_1-parallel')), 100, scrollable: find.byType(Scrollable).last);
+    await enter(tester, 'field-for_each_1-parallel', '3');
+    final each = activities(engine, id).single;
+    expect(each['items'], 'variables.tables');
+    expect(each['pipeline_id'], copy['id']);
+    expect(each['item_variable'], 'table');
+    expect(each['parallel'], 3);
+    expect(find.text('For each of variables.tables, run Copy table, 3 at once'), findsWidgets);
+
+    await addActivity(tester, 'until');
+    expect(scope.pipelines.selected, 'until_1');
+    expect(find.text('Run a pipeline until …'), findsWidgets);
+    await tester.tap(find.byKey(key('field-until_1-pipeline')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy table').last);
+    await settle(tester);
+    await enter(tester, 'field-until_1-reference', 'variables.done');
+    await enter(tester, 'field-until_1-value', 'true');
+    final until = activities(engine, id).last;
+    expect(until['type'], 'until');
+    expect(until['reference'], 'variables.done');
+    expect(until['value'], true);
+    expect(until['max_iterations'], 10);
+    expect(find.text('Run Copy table until variables.done equals true (at most 10)'), findsWidgets);
+  });
+
   testWidgets('rules a data-quality activity chose that no longer exist are pointed out and unticked', (WidgetTester tester) async {
     final engine = FakeEngine();
     engine.qualityRuleMap['email'] = rule('email', 'warehouse:sales/main/orders', 'Every order has an email', 'not_null', column: 'email');

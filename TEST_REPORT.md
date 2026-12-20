@@ -806,6 +806,23 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## For each and Until (Phase 5, ADR-0038, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-runtime -p hds-governance -p hds-service -p hds_bridge` | pass: 110 passed, 0 failed |
+| App: `dart format -l 140`, `flutter analyze` | pass |
+| `flutter test test/pipelines_test.dart test/golden_test.dart` | pass, 19 tests. New: 1 |
+
+### New tests
+
+- `crates/runtime/tests/pipelines.rs`: **for_each_runs_a_child_per_item_and_until_repeats_one** (one run per item in order; 20 items 4 at a time each run exactly once; a failed item stops later items with `item 2 of 3: …`; an empty list, a text and a missing value; a list from an earlier output; Until stops on the third run of a counting child with its variables carried forward and two 2-second waits; a test of the child's output; a test that never holds and one with no value; validation messages; documents round-trip with defaults left out).
+- `crates/service/tests/runtime.rs`: **schedules_pin_called_pipelines_and_refuse_loops** now also checks that ForEach and Until activities get pinned copies.
+- `apps/desktop/test/pipelines_test.dart`: **For each and Until activities run another pipeline over a list and until a test holds**.
+
 ## If activity (Phase 5, ADR-0036, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed.
