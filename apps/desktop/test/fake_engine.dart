@@ -1088,6 +1088,9 @@ class FakeEngine implements Engine {
       for (final a in acts)
         if (a['type'] == 'notebook' && !RegExp(r'^notebooks/[^\\]+\.ipynb$').hasMatch(a['notebook'] as String? ?? ''))
           PipelineIssueDto(activity: a['id']! as String, message: 'choose a notebook of the project (notebooks/….ipynb)'),
+      for (final a in acts)
+        if (a['type'] == 'execute_pipeline' && (a['pipeline_id'] as String? ?? '').isEmpty)
+          PipelineIssueDto(activity: a['id']! as String, message: 'choose a pipeline to run'),
     ];
   }
 

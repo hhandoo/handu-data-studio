@@ -536,3 +536,82 @@ fn a_scheduled_recipe_runs_only_as_it_was_when_the_schedule_was_saved() {
         .expect("the re-saved schedule runs");
     host.close();
 }
+
+#[test]
+fn schedules_pin_called_pipelines_and_refuse_loops() {
+    use hds_runtime::files::save_pipeline;
+    let dir = tempfile::tempdir().expect("tmp");
+    let project = dir.path().to_path_buf();
+    let pdir = project.join("pipelines");
+    let call = |id: &str, child: &str| {
+        Activity::new(
+            id,
+            ActivityKind::ExecutePipeline {
+                pipeline_id: child.into(),
+                parameters: Default::default(),
+                pinned: None,
+            },
+        )
+    };
+    let mut leaf = Pipeline::new("leaf", "Leaf");
+    leaf.activities
+        .push(Activity::new("w", ActivityKind::Wait { seconds: 1 }));
+    let mut middle = Pipeline::new("middle", "Middle");
+    middle.activities.push(call("to_leaf", "leaf"));
+    save_pipeline(&pdir, &leaf).expect("save");
+    save_pipeline(&pdir, &middle).expect("save");
+    let mut top = Pipeline::new("top", "Top");
+    top.activities.push(call("to_middle", "middle"));
+
+    // The whole tree is embedded as it is now; later edits do not reach it.
+    let pinned = hds_service::pin_inputs(&top, &project).expect("pin");
+    let ActivityKind::ExecutePipeline {
+        pinned: Some(m), ..
+    } = &pinned.activities[0].kind
+    else {
+        panic!("middle is pinned")
+    };
+    let ActivityKind::ExecutePipeline {
+        pinned: Some(l), ..
+    } = &m.activities[0].kind
+    else {
+        panic!("leaf is pinned inside middle")
+    };
+    assert_eq!(**l, leaf);
+    let mut edited = leaf.clone();
+    edited
+        .activities
+        .push(Activity::new("x", ActivityKind::Wait { seconds: 2 }));
+    save_pipeline(&pdir, &edited).expect("save");
+    assert_eq!(
+        hds_service::project_pipeline(&project, "leaf").expect("read"),
+        edited
+    );
+    let ActivityKind::ExecutePipeline {
+        pinned: Some(m2), ..
+    } = &pinned.activities[0].kind
+    else {
+        panic!()
+    };
+    assert_eq!(m2.activities.len(), 1);
+
+    // A loop through files is refused when the schedule is saved.
+    let mut back = leaf.clone();
+    back.activities.push(call("again", "middle"));
+    save_pipeline(&pdir, &back).expect("save");
+    let err = hds_service::pin_inputs(&top, &project).expect_err("loop");
+    assert_eq!(
+        err,
+        "pipeline middle would run itself (top → middle → leaf → middle)"
+    );
+    let err = hds_service::pin_inputs(
+        &{
+            let mut p = Pipeline::new("solo", "Solo");
+            p.activities.push(call("c", "missing"));
+            p
+        },
+        &project,
+    )
+    .expect_err("missing");
+    assert!(err.starts_with("pipeline missing: "), "{err}");
+}

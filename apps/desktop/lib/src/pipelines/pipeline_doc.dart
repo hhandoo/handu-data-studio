@@ -139,6 +139,13 @@ final List<ActivityType> activityTypes = <ActivityType>[
     () => <String, Object?>{'notebook': ''},
   ),
   ActivityType(
+    'execute_pipeline',
+    'Run pipeline',
+    Icons.account_tree_outlined,
+    'Run another pipeline of the project to the end, as part of this run',
+    () => <String, Object?>{'pipeline_id': ''},
+  ),
+  ActivityType(
     'if',
     'If',
     Icons.call_split,
@@ -182,6 +189,16 @@ const List<(String, String)> ifOperators = <(String, String)>[
   ('not_empty', 'is not empty'),
 ];
 
+/// How an Execute pipeline activity is described, given pipeline names.
+String describeRunPipeline(Map<String, Object?> a, String? Function(String id)? pipelineName) {
+  final id = a['pipeline_id'] as String? ?? '';
+  if (id.isEmpty) {
+    return 'Run a pipeline';
+  }
+  final params = (a['parameters'] as Map<Object?, Object?>? ?? const <Object?, Object?>{}).length;
+  return 'Run ${pipelineName?.call(id) ?? id}${params == 0 ? '' : ' with $params parameter${params == 1 ? '' : 's'}'}';
+}
+
 String conditionLabel(Object? c) =>
     <(String, String)>[
       ...dependencyConditions,
@@ -216,7 +233,7 @@ String qualityTableLabel(String key) {
 }
 
 /// A one-line description of what an activity does.
-String describeActivity(Map<String, Object?> a, {String? Function(String id)? connectionName}) {
+String describeActivity(Map<String, Object?> a, {String? Function(String id)? connectionName, String? Function(String id)? pipelineName}) {
   String target() {
     final id = a['connection_id'] as String? ?? '';
     return id.isEmpty ? 'Local DuckDB' : (connectionName?.call(id) ?? id);
@@ -230,6 +247,7 @@ String describeActivity(Map<String, Object?> a, {String? Function(String id)? co
     'data_quality' => _describeQuality(a),
     'notebook' => _describeNotebook(a),
     'if' => _describeIf(a),
+    'execute_pipeline' => describeRunPipeline(a, pipelineName),
     'wait' => 'Wait ${a['seconds']} s',
     'set_variable' => 'Set ${a['variable']}',
     'fail' => 'Fail: ${a['message']}',

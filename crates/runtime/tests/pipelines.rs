@@ -450,6 +450,181 @@ fn if_activities_choose_a_branch() {
     );
 }
 
+/// A host that runs SQL activities and holds other pipelines.
+struct Library {
+    pipelines: BTreeMap<String, Pipeline>,
+    ran: Mutex<Vec<(String, BTreeMap<String, serde_json::Value>)>>,
+}
+
+impl ActivityHost for Library {
+    fn run(&self, a: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String> {
+        self.ran.lock().push((a.id.clone(), ctx.variables.clone()));
+        if a.id.starts_with("broken") {
+            return Err("the table is locked".into());
+        }
+        Ok(json!(null))
+    }
+
+    fn pipeline(&self, id: &str) -> Result<Pipeline, String> {
+        self.pipelines
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("pipeline {id}: no such file"))
+    }
+}
+
+fn call(id: &str, child: &str, parameters: serde_json::Value) -> Activity {
+    let serde_json::Value::Object(parameters) = parameters else {
+        panic!("an object")
+    };
+    Activity::new(
+        id,
+        ActivityKind::ExecutePipeline {
+            pipeline_id: child.into(),
+            parameters,
+            pinned: None,
+        },
+    )
+}
+
+fn named(id: &str, activities: Vec<Activity>) -> Pipeline {
+    let mut p = Pipeline::new(id, id);
+    p.activities = activities;
+    p
+}
+
+#[test]
+fn execute_pipeline_runs_a_child_with_parameters() {
+    let mut load = named(
+        "load",
+        vec![
+            sql("extract"),
+            sql("save").after("extract", Condition::Succeeded),
+        ],
+    );
+    load.variables.insert("day".into(), json!("today"));
+    let lib = Arc::new(Library {
+        pipelines: BTreeMap::from([
+            ("load".to_string(), load.clone()),
+            (
+                "fails".to_string(),
+                named("fails", vec![sql("broken_step")]),
+            ),
+            (
+                "loop_a".to_string(),
+                named("loop_a", vec![call("go", "loop_b", json!({}))]),
+            ),
+            (
+                "loop_b".to_string(),
+                named("loop_b", vec![call("back", "loop_a", json!({}))]),
+            ),
+        ]),
+        ran: Mutex::new(Vec::new()),
+    });
+    let go = |p: &Pipeline| {
+        execute(
+            p,
+            lib.clone(),
+            Arc::new(FakeSleeper::default()),
+            Arc::new(NoObserver),
+            &CancelToken::new(),
+            RunOptions::default(),
+        )
+        .expect("valid")
+    };
+
+    // The child runs to the end with its variable set; its summary is the output.
+    let parent = named(
+        "nightly",
+        vec![
+            call("run_load", "load", json!({"day": "2026-12-20"})),
+            sql("report").after("run_load", Condition::Succeeded),
+        ],
+    );
+    let out = go(&parent);
+    assert_eq!(out.status, RunStatus::Succeeded, "{}", out.message);
+    let summary = &out.activities["run_load"].output;
+    assert_eq!(summary["status"], "succeeded");
+    assert_eq!(
+        summary["activities"],
+        json!({"extract": "succeeded", "save": "succeeded"})
+    );
+    assert_eq!(summary["variables"], json!({"day": "2026-12-20"}));
+    let ran = lib.ran.lock().clone();
+    assert_eq!(
+        ran.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>(),
+        ["extract", "save", "report"]
+    );
+    assert_eq!(ran[0].1["day"], json!("2026-12-20"));
+
+    // A failed child fails the activity, which can be handled.
+    let parent = named(
+        "nightly",
+        vec![
+            call("run_fails", "fails", json!({})),
+            sql("cleanup").after("run_fails", Condition::Failed),
+        ],
+    );
+    let out = go(&parent);
+    assert_eq!(status(&out, "run_fails"), ActivityStatus::Failed);
+    assert_eq!(
+        out.activities["run_fails"].message,
+        "pipeline fails failed: broken_step: the table is locked"
+    );
+    assert_eq!(status(&out, "cleanup"), ActivityStatus::Succeeded);
+
+    // A loop through other pipelines, an unknown variable and a missing
+    // pipeline fail without running anything of the child.
+    for (target, params, expected) in [
+        (
+            "loop_a",
+            json!({}),
+            "pipeline loop_a is already running in this run (nightly → loop_a → loop_b → loop_a); a pipeline cannot run itself",
+        ),
+        (
+            "load",
+            json!({"month": 12}),
+            "pipeline load has no variable \"month\"",
+        ),
+        ("gone", json!({}), "pipeline gone: no such file"),
+    ] {
+        lib.ran.lock().clear();
+        let out = go(&named("nightly", vec![call("c", target, params)]));
+        assert_eq!(out.status, RunStatus::Failed);
+        // For the loop, the innermost call reports it and each level wraps it.
+        let msg = out.activities["c"].message.clone();
+        assert!(msg.ends_with(expected), "{msg}");
+    }
+
+    // A pinned copy is run instead of the host's current file.
+    let mut pinned = call("run_load", "load", json!({}));
+    if let ActivityKind::ExecutePipeline { pinned: copy, .. } = &mut pinned.kind {
+        *copy = Some(Box::new(named("load", vec![sql("pinned_step")])));
+    }
+    lib.ran.lock().clear();
+    let out = go(&named("nightly", vec![pinned]));
+    assert_eq!(out.status, RunStatus::Succeeded);
+    assert_eq!(lib.ran.lock()[0].0, "pinned_step");
+
+    // Validation.
+    let p = named(
+        "nightly",
+        vec![
+            call("a", "", json!({})),
+            call("b", "nightly", json!({" ": 1})),
+        ],
+    );
+    let issues: Vec<String> = validate(&p).iter().map(ToString::to_string).collect();
+    assert_eq!(
+        issues,
+        vec![
+            "a: choose a pipeline to run",
+            "b: a pipeline cannot run itself",
+            "b: a parameter has no name",
+        ]
+    );
+}
+
 #[test]
 fn branches_run_in_parallel_up_to_the_limit() {
     // a → (b, c, d) → e

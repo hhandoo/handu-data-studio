@@ -20,7 +20,7 @@ pub mod quality;
 pub mod systemd;
 pub mod unattended;
 
-pub use activities::{ConnWork, Connections, RunHost, pin_inputs};
+pub use activities::{ConnWork, Connections, RunHost, pin_inputs, project_pipeline};
 pub use ipc::{Client, IpcError, RuntimeDir};
 pub use notebook::NotebookSetup;
 pub use quality::{RunWarehouses, WarehouseHandle, WarehouseWork, Warehouses};

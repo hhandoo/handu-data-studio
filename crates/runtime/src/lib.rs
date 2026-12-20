@@ -29,8 +29,9 @@ pub mod watch;
 
 pub use condition::CompareOp;
 pub use exec::{
-    ActivityContext, ActivityHost, ActivityResult, ActivityStatus, CancelToken, NoObserver,
-    RunEvent, RunObserver, RunOptions, RunOutcome, RunStatus, Sleeper, ThreadSleeper, execute,
+    ActivityContext, ActivityHost, ActivityResult, ActivityStatus, CancelToken, MAX_PIPELINE_DEPTH,
+    NoObserver, RunEvent, RunObserver, RunOptions, RunOutcome, RunStatus, Sleeper, ThreadSleeper,
+    execute,
 };
 pub use jobs::{
     DEFAULT_GLOBAL_LIMIT, DeferCheck, FILE_POLL_SECS, JobError, JobHost, JobResult, JobService,

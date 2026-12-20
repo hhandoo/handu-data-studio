@@ -84,7 +84,18 @@ pub struct ActivityContext {
 /// written, statements run…), recorded with the attempt; never result rows.
 pub trait ActivityHost: Send + Sync {
     fn run(&self, activity: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String>;
+
+    /// Pipeline `id` of the run's project, for Execute pipeline activities
+    /// run from the editor (scheduled runs carry a pinned copy).
+    fn pipeline(&self, id: &str) -> Result<crate::Pipeline, String> {
+        Err(format!(
+            "pipeline {id} cannot be read here: this host runs no other pipelines"
+        ))
+    }
 }
+
+/// How deep Execute pipeline activities may nest.
+pub const MAX_PIPELINE_DEPTH: usize = 8;
 
 /// Waits (retry delays, `wait` activities). Returns false when the token
 /// was cancelled before the time was up.
@@ -262,6 +273,9 @@ struct Shared {
     grace: Duration,
     pipeline_id: String,
     run_id: i64,
+    /// The pipelines this run is inside of, outermost first, ending with
+    /// this one: an Execute pipeline activity may not call one of them.
+    chain: Vec<String>,
 }
 
 /// Run `pipeline` to the end. Refuses a pipeline with validation issues.
@@ -273,6 +287,27 @@ pub fn execute(
     cancel: &CancelToken,
     options: RunOptions,
 ) -> Result<RunOutcome, Vec<Issue>> {
+    execute_in(
+        pipeline,
+        host,
+        sleeper,
+        observer,
+        cancel,
+        options,
+        Vec::new(),
+    )
+}
+
+fn execute_in(
+    pipeline: &Pipeline,
+    host: Arc<dyn ActivityHost>,
+    sleeper: Arc<dyn Sleeper>,
+    observer: Arc<dyn RunObserver>,
+    cancel: &CancelToken,
+    options: RunOptions,
+    mut chain: Vec<String>,
+) -> Result<RunOutcome, Vec<Issue>> {
+    chain.push(pipeline.id.clone());
     let issues = validate(pipeline);
     if !issues.is_empty() {
         return Err(issues);
@@ -284,6 +319,7 @@ pub fn execute(
         grace: options.grace.unwrap_or(Duration::from_secs(5)),
         pipeline_id: pipeline.id.clone(),
         run_id: options.run_id,
+        chain,
     });
     let mut variables = pipeline.variables.clone();
     for (k, v) in options.variables {
@@ -517,6 +553,76 @@ fn readiness(a: &Activity, results: &BTreeMap<String, ActivityResult>) -> Readin
     }
 }
 
+/// Run a child pipeline to the end, through the same host.
+fn run_child(
+    shared: &Shared,
+    id: &str,
+    parameters: &serde_json::Map<String, serde_json::Value>,
+    pinned: Option<&Pipeline>,
+    ctx: &ActivityContext,
+) -> Result<serde_json::Value, String> {
+    if shared.chain.iter().any(|c| c == id) {
+        return Err(format!(
+            "pipeline {id} is already running in this run ({} → {id}); a pipeline cannot run itself",
+            shared.chain.join(" → ")
+        ));
+    }
+    if shared.chain.len() >= MAX_PIPELINE_DEPTH {
+        return Err(format!(
+            "pipelines may run other pipelines at most {MAX_PIPELINE_DEPTH} deep"
+        ));
+    }
+    let child = match pinned {
+        Some(p) => p.clone(),
+        None => shared.host.pipeline(id)?,
+    };
+    if child.id != id {
+        return Err(format!(
+            "the file of pipeline {id} holds pipeline {}",
+            child.id
+        ));
+    }
+    for name in parameters.keys() {
+        if !child.variables.contains_key(name) {
+            return Err(format!("pipeline {id} has no variable \"{name}\""));
+        }
+    }
+    let options = RunOptions {
+        run_id: shared.run_id,
+        variables: parameters.clone().into_iter().collect(),
+        grace: Some(shared.grace),
+        ..RunOptions::default()
+    };
+    let out = execute_in(
+        &child,
+        shared.host.clone(),
+        shared.sleeper.clone(),
+        Arc::new(NoObserver),
+        &ctx.cancel,
+        options,
+        shared.chain.clone(),
+    )
+    .map_err(|issues| {
+        let first: Vec<String> = issues.iter().take(3).map(ToString::to_string).collect();
+        format!("pipeline {id} has problems: {}", first.join("; "))
+    })?;
+    let summary = serde_json::json!({
+        "pipeline": id,
+        "status": out.status.as_str(),
+        "activities": out
+            .activities
+            .iter()
+            .map(|(k, r)| (k.clone(), serde_json::json!(r.status.as_str())))
+            .collect::<serde_json::Map<_, _>>(),
+        "variables": out.variables,
+    });
+    match out.status {
+        RunStatus::Succeeded => Ok(summary),
+        RunStatus::Cancelled => Err("stopped".into()),
+        RunStatus::Failed => Err(format!("pipeline {id} failed: {}", out.message)),
+    }
+}
+
 /// The one attempt of an If activity.
 fn test_if(
     shared: &Shared,
@@ -653,6 +759,11 @@ fn attempt_once(
                 ActivityKind::SetVariable { value, .. } => Ok(value.clone()),
                 ActivityKind::Fail { message } => Err(message.clone()),
                 ActivityKind::If { .. } => Err("an If activity is decided by the run".into()),
+                ActivityKind::ExecutePipeline {
+                    pipeline_id,
+                    parameters,
+                    pinned,
+                } => run_child(&shared, pipeline_id, parameters, pinned.as_deref(), &ctx),
                 ActivityKind::Sql { .. }
                 | ActivityKind::Copy { .. }
                 | ActivityKind::RunRecipe { .. }

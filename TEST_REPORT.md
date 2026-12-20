@@ -787,6 +787,25 @@ Other crates:
 - Pythons other than 3.13.
 - Large outputs in the UI beyond the unit-tested caps.
 
+## Run pipeline activity (Phase 5, ADR-0037, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-runtime -p hds-governance -p hds-service -p hds_bridge` | pass: 109 passed, 0 failed |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| `flutter test test/pipelines_test.dart test/golden_test.dart` | pass, 18 tests. New: 1 |
+
+### New tests
+
+- `crates/runtime/tests/pipelines.rs`: **execute_pipeline_runs_a_child_with_parameters** (the child runs both its activities with the variable set, then the parent continues; the summary output; a failed child fails the activity with the child's failure, handled `on failure`; a loop through two other pipelines, an unknown variable and a missing pipeline fail with exact messages; a pinned copy runs instead of the host's file; validation of an empty id, the pipeline itself and an unnamed parameter).
+- `crates/service/tests/runtime.rs`: **schedules_pin_called_pipelines_and_refuse_loops** (a three-level tree is embedded as it is; a later edit of the leaf file does not reach the pinned copy; a loop through files is refused as `pipeline middle would run itself (top → middle → leaf → middle)`; a missing child is refused).
+- `apps/desktop/test/pipelines_test.dart`: **a Run pipeline activity runs another pipeline of the project with variables** (the pipeline being edited is not offered; choosing one clears the issue and names it; variables that are not a JSON object are refused; an object is saved and described).
+
+Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
+
 ## If activity (Phase 5, ADR-0036, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed.

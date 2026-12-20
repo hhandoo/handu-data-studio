@@ -233,6 +233,10 @@ pub fn stage_for_run(
 }
 
 impl ActivityHost for RunHost {
+    fn pipeline(&self, id: &str) -> Result<Pipeline, String> {
+        project_pipeline(self.project()?, id)
+    }
+
     fn run(&self, a: &Activity, ctx: &ActivityContext) -> Result<serde_json::Value, String> {
         if ctx.cancel.is_cancelled() {
             return Err("cancelled".into());
@@ -407,6 +411,7 @@ impl ActivityHost for RunHost {
                 .run(ctx)
             }
             ActivityKind::If { .. }
+            | ActivityKind::ExecutePipeline { .. }
             | ActivityKind::Wait { .. }
             | ActivityKind::SetVariable { .. }
             | ActivityKind::Fail { .. } => {
@@ -421,28 +426,68 @@ impl ActivityHost for RunHost {
 /// activity, so the run refuses a recipe or notebook that changed after the
 /// schedule was saved. Called when a schedule is saved.
 pub fn pin_inputs(pipeline: &Pipeline, project_root: &Path) -> Result<Pipeline, String> {
+    pin_within(pipeline, project_root, &mut vec![pipeline.id.clone()])
+}
+
+/// Read pipeline `id` of the project at `project_root`.
+pub fn project_pipeline(project_root: &Path, id: &str) -> Result<Pipeline, String> {
+    let dir = project_root.join("pipelines");
+    hds_runtime::files::pipeline_path(&dir, id)
+        .and_then(|p| hds_runtime::files::load_pipeline(&p))
+        .map_err(|e| format!("pipeline {id}: {e}"))
+}
+
+fn pin_within(
+    pipeline: &Pipeline,
+    project_root: &Path,
+    chain: &mut Vec<String>,
+) -> Result<Pipeline, String> {
     let mut pinned = pipeline.clone();
     let dir = project_root.join("recipes");
     for activity in &mut pinned.activities {
-        if let ActivityKind::RunRecipe {
-            recipe_id,
-            recipe_sha256,
-            ..
-        } = &mut activity.kind
-        {
-            let (_, digest) = hds_prep::recipe_path(&dir, recipe_id)
-                .and_then(|p| hds_prep::load_recipe_with_digest(&p))
-                .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
-            *recipe_sha256 = digest;
-        }
-        if let ActivityKind::Notebook {
-            notebook,
-            notebook_fingerprint,
-            ..
-        } = &mut activity.kind
-        {
-            let (_, nb) = crate::notebook::read_notebook(project_root, notebook)?;
-            *notebook_fingerprint = nb.code_fingerprint();
+        match &mut activity.kind {
+            ActivityKind::RunRecipe {
+                recipe_id,
+                recipe_sha256,
+                ..
+            } => {
+                let (_, digest) = hds_prep::recipe_path(&dir, recipe_id)
+                    .and_then(|p| hds_prep::load_recipe_with_digest(&p))
+                    .map_err(|e| format!("recipe {recipe_id}: {e}"))?;
+                *recipe_sha256 = digest;
+            }
+            ActivityKind::Notebook {
+                notebook,
+                notebook_fingerprint,
+                ..
+            } => {
+                let (_, nb) = crate::notebook::read_notebook(project_root, notebook)?;
+                *notebook_fingerprint = nb.code_fingerprint();
+            }
+            ActivityKind::ExecutePipeline {
+                pipeline_id,
+                pinned: copy,
+                ..
+            } => {
+                if chain.iter().any(|c| c == pipeline_id) {
+                    return Err(format!(
+                        "pipeline {pipeline_id} would run itself ({} → {pipeline_id})",
+                        chain.join(" → ")
+                    ));
+                }
+                if chain.len() >= hds_runtime::MAX_PIPELINE_DEPTH {
+                    return Err(format!(
+                        "pipelines may run other pipelines at most {} deep",
+                        hds_runtime::MAX_PIPELINE_DEPTH
+                    ));
+                }
+                let child = project_pipeline(project_root, pipeline_id)?;
+                chain.push(pipeline_id.clone());
+                let child = pin_within(&child, project_root, chain)?;
+                chain.pop();
+                *copy = Some(Box::new(child));
+            }
+            _ => {}
         }
     }
     Ok(pinned)

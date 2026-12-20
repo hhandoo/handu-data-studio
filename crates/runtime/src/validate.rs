@@ -174,6 +174,30 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                     }
                 }
             }
+            ActivityKind::ExecutePipeline {
+                pipeline_id,
+                parameters,
+                pinned,
+            } => {
+                if pipeline_id.trim().is_empty() {
+                    issue("choose a pipeline to run".into());
+                } else if *pipeline_id == p.id {
+                    issue("a pipeline cannot run itself".into());
+                }
+                for name in parameters.keys() {
+                    if name.trim().is_empty() {
+                        issue("a parameter has no name".into());
+                    }
+                }
+                if let Some(child) = pinned
+                    && child.id != *pipeline_id
+                {
+                    issue(format!(
+                        "the pinned copy is of pipeline {}, not {pipeline_id}",
+                        child.id
+                    ));
+                }
+            }
             ActivityKind::If {
                 reference,
                 op,

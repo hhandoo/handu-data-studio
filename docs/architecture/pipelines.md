@@ -78,6 +78,15 @@ The **Pipelines** workspace (Ctrl+6) lists the project's pipelines (`pipelines/<
 
 SQL and Copy activities on a connection need that connection open in the Connection Manager; the run does not connect on its own. Local DuckDB activities run in a session that belongs to the run. Output files are not replaced unless Replace is on.
 
+### Run pipeline activities
+
+Decision record: [ADR-0037](../adr/0037-execute-pipeline.md). `{ "type": "execute_pipeline", "pipeline_id": "p1a2b3c4d5e6f", "parameters": {"day": "2026-12-20"} }`.
+
+- The child runs to the end inside the activity, through the same host, with its variables set from `parameters` (each must exist in the child). Output: `{pipeline, status, activities: {id: status}, variables}`.
+- It fails when the child fails (`pipeline load failed: save: …`), has validation problems, is missing, or would loop; cancelling or a time-out cancels the child.
+- From the editor the child is read from the project; a saved schedule carries a pinned copy (`pinned`) of every child, recursively, and never reads the file.
+- A pipeline cannot run itself, directly or through others (checked when a schedule is saved and at run time); nesting stops at 8 levels. Child activities are not listed as attempts of their own.
+
 ### If activities
 
 Decision record: [ADR-0036](../adr/0036-if-activity.md). `{ "type": "if", "reference": "activities.load.output.rows", "op": "ge", "value": 100 }`.

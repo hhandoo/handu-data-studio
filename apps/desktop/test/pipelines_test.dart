@@ -308,6 +308,35 @@ void main() {
     expect(deps.last, <String, Object?>{'activity': 'if_1', 'condition': 'true'});
   });
 
+  testWidgets('a Run pipeline activity runs another pipeline of the project with variables', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    final load = jsonDecode(await engine.createPipeline('Load sales')) as Map<String, Object?>;
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[]);
+    await addActivity(tester, 'execute_pipeline');
+    expect(scope.pipelines.selected, 'execute_pipeline_1');
+    expect(find.text('Run a pipeline'), findsWidgets);
+    expect(find.text('choose a pipeline to run'), findsWidgets);
+
+    // The pipeline being edited is not offered.
+    await tester.tap(find.byKey(key('field-execute_pipeline_1-pipeline')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nightly'), findsWidgets);
+    expect(find.descendant(of: find.byType(DropdownMenuItem<String>), matching: find.text('Nightly')), findsNothing);
+    await tester.tap(find.text('Load sales').last);
+    await settle(tester);
+    expect(activities(engine, id).single['pipeline_id'], load['id']);
+    expect(find.text('Run Load sales'), findsWidgets);
+    expect(find.byKey(key('pipeline-issues')), findsNothing);
+
+    await enter(tester, 'field-execute_pipeline_1-parameters', 'day');
+    expect(find.textContaining('Variables need a JSON object'), findsOneWidget);
+    expect(activities(engine, id).single.containsKey('parameters'), isFalse);
+    await enter(tester, 'field-execute_pipeline_1-parameters', '{"day": "2026-12-20"}');
+    expect(activities(engine, id).single['parameters'], <String, Object?>{'day': '2026-12-20'});
+    expect(find.text('Run Load sales with 1 parameter'), findsWidgets);
+  });
+
   testWidgets('rules a data-quality activity chose that no longer exist are pointed out and unticked', (WidgetTester tester) async {
     final engine = FakeEngine();
     engine.qualityRuleMap['email'] = rule('email', 'warehouse:sales/main/orders', 'Every order has an email', 'not_null', column: 'email');

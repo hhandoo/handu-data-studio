@@ -578,7 +578,9 @@ impl<'a> Builder<'a> {
                 self.edge(&nb, key, Evidence::Declared, format!("{via} runs it"), ran);
             }
             // Quality checks only read: no data moves, so no edge.
-            ActivityKind::DataQuality { .. }
+            // The child pipeline's own activities draw its links.
+            ActivityKind::ExecutePipeline { .. }
+            | ActivityKind::DataQuality { .. }
             | ActivityKind::If { .. }
             | ActivityKind::Wait { .. }
             | ActivityKind::SetVariable { .. }

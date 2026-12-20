@@ -196,6 +196,19 @@ pub enum ActivityKind {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         notebook_fingerprint: String,
     },
+    /// Run another pipeline of the project to the end, as part of this
+    /// run. It fails when the child run fails or is cancelled.
+    ExecutePipeline {
+        pipeline_id: String,
+        /// Starting values for the child's variables (each must exist there).
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        parameters: serde_json::Map<String, serde_json::Value>,
+        /// The child as it was when a schedule was saved (itself pinned):
+        /// a scheduled run executes this copy, never a later file. Empty
+        /// when the pipeline runs from the editor.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pinned: Option<Box<Pipeline>>,
+    },
     /// Test one value of the run against a constant. It succeeds with
     /// output `{"result": true|false}`; activities that depend on it
     /// `when true` or `when false` run on one branch and are skipped on
@@ -229,6 +242,7 @@ impl ActivityKind {
             Self::DataQuality { .. } => "data_quality",
             Self::Notebook { .. } => "notebook",
             Self::If { .. } => "if",
+            Self::ExecutePipeline { .. } => "execute_pipeline",
             Self::Wait { .. } => "wait",
             Self::SetVariable { .. } => "set_variable",
             Self::Fail { .. } => "fail",

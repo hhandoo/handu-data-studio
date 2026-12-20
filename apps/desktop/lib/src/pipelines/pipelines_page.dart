@@ -641,6 +641,7 @@ class _ActivityNode extends StatelessWidget {
                 describeActivity(
                   activity,
                   connectionName: (String cid) => connections.connections.where((x) => x.id == cid).firstOrNull?.name,
+                  pipelineName: (String pid) => ctl.pipelines.where((PipelineSummaryDto p) => p.id == pid).firstOrNull?.name,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1064,6 +1065,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       'data_quality' => _quality(context, a, k),
       'notebook' => _notebook(context, a, k),
       'if' => _if(context, a, k),
+      'execute_pipeline' => _runPipeline(context, a, k),
       'wait' => <Widget>[_number(k('seconds'), 'Seconds', a['seconds'], (int? n) => ctl.setField(id, 'seconds', n ?? 0))],
       'set_variable' => <Widget>[field('variable', 'Variable'), gap(), field('value', 'Value')],
       'fail' => <Widget>[field('message', 'Message', hint: 'Why the run stops here')],
@@ -1129,6 +1131,74 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       ],
       onChanged: (String? v) => v == null ? null : _ctl.setField(widget.id, 'recipe_id', v),
     );
+  }
+
+  List<Widget> _runPipeline(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
+    final c = context.hds;
+    final id = widget.id;
+    final self = _ctl.pipeline?.id;
+    final others = <PipelineSummaryDto>[
+      for (final p in _ctl.pipelines)
+        if (p.id != self && p.error == null) p,
+    ];
+    final current = a['pipeline_id'] as String? ?? '';
+    final known = others.any((PipelineSummaryDto p) => p.id == current);
+    final params = a['parameters'] is Map ? a['parameters']! as Map<Object?, Object?> : const <Object?, Object?>{};
+    return <Widget>[
+      DropdownButtonFormField<String>(
+        key: k('pipeline'),
+        initialValue: known ? current : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: 'Pipeline',
+          isDense: true,
+          errorText: current.isEmpty || known ? null : 'The pipeline "$current" is not in this project',
+          helperText: others.isEmpty ? 'This project has no other pipelines.' : null,
+        ),
+        items: <DropdownMenuItem<String>>[
+          for (final p in others)
+            DropdownMenuItem<String>(
+              value: p.id,
+              child: Text(p.name, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (String? v) => v == null ? null : _ctl.setField(id, 'pipeline_id', v),
+      ),
+      const SizedBox(height: HdsSpace.md),
+      CommitField(
+        key: k('parameters'),
+        label: 'Variables',
+        hint: 'A JSON object of the other pipeline\'s variables to set',
+        mono: true,
+        maxLines: 4,
+        value: params.isEmpty ? '' : const JsonEncoder.withIndent('  ').convert(params),
+        onCommit: (String v) {
+          final t = v.trim();
+          if (t.isEmpty) {
+            _ctl.setField(id, 'parameters', null);
+            return;
+          }
+          Object? parsed;
+          try {
+            parsed = jsonDecode(t);
+          } on FormatException {
+            parsed = null;
+          }
+          if (parsed is Map<String, Object?>) {
+            _ctl.setField(id, 'parameters', parsed.isEmpty ? null : parsed);
+          } else {
+            _ctl.app.notify('Variables need a JSON object, such as {"day": "2026-12-20"}', isError: true);
+          }
+        },
+      ),
+      const SizedBox(height: HdsSpace.md),
+      Text(
+        'The other pipeline runs to the end inside this run; this activity fails if it fails. A schedule keeps a copy of it '
+        'as it is when the schedule is saved. A pipeline cannot run itself, directly or through others.',
+        style: context.text.bodySmall?.copyWith(color: c.textMuted),
+      ),
+    ];
   }
 
   List<Widget> _if(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
