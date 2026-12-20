@@ -13055,10 +13055,12 @@ impl SseDecode for crate::api::scheduler::PreviewDto {
         let mut var_at = <String>::sse_decode(deserializer);
         let mut var_windowStart = <Option<String>>::sse_decode(deserializer);
         let mut var_windowEnd = <Option<String>>::sse_decode(deserializer);
+        let mut var_maintenance = <Option<String>>::sse_decode(deserializer);
         return crate::api::scheduler::PreviewDto {
             at: var_at,
             window_start: var_windowStart,
             window_end: var_windowEnd,
+            maintenance: var_maintenance,
         };
     }
 }
@@ -17167,6 +17169,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::scheduler::PreviewDto {
             self.at.into_into_dart().into_dart(),
             self.window_start.into_into_dart().into_dart(),
             self.window_end.into_into_dart().into_dart(),
+            self.maintenance.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -20720,6 +20723,7 @@ impl SseEncode for crate::api::scheduler::PreviewDto {
         <String>::sse_encode(self.at, serializer);
         <Option<String>>::sse_encode(self.window_start, serializer);
         <Option<String>>::sse_encode(self.window_end, serializer);
+        <Option<String>>::sse_encode(self.maintenance, serializer);
     }
 }
 

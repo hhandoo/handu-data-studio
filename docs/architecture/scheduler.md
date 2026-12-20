@@ -100,7 +100,15 @@ Removed triggers keep their history (`deleted_at`).
 
 - Without the background runtime, schedules run only while the app is open. Missed occurrences are reconciled at the next launch by each trigger's policy.
 - In the app, SQL and Copy activities on a database connection need that connection open. Otherwise the run fails, naming the connection. (In the background runtime they need it allowed instead.)
-- Maintenance windows, a calendar, and SQL-condition and login triggers are not built.
+- A calendar, and SQL-condition and login triggers are not built.
+
+### Maintenance windows
+
+Decision record: [ADR-0042](../adr/0042-maintenance-windows.md). A timed trigger may have up to 16 windows in its definition: `"maintenance": [{ "name": "Backups", "days": ["sat", "sun"], "start": "22:00", "end": "02:00", "time_zone": "Europe/Berlin", "action": "skip" }]`.
+
+- No days: every day. An end at or before the start ends the next day. A DST gap moves a start forward an hour; in a fold the earlier start and the later end count.
+- `hold` (the default) stops the trigger's evaluation before an occurrence due inside until the window ends (the tick wakes then); the late occurrences then follow the missed-run policy. `skip` records them as skipped.
+- The history names the window (`held by the maintenance window "Backups"; …`, `due in the maintenance window "Backups", which skips runs`). The editor's preview marks held and skipped runs. A window that does not compile makes the trigger invalid in the tick.
 
 ## Event triggers
 

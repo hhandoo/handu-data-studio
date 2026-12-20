@@ -11974,12 +11974,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PreviewDto dco_decode_preview_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return PreviewDto(
       at: dco_decode_String(arr[0]),
       windowStart: dco_decode_opt_String(arr[1]),
       windowEnd: dco_decode_opt_String(arr[2]),
+      maintenance: dco_decode_opt_String(arr[3]),
     );
   }
 
@@ -16066,10 +16067,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_at = sse_decode_String(deserializer);
     var var_windowStart = sse_decode_opt_String(deserializer);
     var var_windowEnd = sse_decode_opt_String(deserializer);
+    var var_maintenance = sse_decode_opt_String(deserializer);
     return PreviewDto(
       at: var_at,
       windowStart: var_windowStart,
       windowEnd: var_windowEnd,
+      maintenance: var_maintenance,
     );
   }
 
@@ -19756,6 +19759,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.at, serializer);
     sse_encode_opt_String(self.windowStart, serializer);
     sse_encode_opt_String(self.windowEnd, serializer);
+    sse_encode_opt_String(self.maintenance, serializer);
   }
 
   @protected

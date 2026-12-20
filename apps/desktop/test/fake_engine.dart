@@ -3343,7 +3343,26 @@ class FakeEngine implements Engine {
     if (problem != null) {
       throw Exception(problem);
     }
-    return <PreviewDto>[for (var i = 0; i < count; i++) PreviewDto(at: '2026-12-2${1 + i}T08:00:00.000Z')];
+    // Like the engine: an occurrence (all at 08:00 UTC here) inside a UTC
+    // maintenance window is marked held or skipped.
+    final windows = ((jsonDecode(definitionJson) as Map<String, Object?>)['maintenance'] as List<Object?>? ?? const <Object?>[])
+        .cast<Map<String, Object?>>();
+    String? note() {
+      for (final w in windows) {
+        final start = w['start']! as String;
+        final end = w['end']! as String;
+        final inside = start.compareTo(end) < 0
+            ? start.compareTo('08:00') <= 0 && '08:00'.compareTo(end) < 0
+            : start.compareTo('08:00') <= 0 || '08:00'.compareTo(end) < 0;
+        if (inside) {
+          final label = w['name'] == null ? 'the maintenance window $start–$end' : 'the maintenance window "${w['name']}"';
+          return w['action'] == 'skip' ? 'skipped: due in $label' : 'held by $label until $end';
+        }
+      }
+      return null;
+    }
+
+    return <PreviewDto>[for (var i = 0; i < count; i++) PreviewDto(at: '2026-12-2${1 + i}T08:00:00.000Z', maintenance: note())];
   }
 
   @override

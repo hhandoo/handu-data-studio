@@ -301,6 +301,62 @@ void main() {
     await leave(tester, scope);
   });
 
+  testWidgets('maintenance windows are added, previewed, saved and kept for timed triggers only', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'Morning load');
+    expect(find.text('None: runs start whenever they are due.'), findsOneWidget);
+
+    // A window with the same start and end is refused in its own dialog.
+    await tester.tap(find.byKey(key('sch-window-add')));
+    await settle(tester);
+    await enter(tester, 'win-start', '07:00');
+    await enter(tester, 'win-end', '07:00');
+    await tester.tap(find.byKey(key('win-save')));
+    await settle(tester);
+    expect(find.text('A maintenance window needs different start and end times.'), findsOneWidget);
+
+    await enter(tester, 'win-name', 'Backups');
+    await enter(tester, 'win-end', '09:00');
+    await choose<String>(tester, 'win-zone', 'UTC');
+    await tester.tap(find.byKey(key('win-day-sat')));
+    await tester.tap(find.byKey(key('win-day-sun')));
+    await tester.tap(find.byKey(key('win-skip')));
+    await settle(tester);
+    await tester.tap(find.byKey(key('win-save')));
+    await settle(tester);
+    expect(find.text('Backups: Sat, Sun 07:00–09:00, UTC; runs skipped'), findsOneWidget);
+    await settle(tester);
+    expect(find.textContaining('skipped: due in the maintenance window "Backups"'), findsWidgets);
+
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    final def = jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>;
+    expect(def['maintenance'], <Object?>[
+      <String, Object?>{
+        'name': 'Backups',
+        'days': <Object?>['sat', 'sun'],
+        'start': '07:00',
+        'end': '09:00',
+        'time_zone': 'UTC',
+        'action': 'skip',
+      },
+    ]);
+
+    // Reopened, the window is there; an event trigger does not keep it.
+    final draft = ScheduleDraft.fromJson(engine.triggerRows['t1']!['definition']! as String);
+    expect(draft.maintenance.single.describe(), 'Backups: Sat, Sun 07:00–09:00, UTC; runs skipped');
+    draft.kind = ScheduleKind.appStart;
+    expect((jsonDecode(draft.toJson()) as Map<String, Object?>).containsKey('maintenance'), isFalse);
+    final overnight = MaintenanceDraft(start: '22:00', end: '02:00');
+    expect(overnight.describe(), 'Every day 22:00–02:00 (next day), UTC; runs held until it ends');
+    expect(overnight.toJson(), <String, Object?>{'start': '22:00', 'end': '02:00', 'time_zone': 'UTC'});
+    expect(MaintenanceDraft(start: '7:00', end: '09:00').problem, "Enter the window's start and end as hh:mm.");
+    await leave(tester, scope);
+  });
+
   testWidgets('a file-arrival trigger watches a chosen folder and says when it cannot', (WidgetTester tester) async {
     final engine = withPipeline();
     final scope = await pumpSchedules(tester, engine);

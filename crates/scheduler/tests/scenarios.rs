@@ -4,9 +4,9 @@
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use hds_scheduler::{
-    Clock, DetectedEvent, DstPolicy, FoldPolicy, GapPolicy, Ledger, LedgerError, ManualClock,
-    MissedRunPolicy, Schedule, Scheduler, SchedulerConfig, TriggerDefinition, UpstreamOutcome,
-    plan,
+    Clock, DetectedEvent, DstPolicy, FoldPolicy, GapPolicy, Ledger, LedgerError, MaintenanceWindow,
+    ManualClock, MissedRunPolicy, Schedule, Scheduler, SchedulerConfig, TriggerDefinition,
+    UpstreamOutcome, WindowAction, plan,
 };
 
 fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
@@ -785,4 +785,127 @@ fn event_triggers_are_recorded_once_under_the_lease_and_never_ticked() {
             .commit_events("a", "e", &events, now, None, now),
         Err(LedgerError::NoTrigger(_))
     ));
+}
+
+#[test]
+fn maintenance_windows_hold_or_skip_runs_and_say_why() {
+    let env = Env::new();
+    let clock = ManualClock::new(utc(2026, 6, 1, 1, 0));
+    let mut s = env.scheduler("a", &clock);
+    let hourly = |action: WindowAction, missed: MissedRunPolicy| {
+        let mut def = TriggerDefinition::new(Schedule::Cron {
+            expression: "0 * * * *".into(),
+            timezone: "UTC".into(),
+            dst: DstPolicy::default(),
+        });
+        def.missed = missed;
+        def.maintenance = vec![MaintenanceWindow {
+            name: "backups".into(),
+            days: vec![],
+            start: "02:00".into(),
+            end: "04:00".into(),
+            time_zone: "UTC".into(),
+            action,
+        }];
+        def
+    };
+    let now = clock.now_utc();
+    s.ledger()
+        .upsert_trigger(
+            "hold",
+            "Held",
+            &hourly(WindowAction::Hold, MissedRunPolicy::RunLatest),
+            true,
+            now,
+        )
+        .expect("saved");
+    s.ledger()
+        .upsert_trigger(
+            "hold_all",
+            "Held, all",
+            &hourly(WindowAction::Hold, MissedRunPolicy::RunAll { max: 5 }),
+            true,
+            now,
+        )
+        .expect("saved");
+    s.ledger()
+        .upsert_trigger(
+            "skip",
+            "Skipped",
+            &hourly(WindowAction::Skip, MissedRunPolicy::RunLatest),
+            true,
+            now,
+        )
+        .expect("saved");
+
+    // 02:00 and 03:00 fall in the window: nothing starts, the held
+    // triggers wake when it ends, the skipping one records why.
+    for h in [2, 3] {
+        clock.set(utc(2026, 6, 1, h, 0));
+        let r = s.tick().expect("ticks");
+        assert!(r.queued.is_empty(), "{h}:00 {:?}", r.queued);
+        assert_eq!(r.held, ["hold", "hold_all"], "{h}:00");
+        // The skipping trigger's next hour, or the window's end.
+        assert_eq!(r.next_wake, Some(utc(2026, 6, 1, h + 1, 0)), "{h}:00");
+    }
+    let skipped = s.ledger().history("skip", 10).expect("history");
+    assert_eq!(skipped.len(), 2);
+    assert!(skipped.iter().all(|o| o.decision == "skipped"
+        && o.reason == "due in the maintenance window \"backups\", which skips runs"));
+
+    // 04:00: the window is over. The default policy runs 04:00 and skips
+    // the held ones; "run all" catches them up first.
+    clock.set(utc(2026, 6, 1, 4, 0));
+    let r = s.tick().expect("ticks");
+    assert!(r.held.is_empty());
+    let queued = |t: &str| -> Vec<String> {
+        r.queued
+            .iter()
+            .filter(|(id, _)| id == t)
+            .map(|(_, k)| k.clone())
+            .collect()
+    };
+    assert_eq!(queued("hold").len(), 1);
+    assert_eq!(queued("hold_all").len(), 3);
+    assert_eq!(queued("skip").len(), 1);
+    let held = s.ledger().history("hold", 10).expect("history");
+    let reasons: Vec<(&str, &str)> = held
+        .iter()
+        .map(|o| (o.decision.as_str(), o.reason.as_str()))
+        .collect();
+    assert!(reasons.contains(&("run", "due")), "{reasons:?}");
+    assert_eq!(
+        reasons
+            .iter()
+            .filter(|(d, r)| *d == "skipped"
+                && *r == "held by the maintenance window \"backups\"; skipped by the missed-run policy when it ended")
+            .count(),
+        2,
+        "{reasons:?}"
+    );
+    let caught_up = s.ledger().history("hold_all", 10).expect("history");
+    assert_eq!(
+        caught_up
+            .iter()
+            .filter(|o| o.reason
+                == "held by the maintenance window \"backups\"; run by the missed-run policy when it ended")
+            .count(),
+        2
+    );
+
+    // A window that does not compile makes the trigger invalid, not ignored.
+    let mut bad = hourly(WindowAction::Hold, MissedRunPolicy::RunLatest);
+    bad.maintenance[0].end = "02:00".into();
+    s.ledger()
+        .upsert_trigger("bad", "Bad", &bad, true, clock.now_utc())
+        .expect("saved");
+    clock.set(utc(2026, 6, 1, 5, 0));
+    let r = s.tick().expect("ticks");
+    assert_eq!(
+        r.invalid,
+        [(
+            "bad".to_string(),
+            "a maintenance window needs different start and end times".to_string()
+        )]
+    );
 }

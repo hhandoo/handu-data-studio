@@ -20,6 +20,82 @@ enum MissedPolicy { skip, runLatest, runAll }
 
 String _two(int v) => v.toString().padLeft(2, '0');
 
+/// Weekday tokens of maintenance windows, Monday first, with short names.
+const List<(String, String)> windowDays = <(String, String)>[
+  ('mon', 'Mon'),
+  ('tue', 'Tue'),
+  ('wed', 'Wed'),
+  ('thu', 'Thu'),
+  ('fri', 'Fri'),
+  ('sat', 'Sat'),
+  ('sun', 'Sun'),
+];
+
+/// A time of the week when a timed trigger's runs do not start (ADR-0042).
+class MaintenanceDraft {
+  MaintenanceDraft({this.name = '', Set<String>? days, this.start = '22:00', this.end = '02:00', this.timezone = 'UTC', this.skip = false})
+    : days = days ?? <String>{};
+
+  String name;
+
+  /// Days the window starts on (`mon` … `sun`); empty for every day.
+  Set<String> days;
+  String start;
+  String end;
+  String timezone;
+
+  /// Skip runs due inside instead of holding them until the window ends.
+  bool skip;
+
+  static final RegExp _time = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
+
+  static MaintenanceDraft fromJson(Map<String, dynamic> m) => MaintenanceDraft(
+    name: (m['name'] as String?) ?? '',
+    days: <String>{for (final d in (m['days'] as List<dynamic>?) ?? const <dynamic>[]) '$d'},
+    start: (m['start'] as String?) ?? '',
+    end: (m['end'] as String?) ?? '',
+    timezone: (m['time_zone'] as String?) ?? 'UTC',
+    skip: m['action'] == 'skip',
+  );
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    if (name.trim().isNotEmpty) 'name': name.trim(),
+    if (days.isNotEmpty)
+      'days': <String>[
+        for (final (d, _) in windowDays)
+          if (days.contains(d)) d,
+      ],
+    'start': start.trim(),
+    'end': end.trim(),
+    'time_zone': timezone.trim(),
+    if (skip) 'action': 'skip',
+  };
+
+  /// What the editor can tell without the engine.
+  String? get problem {
+    if (!_time.hasMatch(start.trim()) || !_time.hasMatch(end.trim())) {
+      return 'Enter the window\'s start and end as hh:mm.';
+    }
+    if (start.trim() == end.trim()) {
+      return 'A maintenance window needs different start and end times.';
+    }
+    return null;
+  }
+
+  /// "Sun 22:00–02:00 (next day), Europe/Berlin: runs held".
+  String describe() {
+    final when = days.isEmpty || days.length == 7
+        ? 'Every day'
+        : <String>[
+            for (final (d, label) in windowDays)
+              if (days.contains(d)) label,
+          ].join(', ');
+    final nextDay = end.trim().compareTo(start.trim()) <= 0 ? ' (next day)' : '';
+    final title = name.trim().isEmpty ? '' : '${name.trim()}: ';
+    return '$title$when ${start.trim()}–${end.trim()}$nextDay, $timezone; ${skip ? 'runs skipped' : 'runs held until it ends'}';
+  }
+}
+
 /// An editable trigger definition, converted to and from the engine's JSON
 /// (`hds_scheduler::TriggerDefinition`).
 class ScheduleDraft {
@@ -54,6 +130,9 @@ class ScheduleDraft {
   });
 
   ScheduleKind kind;
+
+  /// Maintenance windows (timed schedules only).
+  List<MaintenanceDraft> maintenance = <MaintenanceDraft>[];
 
   /// Minutes or hours between runs.
   int every;
@@ -198,7 +277,10 @@ class ScheduleDraft {
       ..graceSecs = ((m['grace_secs'] as num?) ?? 60).toInt()
       ..activeFrom = time(m['active_from'])
       ..activeUntil = time(m['active_until'])
-      ..backfillFrom = time(m['backfill_from']);
+      ..backfillFrom = time(m['backfill_from'])
+      ..maintenance = <MaintenanceDraft>[
+        for (final w in (m['maintenance'] as List<dynamic>?) ?? const <dynamic>[]) MaintenanceDraft.fromJson(w as Map<String, dynamic>),
+      ];
     return d;
   }
 
@@ -265,6 +347,17 @@ class ScheduleDraft {
     if (activeFrom != null && activeUntil != null && !activeUntil!.isAfter(activeFrom!)) {
       return 'The end of the active period must be after its start.';
     }
+    if (!isEvent) {
+      if (maintenance.length > 16) {
+        return 'A trigger has at most 16 maintenance windows.';
+      }
+      for (final w in maintenance) {
+        final p = w.problem;
+        if (p != null) {
+          return p;
+        }
+      }
+    }
     return null;
   }
 
@@ -313,6 +406,7 @@ class ScheduleDraft {
       'active_from': activeFrom == null ? null : utc(activeFrom!),
       'active_until': activeUntil == null ? null : utc(activeUntil!),
       'backfill_from': backfillFrom == null ? null : utc(backfillFrom!),
+      if (!isEvent && maintenance.isNotEmpty) 'maintenance': <Map<String, Object?>>[for (final w in maintenance) w.toJson()],
     });
   }
 }

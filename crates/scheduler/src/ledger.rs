@@ -662,10 +662,10 @@ impl Ledger {
                 "INSERT INTO execution_requests (occurrence_id, trigger_id, created_at) VALUES (?1, ?2, ?3)",
             )?;
             for (i, o) in plan.run.iter().enumerate() {
-                let reason = if i < plan.missed_runs {
-                    "missed; run by the missed-run policy"
-                } else {
-                    "due"
+                let reason = match plan.held_by.get(&o.key) {
+                    Some(w) => format!("held by {w}; run by the missed-run policy when it ended"),
+                    None if i < plan.missed_runs => "missed; run by the missed-run policy".into(),
+                    None => "due".to_string(),
                 };
                 let n = insert.execute(params![
                     trigger_id,
@@ -685,6 +685,12 @@ impl Ledger {
                 out.queued.push(o.key.clone());
             }
             for o in &plan.skipped {
+                let reason = match plan.held_by.get(&o.key) {
+                    Some(w) => {
+                        format!("held by {w}; skipped by the missed-run policy when it ended")
+                    }
+                    None => "missed; skipped by the missed-run policy".into(),
+                };
                 let n = insert.execute(params![
                     trigger_id,
                     o.key,
@@ -693,7 +699,22 @@ impl Ledger {
                     o.window.map(|w| fmt_time(w.1)),
                     detected,
                     "skipped",
-                    "missed; skipped by the missed-run policy",
+                    reason,
+                ])?;
+                if n == 0 {
+                    out.duplicates += 1;
+                }
+            }
+            for (o, w) in &plan.in_window {
+                let n = insert.execute(params![
+                    trigger_id,
+                    o.key,
+                    fmt_time(o.scheduled_for),
+                    o.window.map(|w| fmt_time(w.0)),
+                    o.window.map(|w| fmt_time(w.1)),
+                    detected,
+                    "skipped",
+                    format!("due in {w}, which skips runs"),
                 ])?;
                 if n == 0 {
                     out.duplicates += 1;

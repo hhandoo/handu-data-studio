@@ -164,10 +164,23 @@ class PreviewDto {
   final String? windowStart;
   final String? windowEnd;
 
-  const PreviewDto({required this.at, this.windowStart, this.windowEnd});
+  /// Set when the occurrence falls in a maintenance window: what happens
+  /// to it ("held by the maintenance window …").
+  final String? maintenance;
+
+  const PreviewDto({
+    required this.at,
+    this.windowStart,
+    this.windowEnd,
+    this.maintenance,
+  });
 
   @override
-  int get hashCode => at.hashCode ^ windowStart.hashCode ^ windowEnd.hashCode;
+  int get hashCode =>
+      at.hashCode ^
+      windowStart.hashCode ^
+      windowEnd.hashCode ^
+      maintenance.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -176,7 +189,8 @@ class PreviewDto {
           runtimeType == other.runtimeType &&
           at == other.at &&
           windowStart == other.windowStart &&
-          windowEnd == other.windowEnd;
+          windowEnd == other.windowEnd &&
+          maintenance == other.maintenance;
 }
 
 class SchedulerEventDto {

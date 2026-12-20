@@ -85,6 +85,9 @@ pub struct PreviewDto {
     pub at: String,
     pub window_start: Option<String>,
     pub window_end: Option<String>,
+    /// Set when the occurrence falls in a maintenance window: what happens
+    /// to it ("held by the maintenance window …").
+    pub maintenance: Option<String>,
 }
 
 static SERVICE: Mutex<Option<Arc<JobService>>> = Mutex::new(None);
@@ -426,6 +429,7 @@ pub fn scheduler_events(trigger_id: Option<String>, limit: u32) -> Result<Vec<Sc
 /// preview). An invalid schedule is an error with the reason.
 pub fn scheduler_preview(definition_json: String, count: u32) -> Result<Vec<PreviewDto>> {
     let def = parse_definition(&definition_json)?;
+    let windows = hds_scheduler::compile_windows(&def.maintenance).map_err(anyhow::Error::msg)?;
     let next = hds_runtime::preview(&def, Utc::now(), count.clamp(1, 50) as usize)
         .map_err(anyhow::Error::msg)?;
     Ok(next
@@ -434,6 +438,14 @@ pub fn scheduler_preview(definition_json: String, count: u32) -> Result<Vec<Prev
             at: time(o.scheduled_for),
             window_start: o.window.map(|w| time(w.0)),
             window_end: o.window.map(|w| time(w.1)),
+            maintenance: hds_scheduler::maintenance::window_at(&windows, o.scheduled_for).map(
+                |(w, end)| match w.action {
+                    hds_scheduler::WindowAction::Hold => {
+                        format!("held by {} until {}", w.label(), time(end))
+                    }
+                    hds_scheduler::WindowAction::Skip => format!("skipped: due in {}", w.label()),
+                },
+            ),
         })
         .collect())
 }

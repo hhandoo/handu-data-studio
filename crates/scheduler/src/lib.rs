@@ -21,6 +21,7 @@
 pub mod clock;
 pub mod engine;
 pub mod ledger;
+pub mod maintenance;
 pub mod policy;
 pub mod schedule;
 
@@ -31,6 +32,7 @@ pub use ledger::{
     LedgerResult, OccurrenceRow, RUNTIME_MIGRATIONS, RequestRow, TargetRow, TriggerRow, fmt_time,
     parse_time,
 };
+pub use maintenance::{MAX_WINDOWS, MaintenanceWindow, WindowAction, compile_windows};
 pub use policy::{MissedRunPolicy, Plan, TriggerDefinition, plan};
 pub use schedule::{
     Compiled, DstPolicy, FoldPolicy, GapPolicy, MAX_STABLE_SECS, Occurrence, QualityOutcome,

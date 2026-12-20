@@ -806,6 +806,33 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Maintenance windows (Phase 6, ADR-0042, unreleased, 2026-12-20)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`PreviewDto.maintenance`).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-scheduler -p hds-runtime -p hds_bridge` | pass: 99 passed, 0 failed |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| App: `flutter test` (all) | pass, 213 tests. New: 1 |
+
+### New tests
+
+- `crates/scheduler/src/maintenance.rs`:
+  - **windows_cover_their_days_and_cross_midnight**;
+  - **dst_changes_never_shorten_a_window** (Europe/Berlin gap and fold, 2027);
+  - **bad_windows_are_refused_with_the_reason**.
+- `crates/scheduler/tests/scenarios.rs`: **maintenance_windows_hold_or_skip_runs_and_say_why**. This uses an injected clock and a real `runtime.sqlite`, with hourly triggers and a 02:00–04:00 window:
+  - nothing starts inside the window;
+  - held triggers wake at its end;
+  - at the end, the default policy runs 04:00 and skips the held runs, and "catch up" runs them;
+  - each decision names the window;
+  - a window that does not compile makes the trigger invalid.
+- `apps/desktop/test/scheduler_test.dart`: **maintenance windows are added, previewed, saved and kept for timed triggers only**.
+
+Not verified: the background runtime process across a real window (it runs the same `Scheduler::tick`).
+
 ## Pipeline canvas: drag to connect (Phase 5, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Flutter 3.50.3. App-only change; nothing was pushed and nothing ran on GitHub.

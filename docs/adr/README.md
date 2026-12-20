@@ -43,3 +43,4 @@
 | [0039](0039-python-script-activity.md) | Python script activity: project `scripts/*.py` files trusted per fingerprint like notebooks, reviewed in the inspector, run as one cell in a fresh kernel with the `hds` SDK, pinned into schedules | Accepted |
 | [0040](0040-kernel-resource-limits.md) | Kernel memory and processor-time limits: set as hard limits by a bootstrap before ipykernel starts on Unix; not enforced on Windows yet, and said so | Accepted |
 | [0041](0041-warehouse-load-activity.md) | Load to warehouse activity; activities running at the same time share one open warehouse | Accepted |
+| [0042](0042-maintenance-windows.md) | Maintenance windows on timed triggers: hold until the window ends (then the missed-run policy decides) or skip; DST-safe; explained in the history | Accepted |

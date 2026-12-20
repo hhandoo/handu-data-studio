@@ -906,6 +906,68 @@ class _TriggerDialogState extends State<TriggerDialog> {
     ];
   }
 
+  List<Widget> _maintenance(BuildContext context, ScheduleDraft d, List<String> zones) {
+    final c = context.hds;
+    Future<void> edit(int? index) async {
+      final current = index == null ? MaintenanceDraft(timezone: d.timezone.isEmpty ? 'UTC' : d.timezone) : d.maintenance[index];
+      final result = await showDialog<MaintenanceDraft>(
+        context: context,
+        builder: (BuildContext context) => _WindowDialog(window: current, zones: zones),
+      );
+      if (result == null || !mounted) {
+        return;
+      }
+      if (index == null) {
+        d.maintenance.add(result);
+      } else {
+        d.maintenance[index] = result;
+      }
+      _changed();
+    }
+
+    return <Widget>[
+      const SizedBox(height: HdsSpace.md),
+      Row(
+        children: <Widget>[
+          Expanded(child: Text('Maintenance windows', style: context.text.titleSmall)),
+          TextButton.icon(
+            key: const ValueKey<String>('sch-window-add'),
+            onPressed: d.maintenance.length >= 16 ? null : () => unawaited(edit(null)),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Add window'),
+          ),
+        ],
+      ),
+      if (d.maintenance.isEmpty)
+        Text('None: runs start whenever they are due.', style: TextStyle(color: c.textMuted, fontSize: 12))
+      else
+        for (final (i, w) in d.maintenance.indexed)
+          Row(
+            key: ValueKey<String>('sch-window-$i'),
+            children: <Widget>[
+              Icon(Icons.construction_outlined, size: 16, color: c.textMuted),
+              const SizedBox(width: HdsSpace.xs),
+              Expanded(child: Text(w.describe(), overflow: TextOverflow.ellipsis)),
+              IconButton(
+                key: ValueKey<String>('sch-window-edit-$i'),
+                tooltip: 'Edit window',
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                onPressed: () => unawaited(edit(i)),
+              ),
+              IconButton(
+                key: ValueKey<String>('sch-window-remove-$i'),
+                tooltip: 'Remove window',
+                icon: const Icon(Icons.close, size: 16),
+                onPressed: () {
+                  d.maintenance.removeAt(i);
+                  _changed();
+                },
+              ),
+            ],
+          ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
@@ -1166,6 +1228,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
                   _field('sch-until', 'Active until', _until, hint: 'yyyy-mm-dd hh:mm', width: 170),
                 ],
               ),
+              if (!d.isEvent) ..._maintenance(context, d, zones),
               const SizedBox(height: HdsSpace.sm),
               CheckboxListTile(
                 key: const ValueKey<String>('sch-enabled'),
@@ -1200,11 +1263,12 @@ class _TriggerDialogState extends State<TriggerDialog> {
               else
                 for (final (i, p) in _preview.indexed)
                   Text(
-                    p.windowStart == null
-                        ? describeTime(p.at)
-                        : '${describeTime(p.at)}  (window ${describeTime(p.windowStart!)} to ${describeTime(p.windowEnd!)})',
+                    (p.windowStart == null
+                            ? describeTime(p.at)
+                            : '${describeTime(p.at)}  (window ${describeTime(p.windowStart!)} to ${describeTime(p.windowEnd!)})') +
+                        (p.maintenance == null ? '' : '  · ${p.maintenance}'),
                     key: ValueKey<String>('sch-preview-$i'),
-                    style: context.mono,
+                    style: p.maintenance == null ? context.mono : context.mono.copyWith(color: c.warning),
                   ),
               if (usesZone)
                 Padding(
@@ -1231,6 +1295,154 @@ class _TriggerDialogState extends State<TriggerDialog> {
           onPressed: _saving ? null : () => unawaited(_save()),
           child: Text(widget.trigger == null ? 'Create' : 'Save'),
         ),
+      ],
+    );
+  }
+}
+
+/// Edit one maintenance window.
+class _WindowDialog extends StatefulWidget {
+  const _WindowDialog({required this.window, required this.zones});
+
+  final MaintenanceDraft window;
+  final List<String> zones;
+
+  @override
+  State<_WindowDialog> createState() => _WindowDialogState();
+}
+
+class _WindowDialogState extends State<_WindowDialog> {
+  late final TextEditingController _name = TextEditingController(text: widget.window.name);
+  late final TextEditingController _start = TextEditingController(text: widget.window.start);
+  late final TextEditingController _end = TextEditingController(text: widget.window.end);
+  late final Set<String> _days = <String>{...widget.window.days};
+  late String _zone = widget.window.timezone;
+  late bool _skip = widget.window.skip;
+  String? _problem;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _start.dispose();
+    _end.dispose();
+    super.dispose();
+  }
+
+  MaintenanceDraft get _draft =>
+      MaintenanceDraft(name: _name.text, days: _days, start: _start.text.trim(), end: _end.text.trim(), timezone: _zone, skip: _skip);
+
+  void _save() {
+    final w = _draft;
+    final problem = w.problem;
+    if (problem != null) {
+      setState(() => _problem = problem);
+      return;
+    }
+    Navigator.pop(context, w);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    final zones = <String>{...widget.zones, _zone}.toList()..sort();
+    Widget field(String key, String label, TextEditingController ctl, {String? hint, double width = 120}) => SizedBox(
+      width: width,
+      child: TextField(
+        key: ValueKey<String>(key),
+        controller: ctl,
+        decoration: InputDecoration(labelText: label, hintText: hint, isDense: true, border: const OutlineInputBorder()),
+        onChanged: (_) => setState(() => _problem = null),
+      ),
+    );
+    return AlertDialog(
+      title: const Text('Maintenance window'),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            field('win-name', 'Name (optional)', _name, hint: 'Backups', width: double.infinity),
+            const SizedBox(height: HdsSpace.md),
+            Wrap(
+              spacing: HdsSpace.md,
+              runSpacing: HdsSpace.md,
+              children: <Widget>[
+                field('win-start', 'From', _start, hint: 'hh:mm'),
+                field('win-end', 'To', _end, hint: 'hh:mm'),
+                SizedBox(
+                  width: 190,
+                  child: DropdownButtonFormField<String>(
+                    key: const ValueKey<String>('win-zone'),
+                    initialValue: _zone,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Time zone', isDense: true, border: OutlineInputBorder()),
+                    items: <DropdownMenuItem<String>>[
+                      for (final z in zones)
+                        DropdownMenuItem<String>(
+                          value: z,
+                          child: Text(z, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (String? v) => setState(() => _zone = v ?? _zone),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: HdsSpace.md),
+            Text('Starts on (none ticked: every day)', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            const SizedBox(height: HdsSpace.xs),
+            Wrap(
+              spacing: HdsSpace.xs,
+              children: <Widget>[
+                for (final (day, label) in windowDays)
+                  FilterChip(
+                    key: ValueKey<String>('win-day-$day'),
+                    label: Text(label),
+                    selected: _days.contains(day),
+                    onSelected: (bool on) => setState(() => on ? _days.add(day) : _days.remove(day)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: HdsSpace.md),
+            RadioGroup<bool>(
+              groupValue: _skip,
+              onChanged: (bool? v) => setState(() => _skip = v ?? false),
+              child: const Column(
+                children: <Widget>[
+                  RadioListTile<bool>(
+                    key: ValueKey<String>('win-hold'),
+                    value: false,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Hold runs until it ends, then follow the missed-run setting'),
+                  ),
+                  RadioListTile<bool>(
+                    key: ValueKey<String>('win-skip'),
+                    value: true,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Skip runs due inside it'),
+                  ),
+                ],
+              ),
+            ),
+            Text('A window that ends at or before its start ends the next day.', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            if (_problem != null)
+              Padding(
+                padding: const EdgeInsets.only(top: HdsSpace.sm),
+                child: Text(
+                  _problem!,
+                  key: const ValueKey<String>('win-problem'),
+                  style: TextStyle(color: c.danger),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(key: const ValueKey<String>('win-save'), onPressed: _save, child: const Text('Done')),
       ],
     );
   }

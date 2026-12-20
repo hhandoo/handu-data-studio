@@ -1209,6 +1209,12 @@ impl JobService {
         def.schedule
             .compile()
             .map_err(|e| JobError::Invalid(e.to_string()))?;
+        hds_scheduler::compile_windows(&def.maintenance).map_err(JobError::Invalid)?;
+        if !def.maintenance.is_empty() && def.schedule.is_event() {
+            return Err(JobError::Invalid(
+                "maintenance windows apply to timed schedules only".into(),
+            ));
+        }
         if let (Some(a), Some(b)) = (def.active_from, def.active_until)
             && b <= a
         {
