@@ -34,6 +34,8 @@ The app already shows Dart package licences through Flutter's licence page. The 
    - The runtime drains for up to 60 s before stopping on `SIGTERM` (systemd stopping the unit, or a package upgrade) and on `hds-runtime stop --drain`. A plain stop or `SIGINT` still cancels at once.
    - The systemd unit allows `TimeoutStopSec=90`.
    - The `.deb` `prerm` script sends `SIGTERM` to running runtimes before an upgrade or removal.
+   - A stop by `SIGTERM` exits with status 75. The unit lists 75 in `SuccessExitStatus`, so a stop systemd asked for ends clean. It also lists 75 in `RestartForceExitStatus`, so after a stop systemd did not ask for, such as the prerm's, systemd starts the runtime again 10 s later, on the new binary (HDS-100).
+   - `hds-runtime stop` and `stop --drain` exit 0 and are not restarted.
 4. **User data:** the packages install program files only. User data lives in each user's data folder. The `.deb`, the AppImage and the Windows installer neither create nor remove it. The Windows script states this, and its `[UninstallDelete]` section is absent on purpose.
 
 ## Consequences

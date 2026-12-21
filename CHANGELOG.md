@@ -38,6 +38,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **User documentation:** [USER_GUIDE.md](USER_GUIDE.md), [INSTALLATION.md](INSTALLATION.md) and [KNOWN_ISSUES.md](KNOWN_ISSUES.md); the README lists every workspace.
+- **Performance and soak tests:**
+  - a Data Explorer benchmark on CSV and Parquet, 1 and 10 million rows (PERFORMANCE_REPORT.md);
+  - a simulated week of scheduled work through the job service, with a restart, a sleep and a change to summer time.
 - **Software bill of materials and third-party notices** (ADR-0046).
   - Each release attaches a CycloneDX SBOM listing every Rust crate, Dart package and font that ships.
   - Every package includes `THIRD_PARTY_NOTICES.txt`, `LICENSE` and `NOTICE`.
@@ -184,6 +188,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
+- After a `.deb` upgrade the background runtime stayed stopped until the next login (HDS-100). Services registered from this version on are started again by systemd.
 - Accessibility (HDS-097, HDS-098, HDS-099):
   - text meets WCAG AA contrast in both themes: primary buttons in the dark theme, NULL markers, success chips and selected items;
   - every button, menu, status-bar item and search field is at least 24 px tall;

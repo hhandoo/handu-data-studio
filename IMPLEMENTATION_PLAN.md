@@ -128,6 +128,13 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 
 ### Phase 11: Hardening
 - Performance suite, accessibility audit, soak tests of the runtime (7-day scheduled workload), and documentation (USER_GUIDE, INSTALLATION, KNOWN_ISSUES).
+  - **Progress (unreleased, 2026-12-21):** built:
+    - the accessibility audit test on all workspaces (HDS-097 to 099 fixed);
+    - a 7-day scheduled workload on a simulated clock (`crates/runtime/tests/soak.rs`);
+    - the Data Explorer benchmark;
+    - the three documents.
+
+    Not done: a soak of a real process over seven real days, and screen readers on real systems.
 
 ## 4. Dependencies between phases
 

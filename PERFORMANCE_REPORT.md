@@ -2,6 +2,60 @@
 
 Measured timings only. Each section says how the numbers were produced, so they can be reproduced. Nothing here is an estimate.
 
+## Data Explorer (Phase 11, unreleased, 2026-12-21)
+
+### How it was run
+
+- **Machine:** the same Linux x86_64 container as the warehouse figures: 4 vCPUs (Intel Xeon @ 2.30 GHz), 15 GB RAM.
+- **Build:** release build, bundled DuckDB 2.0.1.
+- **Command:**
+
+  ```bash
+  HDS_BENCH_ROWS=<n> cargo test --release -p hds-file-engine --test bench -- --ignored --nocapture
+  ```
+
+- **What the test does:** `crates/file_engine/tests/bench.rs` writes `n` order rows (id, customer, city, amount, day) as CSV and as Parquet. Each file then goes through the `TabularDataset` API the Data Explorer uses:
+  - open (type detection and row count);
+  - 200-row pages: the first, one in the middle, one sorted by `amount` descending, one filtered to one city of six;
+  - a search across all columns;
+  - column profiles;
+  - a `GROUP BY` query.
+- **What is timed:** wall clock, a single run each.
+
+### Results
+
+| Step | CSV, 1 M rows (44 MB) | Parquet, 1 M rows (14 MB) | CSV, 10 M rows (456 MB) | Parquet, 10 M rows (141 MB) |
+| --- | ---: | ---: | ---: | ---: |
+| Open | 213 ms | 17 ms | 466 ms | 19 ms |
+| First page | 64 ms | 9 ms | 94 ms | 11 ms |
+| Page in the middle | 140 ms | 10 ms | 804 ms | 15 ms |
+| Sorted page | 114 ms | 21 ms | 526 ms | 137 ms |
+| Filtered page | 156 ms | 12 ms | 413 ms | 20 ms |
+| Search all columns | 399 ms | 144 ms | 1,584 ms | 932 ms |
+| Column profiles | 273 ms | 127 ms | 1,602 ms | 1,171 ms |
+| `GROUP BY` query | 102 ms | 8 ms | 419 ms | 39 ms |
+
+### Notes
+
+- CSV is read again on each request, because the Explorer never loads a file into memory (ADR-0004). Parquet's column statistics and row groups make the same steps 5 to 50 times faster. For files read often, converting to Parquet (Export) or loading into a warehouse pays off.
+- Search scans every column of every row, so it is the slowest step. It runs off the UI thread.
+- The figures are for the engine only. The app adds a bridge call and the grid's layout.
+- Windows and macOS have not been measured.
+
+## Background runtime soak (Phase 11, unreleased, 2026-12-21)
+
+- **Test:** `crates/runtime/tests/soak.rs`, `cargo test -p hds-runtime --test soak -- --nocapture` (debug build, part of the normal test run).
+- **Workload:** a simulated week stepped one minute at a time: 9,901 steps and 862 runs from four triggers (every 15 minutes, every 6 hours, daily in Europe/London across the change to summer time, and hourly with a failing pipeline). The week includes a restart and a three-hour sleep.
+
+| Measure | Value |
+| --- | --- |
+| Time for the simulated week | 8.0 s |
+| `runtime.sqlite` after the week | 4.5 MiB, about 5.5 KB a run |
+| Threads before and after | 2 and 2 |
+| Resident memory before and after | 11.9 and 14.2 MiB |
+
+Run history is never pruned, so `runtime.sqlite` grows by about 5.5 KB a run, which is about 190 MB a year for one trigger every 15 minutes (KNOWN_ISSUES.md). The clock is simulated: this does not measure seven real days of a running process.
+
 ## Warehouse (Phase 7, unreleased, 2026-12-19)
 
 ### How it was run

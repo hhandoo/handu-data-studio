@@ -135,6 +135,11 @@ fn the_systemd_unit_is_written_enabled_reported_and_removed() {
     assert!(text.contains(
         r#"ExecStart="/opt/hds/hds-runtime" run --data-dir "/home/ana/My Data/100%% $$HOME/data""#
     ));
+    // A stop by SIGTERM that systemd did not ask for (a package upgrade)
+    // brings the runtime back; one it asked for is clean.
+    assert!(text.contains("SuccessExitStatus=75\n"));
+    assert!(text.contains("RestartForceExitStatus=75\n"));
+    assert!(text.contains("TimeoutStopSec=90\n"));
     assert!(unit_text(Path::new("/opt/x\ny"), &paths).is_err());
 
     let st = sd

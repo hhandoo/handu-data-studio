@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hds_core::AppPaths;
 use hds_service::{Client, IpcError, RuntimeDir};
@@ -171,11 +171,22 @@ fn run(p: &AppPaths) -> ExitCode {
             eprintln!("could not watch for signal {signal}: {e}");
         }
     }
+    // Set by SIGTERM only, not by `stop --drain` (which the daemon also
+    // drains for): a stop the user asked for must not bring it back.
+    let terminated = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
-    if let Err(e) = signal_hook::flag::register(signal_hook::consts::SIGTERM, drain.clone()) {
-        eprintln!("could not watch for signal SIGTERM: {e}");
+    for flag in [&drain, &terminated] {
+        if let Err(e) = signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(flag))
+        {
+            eprintln!("could not watch for signal SIGTERM: {e}");
+        }
     }
     match hds_service::daemon::run_with(p, Arc::new(hds_credentials::OsVault), stop, drain) {
+        // Stopped by SIGTERM: a distinct status, so systemd can tell a stop
+        // it asked for from one a package upgrade asked for (see the unit).
+        Ok(()) if terminated.load(Ordering::SeqCst) => {
+            ExitCode::from(hds_service::systemd::EXIT_TERMINATED)
+        }
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!("background runtime stopped: {e:#}");

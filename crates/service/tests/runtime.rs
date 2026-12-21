@@ -451,7 +451,9 @@ fn the_runtime_process_leads_runs_and_stops_while_the_app_defers() {
     assert!(app.step().expect("step").tick.leader);
     assert!(!app.status().deferred);
 
-    // SIGTERM (what systemd sends) stops it cleanly too.
+    // SIGTERM (what systemd and a package upgrade send) stops it cleanly
+    // too, with the status the unit treats as success and restarts after
+    // when systemd did not ask for the stop.
     app.stop(Duration::from_secs(1));
     let mut child = spawn(&paths);
     until("the runtime to lead again", 30, || {
@@ -465,7 +467,10 @@ fn the_runtime_process_leads_runs_and_stops_while_the_app_defers() {
         .status()
         .expect("kill");
     assert!(killed.success());
-    assert!(wait_exit(&mut child, 30).success());
+    assert_eq!(
+        wait_exit(&mut child, 30).code(),
+        Some(i32::from(hds_service::systemd::EXIT_TERMINATED))
+    );
     assert!(!rt.socket().exists());
 }
 

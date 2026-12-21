@@ -24,6 +24,12 @@ pub const UNIT: &str = "hds-runtime.service";
 /// The first line of a unit this module wrote.
 pub const MARKER: &str = "# Written by handu Data Studio";
 
+/// Exit status of a runtime stopped by `SIGTERM` after draining. When
+/// systemd stops the unit itself the stop is clean (`SuccessExitStatus`);
+/// when someone else sent the signal, as a package upgrade does, systemd
+/// starts the runtime again (`RestartForceExitStatus`), on the new binary.
+pub const EXIT_TERMINATED: u8 = 75;
+
 /// How the runtime starts, as the OS reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartMode {
@@ -291,6 +297,8 @@ pub fn unit_text(binary: &Path, paths: &AppPaths) -> Result<String, ServiceError
          ExecStart={exec}\n\
          Restart=on-failure\n\
          RestartSec=10\n\
+         SuccessExitStatus={EXIT_TERMINATED}\n\
+         RestartForceExitStatus={EXIT_TERMINATED}\n\
          TimeoutStopSec=90\n\
          \n\
          [Install]\n\

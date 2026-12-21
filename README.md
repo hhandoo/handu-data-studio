@@ -2,19 +2,24 @@
 
 **Model. Connect. Explore.** — a local-first, offline-capable desktop workbench for data, by Handu Corporation.
 
-handu Data Studio combines four workspaces that share one project format:
+handu Data Studio brings these workspaces together over one project format:
 
 | Workspace | Purpose | Status |
 | --- | --- | --- |
-| **Data Explorer** | Open local data files, inspect schemas, browse millions of rows, profile columns, query files with SQL | **Working (vertical slice)** |
-| **Connection Manager** | Connect to PostgreSQL, MySQL/MariaDB, SQLite and DuckDB; browse schemas and preview rows; credentials in the OS vault or an encrypted file | **Working (alpha)** |
-| **SQL Studio** | Multi-tab SQL editor against local DuckDB or connected databases: per-statement results, EXPLAIN, completion, formatter, history and saved queries | **Working (unreleased)** |
-| **Data Modeler** | Logical/physical ER modeling, diagrams, DDL generation, reverse engineering | **Working (unreleased)** |
-| **Data Preparation** | Step-based recipes that clean, reshape and combine data files, with previews of every step and runs to a new file | **Working (unreleased)** |
+| **Data Explorer** | Open data files, browse millions of rows, profile columns, query files with SQL | In 0.1.0-alpha.4 |
+| **Connections** | PostgreSQL, MySQL/MariaDB, SQLite and DuckDB; schema browser; passwords in the OS vault or an encrypted file | In 0.1.0-alpha.4 |
+| **SQL Studio** | Multi-tab SQL against local DuckDB or a connection, one result per statement, EXPLAIN, completion, history | In 0.1.0-alpha.4; later additions unreleased |
+| **Notebooks** | Jupyter notebooks with Python and SQL cells, offline environments, the `hds` module | Unreleased, tested on Linux; Python not bundled |
+| **Data Preparation** | Step-based recipes that clean, reshape and combine data, with previews of every step | In 0.1.0-alpha.4; later additions unreleased |
+| **Data Modeler** | ER models, DDL for four databases, reverse engineering, compare-and-apply | In 0.1.0-alpha.4; later additions unreleased |
+| **Pipelines** | Graphs of SQL, Copy, recipe, notebook, Python, warehouse, quality and control-flow activities | Unreleased, tested on Linux |
+| **Schedules** | Timed and event triggers, missed-run policies, maintenance windows; a background runtime on Linux | Unreleased, tested on Linux |
+| **Source Control** | Git with a notebook-aware diff, a secret scanner, and push and pull only when asked | Unreleased, tested on Linux |
+| **Warehouse** | Local DuckDB warehouses: managed and external tables, loads, SCD2, backups | Unreleased, tested on Linux |
+| **Catalogue** | Notes, glossary, lineage and data-quality checks for the project's data | Unreleased, tested on Linux |
 
-Planned workspaces are not shown in the application until they work. The phase order is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
-
-Only features that are built **and** tested are listed as working. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for the precise current state.
+- **Using it:** [USER_GUIDE.md](USER_GUIDE.md), [INSTALLATION.md](INSTALLATION.md), and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for what does not work yet.
+- **Status:** only features that are built **and** tested are listed as working. [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) has the precise state, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) the phase order.
 
 ## Principles
 
@@ -25,37 +30,34 @@ Only features that are built **and** tested are listed as working. See [DEVELOPM
 
 ## What works today
 
-- Projects (`.hdw` folders): create, open, rename, Save As, backup, integrity check, recent projects.
-- Data Explorer: CSV, TSV, Parquet, JSON, JSON Lines, Excel (XLSX/XLS/XLSB/ODS), SQLite and DuckDB database files (read-only), text/log/YAML/XML text view, images.
-  - Virtualized grid in both directions (tested with 1,500 columns), paged loading — files are never loaded wholesale into memory.
-  - Sort, column filters, global search, column show/hide, copy as TSV, column profiling (min/max/distinct/null %/quartiles).
-  - Export to CSV, Parquet or JSON Lines, never overwriting without confirmation, and cancellable.
-  - Spreadsheets: sheet tabs, header-row toggle, type inference, formula and error-cell reporting.
-  - SQL consoles over local files (DuckDB): each console has its own session, multi-statement scripts, cancellation, row limits, saving queries to the project.
-- Connection Manager: saved connections in folders, test and connect, schema browser, object details and row preview, import/export of connection files.
-- SQL Studio (unreleased): query tabs against local DuckDB or an open connection; run the statement at the cursor, the selection or the whole script, each statement with its own result; EXPLAIN without executing; completion and formatting; project query history and saved queries.
-- Data Modeler (unreleased): ER models in the project with a canvas, validation, DDL for four databases, reverse engineering and versions.
-- Data Preparation (unreleased): recipes of 22 kinds of step (columns, filters, cleaning, text and dates, grouping, pivot, window functions, joins, unions, custom SQL), checked as you edit, previewed at any step, and run to CSV, Parquet or JSON Lines.
-- Workbench: grouped, collapsible navigation, a Messages panel with this session's notices (Ctrl+J), keyboard shortcuts, and a window layout that is remembered between launches.
-- Settings: theme, offline mode, update preferences, release history.
-- Secure updater: signed SHA-256 manifest (Ed25519), verify-before-install, never automatic.
+The workspace table above and [USER_GUIDE.md](USER_GUIDE.md) describe each workspace. Measured timings are in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Repository layout
 
 ```
-apps/desktop/          Flutter application (Linux, Windows, macOS; Android/iOS secondary)
-packages/design_system Theme tokens and shared widgets
-packages/data_grid     Virtualized, paged data grid
-packages/sql_editor    SQL tokenizer and highlighting editor controller
-crates/core            Identity, paths, logging, network policy
-crates/metadata        SQLite store with backup-first versioned migrations
-crates/project         .hdw project format
-crates/credentials     OS credential vault abstraction and encrypted credential file
-crates/connectors      Database drivers (PostgreSQL, MySQL/MariaDB, SQLite, DuckDB) and connection profiles
-crates/file_engine     File detection and DuckDB/calamine-backed readers
-crates/updater         GitHub Releases updater with signature verification
-crates/bridge          flutter_rust_bridge API surface
-docs/                  Architecture, ADRs, development, release and user docs
+apps/desktop/           Flutter application (Linux, Windows, macOS)
+packages/design_system  Theme tokens and shared widgets
+packages/data_grid      Virtualized, paged data grid
+packages/sql_editor     SQL tokenizer, completion and formatter
+crates/core             Identity, paths, logging, network policy
+crates/metadata         SQLite store with backup-first versioned migrations
+crates/project          .hdw project format
+crates/credentials      OS credential vaults and the encrypted credential file
+crates/connectors       PostgreSQL, MySQL/MariaDB, SQLite and DuckDB drivers
+crates/file_engine      File detection and DuckDB/calamine readers, SQL reading for lineage
+crates/modeler          Data models, DDL, reverse engineering
+crates/prep             Data Preparation recipes
+crates/kernel           Python discovery, environments, Jupyter kernels, notebooks
+crates/runtime          Pipelines, the DAG executor, run history, the job service
+crates/scheduler        Schedules, triggers and the occurrence ledger
+crates/service          The background runtime (hds-runtime), IPC, systemd adapter
+crates/warehouse        Local DuckDB warehouses
+crates/git              Source control over libgit2
+crates/governance       Catalogue, lineage and data quality
+crates/updater          GitHub Releases updater with signature verification
+crates/bridge           flutter_rust_bridge API surface
+scripts/                Packaging and release scripts (SBOM, notices)
+docs/                   Architecture, ADRs, development, release and user docs
 ```
 
 ## Building
@@ -86,4 +88,4 @@ See [docs/architecture/updater.md](docs/architecture/updater.md) and [docs/relea
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components are listed in [docs/development/dependencies.md](docs/development/dependencies.md).
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components are listed in [docs/development/dependencies.md](docs/development/dependencies.md); each package ships `THIRD_PARTY_NOTICES.txt` and each release a CycloneDX SBOM.

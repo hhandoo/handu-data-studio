@@ -806,6 +806,19 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Soak, benchmarks and restart after upgrade (Phase 11, unreleased, 2026-12-21)
+
+| Check | Result |
+| --- | --- |
+| `crates/runtime/tests/soak.rs`: a simulated week (25 March to 1 April 2026), stepped one minute at a time, with:<br>- a trigger every 15 minutes;<br>- one every 6 hours;<br>- daily 06:00 Europe/London;<br>- hourly with a failing pipeline;<br>- a clean restart on day 4 and a 3-hour sleep on day 6.<br>Each occurrence is checked to be decided once, run counts and states are checked against the expected values, and nothing may be left running. | Passed, in 8.0 s for 9,901 steps and 862 runs:<br>- 661 + 11 skipped;<br>- 28;<br>- 166 failed + 2 skipped;<br>- 7, at 06:00 UTC before 29 March and 05:00 UTC after.<br>Threads 2 → 2, RSS 11.9 → 14.2 MiB, `runtime.sqlite` 4.5 MiB (about 5.5 KB a run, never pruned: KNOWN_ISSUES.md). |
+| `crates/file_engine/tests/bench.rs` with 1 M and 10 M rows (release build) | Passed. Timings in PERFORMANCE_REPORT.md |
+| HDS-100: `kill -TERM` of a running `hds-runtime` | Exit status 75 (`the_runtime_process_leads_runs_and_stops_while_the_app_defers`). `stop --drain` still exits 0 and lets the run finish. The unit text has `SuccessExitStatus=75` and `RestartForceExitStatus=75`. |
+| `cargo test -p hds-service` with PostgreSQL 16 | 22 passed |
+
+**Not run:**
+- systemd acting on these unit lines: there is no systemd user session in the container;
+- a real process over seven real days.
+
 ## Accessibility audit (Phase 11, unreleased, 2026-12-21)
 
 New test `apps/desktop/test/accessibility_test.dart`. It covers all 13 workspaces, in the light and dark themes, with a project open, a file in the Explorer and a SQL result, against the fake engine. Each workspace is checked with:

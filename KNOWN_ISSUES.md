@@ -1,0 +1,42 @@
+# Known issues
+
+What does not work yet, or works with limits, in the current development version (0.1.0-alpha.4 plus unreleased work). The details are in:
+- [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md): what is built;
+- [ISSUE_REGISTER.md](ISSUE_REGISTER.md): defects and their fixes;
+- [TEST_REPORT.md](TEST_REPORT.md): what was verified, and how.
+
+## Platforms
+
+- **Windows and macOS are untested for most features.** Development and testing happen on Linux; the release workflow builds Windows and macOS packages, but the features added since 0.1.0-alpha.4 have not been run there.
+- **Background runtime: Linux only.** On Windows and macOS schedules run only while the app is open (no service, named-pipe or launchd adapter yet), and the packages do not include `hds-runtime`.
+- **Window frame:** the app-drawn title bar and buttons have been tested on Linux under X11 only. Moving and resizing have not been tried with every window manager, or on Wayland.
+- **Login triggers** read systemd-logind, so they work only on Linux with systemd.
+- **Kernel memory and processor limits** apply on Linux only.
+- **Releases are not code-signed.** Windows SmartScreen and macOS Gatekeeper warn on first start (see INSTALLATION.md). The update itself is verified by its Ed25519 signature.
+
+## Not built yet
+
+- **Python is not bundled.** Notebooks and Python activities need a Python 3 with `ipykernel` that you choose under Notebooks → Python. `uv` is not bundled either; environments use `venv` and `pip`, offline.
+- **Spark** is not built: no bundled JRE or Spark, no `hds.spark()`, no Spark activity.
+- **Source control:** no GitHub sign-in (OAuth device flow); use a token instead. No SSH remotes, LFS, submodules or rebase. Schedules run published pipeline versions, not Git commits.
+- **Data quality:** no custom Python rules.
+- **Network isolation of Python workers (D14):** Python code in notebooks and activities runs with your account's network access. Only kernel limits on Linux are enforced.
+- **Data Preparation:** no Python or Spark steps. Previews show the first rows, not a sample.
+- **Data Explorer:** no Avro, ORC, Arrow IPC, PDF or ZIP files.
+- **Connections:** no SSH tunnels, proxies, data editing or import.
+- **Modeler and pipelines** use separate canvases.
+- **Installers:** no repair option. Clean-machine install, upgrade and uninstall tests have not been run on any system.
+
+## Limits and behaviour to know
+
+- **Run history is never pruned.** Each pipeline run adds about 5.5 KB to `runtime.sqlite` in the data folder (PERFORMANCE_REPORT.md). That is about 190 MB a year for a trigger every 15 minutes. No retention setting exists yet.
+- **Restart after an upgrade (Linux):** a background runtime service registered before this version is not started again after a `.deb` upgrade until you next log in. Clicking **Remove** and then **Start with the system** under Settings → Background runtime once registers it in the form that restarts.
+- **Large CSV files:** CSV is read again for each page, sort or search, so a search across 10 million rows takes about 1.6 s. Parquet is much faster (PERFORMANCE_REPORT.md).
+- **SQL-condition triggers** check at most once a minute, and only keep a hash of the value they saw.
+- **File-arrival triggers** scan the folder every 5 seconds; they do not use OS file notifications.
+- **Accessibility:** contrast, labels and target sizes are checked automatically on every workspace in both themes. Screen readers (NVDA, VoiceOver, Orca) have not been tried with the app.
+- **The Messages panel** keeps notices for the current session only.
+
+## Reporting a problem
+
+Open an issue on the repository. Do not include passwords, tokens, connection settings or data you may not share. Logs are in the app's log folder (shown in Settings) and contain none of these.
