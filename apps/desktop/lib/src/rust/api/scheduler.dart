@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `cancel_runtime_runs`, `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `poke_local`, `poke_scheduler`, `scheduler_delete_trigger_unaudited`, `scheduler_run_now_unaudited`, `scheduler_save_trigger_unaudited`, `scheduler_set_enabled_unaudited`, `service`, `status_dto`, `time`
+// These functions are ignored because they are not marked as `pub`: `cancel_runtime_runs`, `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `poke_local`, `poke_scheduler`, `scheduler_delete_trigger_unaudited`, `scheduler_raise_event_unaudited`, `scheduler_run_now_unaudited`, `scheduler_save_trigger_unaudited`, `scheduler_set_enabled_unaudited`, `service`, `status_dto`, `time`
 
 /// Start running schedules in this app (requests a previous run of the app
 /// left in progress are marked failed first).
@@ -58,6 +58,11 @@ Future<void> schedulerDeleteTrigger({required String id}) =>
 /// Queue a run of the trigger now. Returns the request id.
 Future<PlatformInt64> schedulerRunNow({required String id}) =>
     RustLib.instance.api.crateApiSchedulerSchedulerRunNow(id: id);
+
+/// Raise the custom event `name` from the app (ADR-0044): triggers waiting
+/// for it start, here or in the background runtime. Returns the event id.
+Future<PlatformInt64> schedulerRaiseEvent({required String name}) =>
+    RustLib.instance.api.crateApiSchedulerSchedulerRaiseEvent(name: name);
 
 /// Cancel the trigger's runs in progress. Returns how many.
 Future<int> schedulerCancelRuns({required String id}) =>

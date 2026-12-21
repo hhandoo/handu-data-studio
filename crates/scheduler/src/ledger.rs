@@ -228,6 +228,15 @@ pub struct EventRow {
     pub detail: String,
 }
 
+/// A custom event raised by name (ADR-0044).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaisedEvent {
+    pub id: i64,
+    pub at: DateTime<Utc>,
+    /// Where it was raised from, such as "from the app".
+    pub source: String,
+}
+
 /// What one committed evaluation wrote.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Committed {
@@ -1104,6 +1113,50 @@ impl Ledger {
             })
         })
         .transpose()
+    }
+
+    /// Record that the custom event `name` was raised, `source` saying from
+    /// where ("from the app"). Kept in `scheduler_events` as
+    /// `custom_event` with the detail `<name> raised <source>`, so it shows
+    /// in the history. The name is checked by the caller.
+    pub fn raise_event(&self, name: &str, source: &str, now: DateTime<Utc>) -> LedgerResult<i64> {
+        self.conn.execute(
+            "INSERT INTO scheduler_events (trigger_id, at, kind, detail) VALUES (NULL, ?1, 'custom_event', ?2)",
+            params![fmt_time(now), format!("{name} raised {source}")],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Custom events called `name` raised after `since`, oldest first.
+    pub fn raised_events(
+        &self,
+        name: &str,
+        since: DateTime<Utc>,
+        limit: usize,
+    ) -> LedgerResult<Vec<RaisedEvent>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, at, detail FROM scheduler_events
+             WHERE kind = 'custom_event' AND trigger_id IS NULL AND at > ?2
+               AND substr(detail, 1, length(?1) + 8) = ?1 || ' raised '
+             ORDER BY at, id LIMIT ?3",
+        )?;
+        let rows = st.query_map(params![name, fmt_time(since), limit as i64], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let prefix = format!("{name} raised ");
+        rows.map(|r| {
+            let (id, at, detail) = r?;
+            Ok(RaisedEvent {
+                id,
+                at: parse_time(&at)?,
+                source: detail.strip_prefix(&prefix).unwrap_or("").to_string(),
+            })
+        })
+        .collect()
     }
 
     /// The newest event of `kind` about trigger `trigger_id`.

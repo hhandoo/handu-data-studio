@@ -1079,3 +1079,122 @@ fn sql_conditions_start_runs_when_they_turn_true_or_change_and_keep_no_values() 
     assert!(d.iter().all(|(t, _)| t != "turns"), "{d:?}");
     assert!(d2.iter().any(|(t, _)| t == "turns"), "{d2:?}");
 }
+
+fn on_event(name: &str) -> TriggerDefinition {
+    TriggerDefinition::new(Schedule::CustomEvent { name: name.into() })
+}
+
+#[test]
+fn custom_events_start_the_triggers_waiting_for_them_once_each() {
+    let f = Fixture::new();
+    // Raised before the trigger exists: not counted.
+    f.svc
+        .raise_event("orders_ready", "from the app")
+        .expect("raise");
+    f.clock.advance(Duration::seconds(1));
+    f.svc
+        .save_trigger(
+            "e",
+            "Orders",
+            &on_event("orders_ready"),
+            true,
+            &pipeline("orders"),
+            "/p",
+            2,
+        )
+        .expect("save");
+    f.svc
+        .save_trigger(
+            "x",
+            "Other",
+            &on_event("other"),
+            true,
+            &pipeline("other"),
+            "/p",
+            1,
+        )
+        .expect("save");
+    let r = f.step();
+    assert!(r.started.is_empty());
+    assert!(r.tick.next_wake.is_some(), "it looks again soon");
+
+    // Raised from the app: one run, said why.
+    f.clock.advance(Duration::seconds(1));
+    f.svc
+        .raise_event("orders_ready", "from the app")
+        .expect("raise");
+    let r = f.step();
+    assert_eq!(r.started.len(), 1);
+    let run = f.store.run(r.started[0].1).expect("run");
+    assert_eq!(run.started_by, "event: Orders");
+    assert_eq!(
+        f.reasons("e"),
+        [(
+            "run".to_string(),
+            "the event \"orders_ready\" was raised from the app".to_string()
+        )]
+    );
+    // Seen once only, though later steps look back over a minute.
+    f.clock.advance(Duration::seconds(5));
+    assert!(f.step().started.is_empty());
+
+    // From another process on the same ledger, as `hds-runtime raise-event` does.
+    let other = Ledger::open(
+        &f.dir.path().join("runtime.sqlite"),
+        &f.dir.path().join("backups"),
+    )
+    .expect("ledger");
+    other
+        .raise_event("orders_ready", "from the command line", f.clock.now())
+        .expect("raise");
+    f.clock.advance(Duration::seconds(1));
+    other
+        .raise_event("orders_ready", "from the command line", f.clock.now())
+        .expect("raise");
+    f.clock.advance(Duration::seconds(1));
+    let r = f.step();
+    assert_eq!(r.started.len(), 2, "each event runs once");
+    assert!(
+        f.reasons("e")[1]
+            .1
+            .ends_with("raised from the command line")
+    );
+    // Names match exactly, not by prefix.
+    other
+        .raise_event("orders_ready_2", "from the command line", f.clock.now())
+        .expect("raise");
+    f.clock.advance(Duration::seconds(1));
+    assert!(f.step().started.is_empty());
+    assert!(f.reasons("x").is_empty());
+
+    // Raised while the trigger is off: not counted when it is turned back on.
+    f.svc.set_enabled("e", false).expect("off");
+    f.clock.advance(Duration::seconds(1));
+    f.svc
+        .raise_event("orders_ready", "from the app")
+        .expect("raise");
+    f.clock.advance(Duration::seconds(1));
+    f.svc.set_enabled("e", true).expect("on");
+    f.clock.advance(Duration::seconds(1));
+    assert!(f.step().started.is_empty());
+    assert_eq!(f.reasons("e").len(), 3);
+
+    // The history lists the events raised.
+    let events = f.svc.events(None, 100).expect("events");
+    assert!(
+        events
+            .iter()
+            .any(|e| e.kind == "custom_event" && e.detail == "orders_ready raised from the app")
+    );
+
+    // Names are checked when raised and when saved.
+    for bad in ["", "two words", "-lead", "a;b", &"x".repeat(65)] {
+        let e = f.svc.raise_event(bad, "from the app").expect_err(bad);
+        assert!(e.to_string().contains("name the event"), "{bad}: {e}");
+        let e = f
+            .svc
+            .save_trigger("bad", "Bad", &on_event(bad), true, &pipeline("o"), "/p", 1)
+            .expect_err(bad);
+        assert!(e.to_string().contains("name the event"), "{bad}: {e}");
+    }
+}

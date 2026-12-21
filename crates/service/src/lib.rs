@@ -15,6 +15,7 @@
 pub mod activities;
 pub mod conditions;
 pub mod daemon;
+pub mod events;
 pub mod ipc;
 pub mod notebook;
 pub mod quality;

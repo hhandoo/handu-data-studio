@@ -224,6 +224,30 @@ pub enum Schedule {
         #[serde(default)]
         on: SqlConditionOn,
     },
+    /// Event: each time an event called `name` is raised, from the app or
+    /// with `hds-runtime raise-event` (ADR-0044).
+    CustomEvent { name: String },
+}
+
+/// The longest custom event name.
+pub const MAX_EVENT_NAME: usize = 64;
+
+/// Check a custom event name: 1 to 64 letters, digits, `_`, `.` or `-`,
+/// starting with a letter or digit.
+pub fn check_event_name(name: &str) -> Result<(), &'static str> {
+    let mut chars = name.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_alphanumeric());
+    if !first_ok
+        || name.len() > MAX_EVENT_NAME
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    {
+        return Err(
+            "name the event with 1 to 64 letters, digits, _, . or -, starting with a letter or digit",
+        );
+    }
+    Ok(())
 }
 
 impl Schedule {
@@ -237,6 +261,7 @@ impl Schedule {
                 | Schedule::FileArrival { .. }
                 | Schedule::QualityResult { .. }
                 | Schedule::SqlCondition { .. }
+                | Schedule::CustomEvent { .. }
         )
     }
 }
@@ -370,6 +395,10 @@ impl Schedule {
                         "check a condition every 60 seconds to once a day",
                     ));
                 }
+                Compiled::Event
+            }
+            Schedule::CustomEvent { name } => {
+                check_event_name(name).map_err(ScheduleError::Event)?;
                 Compiled::Event
             }
         })

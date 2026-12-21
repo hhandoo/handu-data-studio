@@ -29,13 +29,13 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{Scheduler, SchedulerConfig, TickReport};
 pub use ledger::{
     Committed, DetectedEvent, EventRow, FinishedRun, HistoryRow, Lease, Ledger, LedgerError,
-    LedgerResult, OccurrenceRow, RUNTIME_MIGRATIONS, RequestRow, TargetRow, TriggerRow, fmt_time,
-    parse_time,
+    LedgerResult, OccurrenceRow, RUNTIME_MIGRATIONS, RaisedEvent, RequestRow, TargetRow,
+    TriggerRow, fmt_time, parse_time,
 };
 pub use maintenance::{MAX_WINDOWS, MaintenanceWindow, WindowAction, compile_windows};
 pub use policy::{MissedRunPolicy, Plan, TriggerDefinition, plan};
 pub use schedule::{
-    Compiled, DstPolicy, FoldPolicy, GapPolicy, MAX_CONDITION_SQL, MAX_SQL_CHECK_SECS,
-    MAX_STABLE_SECS, MIN_SQL_CHECK_SECS, Occurrence, QualityOutcome, Schedule, ScheduleError,
-    SqlConditionOn, UpstreamOutcome,
+    Compiled, DstPolicy, FoldPolicy, GapPolicy, MAX_CONDITION_SQL, MAX_EVENT_NAME,
+    MAX_SQL_CHECK_SECS, MAX_STABLE_SECS, MIN_SQL_CHECK_SECS, Occurrence, QualityOutcome, Schedule,
+    ScheduleError, SqlConditionOn, UpstreamOutcome, check_event_name,
 };

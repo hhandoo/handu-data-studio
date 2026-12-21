@@ -3265,7 +3265,8 @@ class FakeEngine implements Engine {
         type == 'pipeline_finished' ||
         type == 'file_arrival' ||
         type == 'quality_result' ||
-        type == 'sql_condition';
+        type == 'sql_condition' ||
+        type == 'custom_event';
   }
 
   Map<String, Object?> _trigger(String id) => triggerRows[id] ?? (throw Exception('no trigger "$id"'));
@@ -3290,6 +3291,23 @@ class FakeEngine implements Engine {
         detail: 'the trigger was removed; 0 queued run(s) cancelled',
       ),
     );
+  }
+
+  /// Custom events raised, by name.
+  final List<String> raisedEvents = <String>[];
+
+  @override
+  Future<int> schedulerRaiseEvent(String name) async {
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$').hasMatch(name)) {
+      throw Exception('name the event with 1 to 64 letters, digits, _, . or -, starting with a letter or digit');
+    }
+    raisedEvents.add(name);
+    calls.add('schedulerRaiseEvent:$name');
+    schedulerEventRows.insert(
+      0,
+      SchedulerEventDto(triggerId: null, at: '2026-12-20T08:06:00.000Z', kind: 'custom_event', detail: '$name raised from the app'),
+    );
+    return raisedEvents.length;
   }
 
   @override

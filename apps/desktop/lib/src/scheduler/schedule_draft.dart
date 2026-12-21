@@ -17,6 +17,7 @@ enum ScheduleKind {
   fileArrival,
   qualityResult,
   sqlCondition,
+  customEvent,
 }
 
 /// Which finished runs of the upstream pipeline start a
@@ -150,6 +151,7 @@ class ScheduleDraft {
     this.conditionSql = '',
     this.conditionEveryMinutes = 5,
     this.conditionOn = SqlConditionOn.becomesTrue,
+    this.eventName = '',
   });
 
   ScheduleKind kind;
@@ -207,12 +209,19 @@ class ScheduleDraft {
   int conditionEveryMinutes;
   SqlConditionOn conditionOn;
 
+  /// The custom event a [ScheduleKind.customEvent] trigger waits for.
+  String eventName;
+
+  /// What custom event names may be: as the engine checks them.
+  static final RegExp eventNamePattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$');
+
   bool get isEvent =>
       kind == ScheduleKind.appStart ||
       kind == ScheduleKind.pipelineFinished ||
       kind == ScheduleKind.fileArrival ||
       kind == ScheduleKind.qualityResult ||
-      kind == ScheduleKind.sqlCondition;
+      kind == ScheduleKind.sqlCondition ||
+      kind == ScheduleKind.customEvent;
 
   static final RegExp _daily = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* \*$');
   static final RegExp _weekdays = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* 1-5$');
@@ -301,6 +310,10 @@ class ScheduleDraft {
           ..conditionSql = (s['sql'] as String?) ?? ''
           ..conditionEveryMinutes = ((((s['every_secs'] as num?) ?? 300).toInt()) / 60).ceil()
           ..conditionOn = s['on'] == 'changes' ? SqlConditionOn.changes : SqlConditionOn.becomesTrue;
+      case 'custom_event':
+        d
+          ..kind = ScheduleKind.customEvent
+          ..eventName = (s['name'] as String?) ?? '';
     }
     final missed = m['missed'] as Map<String, dynamic>?;
     switch (missed?['policy']) {
@@ -393,6 +406,10 @@ class ScheduleDraft {
         if (conditionEveryMinutes < 1 || conditionEveryMinutes > 1440) {
           return 'Check the condition every 1 to 1440 minutes.';
         }
+      case ScheduleKind.customEvent:
+        if (!eventNamePattern.hasMatch(eventName.trim())) {
+          return 'Name the event with 1 to 64 letters, digits, _, . or -, starting with a letter or digit.';
+        }
     }
     if (missed == MissedPolicy.runAll && (catchUpMax < 1 || catchUpMax > 1000)) {
       return 'Catch up between 1 and 1000 runs.';
@@ -454,6 +471,7 @@ class ScheduleDraft {
         'every_secs': conditionEveryMinutes * 60,
         'on': conditionOn == SqlConditionOn.changes ? 'changes' : 'becomes_true',
       },
+      ScheduleKind.customEvent => <String, Object?>{'type': 'custom_event', 'name': eventName.trim()},
       _ => <String, Object?>{'type': 'cron', 'expression': cronExpression, 'timezone': timezone},
     };
     return jsonEncode(<String, Object?>{
@@ -515,6 +533,7 @@ String describeSchedule(
       'when a query on ${connectionName?.call(d.conditionConnectionId) ?? d.conditionConnectionId} '
           '${d.conditionOn == SqlConditionOn.changes ? 'changes its value' : 'becomes true'}, '
           '${_plural(d.conditionEveryMinutes, 'minute').replaceFirst('every', 'checked every')}',
+    ScheduleKind.customEvent => 'when the event "${d.eventName}" is raised',
   };
   return text[0].toUpperCase() + text.substring(1);
 }

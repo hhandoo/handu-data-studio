@@ -417,6 +417,25 @@ fn scheduler_run_now_unaudited(id: String) -> Result<i64> {
     Ok(request)
 }
 
+/// Raise the custom event `name` from the app (ADR-0044): triggers waiting
+/// for it start, here or in the background runtime. Returns the event id.
+pub fn scheduler_raise_event(name: String) -> Result<i64> {
+    let target = name.clone();
+    crate::audit_log::record(
+        "schedules",
+        "raised an event",
+        &target,
+        "",
+        scheduler_raise_event_unaudited(name),
+    )
+}
+
+fn scheduler_raise_event_unaudited(name: String) -> Result<i64> {
+    let id = service()?.raise_event(&name, "from the app")?;
+    poke_scheduler();
+    Ok(id)
+}
+
 /// Cancel the trigger's runs in progress. Returns how many.
 pub fn scheduler_cancel_runs(id: String) -> Result<u32> {
     let here = service()?.cancel_runs(&id);

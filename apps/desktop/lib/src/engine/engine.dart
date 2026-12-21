@@ -393,6 +393,9 @@ abstract interface class Engine {
 
   /// Queues a run now; returns the request id.
   Future<int> schedulerRunNow(String id);
+
+  /// Raise the custom event [name]: triggers waiting for it start (ADR-0044).
+  Future<int> schedulerRaiseEvent(String name);
   Future<int> schedulerCancelRuns(String id);
   Future<List<OccurrenceDto>> schedulerHistory(String id, {int limit = 100});
   Future<List<SchedulerEventDto>> schedulerEvents({String? triggerId, int limit = 100});
@@ -1229,6 +1232,8 @@ class BridgeEngine implements Engine {
   Future<void> schedulerDeleteTrigger(String id) => rust.schedulerDeleteTrigger(id: id);
   @override
   Future<int> schedulerRunNow(String id) async => (await rust.schedulerRunNow(id: id)).toInt();
+  @override
+  Future<int> schedulerRaiseEvent(String name) async => (await rust.schedulerRaiseEvent(name: name)).toInt();
   @override
   Future<int> schedulerCancelRuns(String id) => rust.schedulerCancelRuns(id: id);
   @override

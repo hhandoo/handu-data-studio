@@ -611,6 +611,55 @@ void main() {
     await leave(tester, scope);
   });
 
+  test('a custom-event trigger stores its name and refuses names the engine would', () {
+    final d = ScheduleDraft(kind: ScheduleKind.customEvent, eventName: ' orders_ready ');
+    expect(d.isEvent, isTrue);
+    expect((jsonDecode(d.toJson()) as Map<String, Object?>)['schedule'], <String, Object?>{'type': 'custom_event', 'name': 'orders_ready'});
+    expect(ScheduleDraft.fromJson(d.toJson()).eventName, 'orders_ready');
+    expect(describeSchedule(d.toJson()), 'When the event "orders_ready" is raised');
+    for (final bad in <String>['', 'two words', '-lead', 'a;b', 'x' * 65]) {
+      expect(
+        ScheduleDraft(kind: ScheduleKind.customEvent, eventName: bad).problem,
+        contains('Name the event'),
+        reason: bad,
+      );
+    }
+    expect(ScheduleDraft(kind: ScheduleKind.customEvent, eventName: 'v2.load-done_1').problem, isNull);
+  });
+
+  testWidgets('a custom-event trigger waits for an event raised from the page or the command line', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'Orders arrived');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'When an event is raised');
+    expect(find.byKey(key('sch-missed')), findsNothing);
+    await enter(tester, 'sch-event-name', 'orders ready');
+    expect(tester.widget<Text>(find.byKey(key('sch-problem'))).data, contains('Name the event'));
+    await enter(tester, 'sch-event-name', 'orders_ready');
+    expect(find.byKey(key('sch-problem')), findsNothing);
+    expect(find.textContaining('`hds-runtime raise-event orders_ready`'), findsOneWidget);
+    expect(find.textContaining('Nothing leaves this computer'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    final def = jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>;
+    expect(def['schedule'], <String, Object?>{'type': 'custom_event', 'name': 'orders_ready'});
+    expect(find.text('When the event "orders_ready" is raised'), findsNWidgets(2));
+
+    // Raising it from the page goes to the engine, with a notice.
+    await tester.tap(find.byKey(key('sch-raise')));
+    await settle(tester);
+    expect(engine.raisedEvents, <String>['orders_ready']);
+    expect(scope.app.notifications.records.first.notice.message, 'Event "orders_ready" raised');
+
+    // A trigger that is off cannot raise it from its page.
+    await tester.tap(find.byKey(key('sch-toggle')));
+    await settle(tester);
+    expect(tester.widget<ToolbarIconButton>(find.byKey(key('sch-raise'))).onPressed, isNull);
+    await leave(tester, scope);
+  });
+
   testWidgets('a data-quality trigger without rules to list still saves for any table', (WidgetTester tester) async {
     final engine = withPipeline();
     final scope = await pumpSchedules(tester, engine);

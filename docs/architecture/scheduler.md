@@ -101,6 +101,7 @@ Removed triggers keep their history (`deleted_at`).
 - Without the background runtime, schedules run only while the app is open. Missed occurrences are reconciled at the next launch by each trigger's policy.
 - In the app, SQL and Copy activities on a database connection need that connection open. Otherwise the run fails, naming the connection. (In the background runtime they need it allowed instead.)
 - SQL-condition triggers (ADR-0043) check one read-only query on a connection every 60 s to once a day. They run when its first value becomes true or changes. Only a hash of the value is kept. In the app they check on open connections; in the background runtime only on connections allowed for it.
+- Custom-event triggers (ADR-0044) start when an event of their name is raised: with Raise event in the app, or `hds-runtime raise-event NAME`, which writes the shared ledger and wakes the runtime. Each event runs once.
 - Login triggers are not built.
 
 ### Calendar
@@ -143,7 +144,7 @@ Decision record: [ADR-0028](../adr/0028-background-runtime.md). `hds-runtime` (c
 ```
 hds-runtime run ──▶ JobService (holder runtime:<pid>:<random>, runtime.sqlite)
    │                  └─ JobHost → RunHost (UnattendedConnections, DuckDB, recipes)
-   └─ local socket <data>/runtime/hds-runtime.sock (0600, token)  ◀── app (bridge api/background.rs), `hds-runtime status|stop`
+   └─ local socket <data>/runtime/hds-runtime.sock (0600, token)  ◀── app (bridge api/background.rs), `hds-runtime status|stop` (`raise-event` writes runtime.sqlite, then pokes)
 systemd user unit ~/.config/systemd/user/hds-runtime.service ──starts──▶ hds-runtime run --data-dir … --log-dir … --cache-dir …
 ```
 

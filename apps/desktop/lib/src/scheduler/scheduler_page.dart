@@ -348,6 +348,13 @@ class _Detail extends StatelessWidget {
             const SizedBox(width: HdsSpace.sm),
             StatusBadge(label: t.enabled ? 'On' : 'Off', tone: t.enabled ? HdsTone.success : HdsTone.neutral, dot: true),
             const Spacer(),
+            if (draft.kind == ScheduleKind.customEvent)
+              ToolbarIconButton(
+                key: const ValueKey<String>('sch-raise'),
+                icon: Icons.campaign_outlined,
+                tooltip: 'Raise the event "${draft.eventName}" (starts every trigger waiting for it)',
+                onPressed: idle && t.enabled ? () => unawaited(ctl.raiseEvent(draft.eventName)) : null,
+              ),
             ToolbarIconButton(
               key: const ValueKey<String>('sch-run-now'),
               icon: Icons.play_arrow,
@@ -627,6 +634,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
   late final TextEditingController _settle = TextEditingController(text: '${_d.stableSecs}');
   late final TextEditingController _condDb = TextEditingController(text: _d.conditionDatabase);
   late final TextEditingController _condSql = TextEditingController(text: _d.conditionSql);
+  late final TextEditingController _event = TextEditingController(text: _d.eventName);
   late final TextEditingController _condEvery = TextEditingController(text: '${_d.conditionEveryMinutes}');
   late String? _pipeline = widget.trigger?.pipelineId ?? widget.controller.pipelines.firstOrNull?.id;
   late bool _enabled = widget.trigger?.enabled ?? true;
@@ -666,6 +674,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
     _condDb,
     _condSql,
     _condEvery,
+    _event,
   ];
 
   @override
@@ -758,6 +767,9 @@ class _TriggerDialogState extends State<TriggerDialog> {
         ..conditionDatabase = _condDb.text
         ..conditionSql = _condSql.text
         ..conditionEveryMinutes = every;
+    }
+    if (d.kind == ScheduleKind.customEvent) {
+      d.eventName = _event.text;
     }
     d.catchUpMax = n(_catchUp) ?? 0;
     for (final (field, label) in <(TextEditingController, String)>[(_from, 'start'), (_until, 'end')]) {
@@ -879,6 +891,11 @@ class _TriggerDialogState extends State<TriggerDialog> {
           'of its first row. ${d.conditionOn == SqlConditionOn.changes ? 'A run starts each time that value changes' : 'A run starts each time that value turns true (anything but empty, NULL, 0, false, no or off) after not being true'}. '
           'The first check only notes the value. The query must be one statement that reads; only a fingerprint of the value is kept. '
           'The app checks on connections it has open; the background runtime only on connections allowed for runs without the app.',
+    ScheduleKind.customEvent =>
+      'Runs once each time the event "${d.eventName.trim().isEmpty ? 'name' : d.eventName.trim()}" is raised while the trigger is on: '
+          'with Raise event on the Schedules page, or from a terminal or another program with '
+          '`hds-runtime raise-event ${d.eventName.trim().isEmpty ? 'name' : d.eventName.trim()}`. '
+          'Events raised while the trigger is off, or before it was saved, do not count. Nothing leaves this computer.',
     _ => '',
   };
 
@@ -1156,6 +1173,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.fileArrival, child: Text('When a file arrives')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.qualityResult, child: Text('When data-quality rules fail')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.sqlCondition, child: Text('When a SQL condition holds')),
+                        DropdownMenuItem<ScheduleKind>(value: ScheduleKind.customEvent, child: Text('When an event is raised')),
                       ],
                       onChanged: (ScheduleKind? v) {
                         if (v != null) {
@@ -1309,6 +1327,8 @@ class _TriggerDialogState extends State<TriggerDialog> {
                   ],
                   if (d.kind == ScheduleKind.qualityResult) ..._qualityFields(d),
                   if (d.kind == ScheduleKind.sqlCondition) ..._conditionFields(d),
+                  if (d.kind == ScheduleKind.customEvent)
+                    _field('sch-event-name', 'Event name', _event, hint: 'orders_ready', width: 260, mono: true),
                 ],
               ),
               const SizedBox(height: HdsSpace.lg),

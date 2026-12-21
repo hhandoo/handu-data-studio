@@ -281,6 +281,9 @@ class SchedulerController extends ChangeNotifier {
 
   Future<void> runNow(TriggerDto t) => _act('run', () => engine.schedulerRunNow(t.id), done: 'A run of "${t.name}" is queued');
 
+  /// Raise the custom event [name], which starts every trigger waiting for it.
+  Future<void> raiseEvent(String name) => _act('raise', () => engine.schedulerRaiseEvent(name), done: 'Event "$name" raised');
+
   Future<void> cancelRuns(TriggerDto t) =>
       _act('cancel', () => engine.schedulerCancelRuns(t.id), done: 'Cancelling the runs of "${t.name}"');
 

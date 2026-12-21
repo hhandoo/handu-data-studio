@@ -4,6 +4,7 @@
 //! hds-runtime run [--data-dir D --log-dir L --cache-dir C]
 //! hds-runtime status [--data-dir D]
 //! hds-runtime stop [--data-dir D]
+//! hds-runtime raise-event NAME [--data-dir D]
 //! hds-runtime --version
 //! ```
 //!
@@ -18,10 +19,13 @@ use std::sync::atomic::AtomicBool;
 use hds_core::AppPaths;
 use hds_service::{Client, IpcError, RuntimeDir};
 
-const USAGE: &str = "usage: hds-runtime run|status|stop [--data-dir D --log-dir L --cache-dir C]";
+const USAGE: &str =
+    "usage: hds-runtime run|status|stop|raise-event NAME [--data-dir D --log-dir L --cache-dir C]";
 
 struct Args {
     command: String,
+    /// The event name of `raise-event`.
+    name: Option<String>,
     data: Option<PathBuf>,
     log: Option<PathBuf>,
     cache: Option<PathBuf>,
@@ -30,8 +34,14 @@ struct Args {
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let command = it.next().ok_or(USAGE)?;
+    let name = if command == "raise-event" {
+        Some(it.next().ok_or("raise-event needs the event's name")?)
+    } else {
+        None
+    };
     let mut args = Args {
         command,
+        name,
         data: None,
         log: None,
         cache: None,
@@ -114,6 +124,26 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        "raise-event" => {
+            let name = args.name.as_deref().unwrap_or_default();
+            match hds_service::events::raise_from_cli(&p, name) {
+                Ok((id, woke)) => {
+                    println!(
+                        "event {name} raised (#{id}){}",
+                        if woke {
+                            ""
+                        } else {
+                            "; the background runtime is not running, so the app starts its triggers when it runs"
+                        }
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         other => {
             eprintln!("unknown command {other}\n{USAGE}");
             ExitCode::from(2)

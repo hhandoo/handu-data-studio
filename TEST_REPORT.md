@@ -806,6 +806,40 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Custom-event triggers (Phase 6, ADR-0044, unreleased, 2026-12-21)
+
+Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`scheduler_raise_event`).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-scheduler -p hds-runtime -p hds-service -p hds_bridge` | pass: 123 passed, 0 failed |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| App: `flutter test` (all) | pass, 218 tests. New: 2 |
+
+New tests:
+- `crates/runtime/tests/events.rs`: **custom_events_start_the_triggers_waiting_for_them_once_each**. It covers:
+  - an event raised before the trigger was saved does not count;
+  - an event raised from the app starts one run (`event: Orders`) with its reason;
+  - later steps that look back over the last minute do not run it again;
+  - two events raised through a second `Ledger` on the same file, as the command line does, start two runs;
+  - names match exactly, not by prefix; another trigger's event is not started;
+  - an event raised while the trigger is off does not count when it is turned back on;
+  - the event shows in the history;
+  - bad names are refused both when raised and when saved.
+- `crates/service/tests/events.rs`: **the_command_line_raises_events_into_the_shared_ledger**. It runs the real `hds-runtime raise-event` binary:
+  - the event is recorded with source "from the command line";
+  - the output says the runtime is not running;
+  - a bad name fails with the reason and records nothing;
+  - a missing name exits with code 2.
+- `apps/desktop/test/scheduler_test.dart`:
+  - **a custom-event trigger stores its name and refuses names the engine would**;
+  - **a custom-event trigger waits for an event raised from the page or the command line** (the editor, the note with the command, saving, Raise event and its notice, and the button turned off for a trigger that is off).
+
+Not verified:
+- The command line waking a running background runtime. The `poke` call is the one tested in `runtime.rs`.
+- Windows and macOS.
+
 ## SQL-condition triggers (Phase 6, ADR-0043, unreleased, 2026-12-20)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed, so the bindings were not regenerated.

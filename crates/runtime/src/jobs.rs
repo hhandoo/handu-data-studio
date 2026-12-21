@@ -305,6 +305,7 @@ fn started_by(trigger: &str, key: &str) -> String {
         Some("file") => "file arrival",
         Some("quality") => "data quality",
         Some("sql") => "SQL condition",
+        Some("event") => "event",
         _ => "schedule",
     };
     format!("{what}: {trigger}")
@@ -342,6 +343,7 @@ fn event_source(schedule: &Schedule) -> Option<String> {
         } => Some(format!(
             "sql\u{1f}{connection_id}\u{1f}{database}\u{1f}{sql}\u{1f}{on:?}"
         )),
+        Schedule::CustomEvent { name } => Some(format!("event\u{1f}{name}")),
         _ => None,
     }
 }
@@ -732,11 +734,79 @@ impl JobService {
                     watched.insert(t.id.clone());
                     self.detect_sql(&holder, t, now, report)?;
                 }
+                Schedule::CustomEvent { name } => {
+                    self.detect_custom(&holder, t, name, now, report)?;
+                }
                 _ => {}
             }
         }
         self.watch.lock().retain(|id, _| watched.contains(id));
         self.sql_watch.lock().retain(|id, _| watched.contains(id));
+        Ok(())
+    }
+
+    /// Raise the custom event `name` (ADR-0044); `source` says from where,
+    /// such as "from the app". Triggers waiting for it start at the next
+    /// step of whichever process leads; this one is woken now.
+    pub fn raise_event(&self, name: &str, source: &str) -> JobResult<i64> {
+        hds_scheduler::check_event_name(name).map_err(|e| JobError::Invalid(e.into()))?;
+        let id = {
+            let s = self.sched.lock();
+            s.ledger().raise_event(name, source, s.clock().now())?
+        };
+        self.poke();
+        Ok(id)
+    }
+
+    /// Start runs for custom events raised since the trigger was last
+    /// evaluated. Another process may raise them, so the leader also looks
+    /// every few seconds.
+    fn detect_custom(
+        &self,
+        holder: &str,
+        t: &TriggerRow,
+        name: &str,
+        now: DateTime<Utc>,
+        report: &mut StepReport,
+    ) -> JobResult<()> {
+        let poll = now + Duration::seconds(FILE_POLL_SECS);
+        report.tick.next_wake = Some(report.tick.next_wake.map_or(poll, |w| w.min(poll)));
+        let since = t
+            .last_evaluated_at
+            .map_or(t.created_at, |l| l.max(t.created_at));
+        let raised = self
+            .sched
+            .lock()
+            .ledger()
+            .raised_events(name, since, UPSTREAM_PAGE)?;
+        let page_end = (raised.len() >= UPSTREAM_PAGE)
+            .then(|| raised.last().map(|e| e.at))
+            .flatten();
+        let events: Vec<DetectedEvent> = raised
+            .into_iter()
+            .map(|e| {
+                let active = in_active_period(&t.definition, e.at);
+                let what = format!("the event \"{name}\" was raised {}", e.source);
+                DetectedEvent {
+                    key: format!("event:{}", e.id),
+                    at: e.at,
+                    run: active,
+                    reason: if active {
+                        what
+                    } else {
+                        format!("{what}; {OUTSIDE_PERIOD}")
+                    },
+                }
+            })
+            .collect();
+        let until = page_end.unwrap_or(now - Duration::seconds(UPSTREAM_OVERLAP_SECS));
+        if events.is_empty() && until - since < Duration::hours(1) {
+            return Ok(());
+        }
+        self.commit(holder, &t.id, &events, until.max(since), None, now, report)?;
+        if page_end.is_some() {
+            report.tick.next_wake = Some(now);
+        }
         Ok(())
     }
 
@@ -1514,9 +1584,9 @@ impl JobService {
         now: DateTime<Utc>,
     ) -> JobResult<()> {
         match schedule {
-            Schedule::PipelineFinished { .. } | Schedule::QualityResult { .. } => {
-                ledger.restart_evaluation(id, Some(now))?
-            }
+            Schedule::PipelineFinished { .. }
+            | Schedule::QualityResult { .. }
+            | Schedule::CustomEvent { .. } => ledger.restart_evaluation(id, Some(now))?,
             Schedule::FileArrival { .. } | Schedule::SqlCondition { .. } => {
                 ledger.restart_evaluation(id, None)?
             }
