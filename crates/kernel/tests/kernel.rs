@@ -613,3 +613,21 @@ fn a_kernel_without_network_access_is_refused_where_it_cannot_be_enforced() {
     s.limits.block_network = true;
     assert!(Kernel::start(s).is_err());
 }
+
+/// The app finds the Python a release bundle carries (ADR-0051). Set
+/// `HDS_TEST_BUNDLE_DIR` to a folder `scripts/package/bundle_python.sh` filled.
+#[test]
+#[ignore = "needs a bundle made by scripts/package/bundle_python.sh (HDS_TEST_BUNDLE_DIR)"]
+fn the_bundled_python_is_found_next_to_the_app_and_runs_notebooks() {
+    let dir = PathBuf::from(std::env::var("HDS_TEST_BUNDLE_DIR").expect("HDS_TEST_BUNDLE_DIR"));
+    let exe = dir.join("handu_data_studio");
+    let found = python::bundled_candidate(&exe).expect("found next to the app");
+    assert_eq!(found, python::interpreter_in(&dir.join("python")));
+    let info = python::probe(&found).expect("probe");
+    assert!(info.version.starts_with("3.12."), "{}", info.version);
+    assert!(!info.is_venv);
+    assert!(info.can_run_kernels());
+    assert!(info.pandas.is_some() && info.pyarrow.is_some());
+    // Elsewhere nothing is found: the app never searches the system.
+    assert!(python::bundled_candidate(&dir.join("elsewhere").join("app")).is_none());
+}

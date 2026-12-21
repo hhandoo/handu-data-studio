@@ -32,7 +32,7 @@ The Notebooks workspace (Ctrl+9, under Work) edits and runs Jupyter notebooks ke
 Python is never searched for on the system. The first of these is used:
 
 1. the interpreter chosen in the workspace (preference `python.interpreter`);
-2. a bundled `<exe dir>/python/` (not shipped yet);
+2. the bundled `<exe dir>/python/`: Linux packages carry CPython 3.12 with ipykernel, pandas and pyarrow ([ADR-0051](../adr/0051-bundled-python-linux.md)); Windows and macOS builds do not yet;
 3. `HDS_PYTHON`, for development.
 
 Each candidate is probed with `python -I`. The probe reports the version (3.9 or newer is required) and the ipykernel, pyarrow and pandas versions. The Python panel shows exactly what is missing.

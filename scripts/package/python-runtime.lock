@@ -1,0 +1,5 @@
+# The Python runtime bundled with the app (ADR-0051): python-build-standalone
+# (https://github.com/astral-sh/python-build-standalone), pinned by release,
+# file name and SHA-256 (from that release's SHA256SUMS).
+# platform  release   file                                                                             sha256
+linux-x64   20261215  cpython-3.12.16+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz  482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad

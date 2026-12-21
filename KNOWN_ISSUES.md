@@ -16,7 +16,7 @@ What does not work yet, or works with limits, in the current development version
 
 ## Not built yet
 
-- **Python is not bundled.** Notebooks and Python activities need a Python 3 with `ipykernel` that you choose under Notebooks → Python. `uv` is not bundled either; environments use `venv` and `pip`, offline.
+- **Python is bundled on Linux only.** Linux packages carry Python 3.12 with ipykernel, pandas and pyarrow. On Windows and macOS, notebooks and Python activities need a Python 3 with `ipykernel` that you choose under Notebooks → Python. `uv` is not bundled; environments use `venv` and `pip`, offline. The bundled Python needs glibc 2.34 or later (for example Ubuntu 22.04, Debian 12, Fedora 35).
 - **Spark** is not built: no bundled JRE or Spark, no `hds.spark()`, no Spark activity.
 - **Source control:** **Sign In with GitHub** appears only in builds made with a GitHub OAuth client id; current builds have none, so paste a token instead. It has not been tried against github.com itself. No SSH remotes, LFS, submodules or rebase.
 - **Data quality:** custom Python rules check warehouse tables only, and read the whole table into memory.

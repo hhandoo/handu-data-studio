@@ -87,7 +87,8 @@ Unreleased; developed and tested locally on Linux with a separately installed Py
 | Load to warehouse pipeline activity (ADR-0041); Scenario A end to end with SQLite and PostgreSQL sources | ✅ unreleased (local run; CI paused) |
 | Pipeline canvas: drag from a box's handle onto another box to add a dependency; duplicates and loops refused | ✅ unreleased |
 | Python cut off from the network in offline mode or on request (D14, ADR-0047): Landlock and seccomp on Linux 6.7+, refused elsewhere | ✅ unreleased (Linux, real Python); Windows and macOS refuse |
-| Bundled Python and the packaging spike, kernel limits on Windows and macOS, network enforcement on Windows and macOS, SQL cells on connections, outline, environment duplication | ⏳ |
+| Bundled Python on Linux (ADR-0051): python-build-standalone CPython 3.12.16 and hash-pinned ipykernel, pandas, pyarrow, downloaded and checked at packaging time, precompiled, found next to the app, licences listed | ✅ bundle made locally (535 MB, 106 MB xz); kernel tests (incl. network block), notebook, Python activity and Python quality-rule tests pass on it, with nothing written into the bundle (Linux, 2026-12-21). Release workflow not run |
+| Bundled Python on Windows and macOS, kernel limits on Windows and macOS, network enforcement on Windows and macOS, SQL cells on connections, outline, environment duplication | ⏳ |
 
 ### Phase 7: warehouse (IMPLEMENTATION_PLAN numbering)
 
@@ -163,13 +164,13 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 1 | Stabilisation | ✅ suite passes on Linux (2026-12-18); Windows/macOS through CI at release |
 | 2 | Shell and design system | ✅ passes 1–2 (see above) |
 | 3 | SQL Studio, Data Modeler, Data Preparation | ✅ released in 0.1.0-alpha.4; later additions unreleased |
-| 4 | Python and Notebook Studio | 🟡 kernels, environments, notebooks and the SDK built (unreleased, see above); the Notebook pipeline activity built (ADR-0035); bundled Python and D14 limits not built; verified on Linux only |
+| 4 | Python and Notebook Studio | 🟡 kernels, environments, notebooks and the SDK built (unreleased, see above); the Notebook pipeline activity built (ADR-0035); bundled Python on Linux (ADR-0051), D14 on Linux (ADR-0047); not on Windows or macOS; verified on Linux only |
 | 5 | Pipelines and the execution engine | 🟡 runtime library and Pipelines workspace (unreleased); more activity kinds pending |
 | 6 | Background runtime and scheduler | 🟡 schedules hosted in the app, time-based and event triggers (app start, upstream completion, file arrival), the background runtime with a systemd user unit on Linux (unreleased, see above); Windows and macOS start-up adapters, installer packaging and the other event kinds not built |
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; schedules can be pinned to a Git commit (ADR-0049) |
 | 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); the audit log built (ADR-0034, unreleased); Python kernels cut off from the network on Linux (ADR-0047) and Scenario G passes with traffic capture (unreleased); custom Python rules built (ADR-0048, unreleased) |
-| 10 | Packaging | 🟡 SBOM, third-party notices and the licence check (ADR-0046); `hds-runtime` in the Linux packages; draining stops on upgrade and `SIGTERM`; packages that keep user data. Not built: bundled Python, JRE and Spark; `hds-runtime` in the Windows and macOS packages; repair. Not run: clean-VM install, upgrade and uninstall tests |
+| 10 | Packaging | 🟡 SBOM, third-party notices and the licence check (ADR-0046); `hds-runtime` in the Linux packages; draining stops on upgrade and `SIGTERM`; packages that keep user data. Bundled Python in the Linux packages (ADR-0051). Not built: bundled Python on Windows and macOS, JRE and Spark; `hds-runtime` in the Windows and macOS packages; repair. Not run: clean-VM install, upgrade and uninstall tests |
 | 11 | Hardening | 🟡 Built:<br>- accessibility audit on all 13 workspaces in both themes (HDS-097–099);<br>- a simulated 7-day soak of the job service;<br>- the Data Explorer benchmark (PERFORMANCE_REPORT.md);<br>- USER_GUIDE.md, INSTALLATION.md and KNOWN_ISSUES.md.<br>Not done: screen readers on real systems, a soak of a real process over real days, measurements on Windows and macOS |
 
 Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export) is 🟡 with Avro, ORC, Arrow IPC, PDF and ZIP pending; the Connection Manager (PostgreSQL, MySQL, MariaDB, SQLite, DuckDB) is 🟡 with SSH tunnels, proxies, data editing and import pending; mobile targets are scaffolded but never built.

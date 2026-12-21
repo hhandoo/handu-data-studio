@@ -5,6 +5,8 @@
 # flutter (third-party notices, SBOM); appimagetool on PATH unless
 # SKIP_APPIMAGE=1; dpkg-deb. APPIMAGE_RUNTIME may name a checked AppImage
 # runtime file, so appimagetool does not download one itself.
+# HDS_BUNDLE_PYTHON=0 leaves out the bundled Python (ADR-0051), which
+# otherwise is downloaded and checked against its pins by bundle_python.sh.
 # Produces handu-data-studio-<version>-linux-x64.{AppImage,deb} and
 # handu-data-studio-<version>-sbom.cdx.json (ADR-0046).
 #
@@ -27,6 +29,13 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 install -m 0755 "$root/target/release/hds-runtime" "$bundle/lib/hds-runtime"
 python3 "$root/scripts/release/third_party.py" check
 python3 "$root/scripts/release/third_party.py" notices "$bundle/THIRD_PARTY_NOTICES.txt"
+# The app's own Python for notebooks and Python activities (ADR-0051).
+if [[ "${HDS_BUNDLE_PYTHON:-1}" != 0 ]]; then
+  "$root/scripts/package/bundle_python.sh" "$bundle" linux-x64
+  printf '\nThe bundled Python runtime and its packages are listed, with their licences,\nin python/THIRD_PARTY_PYTHON.txt.\n' >> "$bundle/THIRD_PARTY_NOTICES.txt"
+else
+  rm -rf "$bundle/python"
+fi
 install -m 0644 "$root/LICENSE" "$root/NOTICE" "$bundle/"
 python3 "$root/scripts/release/third_party.py" sbom "$out/handu-data-studio-$version-sbom.cdx.json"
 

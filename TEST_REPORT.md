@@ -806,6 +806,20 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Bundled Python on Linux (Phase 4/10, ADR-0051, unreleased, 2026-12-21)
+
+Run locally on Linux 6.18 x86_64.
+
+| Check | Command | Result |
+|---|---|---|
+| Bundling: the runtime is downloaded from its GitHub release, its SHA-256 matches the lock, 32 hash-pinned wheels are installed, bytecode is precompiled, and the licence list is written (39 lines) | `scripts/package/bundle_python.sh <dir> linux-x64` | passed, about 10 s; 535 MB installed, 106 MB as `tar.xz` |
+| The app's lookup finds `<exe dir>/python` and not elsewhere; the probe reports 3.12.16, not a venv, with ipykernel, pandas and pyarrow; all kernel tests on the bundled interpreter, including the network block and environments | `HDS_TEST_BUNDLE_DIR=<dir> HDS_TEST_PYTHON=<dir>/python/bin/python3 cargo test -p hds-kernel -- --include-ignored` | 17 + 9 passed |
+| Nothing written into the bundle by those runs (the folder made read-only; no file newer than the bundle's licence list) | `find <dir>/python -newer …` | none |
+| Notebooks, Notebook/Python pipeline activities and Python quality rules on the bundled interpreter | `HDS_TEST_PYTHON=… cargo test -p hds-service --test notebook`; `cargo test -p hds_bridge --test quality_python --test notebooks` | 6 passed; 1 + 1 passed |
+| `scripts/package/linux.sh` syntax | `bash -n` | passed |
+
+Not run: the full `linux.sh` package build and the release workflow with the bundle; the AppImage and `.deb` installed on a clean system; Windows and macOS (not bundled).
+
 ## GitHub sign-in with the device flow (Phase 8, ADR-0050, unreleased, 2026-12-21)
 
 Run locally on Linux. The flow was run against a local TLS stand-in (`scripts/github-device-flow-test-server.py`, test CA from docs/development/git-https-test.md), not github.com: no OAuth app is registered yet.

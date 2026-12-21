@@ -119,9 +119,9 @@ pub fn interpreter_in(dir: &Path) -> PathBuf {
     }
 }
 
-/// Where the app's own Python would be: a `python` folder next to the
-/// executable. It is not bundled yet (see ADR-0025); this keeps the lookup
-/// in one place for when it is.
+/// Where the app's own Python is: a `python` folder next to the executable.
+/// Linux release packages carry one (ADR-0051, `scripts/package/bundle_python.sh`);
+/// other builds have none, and the person chooses a Python.
 pub fn bundled_candidate(exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?.join("python");
     let p = interpreter_in(&dir);
