@@ -806,6 +806,34 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Scenario G: offline operation with traffic capture (Phase 9 exit, unreleased, 2026-12-21)
+
+Run locally on Linux 6.18 with `HDS_TEST_PYTHON` set: `scripts/scenario_g.sh`.
+- `unshare --user --net` gives a namespace with only loopback, and no proxy variables.
+- `strace -f` traces connect, sendto, sendmsg and sendmmsg.
+- The test binary is built with the release source `hhandoo/handu-data-studio`.
+
+| Part | Result |
+|---|---|
+| Start-up, offline mode on, a SQLite connection and SQL on it, analytics SQL, a data model and its DDL, a warehouse and its queries | passed |
+| Notebook with pandas and pyarrow reading the warehouse; a connect to 192.0.2.1:443 from the kernel refused with errno 13 | passed |
+| A pipeline with a Python script activity, run by a schedule (in-app scheduler), wrote its table | passed |
+| Local Git commit, push to a folder remote; the HTTPS remote's fetch refused ("offline mode") | passed |
+| Update check in offline mode: refused by the policy, no request | passed |
+| Audit log listed, and its chain verified | passed |
+| Offline mode off, no internet: the update check fails by itself ("could not reach GitHub: … Temporary failure in name resolution"); SQL, the warehouse and Git commits still work | passed |
+| Captured traffic while offline mode was on | loopback ×32, netlink ×28, Unix ×3; 1 connect refused by the Python block (192.0.2.1:443); **no other destination** |
+| Captured traffic after offline mode was turned off | 12 attempts, all DNS (UDP port 53) to the container's resolvers, none could succeed |
+| The checker itself | the first run flagged the refused 192.0.2.1 connect as outside traffic; the checker now lists refused (EACCES/EPERM) connects apart. A first attempt also showed the session's HTTPS proxy reached through loopback; the script now removes proxy variables |
+
+The same test also passes in an ordinary `cargo test -p hds_bridge --test scenario_g`, built without the release source.
+
+Not covered:
+- Spark (not built);
+- the separate `hds-runtime` process (the in-app scheduler ran the schedule);
+- Windows and macOS;
+- operating-system notifications (the app shows notices inside its window only).
+
 ## Python network block (Phase 9, D14, ADR-0047, unreleased, 2026-12-21)
 
 Run locally on Linux 6.18 (x86-64, Landlock ABI 7), with a real Python 3 and ipykernel (`HDS_TEST_PYTHON`).

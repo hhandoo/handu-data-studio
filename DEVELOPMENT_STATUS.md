@@ -136,7 +136,7 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Custom Python rules | ⏳ planned |
 | Audit log (ADR-0034): who did what, kept in the app database, shown in Settings | ✅ unreleased; see TEST_REPORT.md, "Audit log" |
 | Worker network controls (D14): Python kernels on Linux (ADR-0047) | ✅ unreleased |
-| Scenario G (offline run with traffic capture) | ⏳ |
+| Scenario G (offline run with traffic capture): `scripts/scenario_g.sh` runs the app's work through the bridge in a network namespace with no route out, under `strace` | ✅ unreleased (Linux, local run); Spark and the separate background-runtime process not covered |
 
 ### Window frame (ADR-0033, unreleased, 2026-12-20)
 
@@ -166,7 +166,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 6 | Background runtime and scheduler | 🟡 schedules hosted in the app, time-based and event triggers (app start, upstream completion, file arrival), the background runtime with a systemd user unit on Linux (unreleased, see above); Windows and macOS start-up adapters, installer packaging and the other event kinds not built |
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
-| 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); the audit log built (ADR-0034, unreleased); remediation notebooks, custom Python rules and worker network controls not built |
+| 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); the audit log built (ADR-0034, unreleased); Python kernels cut off from the network on Linux (ADR-0047) and Scenario G passes with traffic capture (unreleased); remediation notebooks and custom Python rules not built |
 | 10 | Packaging | 🟡 SBOM, third-party notices and the licence check (ADR-0046); `hds-runtime` in the Linux packages; draining stops on upgrade and `SIGTERM`; packages that keep user data. Not built: bundled Python, JRE and Spark; `hds-runtime` in the Windows and macOS packages; repair. Not run: clean-VM install, upgrade and uninstall tests |
 | 11 | Hardening | 🟡 Built:<br>- accessibility audit on all 13 workspaces in both themes (HDS-097–099);<br>- a simulated 7-day soak of the job service;<br>- the Data Explorer benchmark (PERFORMANCE_REPORT.md);<br>- USER_GUIDE.md, INSTALLATION.md and KNOWN_ISSUES.md.<br>Not done: screen readers on real systems, a soak of a real process over real days, measurements on Windows and macOS |
 

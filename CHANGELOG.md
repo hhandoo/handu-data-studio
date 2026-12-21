@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - In offline mode, or with the new **Block network access for Python** button in Notebooks > Python, Python kernels and Python script activities can no longer reach the network on Linux 6.7 or later (ADR-0047). That covers TCP connections (even to this machine), binding other ports, UDP and other internet sockets, and the same for programs they start.
   - Where this cannot be enforced (older Linux, Windows, macOS), such kernels are refused instead of running unrestricted.
+- `scripts/scenario_g.sh` checks offline operation against captured traffic (Scenario G). The app's work runs in a network namespace with no route out, under `strace`. Every destination is checked: with offline mode on, nothing may leave the computer.
 
 ### Changed
 

@@ -52,6 +52,26 @@ The app itself adds no network path for notebooks (ADR-0025):
 - Otherwise, code in a notebook runs with the person's own permissions and can open sockets like any program they run. The trust prompt for an imported notebook says so.
 - Unix sockets stay open. One that leads to a proxy or container engine could still reach elsewhere.
 
+## Verification (Scenario G)
+
+`scripts/scenario_g.sh` (Linux) checks the policy against real traffic.
+
+How it runs:
+- It runs `crates/bridge/tests/scenario_g.rs` in a new network namespace that has only a loopback interface, with no proxy variables.
+- `strace -f` records every `connect`, `sendto`, `sendmsg` and `sendmmsg` call of the app and of every process it starts.
+- The test binary is built with the official release source, so the update check really tries GitHub.
+
+What the test does:
+- With offline mode on: start-up, a SQLite connection and SQL on it, analytics SQL, a data model, a warehouse and its queries.
+- With `HDS_TEST_PYTHON`, also a notebook with pandas and pyarrow, and a Python script activity run by a schedule.
+- Then: local Git commits, a push to a folder remote, the HTTPS remote and the update check (both refused), and the audit log.
+- Then it turns offline mode off, with no internet, and checks that the update check fails by itself and the rest still works.
+
+What the script checks:
+- While offline mode is on, every destination must be a Unix socket, netlink, or loopback (the app's connection to its kernels).
+- A connect the Python network block refused (EACCES) is listed apart.
+- Anything else fails the run.
+
 ## Git
 
 libgit2 is built without TLS or SSH, so it cannot connect by itself. HTTPS remotes go through the app's own smart-HTTP transport (`hds_git::transport`), which:
