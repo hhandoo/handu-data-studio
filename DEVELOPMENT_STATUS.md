@@ -52,7 +52,7 @@ Unreleased; committed locally. See [docs/architecture/pipelines.md](docs/archite
 | Pipeline runtime (`hds-runtime`): pipeline documents and validation, DAG executor with dependency conditions, parallel branches, retries with backoff, timeouts, cancellation and resume; published snapshots and run history in `runtime.sqlite` (migration 2, crash recovery) | ✅ 12 Rust tests pass (Linux, 2026-12-19) |
 | Pipelines workspace: project pipeline files (import, export, delete to history), canvas with drag-to-move, inspector, live validation, debug runs in the app (SQL and Copy on an open connection or Local DuckDB, Run recipe), Stop, Resume that reruns edited activities and what follows them, run monitor with attempts and a timeline | ✅ Rust, widget and end-to-end tests pass (Linux, 2026-12-19; see TEST_REPORT.md) |
 | Notebook (ADR-0035), Python script (ADR-0039), data-quality (ADR-0032), If (ADR-0036), For each and Until (ADR-0038), Run pipeline (ADR-0037) and Load to warehouse (ADR-0041) activities; drag-to-connect | ✅ see the rows below and TEST_REPORT.md |
-| Canvas shared with the modeler | ⏳ |
+| Canvas shared with the modeler (`DiagramCanvas`, ADR-0052): pan, zoom, Fit and an overview map in the pipeline editor | ✅ widget tests pass (Linux, 2026-12-21), unreleased |
 
 ### Phase 8: source control (IMPLEMENTATION_PLAN numbering)
 

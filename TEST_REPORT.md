@@ -806,6 +806,19 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Shared diagram canvas (Phase 5, ADR-0052, unreleased, 2026-12-21)
+
+Run locally on Linux.
+
+| Check | Command | Result |
+|---|---|---|
+| Fit keeps every box in view and never zooms above 100 %; centring; the minimap moves the view | `flutter test test/diagram_canvas_test.dart` (packages/design_system) | 3 passed (package: 23 passed) |
+| Pipeline editor on the shared canvas: zoom in and out, a drag on empty canvas pans without moving boxes, Fit brings a far box into view, minimap shown; box drag is one undo step; drag-to-link and loop refusal still work | `flutter test test/pipelines_test.dart` | all passed |
+| Modeler on the shared canvas, including goldens | `flutter test test/modeler_test.dart test/golden_test.dart` | all passed |
+| Lints | `flutter analyze` (app and design_system) | clean |
+
+Not run: Windows and macOS; trackpad pinch on real hardware.
+
 ## Bundled Python on Linux (Phase 4/10, ADR-0051, unreleased, 2026-12-21)
 
 Run locally on Linux 6.18 x86_64.

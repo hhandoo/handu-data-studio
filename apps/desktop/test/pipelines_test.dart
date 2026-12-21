@@ -503,6 +503,47 @@ void main() {
     expect(scope.pipelines.canUndo, isFalse);
   });
 
+  testWidgets('the canvas zooms, pans, fits the boxes and shows a minimap', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    await openPipeline(tester, scope, engine, <Map<String, Object?>>[
+      <String, Object?>{'id': 'a', 'name': 'First', 'type': 'wait', 'seconds': 1},
+      <String, Object?>{'id': 'b', 'name': 'Second', 'type': 'wait', 'seconds': 1},
+    ]);
+    expect(find.byKey(key('pipe-minimap')), findsOneWidget);
+    final node = find.byKey(key('node-a'));
+    final width = tester.getSize(node).width;
+    double shown() => tester.getRect(node).width;
+    expect(shown(), closeTo(width, 0.01));
+
+    await tester.tap(find.byKey(key('pipe-zoom-in')));
+    await settle(tester);
+    expect(shown(), closeTo(width * 1.25, 0.5));
+    await tester.tap(find.byKey(key('pipe-zoom-out')));
+    await tester.tap(find.byKey(key('pipe-zoom-out')));
+    await settle(tester);
+    expect(shown(), closeTo(width / 1.25, 0.5));
+
+    // A drag on empty canvas pans the view and leaves the boxes where they are.
+    final before = scope.pipelines.pipeline!.positionOf('a');
+    final onScreen = tester.getTopLeft(node);
+    final canvas = tester.getRect(find.byKey(key('pipe-canvas')));
+    await tester.dragFrom(canvas.bottomRight - const Offset(150, 150), const Offset(-200, -100));
+    await settle(tester);
+    expect(tester.getTopLeft(node).dx, lessThan(onScreen.dx - 100));
+    expect(scope.pipelines.pipeline!.positionOf('a'), before);
+
+    // A box far away is brought back into view by Fit.
+    scope.pipelines.moveTo('b', before + const Offset(1800, 900));
+    await settle(tester);
+    await tester.tap(find.byKey(key('pipe-fit')));
+    await settle(tester);
+    for (final id in <String>['a', 'b']) {
+      final r = tester.getRect(find.byKey(key('node-$id')));
+      expect(canvas.contains(r.topLeft) && canvas.contains(r.bottomRight), isTrue, reason: '$id is in view after Fit');
+    }
+  });
+
   testWidgets('dragging from a box\'s handle onto another box links them, and loops are refused', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpPipelines(tester, engine);

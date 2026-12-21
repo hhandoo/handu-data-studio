@@ -24,7 +24,6 @@ What does not work yet, or works with limits, in the current development version
 - **Data Preparation:** no Python or Spark steps. Previews show the first rows, not a sample.
 - **Data Explorer:** no Avro, ORC, Arrow IPC, PDF or ZIP files.
 - **Connections:** no SSH tunnels, proxies, data editing or import.
-- **Modeler and pipelines** use separate canvases.
 - **Installers:** no repair option. Clean-machine install, upgrade and uninstall tests have not been run on any system.
 
 ## Limits and behaviour to know

@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Zoom, Fit and an overview map in the pipeline editor** (ADR-0052). The pipeline editor and the Data Modeler now use one shared canvas.
 - **Python is bundled in the Linux packages** (ADR-0051): CPython 3.12 with ipykernel, pandas and pyarrow. Notebooks and Python activities work without installing Python. Everything is pinned by SHA-256 and fetched only when the package is built, never by the app.
 - **Sign In with GitHub** (ADR-0050) on github.com remotes in Source Control: the OAuth device flow. Enter the code shown on GitHub's page, and the token is saved for github.com in the vault, like a pasted one. It is offered only in builds with a GitHub OAuth client id set, and refused in offline mode.
 - **Schedules pinned to a Git commit** (ADR-0049). The schedule editor's **Git commit** field takes a commit, branch or tag. The schedule then runs the pipeline as that commit holds it, with its recipes, notebooks and scripts pinned to the commit's content. A run refuses inputs whose working copy differs, and the Schedules page shows which commit runs.

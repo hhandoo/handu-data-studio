@@ -219,13 +219,7 @@ class _ModelCanvasState extends State<ModelCanvas> {
 
   ModelerController get _ctl => widget.controller;
 
-  Offset? _toScene(Offset global) {
-    final box = _viewerKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) {
-      return null;
-    }
-    return widget.transform.toScene(box.globalToLocal(global));
-  }
+  Offset? _toScene(Offset global) => DiagramCanvas.toScene(_viewerKey, widget.transform, global);
 
   void _panStart(String id, DragStartDetails d) {
     _lastScene = _toScene(d.globalPosition);
@@ -256,71 +250,52 @@ class _ModelCanvasState extends State<ModelCanvas> {
     }
     final bounds = modelBounds(m);
     final size = Size(math.max(3000, (bounds?.right ?? 0) + 1200), math.max(2000, (bounds?.bottom ?? 0) + 1200));
-    return Container(
-      color: c.canvas,
-      child: InteractiveViewer(
-        key: _viewerKey,
-        transformationController: widget.transform,
-        constrained: false,
-        minScale: 0.2,
-        maxScale: 2.5,
-        boundaryMargin: const EdgeInsets.all(400),
-        child: SizedBox(
-          width: size.width,
-          height: size.height,
-          child: Stack(
-            children: <Widget>[
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (TapUpDetails d) {
-                    final rel = relationshipAt(m, d.localPosition);
-                    if (rel != null) {
-                      _ctl.selectRelationship(rel);
-                    } else {
-                      _ctl.clearSelection();
-                    }
-                  },
-                  onDoubleTapDown: (TapDownDetails d) => _ctl.addEntity(d.localPosition),
-                  child: CustomPaint(
-                    painter: _ModelPainter(
-                      model: m,
-                      selectedRelationship: _ctl.selectedRelationship,
-                      selectedEntities: _ctl.selectedEntities,
-                      line: c.textMuted,
-                      accent: c.accent,
-                      warning: c.warning,
-                      grid: c.border.withValues(alpha: 0.35),
-                      guides: _ctl.guides,
-                    ),
-                  ),
-                ),
-              ),
-              for (final e in m.entities)
-                Positioned(
-                  left: e.x,
-                  top: e.y,
-                  width: CardMetrics.width,
-                  height: CardMetrics.height(e.columns.length),
-                  child: GestureDetector(
-                    onTap: () => _ctl.selectEntity(e.id, additive: HardwareKeyboard.instance.isShiftPressed),
-                    onPanStart: (DragStartDetails d) => _panStart(e.id, d),
-                    onPanUpdate: _panUpdate,
-                    onPanEnd: (_) => _panEnd(),
-                    onPanCancel: _panEnd,
-                    child: EntityCard(
-                      entity: e,
-                      model: m,
-                      selected: _ctl.selectedEntities.contains(e.id),
-                      highlighted: widget.highlight.contains(e.id),
-                      issues: _ctl.issues.where((ModelIssueDto i) => i.entityId == e.id).length,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+    return DiagramCanvas(
+      viewerKey: _viewerKey,
+      transform: widget.transform,
+      sceneSize: size,
+      gridStep: ModelerController.grid * 4,
+      onBackgroundTap: (Offset at) {
+        final rel = relationshipAt(m, at);
+        if (rel != null) {
+          _ctl.selectRelationship(rel);
+        } else {
+          _ctl.clearSelection();
+        }
+      },
+      onBackgroundDoubleTap: _ctl.addEntity,
+      edges: _ModelPainter(
+        model: m,
+        selectedRelationship: _ctl.selectedRelationship,
+        selectedEntities: _ctl.selectedEntities,
+        line: c.textMuted,
+        accent: c.accent,
+        warning: c.warning,
+        guides: _ctl.guides,
       ),
+      children: <Widget>[
+        for (final e in m.entities)
+          Positioned(
+            left: e.x,
+            top: e.y,
+            width: CardMetrics.width,
+            height: CardMetrics.height(e.columns.length),
+            child: GestureDetector(
+              onTap: () => _ctl.selectEntity(e.id, additive: HardwareKeyboard.instance.isShiftPressed),
+              onPanStart: (DragStartDetails d) => _panStart(e.id, d),
+              onPanUpdate: _panUpdate,
+              onPanEnd: (_) => _panEnd(),
+              onPanCancel: _panEnd,
+              child: EntityCard(
+                entity: e,
+                model: m,
+                selected: _ctl.selectedEntities.contains(e.id),
+                highlighted: widget.highlight.contains(e.id),
+                issues: _ctl.issues.where((ModelIssueDto i) => i.entityId == e.id).length,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -448,7 +423,6 @@ class _ModelPainter extends CustomPainter {
     required this.line,
     required this.accent,
     required this.warning,
-    required this.grid,
     this.guides = const <AlignmentGuide>[],
   }) : _signature = model.toJson();
 
@@ -458,20 +432,12 @@ class _ModelPainter extends CustomPainter {
   final Color line;
   final Color accent;
   final Color warning;
-  final Color grid;
   final List<AlignmentGuide> guides;
   final String _signature;
   late final String _selection = '${selectedRelationship ?? ''}|${(selectedEntities.toList()..sort()).join(',')}';
 
   @override
   void paint(Canvas canvas, Size size) {
-    final dot = Paint()..color = grid;
-    const step = ModelerController.grid * 4;
-    for (var x = 0.0; x < size.width; x += step) {
-      for (var y = 0.0; y < size.height; y += step) {
-        canvas.drawCircle(Offset(x, y), 1, dot);
-      }
-    }
     for (final r in model.relationships) {
       final route = relationshipRoute(model, r);
       if (route.length < 2) {
@@ -541,7 +507,6 @@ class _ModelPainter extends CustomPainter {
       old._selection != _selection ||
       old.line != line ||
       old.accent != accent ||
-      old.grid != grid ||
       !listEquals(old.guides, guides);
 }
 
@@ -554,121 +519,19 @@ class ModelMinimap extends StatelessWidget {
   final TransformationController transform;
   final Size viewport;
 
-  static const Size size = Size(180, 120);
+  static const Size size = DiagramMinimap.size;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.hds;
-    final bounds = modelBounds(model);
-    if (bounds == null) {
-      return const SizedBox.shrink();
-    }
-    final world = bounds.inflate(80);
-    final scale = math.min(size.width / world.width, size.height / world.height);
-
-    void jump(Offset local) {
-      final scene = world.topLeft + local / scale;
-      final zoom = transform.value.getMaxScaleOnAxis();
-      transform.value = Matrix4.identity()
-        ..translateByDouble(viewport.width / 2 - scene.dx * zoom, viewport.height / 2 - scene.dy * zoom, 0, 1)
-        ..scaleByDouble(zoom, zoom, 1, 1);
-    }
-
-    return Semantics(
-      label: 'Model overview',
-      child: Container(
-        width: size.width,
-        height: size.height,
-        decoration: BoxDecoration(
-          color: c.panel.withValues(alpha: 0.92),
-          border: Border.all(color: c.border),
-          borderRadius: BorderRadius.circular(HdsRadius.md),
-        ),
-        child: GestureDetector(
-          onTapDown: (TapDownDetails d) => jump(d.localPosition),
-          onPanUpdate: (DragUpdateDetails d) => jump(d.localPosition),
-          child: ListenableBuilder(
-            listenable: transform,
-            builder: (BuildContext context, _) => CustomPaint(
-              size: size,
-              painter: _MinimapPainter(
-                model: model,
-                world: world,
-                scale: scale,
-                visible: _visible(),
-                fill: c.textMuted.withValues(alpha: 0.5),
-                frame: c.accent,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Rect _visible() {
-    final inv = Matrix4.inverted(transform.value);
-    final tl = MatrixUtils.transformPoint(inv, Offset.zero);
-    final br = MatrixUtils.transformPoint(inv, Offset(viewport.width, viewport.height));
-    return Rect.fromPoints(tl, br);
-  }
-}
-
-class _MinimapPainter extends CustomPainter {
-  _MinimapPainter({
-    required this.model,
-    required this.world,
-    required this.scale,
-    required this.visible,
-    required this.fill,
-    required this.frame,
-  });
-
-  final ModelDoc model;
-  final Rect world;
-  final double scale;
-  final Rect visible;
-  final Color fill;
-  final Color frame;
-
-  Rect _map(Rect r) => Rect.fromLTWH((r.left - world.left) * scale, (r.top - world.top) * scale, r.width * scale, r.height * scale);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    final p = Paint()..color = fill;
-    for (final e in model.entities) {
-      canvas.drawRect(_map(CardMetrics.rect(e)), p);
-    }
-    canvas.drawRect(
-      _map(visible),
-      Paint()
-        ..color = frame
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_MinimapPainter old) => true;
+  Widget build(BuildContext context) => DiagramMinimap(
+    label: 'Model overview',
+    boxes: <Rect>[for (final e in model.entities) CardMetrics.rect(e)],
+    transform: transform,
+    viewport: viewport,
+  );
 }
 
 /// A transform that shows all of [m] inside [viewport].
-Matrix4 fitTransform(ModelDoc m, Size viewport) {
-  final bounds = modelBounds(m);
-  if (bounds == null || viewport.isEmpty) {
-    return Matrix4.identity();
-  }
-  final world = bounds.inflate(40);
-  final scale = math.min(viewport.width / world.width, viewport.height / world.height).clamp(0.2, 1.0);
-  final dx = (viewport.width - world.width * scale) / 2 - world.left * scale;
-  final dy = (viewport.height - world.height * scale) / 2 - world.top * scale;
-  return Matrix4.identity()
-    ..translateByDouble(dx, dy, 0, 1)
-    ..scaleByDouble(scale, scale, 1, 1);
-}
+Matrix4 fitTransform(ModelDoc m, Size viewport) => fitDiagram(<Rect>[for (final e in m.entities) CardMetrics.rect(e)], viewport);
 
 /// A transform that centres [r] at the current zoom.
-Matrix4 centreOn(Rect r, Size viewport, double zoom) => Matrix4.identity()
-  ..translateByDouble(viewport.width / 2 - r.center.dx * zoom, viewport.height / 2 - r.center.dy * zoom, 0, 1)
-  ..scaleByDouble(zoom, zoom, 1, 1);
+Matrix4 centreOn(Rect r, Size viewport, double zoom) => centreDiagramOn(r, viewport, zoom);

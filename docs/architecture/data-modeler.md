@@ -103,7 +103,7 @@ The UI shows the plan, marks steps that may lose data, and offers to copy the sc
 
 ## Canvas
 
-- Pan and zoom (`InteractiveViewer`, 20–250%), fit to screen, and a minimap that you click or drag to move the view.
+- Pan and zoom (20–250%), fit to screen, and a minimap that you click or drag to move the view. These come from `DiagramCanvas` in `design_system`, which the pipeline editor also uses (ADR-0052).
 - Find highlights matching tables or columns; Enter jumps to the first match.
 - Tables are dragged and snapped to a 16 px grid; dragging moves the whole selection. Within 6 px of lining up with another table (left, centre or right; top, centre or bottom), the selection is pulled into line and a dashed accent guide shows the alignment. An aligned axis keeps its alignment on drop; the other axis snaps to the grid (`alignment.dart`).
 - Shift-click adds to the selection. Shortcuts: Ctrl/Cmd+A, Delete/Backspace, Esc, Ctrl/Cmd+Z, Ctrl+Shift+Z or Ctrl+Y, Ctrl/Cmd+S (save now).

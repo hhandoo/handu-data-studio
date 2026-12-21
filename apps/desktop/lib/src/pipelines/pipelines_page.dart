@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:design_system/design_system.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -514,6 +515,14 @@ class _Link {
 
 class _PipelineCanvasState extends State<_PipelineCanvas> {
   _Link? _link;
+  final TransformationController _transform = TransformationController();
+  final GlobalKey _viewerKey = GlobalKey(debugLabel: 'pipeline-canvas');
+
+  @override
+  void dispose() {
+    _transform.dispose();
+    super.dispose();
+  }
 
   /// The activity whose box holds [point], if any.
   String? _boxAt(Map<String, Offset> positions, Offset point) {
@@ -572,74 +581,128 @@ class _PipelineCanvasState extends State<_PipelineCanvas> {
       height = math.max(height, o.dy + _nodeSize.height + 80);
     }
     final latest = ctl.latestAttempts;
+    final boxes = <Rect>[for (final o in positions.values) o & _nodeSize];
     return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints box) => Scrollbar(
-        child: SingleChildScrollView(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => ctl.select(null),
-              child: SizedBox(
-                width: math.max(width, box.maxWidth),
-                height: math.max(height, box.maxHeight),
-                child: Stack(
-                  children: <Widget>[
-                    Positioned.fill(
-                      child: CustomPaint(
-                        painter: _EdgePainter(
-                          edges: <_Edge>[
-                            for (final a in p.activities)
-                              for (final d in PipelineDoc.dependencies(a))
-                                if (positions.containsKey(d['activity']))
-                                  _Edge(positions[d['activity']]!, positions[a['id']]!, (d['condition'] as String?) ?? 'succeeded'),
-                          ],
-                          colors: c,
-                          labelStyle: context.text.labelSmall?.copyWith(color: c.textMuted) ?? const TextStyle(fontSize: 10),
-                        ),
+      builder: (BuildContext context, BoxConstraints box) {
+        final viewport = box.biggest;
+        return Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: DiagramCanvas(
+                key: const ValueKey<String>('pipe-canvas'),
+                viewerKey: _viewerKey,
+                transform: _transform,
+                sceneSize: Size(math.max(width + 800, 2400), math.max(height + 800, 1600)),
+                onBackgroundTap: (_) => ctl.select(null),
+                edges: _EdgePainter(
+                  edges: <_Edge>[
+                    for (final a in p.activities)
+                      for (final d in PipelineDoc.dependencies(a))
+                        if (positions.containsKey(d['activity']))
+                          _Edge(positions[d['activity']]!, positions[a['id']]!, (d['condition'] as String?) ?? 'succeeded'),
+                  ],
+                  colors: c,
+                  labelStyle: context.text.labelSmall?.copyWith(color: c.textMuted) ?? const TextStyle(fontSize: 10),
+                ),
+                children: <Widget>[
+                  for (final a in p.activities)
+                    Positioned(
+                      left: positions[a['id']]!.dx,
+                      top: positions[a['id']]!.dy,
+                      child: _ActivityNode(
+                        controller: ctl,
+                        activity: a,
+                        attempt: latest[a['id']],
+                        problems: ctl.issuesOf(a['id']! as String).length,
+                        linkTarget: _link != null && _link!.from != a['id'] && _boxAt(positions, _link!.end) == a['id'],
                       ),
                     ),
-                    for (final a in p.activities)
-                      Positioned(
-                        left: positions[a['id']]!.dx,
-                        top: positions[a['id']]!.dy,
-                        child: _ActivityNode(
-                          controller: ctl,
-                          activity: a,
-                          attempt: latest[a['id']],
-                          problems: ctl.issuesOf(a['id']! as String).length,
-                          linkTarget: _link != null && _link!.from != a['id'] && _boxAt(positions, _link!.end) == a['id'],
-                        ),
+                  // Output handles: drag one onto another box to make that box wait for this one.
+                  for (final a in p.activities)
+                    Positioned(
+                      left: positions[a['id']]!.dx + _nodeSize.width - _handle / 2,
+                      top: positions[a['id']]!.dy + _nodeSize.height / 2 - _handle / 2,
+                      child: _LinkHandle(
+                        key: ValueKey<String>('node-link-${a['id']}'),
+                        active: _link?.from == a['id'],
+                        onStart: () {
+                          final from = a['id']! as String;
+                          final at = positions[from]! + Offset(_nodeSize.width, _nodeSize.height / 2);
+                          setState(() => _link = _Link(from, at, at));
+                        },
+                        onMove: (Offset global) {
+                          final at = DiagramCanvas.toScene(_viewerKey, _transform, global);
+                          if (at != null) {
+                            setState(() => _link?.end = at);
+                          }
+                        },
+                        onEnd: () => _endLink(positions),
                       ),
-                    // Output handles: drag one onto another box to make that box wait for this one.
-                    for (final a in p.activities)
-                      Positioned(
-                        left: positions[a['id']]!.dx + _nodeSize.width - _handle / 2,
-                        top: positions[a['id']]!.dy + _nodeSize.height / 2 - _handle / 2,
-                        child: _LinkHandle(
-                          key: ValueKey<String>('node-link-${a['id']}'),
-                          active: _link?.from == a['id'],
-                          onStart: () {
-                            final from = a['id']! as String;
-                            final at = positions[from]! + Offset(_nodeSize.width, _nodeSize.height / 2);
-                            setState(() => _link = _Link(from, at, at));
-                          },
-                          onMove: (Offset delta) => setState(() => _link?.end += delta),
-                          onEnd: () => _endLink(positions),
-                        ),
-                      ),
-                    if (_link != null)
-                      Positioned.fill(
-                        child: IgnorePointer(child: CustomPaint(painter: _LinkPainter(_link!.start, _link!.end, c.accent))),
-                      ),
+                    ),
+                  if (_link != null)
+                    Positioned.fill(
+                      child: IgnorePointer(child: CustomPaint(painter: _LinkPainter(_link!.start, _link!.end, c.accent))),
+                    ),
+                ],
+              ),
+            ),
+            Positioned(
+              right: HdsSpace.md,
+              top: HdsSpace.md,
+              child: Material(
+                color: c.panel,
+                shape: RoundedRectangleBorder(
+                  side: BorderSide(color: c.border),
+                  borderRadius: BorderRadius.circular(HdsRadius.md),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    ToolbarIconButton(
+                      key: const ValueKey<String>('pipe-zoom-out'),
+                      icon: Icons.remove,
+                      tooltip: 'Zoom out',
+                      onPressed: () => _zoom(viewport, 1 / 1.25),
+                    ),
+                    ToolbarIconButton(
+                      key: const ValueKey<String>('pipe-zoom-in'),
+                      icon: Icons.add,
+                      tooltip: 'Zoom in',
+                      onPressed: () => _zoom(viewport, 1.25),
+                    ),
+                    ToolbarIconButton(
+                      key: const ValueKey<String>('pipe-fit'),
+                      icon: Icons.fit_screen_outlined,
+                      tooltip: 'Fit the pipeline in view',
+                      onPressed: () => _transform.value = fitDiagram(boxes, viewport),
+                    ),
                   ],
                 ),
               ),
             ),
-          ),
-        ),
-      ),
+            if (boxes.length > 1 && viewport.width > 600 && viewport.height > 300)
+              Positioned(
+                right: HdsSpace.md,
+                bottom: HdsSpace.md,
+                child: DiagramMinimap(
+                  key: const ValueKey<String>('pipe-minimap'),
+                  label: 'Pipeline overview',
+                  boxes: boxes,
+                  transform: _transform,
+                  viewport: viewport,
+                ),
+              ),
+          ],
+        );
+      },
     );
+  }
+
+  void _zoom(Size viewport, double factor) {
+    final now = _transform.value.getMaxScaleOnAxis();
+    final next = (now * factor).clamp(0.2, 2.5);
+    final centre = _transform.toScene(viewport.center(Offset.zero));
+    _transform.value = centreDiagramOn(Rect.fromCenter(center: centre, width: 0, height: 0), viewport, next);
   }
 }
 
@@ -661,12 +724,21 @@ class _LinkHandle extends StatelessWidget {
       waitDuration: const Duration(milliseconds: 600),
       child: MouseRegion(
         cursor: SystemMouseCursors.precise,
-        child: GestureDetector(
+        child: RawGestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPanStart: (_) => onStart(),
-          onPanUpdate: (DragUpdateDetails d) => onMove(d.delta),
-          onPanEnd: (_) => onEnd(),
-          onPanCancel: onEnd,
+          // The canvas pans and zooms on a drag; a drag that starts on a handle
+          // draws a link instead, so the handle claims the pointer at once.
+          gestures: <Type, GestureRecognizerFactory>{
+            _EagerPanGestureRecognizer: GestureRecognizerFactoryWithHandlers<_EagerPanGestureRecognizer>(_EagerPanGestureRecognizer.new, (
+              _EagerPanGestureRecognizer r,
+            ) {
+              r
+                ..onStart = ((_) => onStart())
+                ..onUpdate = ((DragUpdateDetails d) => onMove(d.globalPosition))
+                ..onEnd = ((_) => onEnd())
+                ..onCancel = onEnd;
+            }),
+          },
           child: Container(
             width: _handle,
             height: _handle,
@@ -679,6 +751,16 @@ class _LinkHandle extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// A pan recogniser that wins the gesture arena as soon as the pointer goes down,
+/// so the canvas underneath does not take the drag.
+class _EagerPanGestureRecognizer extends PanGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
   }
 }
 
