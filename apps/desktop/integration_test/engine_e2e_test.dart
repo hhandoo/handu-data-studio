@@ -1347,7 +1347,13 @@ void main() {
       sql: "CREATE TABLE people (id INTEGER PRIMARY KEY, \"Full Name\" TEXT);\nINSERT INTO people VALUES (1, 'Ada'), (2, 'Grace');\nUPDATE people SET \"Full Name\" = 'Ada L.' WHERE id = 1;\nSELECT * FROM people ORDER BY id;",
     );
     await tester.pumpAndSettle();
-    await remote.run(RunScope.script);
+    // Statements that change a writable connection's database run only after
+    // the user confirms them (HDS-081).
+    final running = remote.run(RunScope.script);
+    await tester.pumpAndSettle();
+    expect(find.text('Change the database?'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('Run')));
+    await running;
     await tester.pumpAndSettle();
     expect(remote.runs.map((StatementRun r) => r.status), everyElement(StatementStatus.ok));
     expect(remote.runs[2].rowsAffected, 1);

@@ -61,9 +61,19 @@ impl<'a> Collect<'a> {
     }
 
     fn text(&self) -> String {
+        self.text_where(|_| true)
+    }
+
+    /// Text of every output but standard error (where Spark and the JVM log).
+    fn shown(&self) -> String {
+        self.text_where(|o| o.get("name").and_then(Value::as_str) != Some("stderr"))
+    }
+
+    fn text_where(&self, keep: impl Fn(&Value) -> bool) -> String {
         self.outputs
             .outputs()
             .iter()
+            .filter(|o| keep(o))
             .map(|o| {
                 o.get("text")
                     .and_then(Value::as_str)
@@ -671,7 +681,8 @@ fn spark_sql_cells_run_in_local_spark_within_the_kernel_limits() {
         )
         .expect("run");
     assert_eq!(r.status, ExecStatus::Ok, "{:?}", h.outputs.outputs());
-    let shown = h.text();
+    // Spark logs to standard error with timestamps; only the table counts.
+    let shown = h.shown();
     assert!(
         shown.contains("81") && shown.contains("64") && shown.contains("49"),
         "{shown}"
