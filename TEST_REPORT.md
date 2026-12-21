@@ -865,6 +865,17 @@ After the fix, with the toolchain CI uses:
 - `cargo +1.100.1 fmt --all -- --check`: clean;
 - `cargo +1.100.1 test --workspace --locked --no-fail-fast`: 445 passed, 0 failed.
 
+### Release run 3 stopped at the Windows Rust tests (HDS-105)
+
+The third release run, on merge commit `0017e3d`, passed the Linux Rust tests (HDS-104 fixed) but stopped at "Rust tests (windows-latest)": `crates/bridge/tests/scenario_g.rs` used `std::os::unix`, which Windows does not have. Nothing was published.
+
+After the fix:
+- `cargo +1.100.1 check --workspace --tests --locked --keep-going` for `x86_64-pc-windows-gnu` and `aarch64-apple-darwin`: clean. C and C++ sources were not compiled (stand-in compilers), so this checks the Rust code only, not linking or running.
+- `cargo +1.100.1 fmt --all -- --check` and `cargo +1.100.1 clippy -p hds_bridge --tests -- -D warnings`: clean;
+- `cargo +1.100.1 test -p hds_bridge --test scenario_g`: 1 passed.
+
+The Windows and macOS tests themselves run only in the release workflow.
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
