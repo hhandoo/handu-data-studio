@@ -65,6 +65,8 @@ impl<'a> Collect<'a> {
     }
 
     /// Text of every output but standard error (where Spark and the JVM log).
+    /// Only the Spark test (Unix only) uses it.
+    #[cfg(unix)]
     fn shown(&self) -> String {
         self.text_where(|o| o.get("name").and_then(Value::as_str) != Some("stderr"))
     }

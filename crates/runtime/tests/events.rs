@@ -980,12 +980,13 @@ fn sql_conditions_start_runs_when_they_turn_true_or_change_and_keep_no_values() 
         let before = probe.calls.load(Ordering::SeqCst);
         f.clock.advance(Duration::seconds(61));
         let mut detected = f.step().detected;
-        let deadline = std::time::Instant::now() + StdDuration::from_secs(10);
-        while probe.calls.load(Ordering::SeqCst) < before + 2 {
-            assert!(std::time::Instant::now() < deadline, "checks did not run");
-            std::thread::sleep(StdDuration::from_millis(5));
-        }
-        std::thread::sleep(StdDuration::from_millis(30));
+        // Wait for the checks' threads to end (not a fixed sleep: a busy
+        // Windows or macOS runner can hold a thread back for longer).
+        assert!(
+            f.svc.wait_condition_checks(StdDuration::from_secs(10)),
+            "checks did not end"
+        );
+        assert!(probe.calls.load(Ordering::SeqCst) >= before + 2);
         detected.extend(f.step().detected);
         detected.sort();
         detected

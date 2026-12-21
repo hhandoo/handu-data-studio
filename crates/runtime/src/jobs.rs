@@ -1651,6 +1651,26 @@ impl JobService {
         true
     }
 
+    /// Wait (in tests) until no SQL condition check is running, or
+    /// `timeout`, so the next step handles what they found.
+    pub fn wait_condition_checks(&self, timeout: StdDuration) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let busy = self
+                .sql_watch
+                .lock()
+                .values()
+                .any(|w| w.running.as_ref().is_some_and(|h| !h.is_finished()));
+            if !busy {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(StdDuration::from_millis(5));
+        }
+    }
+
     pub fn status(&self) -> JobStatus {
         let running = self.running.lock().len();
         let mut st = self.status.lock().clone();

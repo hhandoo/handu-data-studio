@@ -21,6 +21,15 @@ fn access(offline: bool) -> SyncAccess {
     }
 }
 
+/// A checked-out file's text with line endings as committed. Git for Windows
+/// sets `core.autocrlf=true` in its system configuration, which libgit2
+/// reads, so a checkout there writes CRLF (HDS-106).
+fn read_text(path: impl AsRef<Path>) -> String {
+    fs::read_to_string(path)
+        .expect("read")
+        .replace("\r\n", "\n")
+}
+
 fn write(root: &Path, rel: &str, text: &str) {
     let p = root.join(rel);
     if let Some(dir) = p.parent() {
@@ -262,7 +271,7 @@ fn two_people_share_a_project_through_a_bare_repository() {
     let p = grace.pull("origin", &access(false)).expect("pull");
     assert!(matches!(p.merge, MergeOutcome::FastForward { .. }));
     assert_eq!(
-        fs::read_to_string(grace_root.join("models/sales.json")).expect("read"),
+        read_text(grace_root.join("models/sales.json")),
         "{\"tables\": [\"customers\", \"orders\"]}\n"
     );
 
@@ -314,10 +323,7 @@ fn two_people_share_a_project_through_a_bare_repository() {
         MergeOutcome::Conflicts { .. }
     ));
     grace.abort_merge().expect("abort");
-    assert_eq!(
-        fs::read_to_string(grace_root.join("README.md")).expect("read"),
-        "Sales\n"
-    );
+    assert_eq!(read_text(grace_root.join("README.md")), "Sales\n");
     assert_eq!(grace.head().expect("head").state, "clean");
 }
 
@@ -360,10 +366,7 @@ fn stashes_discards_and_unstaging() {
     assert!(stashes[0].message.contains("work in progress"));
     repo.stash_apply(0, true).expect("pop");
     assert!(repo.stashes().expect("list").is_empty());
-    assert_eq!(
-        fs::read_to_string(root.join("a.sql")).expect("read"),
-        "select 2;\n"
-    );
+    assert_eq!(read_text(root.join("a.sql")), "select 2;\n");
     assert!(root.join("b.sql").exists());
 
     // Two stashes: the newer is index 0; dropping it keeps the older.
@@ -380,17 +383,11 @@ fn stashes_discards_and_unstaging() {
     assert!(list[0].message.contains("first"));
     repo.stash_apply(0, false).expect("apply keeps it");
     assert_eq!(repo.stashes().expect("list").len(), 1);
-    assert_eq!(
-        fs::read_to_string(root.join("a.sql")).expect("read"),
-        "select 4;\n"
-    );
+    assert_eq!(read_text(root.join("a.sql")), "select 4;\n");
     assert!(repo.stash_drop(5).is_err());
 
     repo.discard(&["a.sql".into()]).expect("discard");
-    assert_eq!(
-        fs::read_to_string(root.join("a.sql")).expect("read"),
-        "select 1;\n"
-    );
+    assert_eq!(read_text(root.join("a.sql")), "select 1;\n");
     assert!(
         matches!(repo.stash_save("", false), Err(GitError::Invalid(m)) if m.contains("no changes"))
     );

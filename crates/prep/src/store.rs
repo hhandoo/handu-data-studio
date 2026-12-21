@@ -94,11 +94,23 @@ pub fn load_recipe(path: &Path) -> StoreResult<Recipe> {
     Ok(load_recipe_with_digest(path)?.0)
 }
 
-/// [`load_recipe`], with the SHA-256 (hex) of the exact bytes it parsed.
+/// [`load_recipe`], with the SHA-256 (hex) of the bytes it parsed, with CRLF
+/// line endings read as LF. A Git checkout on Windows writes CRLF (Git for
+/// Windows sets `core.autocrlf=true`), while a recipe exported from a pinned
+/// commit keeps the committed LF; in JSON, line endings are only white space
+/// between values, so they must not make a recipe look changed (HDS-106).
 pub fn load_recipe_with_digest(path: &Path) -> StoreResult<(Recipe, String)> {
     use sha2::Digest;
     let bytes = read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(StoreError::TooLarge)?;
-    let digest = hex::encode(sha2::Sha256::digest(&bytes));
+    let mut h = sha2::Sha256::new();
+    let mut rest = bytes.as_slice();
+    while let Some(at) = rest.windows(2).position(|w| w == b"\r\n") {
+        h.update(&rest[..at]);
+        h.update(b"\n");
+        rest = &rest[at + 2..];
+    }
+    h.update(rest);
+    let digest = hex::encode(h.finalize());
     let recipe: Recipe =
         serde_json::from_slice(&bytes).map_err(|e| StoreError::Format(e.to_string()))?;
     if recipe.format > RECIPE_FORMAT_VERSION {
@@ -225,4 +237,42 @@ pub fn export_recipe(recipe: &Recipe, dest: &Path) -> StoreResult<()> {
         )));
     }
     write_atomic(dest, recipe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Recipe, Source};
+
+    /// HDS-106: a Git checkout on Windows turns LF into CRLF; the recipe has
+    /// not changed, so its digest must not either. Any other change does.
+    #[test]
+    fn line_endings_do_not_change_a_recipe_digest() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let recipe = Recipe::new(
+            "r1",
+            "Orders",
+            Source {
+                id: "in".into(),
+                name: "orders".into(),
+                path: "orders.csv".into(),
+                ..Default::default()
+            },
+        );
+        let path = save_recipe(dir.path(), &recipe).expect("save");
+        let lf = fs::read(&path).expect("read");
+        assert!(lf.contains(&b'\n') && !lf.contains(&b'\r'));
+        let (_, digest) = load_recipe_with_digest(&path).expect("load");
+
+        let crlf = String::from_utf8(lf.clone())
+            .expect("utf8")
+            .replace('\n', "\r\n");
+        fs::write(&path, &crlf).expect("write");
+        let (_, same) = load_recipe_with_digest(&path).expect("load crlf");
+        assert_eq!(same, digest);
+
+        fs::write(&path, crlf.replace("Orders", "Orders 2")).expect("write");
+        let (_, changed) = load_recipe_with_digest(&path).expect("load changed");
+        assert_ne!(changed, digest);
+    }
 }

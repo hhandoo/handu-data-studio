@@ -791,8 +791,11 @@ fn notebook_delete_unaudited(path: String) -> Result<String> {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     let dest = hist.join(format!("{stem}-{stamp}.ipynb"));
-    std::fs::rename(&p, &dest)?;
+    // Forgotten while the file is still there: the trust store keys files
+    // by their canonical path, which a moved file no longer has (on macOS
+    // and Windows it differs from the path as written).
     trust_store()?.forget(&p)?;
+    std::fs::rename(&p, &dest)?;
     Ok(relative(&root, &dest))
 }
 
