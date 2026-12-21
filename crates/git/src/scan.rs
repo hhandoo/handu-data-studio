@@ -174,11 +174,11 @@ fn utf16_text(bytes: &[u8]) -> Option<String> {
         [0xFE, 0xFF, ..] => false,
         _ => return None,
     };
-    let units = bytes[2..].chunks_exact(2).map(|c| {
+    let units = bytes[2..].as_chunks::<2>().0.iter().map(|&pair| {
         if le {
-            u16::from_le_bytes([c[0], c[1]])
+            u16::from_le_bytes(pair)
         } else {
-            u16::from_be_bytes([c[0], c[1]])
+            u16::from_be_bytes(pair)
         }
     });
     Some(

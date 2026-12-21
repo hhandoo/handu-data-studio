@@ -848,6 +848,15 @@ All goldens were checked by eye. In the first version, the light theme's dark go
 
 The Linux debug build is named `handu_forge`, and the integration tests ran on it.
 
+### Release run 1 stopped at clippy (HDS-103)
+
+The first release run, on merge commit `4567ea7`, stopped at CI's "Rust format & clippy". CI uses Rust 1.100.1, and its new lint `chunks_exact_to_as_chunks` flagged `crates/git/src/scan.rs`. Nothing was published.
+
+After the fix:
+- `cargo +1.100.1 fmt --all -- --check` and `cargo +1.100.1 clippy --workspace --all-targets --locked -- -D warnings`: clean;
+- `cargo +1.89 check -p hds-git`: ok;
+- `cargo test -p hds-git`: 25 passed.
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
