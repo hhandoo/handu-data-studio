@@ -4,7 +4,7 @@ Permanent guidance for anyone (human or AI) working in this repository. Read thi
 
 ## Product
 
-handu Data Studio: a local-first desktop data workbench (Flutter UI + Rust engine). No telemetry, no accounts, and no network except user-configured databases, update checks, and user-initiated Git sync with HTTPS remotes (ADR-0023). See `docs/architecture/network-policy.md`.
+handuFORGE: a local-first desktop data workbench (Flutter UI + Rust engine). No telemetry, no accounts, and no network except user-configured databases, update checks, and user-initiated Git sync with HTTPS remotes (ADR-0023). See `docs/architecture/network-policy.md`.
 
 ## Layout and layering
 

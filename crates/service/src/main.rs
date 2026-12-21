@@ -1,4 +1,4 @@
-//! `hds-runtime`: the background runtime of handu Data Studio.
+//! `hds-runtime`: the background runtime of handuFORGE.
 //!
 //! ```text
 //! hds-runtime run [--data-dir D --log-dir L --cache-dir C]

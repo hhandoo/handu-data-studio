@@ -11,7 +11,7 @@ pub enum GovernanceError {
     TermInUse { term: String, assets: Vec<String> },
     /// A catalogue file written by a newer app.
     #[error(
-        "{file} was written by a newer version of handu Data Studio (format {found}, this app reads up to {supported}); it is left unchanged"
+        "{file} was written by a newer version of handuFORGE (format {found}, this app reads up to {supported}); it is left unchanged"
     )]
     NewerFormat {
         file: String,

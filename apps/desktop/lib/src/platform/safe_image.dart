@@ -118,7 +118,7 @@ class _SafeImageState extends State<SafeImage> {
     }
     final bytes = _bytes;
     if (bytes == null) {
-      return const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2));
+      return const HdsSpinner(size: 24, strokeWidth: 2);
     }
     return Image.memory(
       bytes,

@@ -8,6 +8,7 @@ import '../app/app_controller.dart';
 import '../app/scope.dart';
 import '../platform/links.dart';
 import '../updates/update_dialog.dart';
+import 'brand.dart';
 
 bool get _isDesktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
@@ -179,6 +180,7 @@ class AppActions {
     showAboutDialog(
       context: context,
       applicationName: info.name,
+      applicationIcon: const BrandLogo(size: 56),
       applicationVersion: '${info.version}  ·  ${info.os}/${info.arch}  ·  DuckDB ${info.duckdbVersion}',
       applicationLegalese:
           '${info.tagline}\n© ${info.company}. Licensed under the Apache License 2.0.\n'

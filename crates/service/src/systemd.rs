@@ -22,7 +22,15 @@ use hds_core::AppPaths;
 /// The unit's name.
 pub const UNIT: &str = "hds-runtime.service";
 /// The first line of a unit this module wrote.
-pub const MARKER: &str = "# Written by handu Data Studio";
+pub const MARKER: &str = "# Written by handuFORGE";
+
+/// The marker written before the product was renamed (ADR-0055): units with
+/// it are ours too, and are rewritten with [`MARKER`].
+pub const LEGACY_MARKER: &str = "# Written by handu Data Studio";
+
+fn is_ours(text: &str) -> bool {
+    text.starts_with(MARKER) || text.starts_with(LEGACY_MARKER)
+}
 
 /// Exit status of a runtime stopped by `SIGTERM` after draining. When
 /// systemd stops the unit itself the stop is clean (`SuccessExitStatus`);
@@ -139,7 +147,7 @@ impl SystemdUser {
         let path = self.unit_path();
         let text = std::fs::read_to_string(&path).ok();
         let installed = text.is_some();
-        let ours = text.as_deref().is_some_and(|t| t.starts_with(MARKER));
+        let ours = text.as_deref().is_some_and(is_ours);
         let mut problem = None;
         let mut active = false;
         let mut mode = if installed {
@@ -205,10 +213,10 @@ impl SystemdUser {
     pub fn install(&self, binary: &Path, paths: &AppPaths) -> Result<ServiceStatus, ServiceError> {
         let path = self.unit_path();
         if let Ok(existing) = std::fs::read_to_string(&path)
-            && !existing.starts_with(MARKER)
+            && !is_ours(&existing)
         {
             return Err(ServiceError::Refused(format!(
-                "{} exists and was not written by handu Data Studio; it was left as it is",
+                "{} exists and was not written by handuFORGE; it was left as it is",
                 path.display()
             )));
         }
@@ -231,9 +239,9 @@ impl SystemdUser {
         let Ok(existing) = std::fs::read_to_string(&path) else {
             return Ok(self.status());
         };
-        if !existing.starts_with(MARKER) {
+        if !is_ours(&existing) {
             return Err(ServiceError::Refused(format!(
-                "{} was not written by handu Data Studio; it was left as it is",
+                "{} was not written by handuFORGE; it was left as it is",
                 path.display()
             )));
         }
@@ -290,7 +298,7 @@ pub fn unit_text(binary: &Path, paths: &AppPaths) -> Result<String, ServiceError
     Ok(format!(
         "{MARKER}. Remove it in the app: Settings, Background runtime.\n\
          [Unit]\n\
-         Description=handu Data Studio background runtime (schedules and triggers)\n\
+         Description=handuFORGE background runtime (schedules and triggers)\n\
          \n\
          [Service]\n\
          Type=simple\n\
@@ -304,4 +312,18 @@ pub fn unit_text(binary: &Path, paths: &AppPaths) -> Result<String, ServiceError
          [Install]\n\
          WantedBy=default.target\n"
     ))
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::*;
+
+    #[test]
+    fn units_written_before_the_rename_are_still_ours() {
+        assert!(is_ours("# Written by handuFORGE. Remove it in the app"));
+        assert!(is_ours(
+            "# Written by handu Data Studio. Remove it in the app"
+        ));
+        assert!(!is_ours("[Unit]\nDescription=someone else's unit"));
+    }
 }

@@ -55,9 +55,7 @@ class _UpdateDialog extends StatelessWidget {
         final d = updates.download;
         final verified = d != null && d.done && d.error == null;
         return AlertDialog(
-          title: Text(
-            s.prerelease ? 'A new pre-release of handu Data Studio is available' : 'A new version of handu Data Studio is available',
-          ),
+          title: Text(s.prerelease ? 'A new pre-release of handuFORGE is available' : 'A new version of handuFORGE is available'),
           content: SizedBox(
             width: 560,
             child: Column(
@@ -187,7 +185,7 @@ class _DownloadStatus extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          LinearProgressIndicator(value: value, minHeight: 3),
+          if (value == null) const HdsActivityBar(height: 3, semanticsLabel: null) else LinearProgressIndicator(value: value, minHeight: 3),
           const SizedBox(height: HdsSpace.xs),
           Row(
             children: <Widget>[

@@ -163,7 +163,7 @@ impl PgConnector {
         base.host(config.host.trim())
             .port(config.port)
             .user(config.username.trim())
-            .application_name("handu Data Studio")
+            .application_name("handuFORGE")
             .connect_timeout(config.connect_timeout());
         if !password.expose().is_empty() {
             base.password(password.expose());

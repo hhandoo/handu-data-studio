@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:design_system/design_system.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
+import 'package:handu_data_studio/src/shell/brand.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:handu_data_studio/src/shell/window_frame.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,7 +65,7 @@ Future<void> pumpWithWindow(WidgetTester tester, WindowFrame window, {FakeEngine
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine ?? FakeEngine(), checkUpdatesOnLaunch: false, window: window));
+  await tester.pumpWidget(HanduForgeApp(engine: engine ?? FakeEngine(), checkUpdatesOnLaunch: false, window: window));
   await tester.pumpAndSettle();
 }
 
@@ -76,7 +78,7 @@ void main() {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(HanduDataStudio(engine: FakeEngine(), checkUpdatesOnLaunch: false));
+    await tester.pumpWidget(HanduForgeApp(engine: FakeEngine(), checkUpdatesOnLaunch: false));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey<String>('title-bar')), findsOneWidget);
     expect(find.byKey(_close), findsNothing);
@@ -151,7 +153,7 @@ void main() {
 
     // The product mark is part of the drag area too.
     window.calls.clear();
-    await tester.dragFrom(tester.getCenter(find.text('h').first), const Offset(80, 0));
+    await tester.dragFrom(tester.getCenter(find.byKey(const ValueKey<String>('product-mark'))), const Offset(80, 0));
     await tester.pumpAndSettle();
     expect(window.calls, <String>['startDragging']);
   });
@@ -179,7 +181,7 @@ void main() {
     final close = tester.getRect(find.byKey(_close));
     final minimize = tester.getRect(find.byKey(_minimize));
     final zoom = tester.getRect(find.byKey(_maximize));
-    final product = tester.getRect(find.text('h').first);
+    final product = tester.getRect(find.byKey(const ValueKey<String>('product-mark')));
     expect(close.right, lessThan(minimize.left));
     expect(minimize.right, lessThan(zoom.left));
     expect(zoom.right, lessThan(product.left));
@@ -215,7 +217,7 @@ void main() {
   testWidgets('the start-up failure screen can still be moved and closed', (WidgetTester tester) async {
     final window = FakeWindowFrame(WindowButtons.trailing);
     await pumpWithWindow(tester, window, engine: _FailingEngine());
-    expect(find.text('handu Data Studio could not start'), findsOneWidget);
+    expect(find.text('handuFORGE could not start'), findsOneWidget);
     expect(find.byType(Shell), findsNothing);
     expect(find.byKey(const ValueKey<String>('plain-title-bar')), findsOneWidget);
     await tester.dragFrom(
@@ -234,15 +236,27 @@ void main() {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, window: window));
+    await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, window: window));
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    // The splash: logo, name, version and a spinner while the engine starts.
+    expect(find.byKey(const ValueKey<String>('splash')), findsOneWidget);
+    expect(find.byType(BrandLogo), findsOneWidget);
+    expect(find.text('Starting…'), findsOneWidget);
+    expect(find.byType(HdsSpinner), findsOneWidget);
+    expect(find.text('v${engine.appInfo().version}'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('plain-title-bar')), findsOneWidget);
     await tester.tap(find.byKey(_minimize));
     expect(window.calls, <String>['minimize']);
     engine.started.complete();
     await tester.pumpAndSettle();
     expect(find.byType(Shell), findsOneWidget);
+    // The splash has faded out; the title bar shows the logo, name and version.
+    expect(find.byKey(const ValueKey<String>('splash')), findsNothing);
+    final mark = find.byKey(const ValueKey<String>('product-mark'));
+    expect(find.descendant(of: mark, matching: find.byType(BrandLogo)), findsOneWidget);
+    expect(find.descendant(of: mark, matching: find.bySemanticsLabel('handuFORGE')), findsOneWidget);
+    expect(find.descendant(of: mark, matching: find.text('v${engine.appInfo().version}')), findsOneWidget);
+    expect(tester.getTopLeft(mark).dx, lessThan(40), reason: 'the brand sits at the top left');
   });
 
   testWidgets('NoWindowFrame draws nothing and ignores requests', (WidgetTester tester) async {

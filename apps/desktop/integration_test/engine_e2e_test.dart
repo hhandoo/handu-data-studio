@@ -44,9 +44,7 @@ void main() {
     }
     await csv.writeAsString(sb.toString());
 
-    await tester.pumpWidget(
-      HanduDataStudio(engine: const BridgeEngine(), dataDirOverride: '${tmp.path}/data', checkUpdatesOnLaunch: false),
-    );
+    await tester.pumpWidget(HanduForgeApp(engine: const BridgeEngine(), dataDirOverride: '${tmp.path}/data', checkUpdatesOnLaunch: false));
     await tester.pumpAndSettle();
     final scope = AppScope.of(tester.element(find.byType(Shell)));
     expect(scope.app.status!.info.duckdbVersion, isNotEmpty);
@@ -173,7 +171,7 @@ void main() {
 
   testWidgets('real engine: SQLite connection profile, navigator, read-only, export/import', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data',
         checkUpdatesOnLaunch: false,
@@ -319,7 +317,7 @@ void main() {
 
   testWidgets('real engine: Data Modeler reverse engineers, edits, generates and applies DDL', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-modeler',
         checkUpdatesOnLaunch: false,
@@ -459,7 +457,7 @@ void main() {
 
   testWidgets('real engine: Data Preparation reads a database table and reads it again', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-prep-tables',
         checkUpdatesOnLaunch: false,
@@ -551,7 +549,7 @@ void main() {
 
   testWidgets('real engine: a pipeline runs SQL and a copy on a connection, fails, and resumes after an edit', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-pipelines',
         checkUpdatesOnLaunch: false,
@@ -684,7 +682,7 @@ void main() {
 
   testWidgets('real engine: a trigger runs its pinned pipeline from the scheduler, with history', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-schedules',
         checkUpdatesOnLaunch: false,
@@ -851,7 +849,7 @@ void main() {
 
   testWidgets('real engine: source control commits, reviews a push, pulls, and refuses sync offline', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-git',
         checkUpdatesOnLaunch: false,
@@ -952,7 +950,7 @@ void main() {
 
   testWidgets('real engine: a warehouse is loaded, versioned with SCD2, queried, backed up and restored', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-wh',
         checkUpdatesOnLaunch: false,
@@ -1116,7 +1114,7 @@ void main() {
       return;
     }
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-nb',
         checkUpdatesOnLaunch: false,
@@ -1258,7 +1256,7 @@ void main() {
 
   testWidgets('real engine: SQL Studio runs scripts, plans, completes, history and saved queries', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-sql',
         checkUpdatesOnLaunch: false,
@@ -1395,7 +1393,7 @@ void main() {
 
   testWidgets('real engine: the catalogue finds, describes and follows project and warehouse assets', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-catalog',
         checkUpdatesOnLaunch: false,
@@ -1524,7 +1522,7 @@ void main() {
 
   testWidgets('real engine: lineage follows a load, a view and its columns, and a declared link', (WidgetTester tester) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-lineage',
         checkUpdatesOnLaunch: false,
@@ -1650,7 +1648,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data-quality',
         checkUpdatesOnLaunch: false,

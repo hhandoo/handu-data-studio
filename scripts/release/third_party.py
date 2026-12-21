@@ -269,15 +269,15 @@ def sbom(comps: list[Component]) -> dict:
     return {
         "bomFormat": "CycloneDX",
         "specVersion": "1.5",
-        "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, f'handu-data-studio/{version}')}",
+        "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, f'handu-forge/{version}')}",
         "version": 1,
         "metadata": {
             "timestamp": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "tools": {"components": [{"type": "application", "name": "third_party.py", "version": "1"}]},
             "component": {
                 "type": "application",
-                "bom-ref": "handu-data-studio",
-                "name": "handu Data Studio",
+                "bom-ref": "handu-forge",
+                "name": "handuFORGE",
                 "version": version,
                 "licenses": [{"license": {"id": "Apache-2.0"}}],
             },
@@ -299,7 +299,7 @@ def sbom(comps: list[Component]) -> dict:
 
 def notices(comps: list[Component]) -> str:
     out = [
-        "handu Data Studio: third-party notices",
+        "handuFORGE: third-party notices",
         "",
         "This product includes the components below, each under its own licence.",
         "Licence texts follow each entry as they appear in the component's sources.",

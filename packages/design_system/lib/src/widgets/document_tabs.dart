@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens.dart';
+import 'spinner.dart';
 import 'toolbar.dart';
 
 /// One document in a [DocumentTabStrip].
@@ -262,7 +263,7 @@ class _TabChipState extends State<_TabChip> {
           if (t.busy)
             const Padding(
               padding: EdgeInsets.only(left: HdsSpace.sm),
-              child: SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.5)),
+              child: HdsSpinner(size: 10, strokeWidth: 1.5, semanticsLabel: null),
             ),
           const SizedBox(width: HdsSpace.xs),
           // An unsaved background tab shows a dot that turns into the close

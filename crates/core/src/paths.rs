@@ -25,13 +25,20 @@ pub struct AppPaths {
     pub cache_dir: PathBuf,
 }
 
+/// Name of the per-user data folder. It is not the display name and must not
+/// change: existing installs keep their data under it.
+pub const DATA_FOLDER_NAME: &str = "handu Data Studio";
+
 impl AppPaths {
     /// Resolve platform-appropriate directories (or the `HDS_DATA_DIR` override).
     pub fn resolve() -> CoreResult<Self> {
         if let Some(root) = std::env::var_os("HDS_DATA_DIR") {
             return Ok(Self::rooted_at(PathBuf::from(root)));
         }
-        let dirs = directories::ProjectDirs::from("com", "Handu Corporation", "handu Data Studio")
+        // The folder keeps the product's first name ("handu Data Studio") so
+        // an upgrade from earlier versions finds its settings, projects
+        // list, logs and credentials where they are (ADR-0055).
+        let dirs = directories::ProjectDirs::from("com", "Handu Corporation", DATA_FOLDER_NAME)
             .ok_or(CoreError::NoDataDirectory)?;
         Ok(Self {
             data_dir: dirs.data_dir().to_path_buf(),

@@ -22,7 +22,7 @@ pub enum FileError {
     #[error("not a valid pipeline file: {0}")]
     Format(String),
     #[error(
-        "this pipeline was saved by a newer version of handu Data Studio (format {0}); update the app to open it"
+        "this pipeline was saved by a newer version of handuFORGE (format {0}); update the app to open it"
     )]
     TooNew(u32),
     #[error("pipeline file is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024)]

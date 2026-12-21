@@ -105,7 +105,7 @@ impl DeviceFlow {
             .max_redirects(0)
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(30)))
-            .user_agent(format!("handu-data-studio/{}", hds_core::APP_VERSION))
+            .user_agent(format!("handu-forge/{}", hds_core::APP_VERSION))
             .build();
         Ok(Self {
             base: base.to_string(),

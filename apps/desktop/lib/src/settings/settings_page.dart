@@ -245,9 +245,7 @@ class _UpdatesState extends State<_Updates> {
           children: <Widget>[
             FilledButton.icon(
               onPressed: u.checking || offline || !src.configured ? null : a.checkForUpdates,
-              icon: u.checking
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.refresh, size: 16),
+              icon: u.checking ? const HdsSpinner(size: 14, strokeWidth: 2, semanticsLabel: null) : const Icon(Icons.refresh, size: 16),
               label: const Text('Check for updates'),
             ),
             if (u.updateAvailable)
@@ -323,7 +321,7 @@ class _UpdatesState extends State<_Updates> {
                 return Text(describeError(snap.error!), style: TextStyle(color: c.danger));
               }
               if (!snap.hasData) {
-                return const LinearProgressIndicator(minHeight: 2);
+                return const HdsActivityBar();
               }
               if (snap.data!.isEmpty) {
                 return const Text('No releases published yet.');
@@ -582,7 +580,7 @@ class _BackgroundRuntimeState extends State<_BackgroundRuntime> {
             if (running)
               TextButton(key: const ValueKey<String>('bg-stop'), onPressed: ctl.busy ? null : ctl.stop, child: const Text('Stop now')),
             TextButton(key: const ValueKey<String>('bg-refresh'), onPressed: ctl.busy ? null : ctl.refresh, child: const Text('Refresh')),
-            if (ctl.busy) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            if (ctl.busy) const HdsSpinner(size: 14, strokeWidth: 2, semanticsLabel: null),
           ],
         ),
         if (ctl.error != null)

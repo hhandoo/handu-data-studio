@@ -1,6 +1,6 @@
 [package]
 name = "hds-core"
-description = "Shared primitives for handu Data Studio: errors, identity, paths, network policy, logging."
+description = "Shared primitives for handuFORGE: errors, identity, paths, network policy, logging."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

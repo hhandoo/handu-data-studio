@@ -61,7 +61,7 @@ void main() {
     dbFile.writeAsBytesSync(<int>[]);
 
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data',
         checkUpdatesOnLaunch: false,

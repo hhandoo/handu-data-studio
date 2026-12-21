@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0-alpha.1] - 2026-12-21
+
+### Changed
+
+- **The product is now handuFORGE** (ADR-0055), with a new logo as the app icon on every platform.
+  - The program is `handu_forge`, and release files are named `handu-forge-<version>-<os>-<arch>…`.
+  - The Linux package is `handu-forge`; it replaces `handu-data-studio`.
+  - Settings, saved connections and passwords, projects and the background runtime carry over: their folders and identifiers keep their earlier names.
+  - Versions 0.1.0-alpha.4 and older do not offer this version as an update, because of the new file names. Install it once by hand; it upgrades in place.
+- The title bar shows the logo, the name and the running version at the top left.
+- A splash screen with the logo shows while the app starts, and fades into the workbench as soon as it is ready.
+- Everything that loads or runs shows the same spinner or activity bar, so the app never looks stuck.
+
+### Fixed
+
+- Two tests that the full local run caught: the SQL Studio integration test waited forever on the confirmation for data-changing statements (HDS-101), and the Spark kernel test sometimes failed on Spark's own log lines (HDS-102).
+
 ### Security
 
 - In offline mode, or with the new **Block network access for Python** button in Notebooks > Python, Python kernels and Python script activities can no longer reach the network on Linux 6.7 or later (ADR-0047). That covers TCP connections (even to this machine), binding other ports, UDP and other internet sockets, and the same for programs they start.

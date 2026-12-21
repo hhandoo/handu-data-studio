@@ -144,7 +144,7 @@ jobs:
           $bundle = Resolve-Path apps/desktop/build/windows/x64/runner/Release
           New-Item -ItemType Directory -Force dist | Out-Null
           $outDir = Resolve-Path dist
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" /DAppVersion=$env:VERSION /DSourceDir=$bundle /DOutputDir=$outDir /DOutputBase="handu-data-studio-$env:VERSION-windows-x64-setup" scripts/package/windows.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" /DAppVersion=$env:VERSION /DSourceDir=$bundle /DOutputDir=$outDir /DOutputBase="handu-forge-$env:VERSION-windows-x64-setup" scripts/package/windows.iss
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: scripts/package/macos.sh "$VERSION" dist
@@ -176,10 +176,10 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
-          for f in handu-data-studio-"$VERSION"-*; do
-            case "$f" in handu-data-studio-"$VERSION"-*-*) ;; *) echo "::error::unexpected file $f"; exit 1;; esac
+          for f in handu-forge-"$VERSION"-*; do
+            case "$f" in handu-forge-"$VERSION"-*-*) ;; *) echo "::error::unexpected file $f"; exit 1;; esac
           done
-          sha256sum handu-data-studio-"$VERSION"-* > SHA256SUMS
+          sha256sum handu-forge-"$VERSION"-* > SHA256SUMS
           cat SHA256SUMS
       # Built before the key is in the environment: build scripts of
       # dependencies run during compilation and must never see it.
@@ -214,6 +214,6 @@ jobs:
               echo "> This release is not signed for the in-app updater (no update signing key is configured yet), so the updater will not offer it. Install it manually. The OS installers are not code-signed yet either."
             fi
           } > notes.md
-          flags=(--title "handu Data Studio $VERSION" --notes-file notes.md --target "$GITHUB_SHA")
+          flags=(--title "handuFORGE $VERSION" --notes-file notes.md --target "$GITHUB_SHA")
           if [ "${{ needs.prepare.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
           gh release create "v$VERSION" "${flags[@]}" dist/*

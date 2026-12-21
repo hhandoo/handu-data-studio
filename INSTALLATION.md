@@ -1,15 +1,15 @@
 # Installation
 
-handu Data Studio is published on the repository's GitHub Releases page. Each release has:
+handuFORGE is published on the repository's GitHub Releases page. Each release has:
 
 | System | File | Notes |
 | --- | --- | --- |
-| Linux x86-64 | `handu-data-studio-<version>-linux-x64.deb` | Debian, Ubuntu and derivatives. Needs `libgtk-3-0` and `libsecret-1-0`. |
-| Linux x86-64 | `handu-data-studio-<version>-linux-x64.AppImage` | Other distributions; make it executable and run it. |
-| Windows x64 | `handu-data-studio-<version>-windows-x64-setup.exe` | Installs per user or for all users. |
-| macOS (Apple silicon, Intel) | `handu-data-studio-<version>-macos-<arm64 or x64>.dmg` | macOS 12 or later. |
+| Linux x86-64 | `handu-forge-<version>-linux-x64.deb` | Debian, Ubuntu and derivatives. Needs `libgtk-3-0` and `libsecret-1-0`. |
+| Linux x86-64 | `handu-forge-<version>-linux-x64.AppImage` | Other distributions; make it executable and run it. |
+| Windows x64 | `handu-forge-<version>-windows-x64-setup.exe` | Installs per user or for all users. |
+| macOS (Apple silicon, Intel) | `handu-forge-<version>-macos-<arm64 or x64>.dmg` | macOS 12 or later. |
 | All | `SHA256SUMS`, `SHA256SUMS.sig` | Checksums, and their Ed25519 signature when the release was signed. |
-| All | `handu-data-studio-<version>-sbom.cdx.json` | Software bill of materials (CycloneDX). |
+| All | `handu-forge-<version>-sbom.cdx.json` | Software bill of materials (CycloneDX). |
 
 Releases with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. The app is in alpha: keep backups of projects you care about. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
@@ -24,16 +24,16 @@ The in-app updater checks the signature itself, and refuses an update without a 
 ## Linux
 
 ```bash
-sudo apt install ./handu-data-studio-<version>-linux-x64.deb
+sudo apt install ./handu-forge-<version>-linux-x64.deb
 ```
 
-The app is installed in `/opt/handu-data-studio`, with `handu-data-studio` on the path and a menu entry. Next to the app is the background runtime, `lib/hds-runtime`. Settings → Background runtime can register it as a systemd user service, so schedules run while the app is closed. Nothing is registered until you choose to.
+The app is installed in `/opt/handu-forge`, with `handu-forge` on the path and a menu entry. Next to the app is the background runtime, `lib/hds-runtime`. Settings → Background runtime can register it as a systemd user service, so schedules run while the app is closed. Nothing is registered until you choose to.
 
 With the AppImage:
 
 ```bash
-chmod +x handu-data-studio-<version>-linux-x64.AppImage
-./handu-data-studio-<version>-linux-x64.AppImage
+chmod +x handu-forge-<version>-linux-x64.AppImage
+./handu-forge-<version>-linux-x64.AppImage
 ```
 
 ## Windows
@@ -54,14 +54,16 @@ On Linux, the `.deb` asks running background runtimes to stop first. They let ru
 
 | System | How |
 | --- | --- |
-| Debian, Ubuntu | `sudo apt remove handu-data-studio` |
+| Debian, Ubuntu | `sudo apt remove handu-forge` |
 | AppImage | Delete the file |
-| Windows | Settings → Apps → handu Data Studio → Uninstall |
+| Windows | Settings → Apps → handuFORGE → Uninstall |
 | macOS | Move the app to the Bin |
+
+The app's data folder is still named `handu Data Studio` (under `Handu Corporation`), as before the product was renamed handuFORGE: upgrades from earlier versions keep using it (ADR-0055).
 
 Uninstalling removes the program only. Your projects, the app's data folder (settings, connections, run history, warehouses) and passwords in the credential vault stay. To remove those too:
 1. Delete your projects and the data folder yourself (the folder is shown in Settings).
-2. Remove the "handu Data Studio" entries from the system's credential vault.
+2. Remove the "handuFORGE" entries from the system's credential vault.
 
 If you registered the background runtime as a service on Linux, click **Remove** under Settings → Background runtime first, or run `systemctl --user disable --now hds-runtime.service`.
 

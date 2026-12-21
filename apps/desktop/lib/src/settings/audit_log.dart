@@ -327,7 +327,7 @@ class _AuditLogViewState extends State<AuditLogView> {
                         if (i >= ctl.entries.length) {
                           return const Padding(
                             padding: EdgeInsets.all(HdsSpace.md),
-                            child: Center(child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+                            child: Center(child: HdsSpinner(size: 20, strokeWidth: 2)),
                           );
                         }
                         return _EntryRow(entry: ctl.entries[i]);

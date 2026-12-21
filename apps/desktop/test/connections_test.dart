@@ -13,7 +13,7 @@ Future<AppScope> pumpConnections(WidgetTester tester, FakeEngine engine) async {
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
   await tester.pumpAndSettle();
   final scope = AppScope.of(tester.element(find.byType(Shell)));
   scope.app.setWorkspace(Workspace.connections);

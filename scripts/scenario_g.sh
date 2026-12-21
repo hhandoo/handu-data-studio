@@ -36,7 +36,7 @@ for tool in unshare ip strace python3; do
 done
 
 export HDS_GITHUB_OWNER=hhandoo
-export HDS_GITHUB_REPOSITORY=handu-data-studio
+export HDS_GITHUB_REPOSITORY=handu-forge
 bin="$(cargo test --locked -p hds_bridge --test scenario_g --no-run --message-format=json 2>/dev/null |
   python3 -c 'import json,sys
 for line in sys.stdin:

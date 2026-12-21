@@ -14,6 +14,7 @@ import '../platform/file_dialogs.dart';
 import '../pipelines/pipelines_controller.dart';
 import '../source_control/source_control_controller.dart';
 import '../prep/prep_controller.dart';
+import '../shell/brand.dart';
 import '../shell/shell.dart';
 import '../shell/window_frame.dart';
 import '../updates/update_controller.dart';
@@ -24,8 +25,8 @@ import 'app_controller.dart';
 import 'open_tabs.dart';
 import 'scope.dart';
 
-class HanduDataStudio extends StatefulWidget {
-  const HanduDataStudio({
+class HanduForgeApp extends StatefulWidget {
+  const HanduForgeApp({
     super.key,
     required this.engine,
     this.dataDirOverride,
@@ -48,10 +49,10 @@ class HanduDataStudio extends StatefulWidget {
   final WindowFrame? window;
 
   @override
-  State<HanduDataStudio> createState() => _HanduDataStudioState();
+  State<HanduForgeApp> createState() => _HanduForgeAppState();
 }
 
-class _HanduDataStudioState extends State<HanduDataStudio> {
+class _HanduForgeAppState extends State<HanduForgeApp> {
   late final AppController _app = AppController(widget.engine);
   late final UpdateController _updates = UpdateController(widget.engine);
   late final ExplorerController _explorer = ExplorerController(widget.engine, _app);
@@ -165,18 +166,25 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
       child: ListenableBuilder(
         listenable: _app,
         builder: (BuildContext context, _) => MaterialApp(
-          title: 'handu Data Studio',
+          title: productName,
           debugShowCheckedModeBanner: false,
           theme: buildHdsTheme(Brightness.light),
           darkTheme: buildHdsTheme(Brightness.dark),
           themeMode: _app.themeMode,
           builder: (BuildContext context, Widget? child) =>
               TickerMode(enabled: !_closing, child: _window.frame(child ?? const SizedBox.shrink())),
-          home: _app.startupError != null
-              ? _StartupFailure(error: _app.startupError!)
-              : _app.ready
-              ? const Shell()
-              : const _Splash(),
+          // The splash fades into the workbench (or the failure screen) as
+          // soon as the engine is ready: it is never held longer for show.
+          home: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 320),
+            switchInCurve: Curves.easeOut,
+            switchOutCurve: Curves.easeIn,
+            child: _app.startupError != null
+                ? _StartupFailure(key: const ValueKey<String>('failed'), error: _app.startupError!)
+                : _app.ready
+                ? const Shell(key: ValueKey<String>('shell'))
+                : const _Splash(key: ValueKey<String>('starting')),
+          ),
         ),
       ),
     );
@@ -184,32 +192,27 @@ class _HanduDataStudioState extends State<HanduDataStudio> {
 }
 
 class _Splash extends StatelessWidget {
-  const _Splash();
+  const _Splash({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Column(
-      children: <Widget>[
-        PlainTitleBar(window: AppScope.of(context).window, title: 'handu Data Studio'),
-        Expanded(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text('handu Data Studio', style: context.text.titleLarge),
-                const SizedBox(height: HdsSpace.lg),
-                const SizedBox(width: 160, child: LinearProgressIndicator(minHeight: 2)),
-              ],
-            ),
-          ),
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    return Scaffold(
+      backgroundColor: brandNight,
+      body: SplashView(
+        version: scope.engine.appInfo().version,
+        // The night-blue splash takes the dark title bar in both themes.
+        titleBar: Theme(
+          data: buildHdsTheme(Brightness.dark),
+          child: PlainTitleBar(window: scope.window, title: ''),
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class _StartupFailure extends StatelessWidget {
-  const _StartupFailure({required this.error});
+  const _StartupFailure({super.key, required this.error});
 
   final Object error;
 
@@ -217,11 +220,11 @@ class _StartupFailure extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: Column(
       children: <Widget>[
-        PlainTitleBar(window: AppScope.of(context).window, title: 'handu Data Studio'),
+        PlainTitleBar(window: AppScope.of(context).window, title: productName),
         Expanded(
           child: EmptyState(
             icon: Icons.error_outline,
-            title: 'handu Data Studio could not start',
+            title: '$productName could not start',
             message: '${describeError(error)}\n\nNo user data was changed. Details are in the local log folder.',
           ),
         ),

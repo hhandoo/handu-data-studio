@@ -132,7 +132,7 @@ void main() {
     await tester.tap(find.text('Run'));
     expect(presses, 1);
     await tester.pumpWidget(build(true));
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(HdsSpinner), findsOneWidget);
     await tester.tap(find.text('Run'), warnIfMissed: false);
     expect(presses, 1);
   });

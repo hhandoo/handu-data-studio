@@ -1,6 +1,6 @@
 [package]
 name = "hds_bridge"
-description = "flutter_rust_bridge boundary between the Flutter UI and the handu Data Studio engine crates."
+description = "flutter_rust_bridge boundary between the Flutter UI and the handuFORGE engine crates."
 version.workspace = true
 # The generated FFI glue targets edition 2021.
 edition = "2021"

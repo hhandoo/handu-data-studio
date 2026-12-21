@@ -211,7 +211,7 @@ class _DatabaseLocationDialogState extends State<DatabaseLocationDialog> {
                   if (_loading)
                     const Padding(
                       padding: EdgeInsets.only(top: HdsSpace.lg),
-                      child: LinearProgressIndicator(minHeight: 2),
+                      child: HdsActivityBar(),
                     ),
                   if (_error != null)
                     Padding(

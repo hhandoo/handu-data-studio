@@ -232,7 +232,7 @@ mod tests {
     use crate::version::Channel;
     use std::collections::HashMap;
 
-    const ART: &str = "handu-data-studio-1.1.0-linux-x64.AppImage";
+    const ART: &str = "handu-forge-1.1.0-linux-x64.AppImage";
 
     struct FakeServer {
         files: HashMap<String, Vec<u8>>,

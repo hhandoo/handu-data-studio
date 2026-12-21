@@ -1,4 +1,4 @@
-//! Governance for handu Data Studio (Phase 9).
+//! Governance for handuFORGE (Phase 9).
 //!
 //! The first part is the data catalogue ([`catalog`], ADR-0029): one
 //! searchable list of the warehouse tables, connection tables and project

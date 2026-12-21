@@ -21,7 +21,7 @@ Future<AppScope> _pump(WidgetTester tester, String theme, Size size) async {
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final engine = FakeEngine(rowCount: 50)..theme = theme;
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
   await tester.pumpAndSettle();
   final scope = AppScope.of(tester.element(find.byType(Shell)));
   await scope.app.createProject('/home/projects', 'Demo');

@@ -1,4 +1,4 @@
-/// handu Data Studio design system.
+/// handuFORGE design system.
 ///
 /// Dense, desktop-first styling for an enterprise workbench: the bundled
 /// Inter and JetBrains Mono typefaces, dark chrome around light (or dark)
@@ -12,6 +12,7 @@ export 'src/tokens.dart';
 export 'src/widgets/empty_state.dart';
 export 'src/widgets/loading.dart';
 export 'src/widgets/panel.dart';
+export 'src/widgets/spinner.dart';
 export 'src/widgets/split_view.dart';
 export 'src/widgets/status_bar.dart';
 export 'src/widgets/diagram_canvas.dart';

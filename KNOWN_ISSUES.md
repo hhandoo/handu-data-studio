@@ -1,18 +1,24 @@
 # Known issues
 
-What does not work yet, or works with limits, in the current development version (0.1.0-alpha.4 plus unreleased work). The details are in:
+What does not work yet, or works with limits, in the current development version (0.2.0-alpha.1). The details are in:
 - [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md): what is built;
 - [ISSUE_REGISTER.md](ISSUE_REGISTER.md): defects and their fixes;
 - [TEST_REPORT.md](TEST_REPORT.md): what was verified, and how.
 
 ## Platforms
 
-- **Windows and macOS are untested for most features.** Development and testing happen on Linux; the release workflow builds Windows and macOS packages, but the features added since 0.1.0-alpha.4 have not been run there.
+- **Windows and macOS are untested for most features.** Development and testing happen on Linux; the release workflow builds Windows and macOS packages, but the features added since 0.1.0-alpha.4 (in 0.2.0-alpha.1) have not been run there.
 - **Background runtime: Linux only.** On Windows and macOS schedules run only while the app is open (no service, named-pipe or launchd adapter yet), and the packages do not include `hds-runtime`.
 - **Window frame:** the app-drawn title bar and buttons have been tested on Linux under X11 only. Moving and resizing have not been tried with every window manager, or on Wayland.
 - **Login triggers** read systemd-logind, so they work only on Linux with systemd.
 - **Kernel memory and processor limits** apply on Linux only.
 - **Releases are not code-signed.** Windows SmartScreen and macOS Gatekeeper warn on first start (see INSTALLATION.md). The update itself is verified by its Ed25519 signature.
+
+## Renamed to handuFORGE (ADR-0055)
+
+- **0.1.0-alpha.4 and older do not offer 0.2.0-alpha.1 as an update**: release files are now named `handu-forge-…`. Download 0.2.0-alpha.1 once from the Releases page; it upgrades in place and keeps your data.
+- **The data folder keeps its old name**, `handu Data Studio`, so upgrades keep their settings, connections and passwords.
+- **The new icons were not seen on Windows, macOS or phones** before release. The `.ico` and icon sets are generated from the 512 px logo; the 1024 px macOS and iOS icons are upscaled from it.
 
 ## Not built yet
 

@@ -496,7 +496,7 @@ class _MigrationDialogState extends State<MigrationDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (_working) const LinearProgressIndicator(minHeight: 2),
+            if (_working) const HdsActivityBar(),
             if (!blocked)
               CheckboxListTile(
                 key: const ValueKey<String>('migration-drop-tables'),

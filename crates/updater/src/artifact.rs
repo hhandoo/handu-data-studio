@@ -1,24 +1,30 @@
 //! Release artifact naming convention and platform matching.
 //!
 //! ```text
-//! handu-data-studio-<version>-<os>-<arch>[-setup].<ext>
+//! handu-forge-<version>-<os>-<arch>[-setup].<ext>
 //!
-//! handu-data-studio-1.1.0-windows-x64-setup.exe
-//! handu-data-studio-1.1.0-windows-arm64-setup.exe
-//! handu-data-studio-1.1.0-windows-x64.msix
-//! handu-data-studio-1.1.0-linux-x64.AppImage
-//! handu-data-studio-1.1.0-linux-x64.deb
-//! handu-data-studio-1.1.0-linux-x64.rpm
-//! handu-data-studio-1.1.0-macos-arm64.dmg
-//! handu-data-studio-1.1.0-macos-x64.dmg
-//! handu-data-studio-1.1.0-android-arm64.apk
+//! handu-forge-1.1.0-windows-x64-setup.exe
+//! handu-forge-1.1.0-windows-arm64-setup.exe
+//! handu-forge-1.1.0-windows-x64.msix
+//! handu-forge-1.1.0-linux-x64.AppImage
+//! handu-forge-1.1.0-linux-x64.deb
+//! handu-forge-1.1.0-linux-x64.rpm
+//! handu-forge-1.1.0-macos-arm64.dmg
+//! handu-forge-1.1.0-macos-x64.dmg
+//! handu-forge-1.1.0-android-arm64.apk
 //! ```
+//!
+//! Releases made before the rename (ADR-0055) used `handu-data-studio-`;
+//! those names are still read.
 //!
 //! Plus `SHA256SUMS` and `SHA256SUMS.sig` (see [`crate::manifest`]).
 
 use serde::{Deserialize, Serialize};
 
-pub const ARTIFACT_PREFIX: &str = "handu-data-studio-";
+pub const ARTIFACT_PREFIX: &str = "handu-forge-";
+
+/// Prefix of releases published before the product was renamed.
+pub const LEGACY_ARTIFACT_PREFIX: &str = "handu-data-studio-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -144,7 +150,9 @@ pub struct ArtifactName {
 
 /// Parse an asset file name against the naming convention.
 pub fn parse_artifact_name(name: &str) -> Option<ArtifactName> {
-    let rest = name.strip_prefix(ARTIFACT_PREFIX)?;
+    let rest = name
+        .strip_prefix(ARTIFACT_PREFIX)
+        .or_else(|| name.strip_prefix(LEGACY_ARTIFACT_PREFIX))?;
     // Find the "-<os>-" boundary; versions may themselves contain '-' (pre-releases).
     for os in [Os::Windows, Os::Macos, Os::Linux, Os::Android, Os::Ios] {
         let marker = format!("-{}-", os.token());
@@ -237,49 +245,49 @@ mod tests {
     fn parses_all_documented_names() {
         let cases = [
             (
-                "handu-data-studio-1.1.0-windows-x64-setup.exe",
+                "handu-forge-1.1.0-windows-x64-setup.exe",
                 Os::Windows,
                 Arch::X64,
                 PackageKind::WindowsSetupExe,
             ),
             (
-                "handu-data-studio-1.1.0-windows-arm64-setup.exe",
+                "handu-forge-1.1.0-windows-arm64-setup.exe",
                 Os::Windows,
                 Arch::Arm64,
                 PackageKind::WindowsSetupExe,
             ),
             (
-                "handu-data-studio-1.1.0-linux-x64.AppImage",
+                "handu-forge-1.1.0-linux-x64.AppImage",
                 Os::Linux,
                 Arch::X64,
                 PackageKind::AppImage,
             ),
             (
-                "handu-data-studio-1.1.0-linux-x64.deb",
+                "handu-forge-1.1.0-linux-x64.deb",
                 Os::Linux,
                 Arch::X64,
                 PackageKind::Deb,
             ),
             (
-                "handu-data-studio-1.1.0-linux-x64.rpm",
+                "handu-forge-1.1.0-linux-x64.rpm",
                 Os::Linux,
                 Arch::X64,
                 PackageKind::Rpm,
             ),
             (
-                "handu-data-studio-1.1.0-macos-arm64.dmg",
+                "handu-forge-1.1.0-macos-arm64.dmg",
                 Os::Macos,
                 Arch::Arm64,
                 PackageKind::Dmg,
             ),
             (
-                "handu-data-studio-1.1.0-macos-x64.dmg",
+                "handu-forge-1.1.0-macos-x64.dmg",
                 Os::Macos,
                 Arch::X64,
                 PackageKind::Dmg,
             ),
             (
-                "handu-data-studio-1.1.0-android-arm64.apk",
+                "handu-forge-1.1.0-android-arm64.apk",
                 Os::Android,
                 Arch::Arm64,
                 PackageKind::Apk,
@@ -296,8 +304,23 @@ mod tests {
     }
 
     #[test]
+    fn names_from_before_the_rename_are_read() {
+        let a = parse_artifact_name("handu-data-studio-0.1.0-alpha.4-linux-x64.AppImage")
+            .expect("parse");
+        assert_eq!(
+            (a.version.as_str(), a.os, a.arch, a.kind),
+            ("0.1.0-alpha.4", Os::Linux, Arch::X64, PackageKind::AppImage)
+        );
+        // New names are always written with the new prefix.
+        assert_eq!(
+            artifact_file_name(&a.version, a.os, a.arch, a.kind),
+            "handu-forge-0.1.0-alpha.4-linux-x64.AppImage"
+        );
+    }
+
+    #[test]
     fn prerelease_versions_parse() {
-        let a = parse_artifact_name("handu-data-studio-2.0.0-rc.1-linux-arm64.deb").expect("parse");
+        let a = parse_artifact_name("handu-forge-2.0.0-rc.1-linux-arm64.deb").expect("parse");
         assert_eq!(a.version, "2.0.0-rc.1");
         assert_eq!(a.arch, Arch::Arm64);
     }
@@ -306,11 +329,11 @@ mod tests {
     fn rejects_unexpected_names() {
         for n in [
             "SHA256SUMS",
-            "handu-data-studio-1.0.0-linux-x64.tar.gz",
-            "handu-data-studio-1.0.0-linux-riscv.deb",
-            "handu-data-studio-1.0.0-windows-x64.dmg",
+            "handu-forge-1.0.0-linux-x64.tar.gz",
+            "handu-forge-1.0.0-linux-riscv.deb",
+            "handu-forge-1.0.0-windows-x64.dmg",
             "other-app-1.0.0-linux-x64.deb",
-            "handu-data-studio--linux-x64.deb",
+            "handu-forge--linux-x64.deb",
         ] {
             assert!(parse_artifact_name(n).is_none(), "{n}");
         }

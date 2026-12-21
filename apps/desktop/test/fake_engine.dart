@@ -35,7 +35,7 @@ class FakeEngine implements Engine {
   );
 
   static const AppInfo info = AppInfo(
-    name: 'handu Data Studio',
+    name: 'handuFORGE',
     company: 'Handu Corporation',
     tagline: 'Model. Connect. Explore.',
     version: '0.1.0',

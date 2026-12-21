@@ -365,7 +365,7 @@ fn read_check(v: &Value) -> Result<Check, String> {
             format!("this {kind} check cannot be read: {e}")
         } else {
             format!(
-                "this check ({kind:?}) needs a newer version of handu Data Studio; it is kept and not run"
+                "this check ({kind:?}) needs a newer version of handuFORGE; it is kept and not run"
             )
         }
     })

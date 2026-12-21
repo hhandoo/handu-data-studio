@@ -1,4 +1,4 @@
-"""handu Data Studio notebook SDK.
+"""handuFORGE notebook SDK.
 
 Talks to the app through the kernel's input channel: each call sends one
 request and waits for the answer. Data moves as Parquet files in the app's
@@ -36,11 +36,11 @@ def _call(op, **args):
     try:
         answer = builtins.input(_MARKER + _json.dumps(args))
     except EOFError:
-        raise HdsError("hds calls only work in a cell run from handu Data Studio") from None
+        raise HdsError("hds calls only work in a cell run from handuFORGE") from None
     try:
         reply = _json.loads(answer)
     except ValueError:
-        raise HdsError("hds calls only work in a cell run from handu Data Studio") from None
+        raise HdsError("hds calls only work in a cell run from handuFORGE") from None
     if "error" in reply:
         raise HdsError(reply["error"])
     return reply.get("ok")
@@ -164,7 +164,7 @@ def _spark_runtime():
     java = os.environ.get("HDS_JAVA_HOME")
     scratch = os.environ.get("HDS_SPARK_SCRATCH")
     if not (home and java and scratch):
-        raise HdsError("Spark is not available: this build of handu Data Studio does not include it")
+        raise HdsError("Spark is not available: this build of handuFORGE does not include it")
     return home, java, scratch
 
 
@@ -201,7 +201,7 @@ def spark(cores=None, memory=None):
     threads = int(cores) if cores else 0
     if cores is not None and threads < 1:
         raise ValueError("cores must be 1 or more")
-    builder = SparkSession.builder.master("local[%s]" % (threads or "*")).appName("handu Data Studio")
+    builder = SparkSession.builder.master("local[%s]" % (threads or "*")).appName("handuFORGE")
     fixed = dict(_SPARK_FIXED)
     fixed["spark.sql.warehouse.dir"] = os.path.join(scratch, "spark-warehouse")
     fixed["spark.jars.ivy"] = os.path.join(scratch, "ivy")

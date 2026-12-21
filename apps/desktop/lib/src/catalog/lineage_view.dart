@@ -165,7 +165,7 @@ class LineageView extends StatelessWidget {
             ],
           );
         } else if (g == null) {
-          body = const Center(child: CircularProgressIndicator());
+          body = const HdsLoadingView();
         } else {
           body = LayoutBuilder(
             builder: (BuildContext context, BoxConstraints box) => ResizableSplit(
@@ -191,7 +191,7 @@ class LineageView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             _LineageBar(controller: controller),
-            if (lin.loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
+            if (lin.loading) const HdsActivityBar() else const SizedBox(height: 2),
             Expanded(child: body),
           ],
         );
@@ -1207,7 +1207,7 @@ class _AssetPickerState extends State<_AssetPicker> {
           child: _error != null
               ? Text(_error!, style: TextStyle(color: c.danger))
               : _hits == null
-              ? const Center(child: CircularProgressIndicator())
+              ? const HdsLoadingView()
               : ListView(
                   children: <Widget>[
                     if (typedKey)

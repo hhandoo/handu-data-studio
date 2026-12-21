@@ -114,8 +114,8 @@ pub(crate) mod tests {
     }
 
     const MANIFEST: &str = "\
-0000000000000000000000000000000000000000000000000000000000000000  handu-data-studio-1.1.0-linux-x64.AppImage
-ABCDEFabcdef0000000000000000000000000000000000000000000000000000 *handu-data-studio-1.1.0-linux-x64.deb
+0000000000000000000000000000000000000000000000000000000000000000  handu-forge-1.1.0-linux-x64.AppImage
+ABCDEFabcdef0000000000000000000000000000000000000000000000000000 *handu-forge-1.1.0-linux-x64.deb
 ";
 
     #[test]
@@ -125,7 +125,7 @@ ABCDEFabcdef0000000000000000000000000000000000000000000000000000 *handu-data-stu
             verify_and_parse(MANIFEST.as_bytes(), sig.as_bytes(), &public_key()).expect("verify");
         assert_eq!(m.files().count(), 2);
         assert!(
-            m.sha256_of("handu-data-studio-1.1.0-linux-x64.deb")
+            m.sha256_of("handu-forge-1.1.0-linux-x64.deb")
                 .expect("deb")
                 .starts_with("abcdef")
         );

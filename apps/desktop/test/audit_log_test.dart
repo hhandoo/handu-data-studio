@@ -25,7 +25,7 @@ Future<QueueDialogs> openAuditLog(WidgetTester tester, FakeEngine engine) async 
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final dialogs = QueueDialogs();
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: dialogs));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: dialogs));
   await tester.pumpAndSettle();
   AppScope.of(tester.element(find.byType(Shell))).app.setWorkspace(Workspace.settings);
   await settle(tester);

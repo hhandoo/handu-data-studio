@@ -25,6 +25,7 @@ import '../settings/settings_page.dart';
 import '../updates/update_controller.dart';
 import '../updates/update_dialog.dart';
 import 'actions.dart';
+import 'brand.dart';
 import 'commands.dart';
 import 'window_frame.dart';
 
@@ -370,7 +371,7 @@ class _ShellState extends State<Shell> {
         enabled: !app.network.offlineMode,
         run: a.checkForUpdates,
       ),
-      AppCommand(id: 'help.about', category: 'Help', label: 'About handu Data Studio', run: a.showAbout),
+      AppCommand(id: 'help.about', category: 'Help', label: 'About handuFORGE', run: a.showAbout),
     ];
     return <AppCommand>[for (final c in commands) c.guarded((Object e) => app.notify(describeError(e), isError: true))];
   }
@@ -402,7 +403,7 @@ class _ShellState extends State<Shell> {
                       if (!narrow)
                         _TitleBar(commands: commands, showMenus: !Platform.isMacOS)
                       else
-                        PlainTitleBar(window: scope.window, title: 'handu Data Studio'),
+                        PlainTitleBar(window: scope.window, title: 'handuFORGE'),
                       Expanded(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -472,7 +473,7 @@ class _ShellState extends State<Shell> {
     );
     return <PlatformMenuItem>[
       const PlatformMenu(
-        label: 'handu Data Studio',
+        label: 'handuFORGE',
         menus: <PlatformMenuItem>[PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.quit)],
       ),
       menu('File', 'File'),
@@ -605,50 +606,22 @@ class _TitleBar extends StatelessWidget {
   }
 }
 
-/// The product's name and mark, drawn with the theme (no image asset).
+/// The product's logo, name and running version, at the title bar's left.
 class _ProductMark extends StatelessWidget {
   const _ProductMark();
 
   @override
   Widget build(BuildContext context) {
-    final c = context.hds;
+    final version = AppScope.of(context).engine.appInfo().version;
     return Row(
+      key: const ValueKey<String>('product-mark'),
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Container(
-          width: 22,
-          height: 22,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(5),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              // A fixed brand blue, so the white letter keeps its contrast in both themes.
-              colors: <Color>[const Color(0xFF2563EB), Color.lerp(const Color(0xFF2563EB), const Color(0xFF7C3AED), 0.55)!],
-            ),
-          ),
-          alignment: Alignment.center,
-          child: const Text(
-            'h',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, height: 1),
-          ),
-        ),
-        const SizedBox(width: HdsSpace.md),
-        Text.rich(
-          TextSpan(
-            children: <InlineSpan>[
-              TextSpan(
-                text: 'handu',
-                style: TextStyle(color: c.chromeText, fontWeight: FontWeight.w700),
-              ),
-              TextSpan(
-                text: ' Data Studio',
-                style: TextStyle(color: c.chromeMuted, fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
-          style: const TextStyle(fontSize: HdsType.body),
-        ),
+        const BrandLogo(size: 24),
+        const SizedBox(width: HdsSpace.sm),
+        const BrandWordmark(fontSize: HdsType.bodyLarge),
+        const SizedBox(width: HdsSpace.sm),
+        VersionBadge(version: version),
       ],
     );
   }
@@ -1109,7 +1082,7 @@ class _StatusBar extends StatelessWidget {
           text: app.project?.name ?? 'No project',
           tooltip: app.project?.path,
         ),
-        if (app.busy) const SizedBox(width: 60, child: LinearProgressIndicator(minHeight: 2)),
+        if (app.busy) const SizedBox(width: 60, child: HdsActivityBar()),
         if (scope.explorer.opening) const StatusItem(icon: Icons.hourglass_top, text: 'Opening…'),
         if (scope.connections.sessions.isNotEmpty)
           StatusItem(

@@ -61,7 +61,7 @@ class _FilesPanel extends StatelessWidget {
               ToolbarIconButton(icon: Icons.terminal, tooltip: 'New SQL console', onPressed: a.newSqlConsole),
             ],
           ),
-          if (explorer.opening) const LinearProgressIndicator(minHeight: 2),
+          if (explorer.opening) const HdsActivityBar(),
           Expanded(
             child: explorer.sessionFiles.isEmpty
                 ? Padding(
@@ -557,7 +557,7 @@ class _SheetView extends StatelessWidget {
         child: Text(tab.error!, style: TextStyle(color: c.danger)),
       );
     } else if (tab.source == null) {
-      body = tab.loading ? const Center(child: CircularProgressIndicator()) : const SizedBox.shrink();
+      body = tab.loading ? const HdsLoadingView() : const SizedBox.shrink();
     } else {
       body = DataGrid(key: ValueKey<PagedGridSource>(tab.source!), source: tab.source!);
     }
@@ -570,7 +570,7 @@ class _SheetView extends StatelessWidget {
             const Text('First row is header', style: TextStyle(fontSize: 13)),
             if (tab.loading) ...<Widget>[
               const SizedBox(width: HdsSpace.md),
-              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              const HdsSpinner(size: 14, strokeWidth: 2, semanticsLabel: null),
             ],
             const Spacer(),
             Text('Read-only view', style: TextStyle(color: c.textMuted, fontSize: 12)),
@@ -746,7 +746,7 @@ class _DatabaseViewState extends State<_DatabaseView> {
     final explorer = AppScope.of(context).explorer;
     final Widget body;
     if (tab.loading) {
-      body = const Center(child: CircularProgressIndicator());
+      body = const HdsLoadingView();
     } else if (tab.error != null) {
       body = EmptyState(
         icon: Icons.error_outline,

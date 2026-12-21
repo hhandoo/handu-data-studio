@@ -47,9 +47,7 @@ class _WarehousePageState extends State<WarehousePage> {
           return Material(
             color: c.canvas,
             child: Center(
-              child: ctl.loading
-                  ? const CircularProgressIndicator()
-                  : OutlinedButton(onPressed: ctl.refreshList, child: const Text('Try Again')),
+              child: ctl.loading ? const HdsSpinner(size: 28) : OutlinedButton(onPressed: ctl.refreshList, child: const Text('Try Again')),
             ),
           );
         }
@@ -281,7 +279,7 @@ class _Workspace extends StatelessWidget {
               ],
             ],
           ),
-          if (ctl.busy != null || ctl.loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
+          if (ctl.busy != null || ctl.loading) const HdsActivityBar() else const SizedBox(height: 2),
           Expanded(
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints box) => ResizableSplit(
@@ -581,7 +579,7 @@ class _DataTab extends StatelessWidget {
           child: ctl.previewError != null
               ? EmptyState(icon: Icons.error_outline, title: 'Could not read rows', message: ctl.previewError)
               : p == null
-              ? const Center(child: CircularProgressIndicator())
+              ? const HdsLoadingView()
               : _RowsGrid(rows: p.result),
         ),
         if (p != null)
@@ -856,7 +854,7 @@ class _StorageTab extends StatelessWidget {
     final c = context.hds;
     final u = controller.usage;
     if (u == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const HdsLoadingView();
     }
     Widget tile(String label, String value, {Key? key}) => Container(
       key: key,

@@ -145,10 +145,7 @@ impl HttpsSubtransport {
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_body(Some(Duration::from_secs(300)))
-            .user_agent(format!(
-                "git/2.0 (handu-data-studio {})",
-                hds_core::APP_VERSION
-            ))
+            .user_agent(format!("git/2.0 (handu-forge {})", hds_core::APP_VERSION))
             .build();
         Ok(Self {
             agent: ureq::Agent::new_with_config(config),

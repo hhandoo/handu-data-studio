@@ -158,7 +158,7 @@ class _ModeBanner extends StatelessWidget {
               s?.deferring ?? false
                   ? 'The background runtime runs these schedules, also while the app is closed. Runs there open only the '
                         'connections allowed in Settings, Background runtime.'
-                  : 'Schedules run while handu Data Studio is open. Runs missed while it is closed or asleep follow each '
+                  : 'Schedules run while handuFORGE is open. Runs missed while it is closed or asleep follow each '
                         'trigger\'s missed-run policy when it opens again. To run them while it is closed, set up the '
                         'background runtime in Settings.',
               style: TextStyle(color: c.textMuted),
@@ -1668,7 +1668,7 @@ class _CalendarDialogState extends State<_CalendarDialog> {
           builder: (BuildContext context, _) {
             final list = ctl.calendar;
             if (list == null) {
-              return const Center(child: CircularProgressIndicator());
+              return const HdsLoadingView();
             }
             if (ctl.calendarError != null) {
               return Text(

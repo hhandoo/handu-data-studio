@@ -117,7 +117,7 @@ class _TablePickerDialogState extends State<_TablePickerDialog> {
               child: _error != null
                   ? Text(_error!, style: TextStyle(color: c.danger))
                   : _hits == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const HdsLoadingView()
                   : shown.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.all(HdsSpace.lg),
@@ -794,7 +794,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
         width: 640,
         height: 420,
         child: results == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const HdsLoadingView()
             : results.isEmpty
             ? Center(
                 child: Text('This rule has not been checked on this computer yet.', style: TextStyle(color: c.textMuted)),

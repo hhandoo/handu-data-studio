@@ -23,5 +23,5 @@ Future<void> main() async {
   }
   // The app draws its own title bar and window buttons (ADR-0033).
   final window = await NativeWindowFrame.start();
-  runApp(HanduDataStudio(engine: const BridgeEngine(), dataDirOverride: dataDir, window: window));
+  runApp(HanduForgeApp(engine: const BridgeEngine(), dataDirOverride: dataDir, window: window));
 }

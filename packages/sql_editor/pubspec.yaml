@@ -1,5 +1,5 @@
 name: sql_editor
-description: SQL tokenizer and syntax-highlighting editing controller for handu Data Studio.
+description: SQL tokenizer and syntax-highlighting editing controller for handuFORGE.
 version: 0.1.0
 publish_to: none
 

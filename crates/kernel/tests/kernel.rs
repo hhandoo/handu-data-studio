@@ -635,7 +635,7 @@ fn a_kernel_without_network_access_is_refused_where_it_cannot_be_enforced() {
 #[ignore = "needs a bundle made by scripts/package/bundle_python.sh (HDS_TEST_BUNDLE_DIR)"]
 fn the_bundled_python_is_found_next_to_the_app_and_runs_notebooks() {
     let dir = PathBuf::from(std::env::var("HDS_TEST_BUNDLE_DIR").expect("HDS_TEST_BUNDLE_DIR"));
-    let exe = dir.join("handu_data_studio");
+    let exe = dir.join("handu_forge");
     let found = python::bundled_candidate(&exe).expect("found next to the app");
     assert_eq!(found, python::interpreter_in(&dir.join("python")));
     let info = python::probe(&found).expect("probe");

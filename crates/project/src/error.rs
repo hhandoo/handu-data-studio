@@ -2,7 +2,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
-    #[error("{path} is not a handu Data Studio project (missing project.json)")]
+    #[error("{path} is not a handuFORGE project (missing project.json)")]
     NotAProject { path: String },
 
     #[error("a file or folder already exists at {path}; choose another location")]

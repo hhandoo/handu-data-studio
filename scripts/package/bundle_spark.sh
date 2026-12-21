@@ -55,7 +55,7 @@ if [[ -x "$py" ]]; then
   "$py" -I -m compileall -q -j 0 --invalidation-mode unchecked-hash "$bundle/spark/python/pyspark" >/dev/null
 fi
 cat > "$bundle/spark/THIRD_PARTY_SPARK.txt" <<TXT
-JRE and Spark bundled with handu Data Studio
+JRE and Spark bundled with handuFORGE
 
 Eclipse Temurin JRE $(basename "$(dirname "$jre_url")" | sed 's/%2B/+/') (GPL-2.0 WITH Classpath-exception-2.0)
 from $jre_url; its licence and notices are in ../jre/legal and ../jre/NOTICE.

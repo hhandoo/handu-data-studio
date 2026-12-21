@@ -1,6 +1,6 @@
 //! Network policy.
 //!
-//! handu Data Studio is local-first. The only application-initiated network
+//! handuFORGE is local-first. The only application-initiated network
 //! traffic allowed is:
 //!
 //! 1. Connections to database servers the user explicitly configured.

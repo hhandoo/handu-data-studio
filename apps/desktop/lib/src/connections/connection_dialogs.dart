@@ -667,7 +667,7 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
               ),
               _field(tags, 'Tags (comma separated)'),
               _field(description, 'Description'),
-              if (testing) const LinearProgressIndicator(minHeight: 2),
+              if (testing) const HdsActivityBar(),
               if (testResult != null) _TestResultView(result: testResult!),
             ],
           ),

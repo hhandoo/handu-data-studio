@@ -630,7 +630,7 @@ fn check_format(conn: &Connection) -> WarehouseResult<()> {
         .unwrap_or(FORMAT_VERSION);
     if v > FORMAT_VERSION {
         return Err(WarehouseError::Invalid(format!(
-            "this warehouse was written by a newer version of handu Data Studio (format {v}); update the app to open it"
+            "this warehouse was written by a newer version of handuFORGE (format {v}); update the app to open it"
         )));
     }
     Ok(())

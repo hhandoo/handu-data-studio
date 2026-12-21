@@ -45,7 +45,7 @@ import sys, sysconfig
 from importlib import metadata
 out, release = sys.argv[1], sys.argv[2]
 lines = [
-    "Python runtime and packages bundled with handu Data Studio",
+    "Python runtime and packages bundled with handuFORGE",
     "",
     f"CPython {sys.version.split()[0]} built by python-build-standalone release {release}",
     "https://github.com/astral-sh/python-build-standalone (licences of CPython and the",

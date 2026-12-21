@@ -454,7 +454,7 @@ class _TreeRowView extends StatelessWidget {
                     : null,
               ),
               if (row.loading)
-                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.5))
+                const HdsSpinner(size: 14, strokeWidth: 1.5, semanticsLabel: null)
               else
                 Icon(_iconFor(row), size: 15, color: row.isError ? c.danger : (connected ? c.accent : c.textMuted)),
               const SizedBox(width: 6),
@@ -1016,7 +1016,7 @@ class _ObjectView extends StatelessWidget {
       return Column(
         children: <Widget>[
           header,
-          const Expanded(child: Center(child: CircularProgressIndicator())),
+          const Expanded(child: HdsLoadingView()),
         ],
       );
     }
@@ -1114,7 +1114,7 @@ class _PreviewViewState extends State<_PreviewView> {
   Widget build(BuildContext context) {
     final d = widget.details;
     if (d.previewLoading && d.preview == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const HdsLoadingView();
     }
     if (d.previewError != null) {
       return EmptyState(

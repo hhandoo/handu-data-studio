@@ -495,7 +495,7 @@ class _ProjectContentsState extends State<_ProjectContents> {
         final refresh = ToolbarIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: () => setState(_reload));
         Widget body(List<Widget> rows, String empty) {
           if (data == null) {
-            return const Padding(padding: EdgeInsets.all(HdsSpace.lg), child: LinearProgressIndicator(minHeight: 2));
+            return const Padding(padding: EdgeInsets.all(HdsSpace.lg), child: HdsActivityBar());
           }
           if (rows.isEmpty) {
             return Padding(

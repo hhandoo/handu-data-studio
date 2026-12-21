@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Handu Corporation" "\0"
-            VALUE "FileDescription", "handu Data Studio" "\0"
+            VALUE "FileDescription", "handuFORGE" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "handu_data_studio" "\0"
+            VALUE "InternalName", "handu_forge" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Handu Corporation. Licensed under Apache-2.0." "\0"
-            VALUE "OriginalFilename", "handu_data_studio.exe" "\0"
-            VALUE "ProductName", "handu Data Studio" "\0"
+            VALUE "OriginalFilename", "handu_forge.exe" "\0"
+            VALUE "ProductName", "handuFORGE" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

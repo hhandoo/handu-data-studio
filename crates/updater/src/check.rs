@@ -216,8 +216,8 @@ pub(crate) mod tests {
 
     fn full(v: &str) -> Vec<String> {
         vec![
-            format!("handu-data-studio-{v}-linux-x64.AppImage"),
-            format!("handu-data-studio-{v}-windows-x64-setup.exe"),
+            format!("handu-forge-{v}-linux-x64.AppImage"),
+            format!("handu-forge-{v}-windows-x64-setup.exe"),
             "SHA256SUMS".into(),
             "SHA256SUMS.sig".into(),
         ]
@@ -248,10 +248,7 @@ pub(crate) mod tests {
         match evaluate(&rs, &req("1.0.0", Channel::Stable, &[])).expect("eval") {
             CheckOutcome::Available(o) => {
                 assert_eq!(o.version, "1.10.0");
-                assert_eq!(
-                    o.artifact.name,
-                    "handu-data-studio-1.10.0-linux-x64.AppImage"
-                );
+                assert_eq!(o.artifact.name, "handu-forge-1.10.0-linux-x64.AppImage");
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -294,7 +291,7 @@ pub(crate) mod tests {
             "v1.1.0",
             false,
             &[
-                "handu-data-studio-1.1.0-macos-arm64.dmg",
+                "handu-forge-1.1.0-macos-arm64.dmg",
                 "SHA256SUMS",
                 "SHA256SUMS.sig",
             ],
@@ -310,7 +307,7 @@ pub(crate) mod tests {
         let rs = vec![release(
             "v1.1.0",
             false,
-            &["handu-data-studio-1.1.0-linux-x64.AppImage"],
+            &["handu-forge-1.1.0-linux-x64.AppImage"],
         )];
         match evaluate(&rs, &req("1.0.0", Channel::Stable, &[])).expect("eval") {
             CheckOutcome::NoCompatibleArtifact { reason, .. } => assert!(reason.contains("signed")),
@@ -325,7 +322,7 @@ pub(crate) mod tests {
             "v1.1.0",
             false,
             &[
-                "handu-data-studio-1.0.5-linux-x64.AppImage",
+                "handu-forge-1.0.5-linux-x64.AppImage",
                 "SHA256SUMS",
                 "SHA256SUMS.sig",
             ],

@@ -173,7 +173,7 @@ class _PipelineList extends StatelessWidget {
               ToolbarIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: ctl.loadingList ? null : ctl.refresh),
             ],
           ),
-          if (ctl.loadingList || ctl.busy) const LinearProgressIndicator(minHeight: 2),
+          if (ctl.loadingList || ctl.busy) const HdsActivityBar(),
           Expanded(
             child: ctl.pipelines.isEmpty
                 ? EmptyState(
@@ -308,7 +308,7 @@ class _PipelineEditorState extends State<_PipelineEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _toolbar(context),
-          if (_ctl.busy) const LinearProgressIndicator(minHeight: 2),
+          if (_ctl.busy) const HdsActivityBar(),
           Expanded(
             child: ResizableSplit(
               axis: Axis.vertical,
@@ -1421,7 +1421,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     final recipes = _recipes;
     final current = a['recipe_id'] as String? ?? '';
     if (recipes == null) {
-      return const LinearProgressIndicator(minHeight: 2);
+      return const HdsActivityBar();
     }
     final known = recipes.any((RecipeSummaryDto r) => r.id == current);
     return DropdownButtonFormField<String>(
@@ -1576,7 +1576,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     final c = context.hds;
     final scripts = _scripts;
     if (scripts == null) {
-      return const <Widget>[LinearProgressIndicator(minHeight: 2)];
+      return const <Widget>[HdsActivityBar()];
     }
     final id = widget.id;
     final current = a['script'] as String? ?? '';
@@ -1775,7 +1775,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     final c = context.hds;
     final notebooks = _notebooks;
     if (notebooks == null) {
-      return const <Widget>[LinearProgressIndicator(minHeight: 2)];
+      return const <Widget>[HdsActivityBar()];
     }
     final id = widget.id;
     final current = a['notebook'] as String? ?? '';
@@ -1847,7 +1847,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
   ) {
     final warehouses = _warehouses;
     if (warehouses == null) {
-      return const <Widget>[LinearProgressIndicator(minHeight: 2)];
+      return const <Widget>[HdsActivityBar()];
     }
     final id = widget.id;
     final current = a['warehouse'] as String? ?? '';
@@ -1939,7 +1939,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     final c = context.hds;
     final rules = _rules;
     if (rules == null) {
-      return const <Widget>[LinearProgressIndicator(minHeight: 2)];
+      return const <Widget>[HdsActivityBar()];
     }
     final id = widget.id;
     final asset = a['asset'] as String? ?? '';

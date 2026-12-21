@@ -193,7 +193,7 @@ class _Workspace extends StatelessWidget {
               if (ctl.busy != null) Text(ctl.busy!, style: TextStyle(color: c.textMuted)),
             ],
           ),
-          if (ctl.busy != null || ctl.searching) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
+          if (ctl.busy != null || ctl.searching) const HdsActivityBar() else const SizedBox(height: 2),
           Expanded(
             child: switch (ctl.view) {
               CatalogView.assets => _AssetsView(controller: ctl),
@@ -580,7 +580,7 @@ class _AssetDetail extends StatelessWidget {
     if (a == null) {
       return Material(
         color: c.canvas,
-        child: Center(child: ctl.assetLoading ? const CircularProgressIndicator() : const Text('This asset could not be read.')),
+        child: Center(child: ctl.assetLoading ? const HdsSpinner(size: 28) : const Text('This asset could not be read.')),
       );
     }
     final idle = ctl.busy == null;

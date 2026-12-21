@@ -362,7 +362,7 @@ fn check_from(d: &QualityRuleDto) -> Result<Check> {
             code: d.code.clone(),
         },
         "unknown" => bail!(
-            "this rule's check needs a newer version of handu Data Studio; it cannot be changed here"
+            "this rule's check needs a newer version of handuFORGE; it cannot be changed here"
         ),
         k => bail!("{k:?} is not a kind of check this version knows"),
     })

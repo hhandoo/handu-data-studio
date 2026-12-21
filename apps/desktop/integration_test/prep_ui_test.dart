@@ -131,7 +131,7 @@ void main() {
     String summary() => tester.widget<Text>(find.byKey(const ValueKey<String>('preview-summary'))).data!;
 
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data',
         checkUpdatesOnLaunch: false,

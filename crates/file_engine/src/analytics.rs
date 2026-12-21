@@ -41,7 +41,7 @@ pub fn check_statement_allowed(stmt: &str) -> FileEngineResult<()> {
         || (kw == "update" && lowered.split_whitespace().nth(1) == Some("extensions"));
     if blocked {
         return Err(FileEngineError::Query(
-            "installing or loading DuckDB extensions is disabled: handu Data Studio never downloads \
+            "installing or loading DuckDB extensions is disabled: handuFORGE never downloads \
              code at runtime. Parquet and JSON support are built in."
                 .into(),
         ));

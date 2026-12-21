@@ -21,7 +21,7 @@ Future<AppScope> pumpPipelines(WidgetTester tester, FakeEngine engine, {bool pro
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: dialogs ?? QueueDialogs()),
+    HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: dialogs ?? QueueDialogs()),
   );
   await tester.pumpAndSettle();
   final scope = AppScope.of(tester.element(find.byType(Shell)));

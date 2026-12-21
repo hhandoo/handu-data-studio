@@ -45,10 +45,7 @@ impl UreqClient {
             .https_only(true)
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_body(Some(Duration::from_secs(120)))
-            .user_agent(format!(
-                "handu-data-studio-updater/{}",
-                hds_core::APP_VERSION
-            ))
+            .user_agent(format!("handu-forge-updater/{}", hds_core::APP_VERSION))
             .build();
         Self {
             agent: ureq::Agent::new_with_config(config),

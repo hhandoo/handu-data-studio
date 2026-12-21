@@ -32,7 +32,7 @@ class QualityView extends StatelessWidget {
         final c = context.hds;
         final Widget body;
         if (!q.loaded) {
-          body = Center(child: q.loading ? const CircularProgressIndicator() : const SizedBox.shrink());
+          body = Center(child: q.loading ? const HdsSpinner(size: 28) : const SizedBox.shrink());
         } else if (q.rules.isEmpty) {
           body = EmptyState(
             key: const ValueKey<String>('q-empty'),
@@ -74,7 +74,7 @@ class QualityView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             _QualityBar(controller: controller),
-            if (q.loading || q.running) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
+            if (q.loading || q.running) const HdsActivityBar() else const SizedBox(height: 2),
             Expanded(child: body),
           ],
         );

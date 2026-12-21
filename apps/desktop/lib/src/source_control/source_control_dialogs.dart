@@ -496,7 +496,7 @@ class _GithubSignInDialogState extends State<_GithubSignInDialog> {
             else if (code == null)
               const Row(
                 children: <Widget>[
-                  SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  HdsSpinner(size: 16, strokeWidth: 2),
                   SizedBox(width: HdsSpace.sm),
                   Text('Asking GitHub for a code…'),
                 ],

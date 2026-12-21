@@ -220,7 +220,7 @@ class _RecipeList extends StatelessWidget {
               ToolbarIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: ctl.loadingList ? null : ctl.refresh),
             ],
           ),
-          if (ctl.loadingList || ctl.busy) const LinearProgressIndicator(minHeight: 2),
+          if (ctl.loadingList || ctl.busy) const HdsActivityBar(),
           Expanded(
             child: ctl.recipes.isEmpty
                 ? EmptyState(
@@ -465,7 +465,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _toolbar(context, r),
-          if (_ctl.busy || _ctl.running || _ctl.readingSources) const LinearProgressIndicator(minHeight: 2),
+          if (_ctl.busy || _ctl.running || _ctl.readingSources) const HdsActivityBar(),
           Expanded(
             child: ResizableSplit(
               axis: Axis.horizontal,
@@ -641,7 +641,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
     } else if (ctl.previewSource != null) {
       body = DataGrid(key: ValueKey<PagedGridSource>(ctl.previewSource!), source: ctl.previewSource!);
     } else {
-      body = const Center(child: CircularProgressIndicator());
+      body = const HdsLoadingView();
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -671,7 +671,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
                     ),
                     if (ctl.previewLoading || ctl.analyzing) ...<Widget>[
                       const SizedBox(width: HdsSpace.md),
-                      const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+                      const HdsSpinner(size: 12, strokeWidth: 2, semanticsLabel: null),
                     ],
                   ],
                 ),

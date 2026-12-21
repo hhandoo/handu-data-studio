@@ -25,7 +25,7 @@ pub enum StoreError {
     #[error("not a valid model file: {0}")]
     Format(String),
     #[error(
-        "this model was saved by a newer version of handu Data Studio (format {0}); update the app to open it"
+        "this model was saved by a newer version of handuFORGE (format {0}); update the app to open it"
     )]
     TooNew(u32),
     #[error("model file is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024)]

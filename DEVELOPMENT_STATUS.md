@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-21 · version 0.1.0-alpha.4 (+ unreleased work listed below)_
+_Last updated: 2026-12-21 · version 0.2.0-alpha.1_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
@@ -150,6 +150,17 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Move by the title bar, double click to maximize, resize from the edges on Linux | 🟡 calls tested, not on a real window manager | `test/window_frame_test.dart` |
 | Close through the app's exit handler (schedules stopped first), without the exit crash (HDS-062) | ✅ Linux | 12 of 12 clicks and 20 of 20 system closes exited with status 0 |
 | `HDS_SYSTEM_FRAME=1` keeps the system frame | ✅ Linux | Real app: window decorated |
+
+### Name, logo, splash and loading indicators (ADR-0055, 2026-12-21)
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Product shown as handuFORGE; binary `handu_forge`; release files `handu-forge-…` | ✅ Linux build and tests; ⏳ Windows and macOS packages built only by the release workflow | `cargo test`, `flutter test`, Linux integration tests |
+| Data folder, vault id, format tags and log stem unchanged; old release names and unit markers still read | ✅ | `crates/updater/src/artifact.rs` `names_from_before_the_rename_are_read`; `crates/service/src/systemd.rs` `units_written_before_the_rename_are_still_ours` |
+| Logo as the app icon on Windows (`.ico`), macOS, Linux (window icon and packages), Android and iOS | ✅ files generated from the owner's 512 px PNG; ⏳ not seen on Windows, macOS or phones | ADR-0055 |
+| Title bar shows the logo, "handuFORGE" and the version at the top left | ✅ | `test/window_frame_test.dart`; goldens `home_light.png`, `home_dark.png` |
+| Splash screen while the engine starts, fading into the workbench | ✅ | `test/window_frame_test.dart` (splash test); golden `splash.png` |
+| One spinner, activity bar and loading view for everything that loads or runs | ✅ | `packages/design_system/test/spinner_test.dart`; every page now uses them |
 
 ### Security review (unreleased, 2026-12-20)
 

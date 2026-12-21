@@ -18,7 +18,7 @@ use crate::transport::{SyncAccess, with_sync};
 /// What a new repository ignores. Written only when the project has no
 /// `.gitignore` yet; the person can change it afterwards.
 pub const DEFAULT_GITIGNORE: &str = "\
-# handu Data Studio: kept out of version control by default.
+# handuFORGE: kept out of version control by default.
 # Project-local history, backups and caches.
 history/
 .history/

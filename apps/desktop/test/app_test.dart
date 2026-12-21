@@ -38,7 +38,7 @@ Future<AppScope> pumpApp(
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: checkUpdates, dialogs: dialogs));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: checkUpdates, dialogs: dialogs));
   await tester.pumpAndSettle();
   return AppScope.of(tester.element(find.byType(Shell)));
 }
@@ -311,7 +311,7 @@ void main() {
         currentVersion: '0.1.0',
         latestVersion: '0.2.0',
         releaseNotes: 'Faster grids.',
-        artifactName: 'handu-data-studio-0.2.0-linux-x64.AppImage',
+        artifactName: 'handu-forge-0.2.0-linux-x64.AppImage',
         artifactSize: 1024,
         prerelease: false,
         message: 'Version 0.2.0 is available.',

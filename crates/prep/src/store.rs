@@ -24,7 +24,7 @@ pub enum StoreError {
     #[error("not a valid recipe file: {0}")]
     Format(String),
     #[error(
-        "this recipe was saved by a newer version of handu Data Studio (format {0}); update the app to open it"
+        "this recipe was saved by a newer version of handuFORGE (format {0}); update the app to open it"
     )]
     TooNew(u32),
     #[error("recipe file is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024)]

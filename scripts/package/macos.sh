@@ -12,4 +12,4 @@ mkdir -p "$out"
 stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "handu Data Studio" -srcfolder "$stage" -ov -format UDZO "$out/handu-data-studio-$version-macos-$arch.dmg"
+hdiutil create -volname "handuFORGE" -srcfolder "$stage" -ov -format UDZO "$out/handu-forge-$version-macos-$arch.dmg"

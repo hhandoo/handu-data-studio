@@ -1,6 +1,6 @@
 # Architecture overview
 
-handu Data Studio is a single-process desktop application: a Flutter UI on top of a Rust engine loaded as a native library through `flutter_rust_bridge`. There is no server component.
+handuFORGE is a single-process desktop application: a Flutter UI on top of a Rust engine loaded as a native library through `flutter_rust_bridge`. There is no server component.
 
 ```
 ┌──────────────────────────────── Flutter (apps/desktop) ────────────────────────────────┐
@@ -47,7 +47,7 @@ handu Data Studio is a single-process desktop application: a Flutter UI on top o
 | App DB backups | `<data dir>/backups` | SQLite online backups |
 | Projects | user-chosen folder `*.hdw` | see [project-format.md](project-format.md) |
 
-The data directory is the OS-standard application data directory (`directories::ProjectDirs` for `com / Handu Corporation / handu Data Studio`), or `getApplicationSupportDirectory()` on mobile. `HDS_DATA_DIR` overrides it for development and tests. It is never inside the installation directory, so upgrades and reinstalls leave it untouched.
+The data directory is the OS-standard application data directory (`directories::ProjectDirs` for `com / Handu Corporation / handuFORGE`), or `getApplicationSupportDirectory()` on mobile. `HDS_DATA_DIR` overrides it for development and tests. It is never inside the installation directory, so upgrades and reinstalls leave it untouched.
 
 ## Concurrency
 

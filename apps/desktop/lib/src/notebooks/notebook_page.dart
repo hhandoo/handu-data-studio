@@ -494,7 +494,7 @@ class _PackagesDialogState extends State<_PackagesDialog> {
             const SizedBox(height: HdsSpace.md),
             Expanded(
               child: pkgs == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const HdsLoadingView()
                   : ListView(
                       children: <Widget>[
                         for (final p in pkgs)
@@ -724,10 +724,7 @@ class _Editor extends StatelessWidget {
             ),
           ],
         ),
-        if (ctl.busy != null || ctl.kernelState == KernelState.starting)
-          const LinearProgressIndicator(minHeight: 2)
-        else
-          const SizedBox(height: 2),
+        if (ctl.busy != null || ctl.kernelState == KernelState.starting) const HdsActivityBar() else const SizedBox(height: 2),
         if (!ctl.trusted) _TrustBanner(controller: ctl),
         if (ctl.runOutputs.isNotEmpty)
           Container(

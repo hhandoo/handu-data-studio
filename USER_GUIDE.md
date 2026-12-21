@@ -1,13 +1,13 @@
 # User guide
 
-handu Data Studio is a desktop workbench for data that runs on your computer. It needs no account and sends no telemetry. It uses the network only for:
+handuFORGE is a desktop workbench for data that runs on your computer. It needs no account and sends no telemetry. It uses the network only for:
 - database connections you set up;
 - update checks on GitHub Releases;
 - Git remotes you push to or pull from yourself.
 
 Everything else stays on your computer. [INSTALLATION.md](INSTALLATION.md) covers installing it. [KNOWN_ISSUES.md](KNOWN_ISSUES.md) lists what does not work yet.
 
-This guide covers the version on the `dev` branch (0.1.0-alpha.4 plus unreleased work). Features marked "Linux" have only been tested on Linux.
+This guide covers the version on the `dev` branch (0.2.0-alpha.1). Features marked "Linux" have only been tested on Linux.
 
 ## The window
 

@@ -113,7 +113,7 @@ class _ModelList extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           PanelHeader(title: 'Data Models', actions: actions),
-          if (ctl.loadingList || ctl.busy) const LinearProgressIndicator(minHeight: 2),
+          if (ctl.loadingList || ctl.busy) const HdsActivityBar(),
           Expanded(
             child: ctl.models.isEmpty
                 ? EmptyState(
@@ -342,7 +342,7 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _toolbar(context, m, matches),
-          if (_ctl.busy) const LinearProgressIndicator(minHeight: 2),
+          if (_ctl.busy) const HdsActivityBar(),
           Expanded(
             child: ResizableSplit(
               axis: Axis.horizontal,

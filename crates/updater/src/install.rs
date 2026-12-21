@@ -61,19 +61,19 @@ pub fn plan(artifact: &VerifiedArtifact) -> UpdaterResult<InstallPlan> {
     let path = artifact.path().display().to_string();
     Ok(match artifact.name().kind {
         PackageKind::WindowsSetupExe => InstallPlan {
-            summary: "The installer will start, close handu Data Studio and upgrade it in place. \
+            summary: "The installer will start, close handuFORGE and upgrade it in place. \
                       Your projects, connections and settings are kept."
                 .into(),
             requires_exit: true,
             action: InstallAction::LaunchInstaller { path },
         },
         PackageKind::Msix => InstallPlan {
-            summary: "Windows App Installer will open to upgrade handu Data Studio.".into(),
+            summary: "Windows App Installer will open to upgrade handuFORGE.".into(),
             requires_exit: true,
             action: InstallAction::OpenWithSystem { path },
         },
         PackageKind::Dmg => InstallPlan {
-            summary: "The disk image will open. Quit handu Data Studio and drag the new version \
+            summary: "The disk image will open. Quit handuFORGE and drag the new version \
                       into Applications to replace the old one. Your data is kept."
                 .into(),
             requires_exit: false,

@@ -66,10 +66,7 @@ class _SourceControlPageState extends State<SourceControlPage> {
           );
         }
         if (!ctl.loaded) {
-          return Material(
-            color: c.canvas,
-            child: const Center(child: CircularProgressIndicator()),
-          );
+          return Material(color: c.canvas, child: const HdsLoadingView());
         }
         if (!ctl.isRepository) {
           return Material(
@@ -227,7 +224,7 @@ class _Workspace extends StatelessWidget {
               if (ctl.busy != null) Text(ctl.busy!, style: TextStyle(color: c.textMuted)),
             ],
           ),
-          if (ctl.busy != null || ctl.loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
+          if (ctl.busy != null || ctl.loading) const HdsActivityBar() else const SizedBox(height: 2),
           if (ctl.merging)
             _Banner(
               key: const ValueKey<String>('scm-merge-banner'),
@@ -686,7 +683,7 @@ class _ChangeDetail extends StatelessWidget {
               ],
             ],
           ),
-          if (ctl.diffLoading) const LinearProgressIndicator(minHeight: 2),
+          if (ctl.diffLoading) const HdsActivityBar(),
           Expanded(
             child: conflict != null
                 ? ConflictView(conflict: conflict)
@@ -712,7 +709,7 @@ class _HistoryList extends StatelessWidget {
     final ctl = controller;
     final c = context.hds;
     if (!ctl.logLoaded) {
-      return const Center(child: CircularProgressIndicator());
+      return const HdsLoadingView();
     }
     if (ctl.log.isEmpty) {
       return const EmptyState(icon: Icons.history, title: 'No commits yet');

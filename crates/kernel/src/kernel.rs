@@ -297,7 +297,7 @@ pub fn create_private_dir(dir: &Path) -> KernelResult<()> {
 /// is the working folder, for relative paths, and is searched for imports
 /// last, after the standard library and installed packages. It also
 /// registers the `%%spark_sql` cell magic (ADR-0053).
-const STARTUP_SCRIPT: &str = r#"# Written by handu Data Studio at every kernel start.
+const STARTUP_SCRIPT: &str = r#"# Written by handuFORGE at every kernel start.
 import os as _hds_os, sys as _hds_sys
 _hds_dir = _hds_os.environ.pop("HDS_NOTEBOOK_DIR", None)
 _hds_here = _hds_os.getcwd()

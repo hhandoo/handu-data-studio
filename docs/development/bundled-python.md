@@ -13,7 +13,7 @@
    ```
 
 4. Write each wheel as `name==version --hash=sha256:<sha256 of the file>` into `scripts/package/python-requirements-linux-x64.txt`, one line per wheel.
-5. Check the result. Make a bundle into a scratch folder that contains an empty `handu_data_studio` file, then run:
+5. Check the result. Make a bundle into a scratch folder that contains an empty `handu_forge` file, then run:
 
    ```bash
    HDS_TEST_BUNDLE_DIR=<dir> HDS_TEST_PYTHON=<dir>/python/bin/python3 cargo test -p hds-kernel -- --include-ignored

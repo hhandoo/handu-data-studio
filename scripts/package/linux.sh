@@ -9,8 +9,8 @@
 # otherwise is downloaded and checked against its pins by bundle_python.sh.
 # HDS_BUNDLE_SPARK=0 leaves out the bundled JRE and Spark (ADR-0053), which
 # otherwise are downloaded and checked by bundle_spark.sh.
-# Produces handu-data-studio-<version>-linux-x64.{AppImage,deb} and
-# handu-data-studio-<version>-sbom.cdx.json (ADR-0046).
+# Produces handu-forge-<version>-linux-x64.{AppImage,deb} and
+# handu-forge-<version>-sbom.cdx.json (ADR-0046).
 #
 # The packages install program files only. User data lives in each user's
 # data folder and is neither created nor removed by install, upgrade or
@@ -19,8 +19,8 @@ set -euo pipefail
 version="$1"; out="$(realpath -m "$2")"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 bundle="$root/apps/desktop/build/linux/x64/release/bundle"
-bin="handu_data_studio"
-name="handu-data-studio-$version-linux-x64"
+bin="handu_forge"
+name="handu-forge-$version-linux-x64"
 [[ -x "$bundle/$bin" ]] || { echo "missing $bundle/$bin; run flutter build linux --release" >&2; exit 1; }
 mkdir -p "$out"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
@@ -46,20 +46,21 @@ else
   rm -rf "$bundle/jre" "$bundle/spark"
 fi
 install -m 0644 "$root/LICENSE" "$root/NOTICE" "$bundle/"
-python3 "$root/scripts/release/third_party.py" sbom "$out/handu-data-studio-$version-sbom.cdx.json"
+python3 "$root/scripts/release/third_party.py" sbom "$out/handu-forge-$version-sbom.cdx.json"
 
 # ---- AppImage ---------------------------------------------------------------
 app="$work/AppDir"
-mkdir -p "$app/usr/lib/handu-data-studio" "$app/usr/share/applications" "$app/usr/share/icons/hicolor/256x256/apps"
-cp -a "$bundle/." "$app/usr/lib/handu-data-studio/"
-install -m 0644 "$root/scripts/package/assets/handu-data-studio.desktop" "$app/usr/share/applications/"
-install -m 0644 "$root/scripts/package/assets/handu-data-studio.desktop" "$app/"
-install -m 0644 "$root/scripts/package/assets/handu-data-studio.png" "$app/usr/share/icons/hicolor/256x256/apps/"
-install -m 0644 "$root/scripts/package/assets/handu-data-studio.png" "$app/"
+mkdir -p "$app/usr/lib/handu-forge" "$app/usr/share/applications" "$app/usr/share/icons/hicolor/256x256/apps" "$app/usr/share/icons/hicolor/512x512/apps"
+cp -a "$bundle/." "$app/usr/lib/handu-forge/"
+install -m 0644 "$root/scripts/package/assets/handu-forge.desktop" "$app/usr/share/applications/"
+install -m 0644 "$root/scripts/package/assets/handu-forge.desktop" "$app/"
+install -m 0644 "$root/scripts/package/assets/handu-forge.png" "$app/usr/share/icons/hicolor/256x256/apps/"
+install -m 0644 "$root/scripts/package/assets/handu-forge-512.png" "$app/usr/share/icons/hicolor/512x512/apps/handu-forge.png"
+install -m 0644 "$root/scripts/package/assets/handu-forge.png" "$app/"
 cat > "$app/AppRun" <<'RUN'
 #!/bin/sh
 here="$(dirname "$(readlink -f "$0")")"
-exec "$here/usr/lib/handu-data-studio/handu_data_studio" "$@"
+exec "$here/usr/lib/handu-forge/handu_forge" "$@"
 RUN
 chmod +x "$app/AppRun"
 runtime_args=()
@@ -70,21 +71,29 @@ fi
 
 # ---- .deb -------------------------------------------------------------------
 deb="$work/deb"
-mkdir -p "$deb/DEBIAN" "$deb/opt/handu-data-studio" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/icons/hicolor/256x256/apps"
-cp -a "$bundle/." "$deb/opt/handu-data-studio/"
-ln -s /opt/handu-data-studio/$bin "$deb/usr/bin/handu-data-studio"
-install -m 0644 "$root/scripts/package/assets/handu-data-studio.desktop" "$deb/usr/share/applications/"
-install -m 0644 "$root/scripts/package/assets/handu-data-studio.png" "$deb/usr/share/icons/hicolor/256x256/apps/"
+mkdir -p "$deb/DEBIAN" "$deb/opt/handu-forge" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/icons/hicolor/256x256/apps" "$deb/usr/share/icons/hicolor/512x512/apps"
+cp -a "$bundle/." "$deb/opt/handu-forge/"
+ln -s /opt/handu-forge/$bin "$deb/usr/bin/handu-forge"
+install -m 0644 "$root/scripts/package/assets/handu-forge.desktop" "$deb/usr/share/applications/"
+install -m 0644 "$root/scripts/package/assets/handu-forge.png" "$deb/usr/share/icons/hicolor/256x256/apps/"
+install -m 0644 "$root/scripts/package/assets/handu-forge-512.png" "$deb/usr/share/icons/hicolor/512x512/apps/handu-forge.png"
+# Installed before the rename (ADR-0055), the app lived in
+# /opt/handu-data-studio; a background-runtime unit written then still names
+# that folder, so it stays as a link to the new one.
+ln -s handu-forge "$deb/opt/handu-data-studio"
 deb_version="${version/-/\~}"
 cat > "$deb/DEBIAN/control" <<CTRL
-Package: handu-data-studio
+Package: handu-forge
 Version: $deb_version
 Section: devel
 Priority: optional
 Architecture: amd64
 Maintainer: Handu Corporation
+Replaces: handu-data-studio
+Conflicts: handu-data-studio
+Provides: handu-data-studio
 Depends: libgtk-3-0, libsecret-1-0
-Description: handu Data Studio - Model. Connect. Explore.
+Description: handuFORGE - Model. Connect. Explore.
  Local-first data modeling, database connections, SQL and data exploration.
 CTRL
 # Before an upgrade or removal, ask running background runtimes to stop: on

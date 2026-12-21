@@ -18,7 +18,7 @@ Future<AppScope> pumpShell(WidgetTester tester, FakeEngine engine, {Size size = 
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false));
   await tester.pumpAndSettle();
   return AppScope.of(tester.element(find.byType(Shell)));
 }

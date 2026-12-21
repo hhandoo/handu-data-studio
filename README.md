@@ -1,22 +1,22 @@
-# handu Data Studio
+# handuFORGE
 
 **Model. Connect. Explore.** — a local-first, offline-capable desktop workbench for data, by Handu Corporation.
 
-handu Data Studio brings these workspaces together over one project format:
+handuFORGE brings these workspaces together over one project format:
 
 | Workspace | Purpose | Status |
 | --- | --- | --- |
-| **Data Explorer** | Open data files, browse millions of rows, profile columns, query files with SQL | In 0.1.0-alpha.4 |
-| **Connections** | PostgreSQL, MySQL/MariaDB, SQLite and DuckDB; schema browser; passwords in the OS vault or an encrypted file | In 0.1.0-alpha.4 |
-| **SQL Studio** | Multi-tab SQL against local DuckDB or a connection, one result per statement, EXPLAIN, completion, history | In 0.1.0-alpha.4; later additions unreleased |
-| **Notebooks** | Jupyter notebooks with Python and SQL cells, offline environments, the `hds` module | Unreleased, tested on Linux; Python not bundled |
-| **Data Preparation** | Step-based recipes that clean, reshape and combine data, with previews of every step | In 0.1.0-alpha.4; later additions unreleased |
-| **Data Modeler** | ER models, DDL for four databases, reverse engineering, compare-and-apply | In 0.1.0-alpha.4; later additions unreleased |
-| **Pipelines** | Graphs of SQL, Copy, recipe, notebook, Python, warehouse, quality and control-flow activities | Unreleased, tested on Linux |
-| **Schedules** | Timed and event triggers, missed-run policies, maintenance windows; a background runtime on Linux | Unreleased, tested on Linux |
-| **Source Control** | Git with a notebook-aware diff, a secret scanner, and push and pull only when asked | Unreleased, tested on Linux |
-| **Warehouse** | Local DuckDB warehouses: managed and external tables, loads, SCD2, backups | Unreleased, tested on Linux |
-| **Catalogue** | Notes, glossary, lineage and data-quality checks for the project's data | Unreleased, tested on Linux |
+| **Data Explorer** | Open data files, browse millions of rows, profile columns, query files with SQL | In 0.2.0-alpha.1 |
+| **Connections** | PostgreSQL, MySQL/MariaDB, SQLite and DuckDB; schema browser; passwords in the OS vault or an encrypted file | In 0.2.0-alpha.1 |
+| **SQL Studio** | Multi-tab SQL against local DuckDB or a connection, one result per statement, EXPLAIN, completion, history | In 0.2.0-alpha.1 |
+| **Notebooks** | Jupyter notebooks with Python and SQL cells, offline environments, the `hds` module | In 0.2.0-alpha.1, tested on Linux; Python bundled in the Linux packages |
+| **Data Preparation** | Step-based recipes that clean, reshape and combine data, with previews of every step | In 0.2.0-alpha.1 |
+| **Data Modeler** | ER models, DDL for four databases, reverse engineering, compare-and-apply | In 0.2.0-alpha.1 |
+| **Pipelines** | Graphs of SQL, Copy, recipe, notebook, Python, warehouse, quality and control-flow activities | In 0.2.0-alpha.1, tested on Linux |
+| **Schedules** | Timed and event triggers, missed-run policies, maintenance windows; a background runtime on Linux | In 0.2.0-alpha.1, tested on Linux |
+| **Source Control** | Git with a notebook-aware diff, a secret scanner, and push and pull only when asked | In 0.2.0-alpha.1, tested on Linux |
+| **Warehouse** | Local DuckDB warehouses: managed and external tables, loads, SCD2, backups | In 0.2.0-alpha.1, tested on Linux |
+| **Catalogue** | Notes, glossary, lineage and data-quality checks for the project's data | In 0.2.0-alpha.1, tested on Linux |
 
 - **Using it:** [USER_GUIDE.md](USER_GUIDE.md), [INSTALLATION.md](INSTALLATION.md), and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for what does not work yet.
 - **Status:** only features that are built **and** tested are listed as working. [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) has the precise state, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) the phase order.

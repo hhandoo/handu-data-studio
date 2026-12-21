@@ -464,7 +464,7 @@ class _MoveNotesDialogState extends State<_MoveNotesDialog> {
               child: _error != null
                   ? Text(_error!, style: TextStyle(color: c.danger))
                   : _hits == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const HdsLoadingView()
                   : shown.isEmpty
                   ? Center(
                       child: Text(
