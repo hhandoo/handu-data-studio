@@ -15,11 +15,11 @@ ThemeData buildHdsTheme(Brightness brightness) {
   final scheme = ColorScheme(
     brightness: brightness,
     primary: c.accent,
-    onPrimary: Colors.white,
+    onPrimary: c.onAccent,
     primaryContainer: c.accentSoft,
     onPrimaryContainer: c.accent,
     secondary: c.accent,
-    onSecondary: Colors.white,
+    onSecondary: c.onAccent,
     secondaryContainer: c.accentSoft,
     onSecondaryContainer: onSurface,
     error: c.danger,
@@ -129,6 +129,9 @@ ThemeData buildHdsTheme(Brightness brightness) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        // Standard density keeps the configured height: the theme's compact
+        // density would take 8 px off, below the 24 px WCAG target size.
+        visualDensity: VisualDensity.standard,
         minimumSize: controlSize,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         shape: shape,
@@ -142,10 +145,17 @@ ThemeData buildHdsTheme(Brightness brightness) {
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(minimumSize: controlSize, shape: shape, elevation: 0, backgroundColor: c.panel),
+      style: ElevatedButton.styleFrom(
+        visualDensity: VisualDensity.standard,
+        minimumSize: controlSize,
+        shape: shape,
+        elevation: 0,
+        backgroundColor: c.panel,
+      ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.standard,
         minimumSize: controlSize,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         foregroundColor: onSurface,
@@ -162,6 +172,7 @@ ThemeData buildHdsTheme(Brightness brightness) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
+        visualDensity: VisualDensity.standard,
         minimumSize: const Size(0, 28),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         shape: shape,
@@ -312,6 +323,7 @@ ThemeData buildHdsTheme(Brightness brightness) {
     ),
     menuButtonTheme: MenuButtonThemeData(
       style: ButtonStyle(
+        visualDensity: VisualDensity.standard,
         minimumSize: const WidgetStatePropertyAll(Size(180, 30)),
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
         textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: HdsType.body, fontFamily: HdsFonts.sans, package: HdsFonts.package)),
@@ -330,7 +342,7 @@ ThemeData buildHdsTheme(Brightness brightness) {
     ),
     badgeTheme: BadgeThemeData(
       backgroundColor: c.accent,
-      textColor: Colors.white,
+      textColor: c.onAccent,
       textStyle: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, fontFamily: HdsFonts.sans, package: HdsFonts.package),
     ),
     navigationBarTheme: NavigationBarThemeData(

@@ -400,15 +400,18 @@ class HdsSwitch extends StatelessWidget {
   final String? semanticLabel;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: semanticLabel,
-    toggled: value,
-    child: SizedBox(
-      width: 40,
-      height: 24,
-      child: FittedBox(
-        fit: BoxFit.contain,
-        child: Switch(value: value, onChanged: onChanged),
+  // Merged, so the label and the switch's toggle are one node that a screen
+  // reader announces and activates together.
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      label: semanticLabel,
+      child: SizedBox(
+        width: 40,
+        height: 24,
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: Switch(value: value, onChanged: onChanged),
+        ),
       ),
     ),
   );
@@ -450,7 +453,7 @@ class ToolbarButton extends StatelessWidget {
     final fg = !enabled
         ? c.textSubtle
         : primary
-        ? Colors.white
+        ? c.onAccent
         : active
         ? c.accent
         : (color ?? Theme.of(context).colorScheme.onSurface);
@@ -464,7 +467,7 @@ class ToolbarButton extends StatelessWidget {
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(HdsRadius.sm),
-        hoverColor: primary ? Colors.white.withValues(alpha: 0.12) : c.hover,
+        hoverColor: primary ? c.onAccent.withValues(alpha: 0.12) : c.hover,
         child: Container(
           height: 28,
           padding: const EdgeInsets.symmetric(horizontal: 8),

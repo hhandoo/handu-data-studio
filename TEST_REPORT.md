@@ -806,6 +806,29 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Accessibility audit (Phase 11, unreleased, 2026-12-21)
+
+New test `apps/desktop/test/accessibility_test.dart`. It covers all 13 workspaces, in the light and dark themes, with a project open, a file in the Explorer and a SQL result, against the fake engine. Each workspace is checked with:
+- `textContrastGuideline`: WCAG AA, 4.5:1, or 3:1 for large text;
+- `labeledTapTargetGuideline`;
+- a 24 by 24 px target guideline (WCAG 2.2, 2.5.8). Read-only selectable text is skipped under the criterion's inline exception.
+
+It also checks layout without overflow at 1280×720.
+
+| Run | Result |
+| --- | --- |
+| First run, before fixes | Failed. Contrast failures:<br>- dark primary buttons (3.20:1);<br>- NULL grid markers (2.44:1 light, 3.33:1 dark);<br>- the light "Running" chip (4.38:1);<br>- dark selected accent text (4.29:1).<br>Unlabelled: the three Settings switches. Targets under 24 px: buttons (22), text buttons (20), status-bar items (16), the Catalogue search field (22). Recorded as HDS-097, 098 and 099. Overflow: none. |
+| After the fixes | 3 passed |
+| `flutter test` (app) | 222 passed. The four app goldens and the two design-system goldens were regenerated for the new colours and heights, and inspected. |
+| `flutter analyze`, `dart format --set-exit-if-changed` (app, design_system) | clean |
+
+**Not covered:**
+- screen readers on real systems (NVDA, VoiceOver, Orca);
+- keyboard-only use beyond the existing keyboard test;
+- dialogs and menus while open;
+- Windows and macOS rendering;
+- the title-bar menus' size is not measured by the guideline, which skips nodes at the window edge.
+
 ## Packaging: SBOM, notices, Linux runtime, draining stops (Phase 10, ADR-0046, unreleased, 2026-12-21)
 
 All checks were run in the Linux container (Ubuntu 24.04, x86-64). They were not run on Windows or macOS.

@@ -504,6 +504,8 @@ class _TitleBar extends StatelessWidget {
         foregroundColor: WidgetStatePropertyAll(c.chromeText),
         overlayColor: WidgetStatePropertyAll(c.chromeHover),
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
+        // Standard density keeps the 28 px height (compact would make it 20).
+        visualDensity: VisualDensity.standard,
         minimumSize: const WidgetStatePropertyAll(Size(0, 28)),
         textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: HdsType.body, fontFamily: HdsFonts.sans, package: HdsFonts.package)),
         shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(HdsRadius.sm))),
@@ -621,7 +623,8 @@ class _ProductMark extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: <Color>[c.accent, Color.lerp(c.accent, const Color(0xFF7C3AED), 0.55)!],
+              // A fixed brand blue, so the white letter keeps its contrast in both themes.
+              colors: <Color>[const Color(0xFF2563EB), Color.lerp(const Color(0xFF2563EB), const Color(0xFF7C3AED), 0.55)!],
             ),
           ),
           alignment: Alignment.center,

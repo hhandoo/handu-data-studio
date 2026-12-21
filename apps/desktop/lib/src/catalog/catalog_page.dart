@@ -287,7 +287,8 @@ class _ResultsPanelState extends State<_ResultsPanel> {
               hintText: 'Search names, columns, descriptions, tags, terms',
               prefixIcon: Icon(Icons.search, size: 16),
               prefixIconConstraints: BoxConstraints(minWidth: 28),
-              contentPadding: EdgeInsets.symmetric(horizontal: HdsSpace.sm, vertical: HdsSpace.sm),
+              // The theme's padding keeps the field at least 24 px tall (WCAG
+              // target size; checked by accessibility_test.dart).
               border: OutlineInputBorder(),
             ),
           ),

@@ -166,7 +166,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
 | 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); the audit log built (ADR-0034, unreleased); remediation notebooks, custom Python rules and worker network controls not built |
 | 10 | Packaging | 🟡 SBOM, third-party notices and the licence check (ADR-0046); `hds-runtime` in the Linux packages; draining stops on upgrade and `SIGTERM`; packages that keep user data. Not built: bundled Python, JRE and Spark; `hds-runtime` in the Windows and macOS packages; repair. Not run: clean-VM install, upgrade and uninstall tests |
-| 11 | Hardening | ⏳ |
+| 11 | Hardening | 🟡 Accessibility audit: contrast, labels and 24 px targets on all 13 workspaces in both themes, plus overflow at 1280×720 (HDS-097–099, Linux). Soak test, performance suite update and user documentation follow; screen readers on real systems not tested |
 
 Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export) is 🟡 with Avro, ORC, Arrow IPC, PDF and ZIP pending; the Connection Manager (PostgreSQL, MySQL, MariaDB, SQLite, DuckDB) is 🟡 with SSH tunnels, proxies, data editing and import pending; mobile targets are scaffolded but never built.
 

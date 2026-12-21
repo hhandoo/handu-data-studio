@@ -65,9 +65,16 @@ class StatusItem extends StatelessWidget {
       ],
     );
     if (onTap != null) {
+      // 24 px tall, the WCAG 2.2 minimum target size, though the text is small.
       child = InkWell(
         onTap: onTap,
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: child),
+        child: SizedBox(
+          height: 24,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Center(widthFactor: 1, child: child),
+          ),
+        ),
       );
     }
     if (tooltip != null) {

@@ -19,7 +19,8 @@ abstract final class HdsSize {
   static const double rowHeight = 26;
   static const double headerHeight = 32;
   static const double toolbarHeight = 36;
-  static const double statusBarHeight = 24;
+  // 1 px border plus clickable items of 24 px (WCAG 2.2 target size).
+  static const double statusBarHeight = 26;
   static const double titleBarHeight = 40;
   static const double controlHeight = 30;
   static const double activityRailWidth = 44;
@@ -179,6 +180,12 @@ class HdsColors extends ThemeExtension<HdsColors> {
   /// Tinted background for selected and accented items.
   final Color accentSoft;
 
+  /// Text and icons on an [accent] fill: white on the light theme's darker
+  /// accent, near-black on the dark theme's lighter one, so both meet WCAG AA
+  /// (4.5:1).
+  Color get onAccent =>
+      ThemeData.estimateBrightnessForColor(accent) == Brightness.light ? const Color(0xFF0B1220) : const Color(0xFFFFFFFF);
+
   /// Selected rows and items.
   final Color selection;
 
@@ -238,7 +245,7 @@ class HdsColors extends ThemeExtension<HdsColors> {
     borderStrong: Color(0xFF3A3F49),
     textMuted: Color(0xFF8E96A3),
     textSubtle: Color(0xFF6B7380),
-    accent: Color(0xFF4C8DFF),
+    accent: Color(0xFF6AA1FF),
     accentSoft: Color(0xFF1E2D4A),
     selection: Color(0xFF233556),
     hover: Color(0xFF242830),
@@ -246,7 +253,7 @@ class HdsColors extends ThemeExtension<HdsColors> {
     warning: Color(0xFFE5A54B),
     danger: Color(0xFFF0636B),
     info: Color(0xFF5AA9E6),
-    nullValue: Color(0xFF6B7380),
+    nullValue: Color(0xFF8E96A3),
     gridStripe: Color(0xFF1F2228),
     gridHeader: Color(0xFF20232A),
     chrome: Color(0xFF0F1115),
@@ -274,11 +281,11 @@ class HdsColors extends ThemeExtension<HdsColors> {
     accentSoft: Color(0xFFE8F0FE),
     selection: Color(0xFFDCE7FD),
     hover: Color(0xFFEEF0F3),
-    success: Color(0xFF15803D),
+    success: Color(0xFF137333),
     warning: Color(0xFFB45309),
     danger: Color(0xFFDC2626),
     info: Color(0xFF0369A1),
-    nullValue: Color(0xFF9AA3AF),
+    nullValue: Color(0xFF6B7380),
     gridStripe: Color(0xFFF9FAFB),
     gridHeader: Color(0xFFF3F4F6),
     chrome: Color(0xFF111827),

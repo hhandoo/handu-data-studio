@@ -184,6 +184,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - `integration_test/ui_tour_test.dart`: a real-engine tour of every workspace in light, dark and 1280×720, with optional screenshots (`--dart-define=HDS_SHOTS=<dir>`).
 
 ### Fixed
+- Accessibility (HDS-097, HDS-098, HDS-099):
+  - text meets WCAG AA contrast in both themes: primary buttons in the dark theme, NULL markers, success chips and selected items;
+  - every button, menu, status-bar item and search field is at least 24 px tall;
+  - Settings switches carry their names for screen readers.
 - Two activities of one background run that used the same warehouse at the same time each opened their own copy, and one load's rows could be lost without an error (HDS-096). They now share one open warehouse.
 - Security: a recipe from a shared project could run hidden DuckDB statements when opened, by hiding them in a nested comment or an `E'…'` string (HDS-063). DuckDB's own parser now decides what one statement is before anything runs.
 - Security: read-only PostgreSQL and MySQL/MariaDB connections could be made to write with backslash-escaped strings (HDS-064). Each engine's SQL is now split by its own rules, and the server prepares each statement before it runs on a read-only connection.

@@ -25,3 +25,4 @@ SHA256SUMS.sig.tmp
 .DS_Store
 *.swp
 __pycache__/
+**/test/failures/
