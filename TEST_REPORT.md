@@ -876,6 +876,18 @@ After the fix:
 
 The Windows and macOS tests themselves run only in the release workflow.
 
+### Release run 4 stopped at the Windows Rust tests (HDS-106, HDS-107)
+
+The fourth release run, on merge commit `5fbd9f7`, stopped at "Rust tests (windows-latest)": Git for Windows checks files out with CRLF, and `crates/git/tests/scenario.rs` compared text byte for byte. Nothing was published. Every test added since 0.1.0-alpha.4 was then audited for Windows and macOS assumptions (fixes listed in HDS-106).
+
+With Rust 1.100.1, here:
+- `cargo fmt --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean;
+- `cargo check --workspace --tests --locked` for `x86_64-pc-windows-gnu` and `aarch64-apple-darwin` (stand-in C compilers; Rust code only): clean;
+- `cargo test --workspace --locked --no-fail-fast`: 448 passed, 0 failed;
+- the same with a Git configuration of `core.autocrlf=true` (as on Git for Windows), which reproduced both Windows failures before the fix: 447 passed, 1 failed with "Text file busy", a race in a test unrelated to line endings (HDS-107, fixed; `ipc` then passed 5 runs in a row).
+
+The Windows and macOS tests themselves run in CI; this release was preceded by one CI run on `dev`, started by hand.
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
