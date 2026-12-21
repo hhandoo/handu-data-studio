@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - On Windows, a schedule pinned to a Git commit no longer refuses an unchanged recipe or script because Git converted its line endings (HDS-106).
 - Deleting a trusted notebook now also removes its trust record on macOS and Windows (HDS-106).
 - A failed update download is closed before it is deleted, so Windows removes it (HDS-106).
+- The macOS app now links the system zlib and iconv that Git sync needs; the macOS build failed without them (HDS-109).
 - Two tests that the full local run caught: the SQL Studio integration test waited forever on the confirmation for data-changing statements (HDS-101), and the Spark kernel test sometimes failed on Spark's own log lines (HDS-102).
 
 ### Security

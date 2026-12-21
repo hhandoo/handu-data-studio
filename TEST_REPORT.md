@@ -896,6 +896,12 @@ Started by hand on `dev` at `0c983d1`, agreed with the owner, before merging to 
 - database connectors against real servers: passed;
 - Flutter analyze & test: failed before the tests ran, because GTK, X11 and Xi development packages were missing (HDS-108, fixed in the workflow).
 
+Second run on `dev` at `6bf9f11` (run 50852015628):
+- version, format & clippy, MSRV 1.89, Rust tests on all three platforms, database connectors: passed;
+- Flutter analyze & test, third-party licences and SBOM: passed;
+- Build desktop on ubuntu-24.04 (with the end-to-end test through the real engine) and windows-latest: passed;
+- Build desktop on macos-latest: failed at the final link, zlib and iconv undefined from libgit2 (HDS-109, fixed in the podspec). Verified locally only that the link line now names every system library the Apple build scripts ask for; the link itself runs on macOS in CI.
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
