@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:design_system/design_system.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
+import '../app/app_controller.dart' show describeError;
+import '../platform/links.dart';
 
 /// A small form: labelled text fields, returned in order, or null on cancel.
 class FieldsDialog extends StatefulWidget {
@@ -283,9 +288,14 @@ String changeLetter(String? change) => switch (change) {
   _ => ' ',
 };
 
-/// Ask for a token for [url]'s host and where to keep it. Returns
-/// (token, store) or null.
-Future<(String, String)?> askToken(BuildContext context, Engine engine, String url) async {
+/// Where a token can be kept (`os` or `file`), or null after telling the
+/// person that there is no such place.
+Future<String?> tokenStore(BuildContext context, Engine engine) async {
+  final r = await _tokenStore(context, engine);
+  return r?.$1;
+}
+
+Future<(String, String)?> _tokenStore(BuildContext context, Engine engine) async {
   CredentialStatusDto? cs;
   try {
     cs = await engine.credentialStatus();
@@ -322,6 +332,17 @@ Future<(String, String)?> askToken(BuildContext context, Engine engine, String u
   final where = store == 'os'
       ? (cs!.osVaultName.isEmpty ? 'the system credential vault' : cs.osVaultName)
       : 'the encrypted credential file';
+  return (store, where);
+}
+
+/// Ask for a token for [url]'s host and where to keep it. Returns
+/// (token, store) or null.
+Future<(String, String)?> askToken(BuildContext context, Engine engine, String url) async {
+  final place = await _tokenStore(context, engine);
+  if (place == null || !context.mounted) {
+    return null;
+  }
+  final (store, where) = place;
   final v = await askFields(
     context,
     title: 'Token for this remote',
@@ -345,4 +366,179 @@ Future<(String, String)?> askIdentity(BuildContext context, {String name = '', S
     message: 'Stored in this repository’s settings and written into each commit you make. Nothing is sent anywhere.',
   );
   return v == null ? null : (v[0], v[1]);
+}
+
+/// Whether [url] is a remote on github.com, where GitHub sign-in applies.
+bool isGithubRemote(String url) {
+  final u = Uri.tryParse(url.trim());
+  return u != null && u.scheme == 'https' && u.host.toLowerCase() == 'github.com';
+}
+
+/// Sign in to GitHub with the device flow (ADR-0050). Returns true once a
+/// token for github.com is saved.
+Future<bool> signInWithGithub(BuildContext context, Engine engine) async {
+  final store = await tokenStore(context, engine);
+  if (store == null || !context.mounted) {
+    return false;
+  }
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (BuildContext ctx) => _GithubSignInDialog(engine: engine, store: store),
+  );
+  return ok ?? false;
+}
+
+class _GithubSignInDialog extends StatefulWidget {
+  const _GithubSignInDialog({required this.engine, required this.store});
+
+  final Engine engine;
+  final String store;
+
+  @override
+  State<_GithubSignInDialog> createState() => _GithubSignInDialogState();
+}
+
+class _GithubSignInDialogState extends State<_GithubSignInDialog> {
+  GithubSignInDto? _code;
+  String? _error;
+  bool _done = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_start());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    if (!_done) {
+      unawaited(widget.engine.gitGithubCancelSignIn());
+    }
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    try {
+      final code = await widget.engine.gitGithubStartSignIn();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _code = code);
+      _schedule(code.intervalSecs);
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() {
+          _done = true;
+          _error = describeError(e);
+        });
+      }
+    }
+  }
+
+  void _schedule(int seconds) {
+    _timer?.cancel();
+    _timer = Timer(Duration(seconds: seconds.clamp(1, 120)), () => unawaited(_poll()));
+  }
+
+  Future<void> _poll() async {
+    try {
+      final r = await widget.engine.gitGithubPollSignIn(widget.store);
+      if (!mounted) {
+        return;
+      }
+      switch (r.state) {
+        case 'pending':
+          _schedule(r.intervalSecs);
+        case 'signed_in':
+          _done = true;
+          Navigator.pop(context, true);
+        case 'denied':
+          setState(() {
+            _done = true;
+            _error = 'Sign-in was declined on GitHub. Nothing was saved.';
+          });
+        default:
+          setState(() {
+            _done = true;
+            _error = 'The code expired before it was entered. Start again to get a new one.';
+          });
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() {
+          _done = true;
+          _error = describeError(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final code = _code;
+    return AlertDialog(
+      title: const Text('Sign in to GitHub'),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (_error != null)
+              Text(
+                _error!,
+                key: const ValueKey<String>('scm-gh-error'),
+                style: TextStyle(color: context.hds.danger),
+              )
+            else if (code == null)
+              const Row(
+                children: <Widget>[
+                  SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  SizedBox(width: HdsSpace.sm),
+                  Text('Asking GitHub for a code…'),
+                ],
+              )
+            else ...<Widget>[
+              const Text('Open GitHub\'s sign-in page in your browser and enter this code:'),
+              const SizedBox(height: HdsSpace.sm),
+              Row(
+                children: <Widget>[
+                  SelectableText(code.userCode, key: const ValueKey<String>('scm-gh-code'), style: context.mono.copyWith(fontSize: 22)),
+                  const SizedBox(width: HdsSpace.sm),
+                  IconButton(
+                    tooltip: 'Copy the code',
+                    icon: const Icon(Icons.copy, size: 16),
+                    onPressed: () => unawaited(Clipboard.setData(ClipboardData(text: code.userCode))),
+                  ),
+                ],
+              ),
+              SelectableText(code.verificationUri, style: context.mono),
+              const SizedBox(height: HdsSpace.sm),
+              Text(
+                'The app waits for GitHub to confirm. It asks for access to your repositories (push and pull) only, '
+                'and keeps the token in ${widget.store == 'os' ? 'the system credential vault' : 'the encrypted credential file'}.',
+                style: context.text.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        if (code != null && _error == null)
+          TextButton(
+            key: const ValueKey<String>('scm-gh-open'),
+            onPressed: () => unawaited(openGithubPage(code.verificationUri)),
+            child: const Text('Open GitHub'),
+          ),
+        TextButton(
+          key: const ValueKey<String>('scm-gh-cancel'),
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(_error == null ? 'Cancel' : 'Close'),
+        ),
+      ],
+    );
+  }
 }

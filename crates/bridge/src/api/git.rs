@@ -778,7 +778,7 @@ pub fn git_set_token(url: String, token: String, store: String) -> Result<()> {
     )
 }
 
-fn git_set_token_unaudited(url: String, token: String, store: String) -> Result<()> {
+pub(crate) fn git_set_token_unaudited(url: String, token: String, store: String) -> Result<()> {
     let st = state::get()?;
     let host = host_of(&url).context("tokens are for https:// remotes")?;
     if token.trim().is_empty() {
@@ -954,4 +954,129 @@ mod tests {
         assert_eq!(host_of("/home/me/repo.git"), None);
         assert_eq!(host_of("http://example.com/r"), None);
     }
+}
+
+// ---- GitHub sign-in (device flow, ADR-0050) ---------------------------------------------
+
+/// The OAuth app this build signs in with: set at build time by whoever
+/// publishes the build (`HDS_GITHUB_OAUTH_CLIENT_ID`). A client id is not a
+/// secret. Without one, sign-in is not offered.
+const GITHUB_CLIENT_ID: Option<&str> = option_env!("HDS_GITHUB_OAUTH_CLIENT_ID");
+
+/// What the person needs to sign in: enter `user_code` at `verification_uri`.
+pub struct GithubSignInDto {
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in_secs: u32,
+    pub interval_secs: u32,
+}
+
+/// Where a sign-in stands: `pending`, `signed_in`, `denied` or `expired`,
+/// and how long to wait before asking again.
+pub struct GithubSignInPollDto {
+    pub state: String,
+    pub interval_secs: u32,
+}
+
+struct PendingSignIn {
+    flow: hds_git::device::DeviceFlow,
+    device_code: String,
+    expires: std::time::Instant,
+    interval: std::time::Duration,
+}
+
+static SIGN_IN: parking_lot::Mutex<Option<PendingSignIn>> = parking_lot::Mutex::new(None);
+
+/// Whether this build can sign in to GitHub.
+#[flutter_rust_bridge::frb(sync)]
+pub fn git_github_sign_in_available() -> bool {
+    GITHUB_CLIENT_ID.is_some_and(|c| !c.trim().is_empty())
+}
+
+/// Start signing in to GitHub. Replaces a sign-in already under way.
+pub fn git_github_start_sign_in() -> Result<GithubSignInDto> {
+    let client = GITHUB_CLIENT_ID.unwrap_or_default();
+    start_sign_in_with(hds_git::device::GITHUB, client, Roots::Platform)
+}
+
+/// [`git_github_start_sign_in`] against another server: for tests.
+#[flutter_rust_bridge::frb(ignore)]
+pub fn start_sign_in_with(base: &str, client: &str, roots: Roots) -> Result<GithubSignInDto> {
+    let st = state::get()?;
+    let flow =
+        hds_git::device::DeviceFlow::new(base, client, st.policy.clone(), roots).map_err(err)?;
+    let code = flow.start().map_err(err)?;
+    let dto = GithubSignInDto {
+        user_code: code.user_code.clone(),
+        verification_uri: code.verification_uri.clone(),
+        expires_in_secs: code.expires_in.as_secs() as u32,
+        interval_secs: code.interval.as_secs() as u32,
+    };
+    *SIGN_IN.lock() = Some(PendingSignIn {
+        flow,
+        device_code: code.device_code,
+        expires: std::time::Instant::now() + code.expires_in,
+        interval: code.interval,
+    });
+    Ok(dto)
+}
+
+/// Ask GitHub whether the code was entered. Once signed in, the token is
+/// saved for `github.com` in `store` (`os` or `file`), as a pasted one is.
+pub fn git_github_poll_sign_in(store: String) -> Result<GithubSignInPollDto> {
+    // Checked before anything is sent: the token must be storable.
+    let st = state::get()?;
+    store_for(st, &store)?;
+    let mut guard = SIGN_IN.lock();
+    let Some(p) = guard.as_mut() else {
+        bail!("start signing in first");
+    };
+    if std::time::Instant::now() >= p.expires {
+        *guard = None;
+        return Ok(poll_dto("expired", 0));
+    }
+    use hds_git::device::Poll;
+    match p.flow.poll(&p.device_code) {
+        Ok(Poll::Pending) => Ok(poll_dto("pending", p.interval.as_secs())),
+        Ok(Poll::SlowDown(d)) => {
+            p.interval = d;
+            Ok(poll_dto("pending", d.as_secs()))
+        }
+        Ok(Poll::Denied) => {
+            *guard = None;
+            Ok(poll_dto("denied", 0))
+        }
+        Ok(Poll::Expired) => {
+            *guard = None;
+            Ok(poll_dto("expired", 0))
+        }
+        Ok(Poll::Token(token)) => {
+            *guard = None;
+            drop(guard);
+            crate::audit_log::record(
+                "git",
+                "signed in to GitHub",
+                "https://github.com/",
+                store.clone(),
+                git_set_token_unaudited("https://github.com/".into(), token, store),
+            )?;
+            Ok(poll_dto("signed_in", 0))
+        }
+        Err(e) => {
+            *guard = None;
+            Err(err(e))
+        }
+    }
+}
+
+fn poll_dto(state: &str, interval: u64) -> GithubSignInPollDto {
+    GithubSignInPollDto {
+        state: state.into(),
+        interval_secs: interval as u32,
+    }
+}
+
+/// Stop a sign-in under way (nothing is sent).
+pub fn git_github_cancel_sign_in() {
+    *SIGN_IN.lock() = None;
 }

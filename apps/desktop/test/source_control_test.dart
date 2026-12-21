@@ -342,6 +342,78 @@ void main() {
     expect(find.textContaining('ghp_secretvalue'), findsNothing);
   });
 
+  testWidgets('signing in with GitHub saves a token for github.com remotes', (WidgetTester tester) async {
+    final engine = versioned();
+    engine.gitRemoteRows.addAll(const <GitRemoteDto>[
+      GitRemoteDto(name: 'origin', url: 'https://github.com/example/demo.git', local: false, hasToken: false),
+      GitRemoteDto(name: 'mirror', url: 'https://git.example.com/demo.git', local: false, hasToken: false),
+    ]);
+    final scope = await pumpScm(tester, engine);
+    await tester.tap(find.byKey(key('scm-view-remotes')));
+    await settle(tester);
+    // Only the GitHub remote offers it.
+    expect(find.byKey(key('scm-gh-sign-in-origin')), findsOneWidget);
+    expect(find.byKey(key('scm-gh-sign-in-mirror')), findsNothing);
+
+    await tester.tap(find.byKey(key('scm-gh-sign-in-origin')));
+    await settle(tester);
+    expect(tester.widget<SelectableText>(find.byKey(key('scm-gh-code'))).data, 'WDJB-MJHT');
+    expect(find.text('https://github.com/login/device'), findsOneWidget);
+    // GitHub says "not yet", then the person has entered the code.
+    await tester.pump(const Duration(seconds: 30));
+    await settle(tester);
+    expect(find.byKey(key('scm-gh-code')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+    await settle(tester);
+    expect(find.byKey(key('scm-gh-code')), findsNothing);
+    expect(
+      engine.calls,
+      containsAllInOrder(<String>['gitGithubStartSignIn', 'gitGithubPollSignIn:os:pending', 'gitGithubPollSignIn:os:signed_in']),
+    );
+    expect(find.text('Token saved'), findsOneWidget);
+    expect(noticed(scope, 'Signed in to GitHub'), isTrue);
+
+    // Declined on GitHub: said so, nothing saved.
+    engine
+      ..githubPolls = <String>['denied']
+      ..gitRemoteRows[0] = const GitRemoteDto(name: 'origin', url: 'https://github.com/example/demo.git', local: false, hasToken: false);
+    await scope.sourceControl.refresh();
+    await settle(tester);
+    await tester.tap(find.byKey(key('scm-gh-sign-in-origin')));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 30));
+    await settle(tester);
+    expect(find.byKey(key('scm-gh-error')), findsOneWidget);
+    expect(find.textContaining('declined'), findsOneWidget);
+    await tester.tap(find.byKey(key('scm-gh-cancel')));
+    await settle(tester);
+    expect(find.text('Token saved'), findsNothing);
+
+    // Closing while it waits cancels the sign-in.
+    engine.githubPolls = <String>['pending'];
+    await tester.tap(find.byKey(key('scm-gh-sign-in-origin')));
+    await settle(tester);
+    await tester.tap(find.byKey(key('scm-gh-cancel')));
+    await settle(tester);
+    expect(engine.calls.last, 'gitGithubCancelSignIn');
+    await tester.pump(const Duration(seconds: 60));
+    expect(engine.calls.last, 'gitGithubCancelSignIn', reason: 'no poll after closing');
+
+    // Offline mode: the request is refused and the reason shown.
+    engine.network = const NetworkSettingsDto(offlineMode: true, blockDatabaseConnections: false, updateChecksEnabled: true);
+    await tester.tap(find.byKey(key('scm-gh-sign-in-origin')));
+    await settle(tester);
+    expect(find.textContaining('offline mode'), findsOneWidget);
+    await tester.tap(find.byKey(key('scm-gh-cancel')));
+    await settle(tester);
+
+    // A build without a GitHub client id offers it disabled.
+    engine.githubSignIn = false;
+    await scope.sourceControl.refresh();
+    await settle(tester);
+    expect(tester.widget<TextButton>(find.byKey(key('scm-gh-sign-in-origin'))).onPressed, isNull);
+  });
+
   testWidgets('Ctrl+7 opens Source Control', (WidgetTester tester) async {
     final engine = versioned();
     final scope = await pumpScm(tester, engine);

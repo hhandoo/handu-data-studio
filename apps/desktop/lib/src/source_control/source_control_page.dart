@@ -1122,6 +1122,23 @@ class _RemotesList extends StatelessWidget {
                                         : null,
                                     child: Text(r.hasToken ? 'Replace Token' : 'Add Token'),
                                   ),
+                                if (isGithubRemote(r.url))
+                                  Tooltip(
+                                    message: engine.gitGithubSignInAvailable()
+                                        ? 'Sign in on GitHub in your browser; the token is saved for github.com'
+                                        : 'GitHub sign-in is not set up in this build; add a token instead',
+                                    child: TextButton(
+                                      key: ValueKey<String>('scm-gh-sign-in-${r.name}'),
+                                      onPressed: idle && engine.gitGithubSignInAvailable()
+                                          ? () async {
+                                              if (await signInWithGithub(context, engine)) {
+                                                await ctl.signedInToGithub();
+                                              }
+                                            }
+                                          : null,
+                                      child: const Text('Sign In with GitHub'),
+                                    ),
+                                  ),
                                 if (r.hasToken)
                                   TextButton(onPressed: idle ? () => ctl.forgetToken(r.url) : null, child: const Text('Forget Token')),
                                 TextButton(

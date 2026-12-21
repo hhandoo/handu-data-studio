@@ -6,7 +6,7 @@
 2. Database operations explicitly initiated by the user.
 3. Checking the official GitHub Releases API/page for updates.
 4. Downloading an update after the user approves it.
-5. Git sync the user starts (clone, fetch, pull, push) with an `https://` remote of a project under source control (ADR-0023).
+5. Git sync the user starts (clone, fetch, pull, push) with an `https://` remote of a project under source control (ADR-0023), including signing in to GitHub for it with the device flow (ADR-0050, `https://github.com` only).
 
 Nothing else. In particular: no telemetry, analytics, crash reporting, license checks, font/CDN fetches, or runtime downloads of database drivers or DuckDB extensions.
 

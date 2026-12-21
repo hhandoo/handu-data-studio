@@ -414,6 +414,10 @@ class SourceControlController extends ChangeNotifier {
       }, done: 'Token saved') ??
       false;
 
+  /// After GitHub sign-in saved a token: say so and show it on the remotes.
+  Future<void> signedInToGithub() =>
+      _run('Signed in to GitHub…', () async {}, done: 'Signed in to GitHub; the token is saved for github.com');
+
   Future<void> forgetToken(String url) => _run('Forgetting the token…', () => engine.gitForgetToken(url), done: 'Token forgotten');
 
   // ---- sync ----------------------------------------------------------------------------

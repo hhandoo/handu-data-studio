@@ -37,6 +37,24 @@ The test checks:
 - a server certificate that is not trusted is refused;
 - push, clone and pull then work.
 
+## GitHub sign-in (device flow)
+
+`crates/git/tests/device.rs` and `crates/bridge/tests/github_sign_in.rs` sign in against a local stand-in for GitHub's device flow, with the same test CA and server certificate:
+
+```bash
+python3 scripts/github-device-flow-test-server.py "$S/server.pem" "$S/server.key" 8444
+```
+
+```bash
+NO_PROXY=127.0.0.1 HDS_TEST_DEVICE_URL=https://127.0.0.1:8444 HDS_TEST_GIT_CA="$S/ca.pem" cargo test -p hds-git --test device -- --include-ignored
+```
+
+```bash
+NO_PROXY=127.0.0.1 HDS_TEST_DEVICE_URL=https://127.0.0.1:8444 HDS_TEST_GIT_CA="$S/ca.pem" cargo test -p hds_bridge --test github_sign_in -- --include-ignored
+```
+
+The stand-in answers "pending", then "slow down", then a token. Client id `denied` is declined and `expired` expires.
+
 To run it again, empty the shared repository with `git -C "$S/repos/shared.git" update-ref -d refs/heads/main`.
 
 The test uses `Roots::Pem` to trust only the test CA. The app always uses the operating system's verifier (`Roots::Platform`).

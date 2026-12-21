@@ -7,9 +7,10 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `access_for`, `cell`, `change`, `commit_dto`, `delete_token`, `diff`, `err`, `finding`, `git_abort_merge_unaudited`, `git_checkout_unaudited`, `git_clone_unaudited`, `git_commit_unaudited`, `git_delete_branch_unaudited`, `git_discard_unaudited`, `git_forget_token_unaudited`, `git_merge_unaudited`, `git_pull_unaudited`, `git_push_unaudited`, `git_remove_remote_unaudited`, `git_resolve_unaudited`, `git_set_token_unaudited`, `git_stash_drop_unaudited`, `host_of`, `hunks`, `merge_dto`, `project_root`, `remote_url`, `repo`, `token_entries`, `token_for`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `TokenEntry`
+// These functions are ignored because they are not marked as `pub`: `access_for`, `cell`, `change`, `commit_dto`, `delete_token`, `diff`, `err`, `finding`, `git_abort_merge_unaudited`, `git_checkout_unaudited`, `git_clone_unaudited`, `git_commit_unaudited`, `git_delete_branch_unaudited`, `git_discard_unaudited`, `git_forget_token_unaudited`, `git_merge_unaudited`, `git_pull_unaudited`, `git_push_unaudited`, `git_remove_remote_unaudited`, `git_resolve_unaudited`, `git_set_token_unaudited`, `git_stash_drop_unaudited`, `host_of`, `hunks`, `merge_dto`, `poll_dto`, `project_root`, `remote_url`, `repo`, `token_entries`, `token_for`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingSignIn`, `TokenEntry`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `start_sign_in_with`
 
 /// Version control state of the open project.
 Future<GitStatusDto> gitStatus() => RustLib.instance.api.crateApiGitGitStatus();
@@ -171,6 +172,23 @@ Future<GitPushResultDto> gitPush({
   branch: branch,
   acceptWarnings: acceptWarnings,
 );
+
+/// Whether this build can sign in to GitHub.
+bool gitGithubSignInAvailable() =>
+    RustLib.instance.api.crateApiGitGitGithubSignInAvailable();
+
+/// Start signing in to GitHub. Replaces a sign-in already under way.
+Future<GithubSignInDto> gitGithubStartSignIn() =>
+    RustLib.instance.api.crateApiGitGitGithubStartSignIn();
+
+/// Ask GitHub whether the code was entered. Once signed in, the token is
+/// saved for `github.com` in `store` (`os` or `file`), as a pasted one is.
+Future<GithubSignInPollDto> gitGithubPollSignIn({required String store}) =>
+    RustLib.instance.api.crateApiGitGitGithubPollSignIn(store: store);
+
+/// Stop a sign-in under way (nothing is sent).
+Future<void> gitGithubCancelSignIn() =>
+    RustLib.instance.api.crateApiGitGitGithubCancelSignIn();
 
 class GitBranchDto {
   final String name;
@@ -751,4 +769,56 @@ class GitStatusDto {
           identityEmail == other.identityEmail &&
           files == other.files &&
           remotes == other.remotes;
+}
+
+/// What the person needs to sign in: enter `user_code` at `verification_uri`.
+class GithubSignInDto {
+  final String userCode;
+  final String verificationUri;
+  final int expiresInSecs;
+  final int intervalSecs;
+
+  const GithubSignInDto({
+    required this.userCode,
+    required this.verificationUri,
+    required this.expiresInSecs,
+    required this.intervalSecs,
+  });
+
+  @override
+  int get hashCode =>
+      userCode.hashCode ^
+      verificationUri.hashCode ^
+      expiresInSecs.hashCode ^
+      intervalSecs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GithubSignInDto &&
+          runtimeType == other.runtimeType &&
+          userCode == other.userCode &&
+          verificationUri == other.verificationUri &&
+          expiresInSecs == other.expiresInSecs &&
+          intervalSecs == other.intervalSecs;
+}
+
+/// Where a sign-in stands: `pending`, `signed_in`, `denied` or `expired`,
+/// and how long to wait before asking again.
+class GithubSignInPollDto {
+  final String state;
+  final int intervalSecs;
+
+  const GithubSignInPollDto({required this.state, required this.intervalSecs});
+
+  @override
+  int get hashCode => state.hashCode ^ intervalSecs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GithubSignInPollDto &&
+          runtimeType == other.runtimeType &&
+          state == other.state &&
+          intervalSecs == other.intervalSecs;
 }

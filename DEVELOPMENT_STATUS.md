@@ -67,7 +67,8 @@ Unreleased; developed and tested locally. See [docs/architecture/source-control.
 | Hooks never run | ✅ test passes (Linux, 2026-12-19) |
 | Source Control workspace: changes with stage/unstage/discard, commit box, diff viewer (text and notebook cells), conflict view with resolution, history, branches, stashes, remotes with tokens, push review dialog, offline refusal | ✅ 8 widget tests and an end-to-end test pass (Linux, 2026-12-19; see TEST_REPORT.md) |
 | Schedules pinned to a Git commit (ADR-0049): the editor's Git commit field; the commit's pipeline, recipes, notebooks and scripts exported to pin the snapshot; `source_commit` in the content hash; runs refuse inputs that differ from the commit | ✅ Git export test, service test (runs, refusal, discard), bridge test with real runs of a pinned and an unpinned schedule, widget test (Linux, 2026-12-21) |
-| OAuth device flow, SSH remotes, LFS, submodules, rebase | ⏳ |
+| GitHub sign-in with the OAuth device flow (ADR-0050): started from a github.com remote, polled at GitHub's interval with slow-down, token saved per host like a pasted one, refused offline, offered only with a build-time client id | ✅ 4 unit tests, a device-flow test and a bridge test against a local TLS stand-in, a widget test (Linux, 2026-12-21). Not run against github.com: no OAuth app is registered yet |
+| SSH remotes, LFS, submodules, rebase | ⏳ |
 
 ### Phase 4: Python and notebooks (IMPLEMENTATION_PLAN numbering)
 

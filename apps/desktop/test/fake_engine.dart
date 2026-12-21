@@ -2193,6 +2193,49 @@ class FakeEngine implements Engine {
     _gitToken(url, false);
   }
 
+  /// GitHub sign-in: whether it is offered, and the answers polls give in
+  /// turn (`pending`, `signed_in`, `denied`, `expired`, or `error:…`).
+  bool githubSignIn = true;
+  List<String> githubPolls = <String>['pending', 'signed_in'];
+  int _githubPoll = 0;
+
+  @override
+  bool gitGithubSignInAvailable() => githubSignIn;
+
+  @override
+  Future<GithubSignInDto> gitGithubStartSignIn() async {
+    calls.add('gitGithubStartSignIn');
+    if (network.offlineMode) {
+      throw Exception('Git sync is disabled because offline mode is on');
+    }
+    _githubPoll = 0;
+    return const GithubSignInDto(
+      userCode: 'WDJB-MJHT',
+      verificationUri: 'https://github.com/login/device',
+      expiresInSecs: 900,
+      intervalSecs: 30,
+    );
+  }
+
+  @override
+  Future<GithubSignInPollDto> gitGithubPollSignIn(String store) async {
+    final answer = githubPolls[_githubPoll.clamp(0, githubPolls.length - 1)];
+    _githubPoll++;
+    calls.add('gitGithubPollSignIn:$store:$answer');
+    if (answer.startsWith('error:')) {
+      throw Exception(answer.substring(6));
+    }
+    if (answer == 'signed_in') {
+      for (final r in gitRemoteRows.where((GitRemoteDto r) => Uri.tryParse(r.url)?.host == 'github.com').toList()) {
+        _gitToken(r.url, true);
+      }
+    }
+    return GithubSignInPollDto(state: answer, intervalSecs: answer == 'pending' ? 30 : 0);
+  }
+
+  @override
+  Future<void> gitGithubCancelSignIn() async => calls.add('gitGithubCancelSignIn');
+
   void _gitSync(String remote) {
     final r = gitRemoteRows.firstWhere((GitRemoteDto x) => x.name == remote);
     if (network.offlineMode && !r.local) {

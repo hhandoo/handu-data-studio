@@ -85,6 +85,7 @@ Findings report the file, the line and the rule, never the matched text. Blockin
   - are sent as HTTP basic auth (user `x-access-token` unless the URL names one);
   - are sent only to the host they were saved for: the token is chosen by the address of the operation (the push address for a push), and the transport refuses any request to another host while a token is set, whatever `pushurl`, `insteadOf` or `pushInsteadOf` in the repository's configuration say. Redirects never carry it;
   - are never returned to the UI or logged.
+- **GitHub sign-in** ([ADR-0050](../adr/0050-github-sign-in-device-flow.md)). On a github.com remote, **Sign In with GitHub** runs the OAuth device flow (`hds_git::device`): the person enters a short code on GitHub's page, while the app polls at GitHub's interval. The token is then saved for `github.com` like a pasted one. This is offered only in builds with a client id (`HDS_GITHUB_OAUTH_CLIENT_ID`), is refused in offline mode, and the device code and token never leave the Rust process except into the vault.
 - The push review shows the address the push goes to (`pushurl`, after rewriting), not the fetch address.
 - Remotes are `https://` addresses or folders on this computer. `git://` (plain TCP), SSH, `http://` and network shares (`\\server\share`, `//server/share`, `file://server/…`) are refused, also when they come from a cloned repository's configuration: the transports for `git`, `ssh`, `git+ssh` and `ssh+git` are replaced by refusals, since libgit2's own `git://` transport would not ask the network policy. An `https://` address with a password in it is refused.
 - A repository opens only if `.git` is a folder in the project folder and its working folder is the project folder: `core.worktree`, or a `.git` file pointing elsewhere, could otherwise make a checkout write outside the project.
@@ -93,6 +94,7 @@ Findings report the file, the line and the rule, never the matched text. Blockin
 ## Testing
 
 - `cargo test -p hds-git`: unit tests, `tests/security.rs` (tokens and hosts, refused transports and shares, `core.worktree`, per-commit scanning) and `tests/scenario.rs`. Scenario E covers two people sharing a project through a local bare repository, a conflict, branches and an aborted merge; it also covers stashes, the scanner, remote address rules, offline refusal and hooks never running.
+- `crates/git/tests/device.rs` and `crates/bridge/tests/github_sign_in.rs` (ignored by default) run GitHub sign-in against a local TLS stand-in; see [../development/git-https-test.md](../development/git-https-test.md).
 - `crates/git/tests/https.rs` (ignored by default) runs the real HTTPS transport against a local TLS server; see [../development/git-https-test.md](../development/git-https-test.md).
 - `cargo test -p hds_bridge --test git`: the bridge API with an app state. It covers tokens in the encrypted file (checked absent from the app database and the vault file in plain text) and offline mode.
 - Widget tests: `apps/desktop/test/source_control_test.dart`. End-to-end: the source control test in `integration_test/engine_e2e_test.dart`, and the UI tour.

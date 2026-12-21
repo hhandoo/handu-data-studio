@@ -6,6 +6,7 @@
 //! and only works while a sync the person started is in progress. Commits
 //! and pushes are checked by the [`scan`] module first.
 
+pub mod device;
 mod diff;
 mod error;
 mod repo;

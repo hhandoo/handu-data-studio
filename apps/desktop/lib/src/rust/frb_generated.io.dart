@@ -348,6 +348,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GitStatusDto dco_decode_git_status_dto(dynamic raw);
 
   @protected
+  GithubSignInDto dco_decode_github_sign_in_dto(dynamic raw);
+
+  @protected
+  GithubSignInPollDto dco_decode_github_sign_in_poll_dto(dynamic raw);
+
+  @protected
   HistoryEntryDto dco_decode_history_entry_dto(dynamic raw);
 
   @protected
@@ -1285,6 +1291,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GitStatusDto sse_decode_git_status_dto(SseDeserializer deserializer);
+
+  @protected
+  GithubSignInDto sse_decode_github_sign_in_dto(SseDeserializer deserializer);
+
+  @protected
+  GithubSignInPollDto sse_decode_github_sign_in_poll_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   HistoryEntryDto sse_decode_history_entry_dto(SseDeserializer deserializer);
@@ -2513,6 +2527,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_git_status_dto(GitStatusDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_github_sign_in_dto(
+    GithubSignInDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_github_sign_in_poll_dto(
+    GithubSignInPollDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_history_entry_dto(

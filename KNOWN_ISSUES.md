@@ -18,7 +18,7 @@ What does not work yet, or works with limits, in the current development version
 
 - **Python is not bundled.** Notebooks and Python activities need a Python 3 with `ipykernel` that you choose under Notebooks → Python. `uv` is not bundled either; environments use `venv` and `pip`, offline.
 - **Spark** is not built: no bundled JRE or Spark, no `hds.spark()`, no Spark activity.
-- **Source control:** no GitHub sign-in (OAuth device flow); use a token instead. No SSH remotes, LFS, submodules or rebase. Schedules run published pipeline versions, not Git commits.
+- **Source control:** **Sign In with GitHub** appears only in builds made with a GitHub OAuth client id; current builds have none, so paste a token instead. It has not been tried against github.com itself. No SSH remotes, LFS, submodules or rebase.
 - **Data quality:** custom Python rules check warehouse tables only, and read the whole table into memory.
 - **Network isolation of Python workers (D14):** on Linux 6.7 or later, offline mode (or **Block network access for Python**) cuts kernels and the programs they start off from the network. Unix sockets stay open. On Windows, macOS and older Linux such kernels are refused, so offline mode stops notebooks and Python activities there. Otherwise Python code runs with your account's network access.
 - **Data Preparation:** no Python or Spark steps. Previews show the first rows, not a sample.

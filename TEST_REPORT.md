@@ -806,6 +806,20 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## GitHub sign-in with the device flow (Phase 8, ADR-0050, unreleased, 2026-12-21)
+
+Run locally on Linux. The flow was run against a local TLS stand-in (`scripts/github-device-flow-test-server.py`, test CA from docs/development/git-https-test.md), not github.com: no OAuth app is registered yet.
+
+| Check | Command | Result |
+|---|---|---|
+| GitHub's answers are checked: only a github.com page with no user name; codes, tokens and the token type are validated; unknown error codes and tokens are never echoed. Only https and a configured client id. Offline mode refuses before any request. | `cargo test -p hds-git --lib device` | 4 passed (hds-git: 13 unit tests pass) |
+| Against the stand-in over TLS: code, pending, slow down (interval 2 s), token; unknown device code, declined, expired; an untrusted certificate refused | `cargo test -p hds-git --test device -- --include-ignored` | 1 passed |
+| Through the bridge: not offered without a build-time client id; no place for the token refused before sending; poll before start refused; signing in saves the token for github.com (the remote shows a token); declined and cancelled save nothing; offline mode refused | `cargo test -p hds_bridge --test github_sign_in -- --include-ignored` | 1 passed (`--test git`: 1 passed) |
+| Source Control: the button only on github.com remotes; the code and page shown; pending then signed in, token shown as saved; declined; closing cancels with no further poll; offline reason shown; disabled in a build without a client id | `flutter test test/source_control_test.dart` | 9 passed |
+| Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check`, `flutter analyze` | clean |
+
+Not run: github.com itself; Windows and macOS.
+
 ## Schedules pinned to a Git commit (Phase 8, ADR-0049, unreleased, 2026-12-21)
 
 Run locally on Linux.

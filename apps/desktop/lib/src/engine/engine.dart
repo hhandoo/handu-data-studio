@@ -269,6 +269,18 @@ abstract interface class Engine {
   /// Saves a token for the HTTPS host of [url] in [store] (`os` or `file`).
   Future<void> gitSetToken(String url, String token, String store);
   Future<void> gitForgetToken(String url);
+
+  /// Whether this build can sign in to GitHub (a client id was set when it
+  /// was built; ADR-0050).
+  bool gitGithubSignInAvailable();
+
+  /// Starts GitHub sign-in: the person enters the returned code on GitHub.
+  Future<GithubSignInDto> gitGithubStartSignIn();
+
+  /// Asks whether the code was entered; once signed in the token is saved
+  /// for github.com in [store] (`os` or `file`).
+  Future<GithubSignInPollDto> gitGithubPollSignIn(String store);
+  Future<void> gitGithubCancelSignIn();
   Future<String> gitClone(String url, String dest);
   Future<void> gitFetch(String remote);
   Future<GitMergeDto> gitPull(String remote);
@@ -928,6 +940,14 @@ class BridgeEngine implements Engine {
   Future<void> gitSetToken(String url, String token, String store) => rust.gitSetToken(url: url, token: token, store: store);
   @override
   Future<void> gitForgetToken(String url) => rust.gitForgetToken(url: url);
+  @override
+  bool gitGithubSignInAvailable() => rust.gitGithubSignInAvailable();
+  @override
+  Future<GithubSignInDto> gitGithubStartSignIn() => rust.gitGithubStartSignIn();
+  @override
+  Future<GithubSignInPollDto> gitGithubPollSignIn(String store) => rust.gitGithubPollSignIn(store: store);
+  @override
+  Future<void> gitGithubCancelSignIn() => rust.gitGithubCancelSignIn();
   @override
   Future<String> gitClone(String url, String dest) => rust.gitClone(url: url, dest: dest);
   @override
