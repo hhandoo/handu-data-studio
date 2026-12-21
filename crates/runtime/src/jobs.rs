@@ -291,6 +291,10 @@ pub struct JobService {
     quality: Mutex<Option<Arc<dyn QualityRuns>>>,
     /// Where SQL-condition triggers run their queries.
     conditions: Mutex<Option<Arc<dyn ConditionProbe>>>,
+    /// Where login triggers read sessions (ADR-0045).
+    logins: Mutex<Option<Arc<dyn crate::sessions::LoginSessions>>>,
+    /// When the computer last woke, until resume triggers have seen it.
+    resumed: Mutex<Option<(DateTime<Utc>, StdDuration)>>,
     sql_watch: Mutex<HashMap<String, SqlWatch>>,
 }
 
@@ -306,6 +310,8 @@ fn started_by(trigger: &str, key: &str) -> String {
         Some("quality") => "data quality",
         Some("sql") => "SQL condition",
         Some("event") => "event",
+        Some("login") => "login",
+        Some("resume") => "wake from sleep",
         _ => "schedule",
     };
     format!("{what}: {trigger}")
@@ -344,6 +350,7 @@ fn event_source(schedule: &Schedule) -> Option<String> {
             "sql\u{1f}{connection_id}\u{1f}{database}\u{1f}{sql}\u{1f}{on:?}"
         )),
         Schedule::CustomEvent { name } => Some(format!("event\u{1f}{name}")),
+        Schedule::Login { remote } => Some(format!("login\u{1f}{remote}")),
         _ => None,
     }
 }
@@ -380,6 +387,8 @@ impl JobService {
             last_recovery: Mutex::new(None),
             quality: Mutex::new(None),
             conditions: Mutex::new(None),
+            logins: Mutex::new(None),
+            resumed: Mutex::new(None),
             sql_watch: Mutex::new(HashMap::new()),
         }
     }
@@ -675,6 +684,7 @@ impl JobService {
             )
         };
         let startup = self.startup.lock().take();
+        let resumed = self.resumed.lock().take();
         let mut watched = HashSet::new();
         for t in &triggers {
             if !report.tick.leader {
@@ -737,11 +747,108 @@ impl JobService {
                 Schedule::CustomEvent { name } => {
                     self.detect_custom(&holder, t, name, now, report)?;
                 }
+                Schedule::Resume => {
+                    if let Some((at, asleep)) = resumed {
+                        let active = in_active_period(&t.definition, at);
+                        let what = format!(
+                            "the computer woke after about {} asleep",
+                            crate::sessions::describe_span(asleep)
+                        );
+                        let e = DetectedEvent {
+                            key: format!("resume:{}", fmt_time(at)),
+                            at,
+                            run: active,
+                            reason: if active {
+                                what
+                            } else {
+                                format!("{what}; {OUTSIDE_PERIOD}")
+                            },
+                        };
+                        self.commit(&holder, &t.id, &[e], at, None, now, report)?;
+                    }
+                }
+                Schedule::Login { remote } => {
+                    watched.insert(t.id.clone());
+                    self.detect_logins(&holder, t, *remote, now, report)?;
+                }
                 _ => {}
             }
         }
         self.watch.lock().retain(|id, _| watched.contains(id));
         self.sql_watch.lock().retain(|id, _| watched.contains(id));
+        Ok(())
+    }
+
+    /// Where login triggers read this user's sessions; `None` (the default,
+    /// and on systems without a reader) reports that logins cannot be seen.
+    pub fn set_login_sessions(&self, sessions: Option<Arc<dyn crate::sessions::LoginSessions>>) {
+        *self.logins.lock() = sessions;
+    }
+
+    /// Record that the computer woke at `at` after sleeping `asleep`, for
+    /// resume triggers. The loop notes it when the wall clock moved further
+    /// than the monotonic clock between two looks.
+    pub fn note_resume(&self, at: DateTime<Utc>, asleep: StdDuration) {
+        *self.resumed.lock() = Some((at, asleep));
+    }
+
+    /// Start runs for this user's login sessions that began since the
+    /// trigger was last evaluated.
+    fn detect_logins(
+        &self,
+        holder: &str,
+        t: &TriggerRow,
+        remote: bool,
+        now: DateTime<Utc>,
+        report: &mut StepReport,
+    ) -> JobResult<()> {
+        let poll = now + Duration::seconds(FILE_POLL_SECS);
+        report.tick.next_wake = Some(report.tick.next_wake.map_or(poll, |w| w.min(poll)));
+        let Some(source) = self.logins.lock().clone() else {
+            self.note_problem(
+                &t.id,
+                Some("logins cannot be seen on this system yet".into()),
+                now,
+            );
+            return Ok(());
+        };
+        let sessions = match source.sessions() {
+            Ok(s) => s,
+            Err(e) => {
+                self.note_problem(&t.id, Some(e), now);
+                return Ok(());
+            }
+        };
+        self.note_problem(&t.id, None, now);
+        let since = t
+            .last_evaluated_at
+            .map_or(t.created_at, |l| l.max(t.created_at));
+        let events: Vec<DetectedEvent> = sessions
+            .into_iter()
+            .filter(|s| s.started_at > since && s.started_at <= now && (remote || !s.remote))
+            .map(|s| {
+                let active = in_active_period(&t.definition, s.started_at);
+                let what = format!(
+                    "you logged in ({}session {})",
+                    if s.remote { "remote " } else { "" },
+                    s.id
+                );
+                DetectedEvent {
+                    key: format!("login:{}:{}", s.id, s.started_at.timestamp_micros()),
+                    at: s.started_at,
+                    run: active,
+                    reason: if active {
+                        what
+                    } else {
+                        format!("{what}; {OUTSIDE_PERIOD}")
+                    },
+                }
+            })
+            .collect();
+        if events.is_empty() && now - since < Duration::hours(1) {
+            return Ok(());
+        }
+        self.commit(holder, &t.id, &events, now, None, now, report)?;
         Ok(())
     }
 
@@ -1425,7 +1532,8 @@ impl JobService {
                 .map(|t| (t - self.now()).to_std().unwrap_or(StdDuration::ZERO))
                 .unwrap_or(MAX_WAKE)
                 .clamp(StdDuration::from_millis(200), MAX_WAKE);
-            let deadline = Instant::now() + wait;
+            let (wall, mono) = (self.now(), Instant::now());
+            let deadline = mono + wait;
             let mut w = self.wake.lock();
             while !w.stop && !w.poke {
                 if self.wake_cv.wait_until(&mut w, deadline).timed_out() {
@@ -1435,6 +1543,11 @@ impl JobService {
             w.poke = false;
             if w.stop {
                 break;
+            }
+            drop(w);
+            let now = self.now();
+            if let Some(asleep) = crate::sessions::slept(now - wall, mono.elapsed()) {
+                self.note_resume(now, asleep);
             }
         }
         self.status.lock().looping = false;
@@ -1586,7 +1699,8 @@ impl JobService {
         match schedule {
             Schedule::PipelineFinished { .. }
             | Schedule::QualityResult { .. }
-            | Schedule::CustomEvent { .. } => ledger.restart_evaluation(id, Some(now))?,
+            | Schedule::CustomEvent { .. }
+            | Schedule::Login { .. } => ledger.restart_evaluation(id, Some(now))?,
             Schedule::FileArrival { .. } | Schedule::SqlCondition { .. } => {
                 ledger.restart_evaluation(id, None)?
             }

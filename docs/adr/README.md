@@ -46,3 +46,4 @@
 | [0042](0042-maintenance-windows.md) | Maintenance windows on timed triggers: hold until the window ends (then the missed-run policy decides) or skip; DST-safe; explained in the history | Accepted |
 | [0043](0043-sql-condition-trigger.md) | SQL-condition triggers: one read-only query checked every 1 min to 1 day, run when its first value becomes true or changes; only a hash of the value is kept | Accepted |
 | [0044](0044-custom-event-triggers.md) | Custom-event triggers: events raised by name from the app or `hds-runtime raise-event`, recorded in the shared ledger and run once each by the leader; no new listener | Accepted |
+| [0045](0045-login-and-resume-triggers.md) | Login triggers read this user's systemd-logind sessions (Linux); resume triggers notice the wall clock outrunning the monotonic clock by 90 s or more | Accepted |

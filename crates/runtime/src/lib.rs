@@ -23,6 +23,7 @@ pub mod exec;
 pub mod files;
 pub mod jobs;
 pub mod pipeline;
+pub mod sessions;
 pub mod store;
 pub mod validate;
 pub mod watch;
@@ -41,6 +42,10 @@ pub use jobs::{
 pub use pipeline::{
     Activity, ActivityKind, Condition, Dependency, FailOn, PIPELINE_FORMAT_VERSION, Pipeline,
     Position, RetryPolicy,
+};
+pub use sessions::{
+    LoginSession, LoginSessions, LogindSessions, RESUME_MIN_SLEEP, describe_span, parse_session,
+    slept,
 };
 pub use store::{
     AttemptRow, Recorder, RunRow, RunStore, Snapshot, StoreError, StoreResult, content_hash,

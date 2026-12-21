@@ -227,6 +227,14 @@ pub enum Schedule {
     /// Event: each time an event called `name` is raised, from the app or
     /// with `hds-runtime raise-event` (ADR-0044).
     CustomEvent { name: String },
+    /// Event: when this user logs in to the computer (ADR-0045); sessions
+    /// over the network count only with `remote`.
+    Login {
+        #[serde(default)]
+        remote: bool,
+    },
+    /// Event: when the computer wakes from sleep (ADR-0045).
+    Resume,
 }
 
 /// The longest custom event name.
@@ -262,6 +270,8 @@ impl Schedule {
                 | Schedule::QualityResult { .. }
                 | Schedule::SqlCondition { .. }
                 | Schedule::CustomEvent { .. }
+                | Schedule::Login { .. }
+                | Schedule::Resume
         )
     }
 }
@@ -401,6 +411,7 @@ impl Schedule {
                 check_event_name(name).map_err(ScheduleError::Event)?;
                 Compiled::Event
             }
+            Schedule::Login { .. } | Schedule::Resume => Compiled::Event,
         })
     }
 }

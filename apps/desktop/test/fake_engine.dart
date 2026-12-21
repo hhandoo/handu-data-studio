@@ -3266,7 +3266,9 @@ class FakeEngine implements Engine {
         type == 'file_arrival' ||
         type == 'quality_result' ||
         type == 'sql_condition' ||
-        type == 'custom_event';
+        type == 'custom_event' ||
+        type == 'login' ||
+        type == 'resume';
   }
 
   Map<String, Object?> _trigger(String id) => triggerRows[id] ?? (throw Exception('no trigger "$id"'));

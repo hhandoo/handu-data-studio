@@ -1198,3 +1198,177 @@ fn custom_events_start_the_triggers_waiting_for_them_once_each() {
         assert!(e.to_string().contains("name the event"), "{bad}: {e}");
     }
 }
+
+struct FakeSessions(parking_lot::Mutex<Result<Vec<LoginSession>, String>>);
+
+impl LoginSessions for FakeSessions {
+    fn sessions(&self) -> Result<Vec<LoginSession>, String> {
+        self.0.lock().clone()
+    }
+}
+
+fn session(id: &str, at: chrono::DateTime<Utc>, remote: bool) -> LoginSession {
+    LoginSession {
+        id: id.into(),
+        started_at: at,
+        remote,
+        kind: if remote { "tty" } else { "wayland" }.into(),
+    }
+}
+
+#[test]
+fn logins_and_waking_from_sleep_start_their_triggers_once() {
+    let f = Fixture::new();
+    let save = |id: &str, name: &str, schedule: Schedule| {
+        f.svc
+            .save_trigger(
+                id,
+                name,
+                &TriggerDefinition::new(schedule),
+                true,
+                &pipeline(id),
+                "/p",
+                1,
+            )
+            .expect("save");
+    };
+    let problem = |id: &str| {
+        f.svc
+            .triggers()
+            .expect("list")
+            .into_iter()
+            .find(|t| t.trigger.id == id)
+            .and_then(|t| t.problem)
+    };
+    let before = f.clock.now() - Duration::minutes(5);
+    save("l", "At login", Schedule::Login { remote: false });
+    save("lr", "Any login", Schedule::Login { remote: true });
+    save("r", "On wake", Schedule::Resume);
+
+    // Without a reader, the trigger says logins cannot be seen.
+    let r = f.step();
+    assert!(r.started.is_empty());
+    assert_eq!(
+        problem("l").as_deref(),
+        Some("logins cannot be seen on this system yet")
+    );
+
+    // A session that began before the trigger was saved does not count.
+    let source = Arc::new(FakeSessions(parking_lot::Mutex::new(Ok(vec![session(
+        "1", before, false,
+    )]))));
+    f.svc.set_login_sessions(Some(source.clone()));
+    f.clock.advance(Duration::seconds(10));
+    assert!(f.step().started.is_empty());
+    assert_eq!(problem("l"), None);
+
+    // A new local session starts both login triggers.
+    f.clock.advance(Duration::seconds(10));
+    let at = f.clock.now() - Duration::seconds(2);
+    source
+        .0
+        .lock()
+        .as_mut()
+        .expect("ok")
+        .push(session("2", at, false));
+    let r = f.step();
+    assert_eq!(r.started.len(), 2);
+    assert_eq!(
+        f.reasons("l"),
+        [("run".to_string(), "you logged in (session 2)".to_string())]
+    );
+    let run = f.store.run(r.started[0].1).expect("run");
+    assert!(run.started_by.starts_with("login: "), "{}", run.started_by);
+    // Seen once.
+    f.clock.advance(Duration::seconds(10));
+    assert!(f.step().started.is_empty());
+
+    // A remote session starts only the trigger that counts them.
+    let at = f.clock.now() - Duration::seconds(1);
+    source
+        .0
+        .lock()
+        .as_mut()
+        .expect("ok")
+        .push(session("3", at, true));
+    let r = f.step();
+    assert_eq!(r.started.len(), 1);
+    assert_eq!(f.reasons("lr")[1].1, "you logged in (remote session 3)");
+    assert_eq!(f.reasons("l").len(), 1);
+
+    // Sessions that cannot be read are the trigger's problem.
+    *source.0.lock() = Err("login sessions cannot be read from /run/systemd/sessions".into());
+    f.clock.advance(Duration::seconds(10));
+    assert!(f.step().started.is_empty());
+    assert!(problem("l").expect("problem").contains("cannot be read"));
+
+    // Waking from sleep runs the resume trigger once.
+    assert!(f.reasons("r").is_empty());
+    f.svc
+        .note_resume(f.clock.now(), StdDuration::from_secs(2 * 3600 + 600));
+    let r = f.step();
+    assert_eq!(r.started.len(), 1);
+    assert_eq!(
+        f.reasons("r"),
+        [(
+            "run".to_string(),
+            "the computer woke after about 2 h 10 min asleep".to_string()
+        )]
+    );
+    f.clock.advance(Duration::seconds(10));
+    assert!(f.step().started.is_empty());
+}
+
+#[test]
+fn logind_session_files_and_sleep_gaps_are_read_carefully() {
+    let text = "# This is private data. Do not parse.\nUID=1000\nUSER=ana\nACTIVE=1\nREMOTE=0\nTYPE=wayland\nCLASS=user\nREALTIME=1767225600000000\n";
+    let s = parse_session("2", text, 1000).expect("session");
+    assert_eq!(
+        s.started_at,
+        Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()
+    );
+    assert!(!s.remote);
+    assert_eq!(s.kind, "wayland");
+    // Another user, the login screen, or no start time: not counted.
+    assert!(parse_session("2", text, 1001).is_none());
+    assert!(parse_session("2", &text.replace("CLASS=user", "CLASS=greeter"), 1000).is_none());
+    assert!(parse_session("2", &text.replace("REALTIME=1767225600000000\n", ""), 1000).is_none());
+    assert!(parse_session("2", "garbage", 1000).is_none());
+
+    // The reader skips other files and unreadable sessions.
+    let dir = tempfile::tempdir().expect("tmp");
+    std::fs::write(dir.path().join("2"), text).expect("write");
+    std::fs::write(dir.path().join("3"), text.replace("UID=1000", "UID=0")).expect("write");
+    std::fs::write(dir.path().join("2.ref"), "").expect("write");
+    std::fs::create_dir(dir.path().join("4")).expect("dir");
+    let all = LogindSessions::new(dir.path(), 1000)
+        .sessions()
+        .expect("read");
+    assert_eq!(all.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["2"]);
+    let missing = LogindSessions::new(dir.path().join("none"), 1000).sessions();
+    assert!(missing.expect_err("missing").contains("cannot be read"));
+
+    // Sleep: the wall clock moved further than the monotonic clock.
+    assert_eq!(
+        slept(Duration::seconds(30), StdDuration::from_secs(30)),
+        None
+    );
+    assert_eq!(
+        slept(Duration::seconds(100), StdDuration::from_secs(30)),
+        None
+    );
+    assert_eq!(
+        slept(Duration::seconds(3630), StdDuration::from_secs(30)),
+        Some(StdDuration::from_secs(3600))
+    );
+    assert_eq!(
+        slept(Duration::seconds(-5), StdDuration::from_secs(1)),
+        None
+    );
+    assert_eq!(describe_span(StdDuration::from_secs(20)), "1 min");
+    assert_eq!(describe_span(StdDuration::from_secs(3 * 3600)), "3 h");
+    assert_eq!(
+        describe_span(StdDuration::from_secs(26 * 3600)),
+        "1 day 2 h"
+    );
+}

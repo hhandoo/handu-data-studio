@@ -443,6 +443,7 @@ class _Detail extends StatelessWidget {
                       child: Text(switch (draft.kind) {
                         ScheduleKind.qualityResult =>
                           'Data-quality results cannot be read: ${t.problem}. They are read again every few seconds.',
+                        ScheduleKind.login => 'Logins cannot be seen: ${t.problem}. They are looked for again every few seconds.',
                         ScheduleKind.sqlCondition => 'The condition cannot be checked: ${t.problem}. It is checked again at its next time.',
                         _ => 'The folder cannot be watched: ${t.problem}. It is checked again every few seconds.',
                       }, style: TextStyle(color: c.danger)),
@@ -891,6 +892,14 @@ class _TriggerDialogState extends State<TriggerDialog> {
           'of its first row. ${d.conditionOn == SqlConditionOn.changes ? 'A run starts each time that value changes' : 'A run starts each time that value turns true (anything but empty, NULL, 0, false, no or off) after not being true'}. '
           'The first check only notes the value. The query must be one statement that reads; only a fingerprint of the value is kept. '
           'The app checks on connections it has open; the background runtime only on connections allowed for runs without the app.',
+    ScheduleKind.login =>
+      'Runs once for each login of yours to this computer while the trigger is on'
+          '${d.loginRemote ? ', logins over the network included' : ' (not logins over the network)'}. '
+          'Logins are read from the system every few seconds by whichever of the app and the background runtime runs the schedules; '
+          'the background runtime only sees them if it runs at the time. Linux only for now (systemd-logind).',
+    ScheduleKind.resume =>
+      'Runs once each time the computer wakes from sleep (asleep for at least 90 seconds) while the app or the background '
+          'runtime runs the schedules. Setting the clock forward by more than that counts as a wake too.',
     ScheduleKind.customEvent =>
       'Runs once each time the event "${d.eventName.trim().isEmpty ? 'name' : d.eventName.trim()}" is raised while the trigger is on: '
           'with Raise event on the Schedules page, or from a terminal or another program with '
@@ -1174,6 +1183,8 @@ class _TriggerDialogState extends State<TriggerDialog> {
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.qualityResult, child: Text('When data-quality rules fail')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.sqlCondition, child: Text('When a SQL condition holds')),
                         DropdownMenuItem<ScheduleKind>(value: ScheduleKind.customEvent, child: Text('When an event is raised')),
+                        DropdownMenuItem<ScheduleKind>(value: ScheduleKind.login, child: Text('When you log in')),
+                        DropdownMenuItem<ScheduleKind>(value: ScheduleKind.resume, child: Text('When the computer wakes')),
                       ],
                       onChanged: (ScheduleKind? v) {
                         if (v != null) {
@@ -1327,6 +1338,22 @@ class _TriggerDialogState extends State<TriggerDialog> {
                   ],
                   if (d.kind == ScheduleKind.qualityResult) ..._qualityFields(d),
                   if (d.kind == ScheduleKind.sqlCondition) ..._conditionFields(d),
+                  if (d.kind == ScheduleKind.login)
+                    SizedBox(
+                      width: 300,
+                      child: CheckboxListTile(
+                        key: const ValueKey<String>('sch-login-remote'),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: d.loginRemote,
+                        onChanged: (bool? v) {
+                          d.loginRemote = v ?? false;
+                          _changed();
+                        },
+                        title: const Text('Count logins over the network (SSH)'),
+                      ),
+                    ),
                   if (d.kind == ScheduleKind.customEvent)
                     _field('sch-event-name', 'Event name', _event, hint: 'orders_ready', width: 260, mono: true),
                 ],

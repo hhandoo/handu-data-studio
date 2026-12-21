@@ -806,6 +806,37 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Login and resume triggers (Phase 6, ADR-0045, unreleased, 2026-12-21)
+
+Environment: Linux x86_64 container, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --locked -p hds-scheduler -p hds-runtime -p hds-service -p hds_bridge` | pass: 125 passed, 0 failed |
+| App: `dart format -l 140` (hand-written files), `flutter analyze` | pass |
+| App: `flutter test` (all) | pass, 219 tests. New: 1 |
+
+New tests:
+- `crates/runtime/tests/events.rs`: **logins_and_waking_from_sleep_start_their_triggers_once**, with a fake session source. It covers:
+  - without a reader the trigger shows "logins cannot be seen on this system yet";
+  - a session from before the trigger was saved does not count;
+  - a new local session starts both login triggers once, with the reason;
+  - a remote session starts only the trigger that counts them;
+  - an unreadable source is the trigger's problem;
+  - a noted wake starts the resume trigger once, saying how long the computer slept.
+- `crates/runtime/tests/events.rs`: **logind_session_files_and_sleep_gaps_are_read_carefully**. It covers:
+  - parsing a logind session file, and refusing another user, the login screen, a missing start time and garbage;
+  - the folder reader skipping `.ref` files, directories and other users;
+  - a missing folder;
+  - the sleep-gap rule (90 s), and how sleep lengths are described.
+- `apps/desktop/test/scheduler_test.dart`: **login and wake triggers save and say what they count**. The draft round trip also covers both kinds.
+
+Not verified:
+- A real login: this container has no systemd-logind (`/run/systemd/sessions` does not exist). The reader is tested on files in logind's format.
+- A real suspend and resume. The loop's check uses the tested rule; the clocks themselves are the operating system's.
+- Windows and macOS: no login reader there; resume detection is not verified.
+
 ## Custom-event triggers (Phase 6, ADR-0044, unreleased, 2026-12-21)
 
 Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. Bridge bindings regenerated (`scheduler_raise_event`).

@@ -130,6 +130,8 @@ void main() {
           conditionEveryMinutes: 10,
           conditionOn: SqlConditionOn.changes,
         ),
+        ScheduleDraft(kind: ScheduleKind.login, loginRemote: true),
+        ScheduleDraft(kind: ScheduleKind.resume),
       ]) {
         final json = d.toJson();
         final back = ScheduleDraft.fromJson(json);
@@ -657,6 +659,47 @@ void main() {
     await tester.tap(find.byKey(key('sch-toggle')));
     await settle(tester);
     expect(tester.widget<ToolbarIconButton>(find.byKey(key('sch-raise'))).onPressed, isNull);
+    await leave(tester, scope);
+  });
+
+  testWidgets('login and wake triggers save and say what they count', (WidgetTester tester) async {
+    final engine = withPipeline();
+    final scope = await pumpSchedules(tester, engine);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'Morning sync');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'When you log in');
+    expect(find.byKey(key('sch-missed')), findsNothing);
+    expect(find.textContaining('(not logins over the network)'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-login-remote')));
+    await settle(tester);
+    expect(find.textContaining('logins over the network included'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect((jsonDecode(engine.triggerRows['t1']!['definition']! as String) as Map<String, Object?>)['schedule'], <String, Object?>{
+      'type': 'login',
+      'remote': true,
+    });
+    expect(find.text('When you log in, remote sessions included'), findsNWidgets(2));
+    engine.triggerProblems['t1'] = 'logins cannot be seen on this system yet';
+    await scope.scheduler.refresh();
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.descendant(of: find.byKey(key('sch-watch-problem')), matching: find.byType(Text))).data,
+      'Logins cannot be seen: logins cannot be seen on this system yet. They are looked for again every few seconds.',
+    );
+
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'After sleep');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'When the computer wakes');
+    expect(find.textContaining('asleep for at least 90 seconds'), findsOneWidget);
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect((jsonDecode(engine.triggerRows['t2']!['definition']! as String) as Map<String, Object?>)['schedule'], <String, Object?>{
+      'type': 'resume',
+    });
+    expect(find.text('When the computer wakes from sleep'), findsNWidgets(2));
     await leave(tester, scope);
   });
 

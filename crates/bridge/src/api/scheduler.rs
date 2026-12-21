@@ -131,6 +131,11 @@ fn service() -> Result<Arc<JobService>> {
     s.set_condition_probe(Some(Arc::new(hds_service::SqlConditions::new(Arc::new(
         crate::api::pipelines::OpenSessions,
     )))));
+    #[cfg(target_os = "linux")]
+    match hds_runtime::LogindSessions::system() {
+        Ok(l) => s.set_login_sessions(Some(Arc::new(l))),
+        Err(e) => tracing::warn!("login triggers cannot see sessions: {e}"),
+    }
     *guard = Some(s.clone());
     Ok(s)
 }

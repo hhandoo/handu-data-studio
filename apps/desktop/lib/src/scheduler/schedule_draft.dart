@@ -18,6 +18,8 @@ enum ScheduleKind {
   qualityResult,
   sqlCondition,
   customEvent,
+  login,
+  resume,
 }
 
 /// Which finished runs of the upstream pipeline start a
@@ -152,6 +154,7 @@ class ScheduleDraft {
     this.conditionEveryMinutes = 5,
     this.conditionOn = SqlConditionOn.becomesTrue,
     this.eventName = '',
+    this.loginRemote = false,
   });
 
   ScheduleKind kind;
@@ -212,6 +215,9 @@ class ScheduleDraft {
   /// The custom event a [ScheduleKind.customEvent] trigger waits for.
   String eventName;
 
+  /// Whether logins over the network (SSH) start a [ScheduleKind.login] trigger.
+  bool loginRemote;
+
   /// What custom event names may be: as the engine checks them.
   static final RegExp eventNamePattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$');
 
@@ -221,7 +227,9 @@ class ScheduleDraft {
       kind == ScheduleKind.fileArrival ||
       kind == ScheduleKind.qualityResult ||
       kind == ScheduleKind.sqlCondition ||
-      kind == ScheduleKind.customEvent;
+      kind == ScheduleKind.customEvent ||
+      kind == ScheduleKind.login ||
+      kind == ScheduleKind.resume;
 
   static final RegExp _daily = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* \*$');
   static final RegExp _weekdays = RegExp(r'^(\d{1,2}) (\d{1,2}) \* \* 1-5$');
@@ -310,6 +318,12 @@ class ScheduleDraft {
           ..conditionSql = (s['sql'] as String?) ?? ''
           ..conditionEveryMinutes = ((((s['every_secs'] as num?) ?? 300).toInt()) / 60).ceil()
           ..conditionOn = s['on'] == 'changes' ? SqlConditionOn.changes : SqlConditionOn.becomesTrue;
+      case 'login':
+        d
+          ..kind = ScheduleKind.login
+          ..loginRemote = s['remote'] == true;
+      case 'resume':
+        d.kind = ScheduleKind.resume;
       case 'custom_event':
         d
           ..kind = ScheduleKind.customEvent
@@ -406,6 +420,9 @@ class ScheduleDraft {
         if (conditionEveryMinutes < 1 || conditionEveryMinutes > 1440) {
           return 'Check the condition every 1 to 1440 minutes.';
         }
+      case ScheduleKind.login:
+      case ScheduleKind.resume:
+        break;
       case ScheduleKind.customEvent:
         if (!eventNamePattern.hasMatch(eventName.trim())) {
           return 'Name the event with 1 to 64 letters, digits, _, . or -, starting with a letter or digit.';
@@ -472,6 +489,8 @@ class ScheduleDraft {
         'on': conditionOn == SqlConditionOn.changes ? 'changes' : 'becomes_true',
       },
       ScheduleKind.customEvent => <String, Object?>{'type': 'custom_event', 'name': eventName.trim()},
+      ScheduleKind.login => <String, Object?>{'type': 'login', 'remote': loginRemote},
+      ScheduleKind.resume => <String, Object?>{'type': 'resume'},
       _ => <String, Object?>{'type': 'cron', 'expression': cronExpression, 'timezone': timezone},
     };
     return jsonEncode(<String, Object?>{
@@ -534,6 +553,8 @@ String describeSchedule(
           '${d.conditionOn == SqlConditionOn.changes ? 'changes its value' : 'becomes true'}, '
           '${_plural(d.conditionEveryMinutes, 'minute').replaceFirst('every', 'checked every')}',
     ScheduleKind.customEvent => 'when the event "${d.eventName}" is raised',
+    ScheduleKind.login => d.loginRemote ? 'when you log in, remote sessions included' : 'when you log in',
+    ScheduleKind.resume => 'when the computer wakes from sleep',
   };
   return text[0].toUpperCase() + text.substring(1);
 }

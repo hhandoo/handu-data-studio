@@ -212,6 +212,12 @@ pub fn run(paths: &AppPaths, os_vault: Arc<dyn SecretStore>, stop: Arc<AtomicBoo
     svc.set_condition_probe(Some(Arc::new(crate::conditions::SqlConditions::new(
         Arc::new(UnattendedConnections::new(app_store, os_vault)),
     ))));
+    // Login triggers read logind's sessions on Linux (ADR-0045).
+    #[cfg(target_os = "linux")]
+    match hds_runtime::LogindSessions::system() {
+        Ok(s) => svc.set_login_sessions(Some(Arc::new(s))),
+        Err(e) => tracing::warn!("login triggers cannot see sessions: {e}"),
+    }
     svc.start_loop().context("starting the scheduler")?;
     tracing::info!(
         version = hds_core::APP_VERSION,
