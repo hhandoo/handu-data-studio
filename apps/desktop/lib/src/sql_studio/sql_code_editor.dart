@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:design_system/design_system.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sql_editor/sql_editor.dart';
@@ -28,8 +29,15 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
   final GlobalKey _stackKey = GlobalKey(debugLabel: 'sql-stack');
   final FocusNode _focus = FocusNode(debugLabel: 'sql-editor');
   final ScrollController _listScroll = ScrollController();
+  final ScrollController _editorScroll = ScrollController();
 
   SqlCompletionResult _completion = SqlCompletionResult.none;
+  SqlSignatureHelp? _signature;
+
+  /// The call whose hint Escape dismissed; the hint stays hidden until the
+  /// cursor leaves that call.
+  int? _dismissedCall;
+  Offset _signatureAnchor = Offset.zero;
   int _selected = 0;
   Offset _anchor = Offset.zero;
   String _prevText = '';
@@ -37,6 +45,9 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
 
   /// The completion candidates shown, if any (for tests and the page).
   SqlCompletionResult get completion => _completion;
+
+  /// The function signature shown, if any.
+  SqlSignatureHelp? get signature => _signature;
 
   bool get _open => !_completion.isEmpty;
 
@@ -63,6 +74,7 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
     widget.tab.editor.removeListener(_onChanged);
     _focus.dispose();
     _listScroll.dispose();
+    _editorScroll.dispose();
     super.dispose();
   }
 
@@ -74,6 +86,7 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
     final sel = editor.selection;
     final typed = text.length == _prevText.length + 1 && sel.isValid && sel.isCollapsed && sel.baseOffset > 0;
     _prevText = text;
+    _updateSignature();
     if (!sel.isValid || !sel.isCollapsed) {
       _hide();
       return;
@@ -90,6 +103,42 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
         _update(explicit: false);
       }
     }
+  }
+
+  void _updateSignature() {
+    final editor = widget.tab.editor;
+    final sel = editor.selection;
+    final next = sel.isValid && sel.isCollapsed ? signatureHelpAt(editor.text, sel.baseOffset, widget.tab.functions) : null;
+    if (next == null || next.callStart != _dismissedCall) {
+      _dismissedCall = null;
+    }
+    final shown = _dismissedCall == null ? next : null;
+    if (shown == null && _signature == null) {
+      return;
+    }
+    if (shown != null) {
+      _signatureAnchor = _signatureAnchorFor(sel.baseOffset);
+    }
+    if (mounted) {
+      setState(() => _signature = shown);
+    } else {
+      _signature = shown;
+    }
+  }
+
+  /// Where the hint goes: above the caret's line, or below it on the first line.
+  Offset _signatureAnchorFor(int offset) {
+    final stack = _stackKey.currentContext?.findRenderObject();
+    final editable = _editable;
+    if (stack is! RenderBox || editable == null) {
+      return const Offset(HdsSpace.md, 0);
+    }
+    final caret = editable.getLocalRectForCaret(TextPosition(offset: offset));
+    final top = stack.globalToLocal(editable.localToGlobal(caret.topLeft));
+    final dx = top.dx.clamp(0.0, (stack.size.width - 360).clamp(0.0, double.infinity));
+    const height = 30.0;
+    final dy = top.dy - height - 2 >= 0 ? top.dy - height - 2 : top.dy + caret.height + 2;
+    return Offset(dx, dy);
   }
 
   /// Open completion at the cursor even with nothing typed.
@@ -134,15 +183,21 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
     }
   }
 
-  /// Where the list goes: below the caret, in the editor's coordinates.
-  Offset _caretAnchor(int offset) {
+  /// The text field's render object, once laid out.
+  RenderEditable? get _editable {
     final state = _fieldKey.currentState;
-    final stack = _stackKey.currentContext?.findRenderObject();
-    if (state is! TextSelectionGestureDetectorBuilderDelegate || stack is! RenderBox) {
-      return const Offset(HdsSpace.md, HdsSpace.xl);
+    if (state is! TextSelectionGestureDetectorBuilderDelegate) {
+      return null;
     }
     final editable = (state as TextSelectionGestureDetectorBuilderDelegate).editableTextKey.currentState?.renderEditable;
-    if (editable == null || !editable.attached) {
+    return editable != null && editable.attached && editable.hasSize ? editable : null;
+  }
+
+  /// Where the list goes: below the caret, in the editor's coordinates.
+  Offset _caretAnchor(int offset) {
+    final stack = _stackKey.currentContext?.findRenderObject();
+    final editable = _editable;
+    if (stack is! RenderBox || editable == null) {
       return const Offset(HdsSpace.md, HdsSpace.xl);
     }
     final caret = editable.getLocalRectForCaret(TextPosition(offset: offset));
@@ -199,6 +254,13 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
       return KeyEventResult.handled;
     }
     if (!_open) {
+      if (key == LogicalKeyboardKey.escape && _signature != null) {
+        setState(() {
+          _dismissedCall = _signature!.callStart;
+          _signature = null;
+        });
+        return KeyEventResult.handled;
+      }
       return KeyEventResult.ignored;
     }
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
@@ -221,7 +283,8 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
-    return Stack(
+    final style = context.mono.copyWith(fontSize: 13.5, height: 1.4);
+    final editor = Stack(
       key: _stackKey,
       children: <Widget>[
         Positioned.fill(
@@ -238,17 +301,32 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
               autofocus: true,
               textAlignVertical: TextAlignVertical.top,
               keyboardType: TextInputType.multiline,
-              style: context.mono.copyWith(fontSize: 13.5, height: 1.4),
+              scrollController: _editorScroll,
+              style: style,
               onTapOutside: (_) => _hide(),
               onTap: _hide,
+              // A code surface, not a form field: no fill and no focus outline.
               decoration: InputDecoration(
+                filled: false,
                 border: InputBorder.none,
-                contentPadding: const EdgeInsets.all(HdsSpace.md),
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                focusedErrorBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.fromLTRB(HdsSpace.md, HdsSpace.md, HdsSpace.md, HdsSpace.md),
                 hintText: widget.hintText,
+                hintStyle: style.copyWith(color: c.textSubtle),
               ),
             ),
           ),
         ),
+        if (_signature case final SqlSignatureHelp help)
+          Positioned(
+            left: _signatureAnchor.dx,
+            top: _signatureAnchor.dy,
+            child: IgnorePointer(child: _SignatureHint(help: help)),
+          ),
         if (_open)
           Positioned(
             left: _anchor.dx,
@@ -278,7 +356,112 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
           ),
       ],
     );
+    final lines = '\n'.allMatches(widget.tab.editor.text).length + 1;
+    final gutterWidth = 20.0 + 8.0 * '$lines'.length.clamp(2, 6);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ExcludeSemantics(
+          child: Container(
+            width: gutterWidth,
+            decoration: BoxDecoration(
+              color: c.panelAlt,
+              border: Border(right: BorderSide(color: c.border)),
+            ),
+            child: ClipRect(
+              child: CustomPaint(
+                key: const ValueKey<String>('sql-gutter'),
+                painter: _GutterPainter(
+                  editable: () => _editable,
+                  stack: () => _stackKey.currentContext?.findRenderObject() as RenderBox?,
+                  controller: widget.tab.editor,
+                  repaint: Listenable.merge(<Listenable>[_editorScroll, widget.tab.editor]),
+                  style: style.copyWith(fontSize: 12, color: c.textSubtle),
+                  activeColor: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: editor),
+      ],
+    );
   }
+}
+
+/// Paints line numbers beside the editor, at the y of each line's first
+/// character as the editor laid it out, so wrapped lines stay aligned.
+/// Only visible lines are measured (found by binary search), so long
+/// scripts cost the same as short ones.
+class _GutterPainter extends CustomPainter {
+  _GutterPainter({
+    required this.editable,
+    required this.stack,
+    required this.controller,
+    required super.repaint,
+    required this.style,
+    required this.activeColor,
+  });
+
+  final RenderEditable? Function() editable;
+
+  /// The editor's stack: it shares its top edge with the gutter.
+  final RenderBox? Function() stack;
+  final TextEditingController controller;
+  final TextStyle style;
+  final Color activeColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = editable();
+    final top = stack();
+    if (r == null || top == null || !top.attached) {
+      return;
+    }
+    final text = controller.text;
+    final starts = <int>[0];
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 0x0A) {
+        starts.add(i + 1);
+      }
+    }
+    final caret = controller.selection.isValid ? controller.selection.extentOffset : -1;
+    // The editable sits inside the field's content padding.
+    final dy = r.localToGlobal(Offset.zero, ancestor: top).dy;
+    double yOf(int line) => r.getLocalRectForCaret(TextPosition(offset: starts[line])).top;
+    // First line whose top is at or below the view's top, minus one.
+    var lo = 0;
+    var hi = starts.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (yOf(mid) < -40 - dy) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (var line = lo; line < starts.length; line++) {
+      final rect = r.getLocalRectForCaret(TextPosition(offset: starts[line]));
+      final y = rect.top + dy;
+      if (y > size.height) {
+        break;
+      }
+      final next = line + 1 < starts.length ? starts[line + 1] : text.length + 1;
+      final current = caret >= starts[line] && caret < next;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '${line + 1}',
+          style: current ? style.copyWith(color: activeColor, fontWeight: FontWeight.w600) : style,
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(size.width - tp.width - 8, y + (rect.height - tp.height) / 2));
+      tp.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GutterPainter old) => old.style != style || old.activeColor != activeColor || old.controller != controller;
 }
 
 class _CompletionRow extends StatelessWidget {
@@ -323,6 +506,69 @@ class _CompletionRow extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The signature of the call around the cursor, with the current parameter
+/// in bold. Other overloads are counted, not listed.
+class _SignatureHint extends StatelessWidget {
+  const _SignatureHint({required this.help});
+
+  final SqlSignatureHelp help;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    final sig = help.best;
+    final active = help.activeParameter;
+    final base = context.mono.copyWith(fontSize: 12, color: Theme.of(context).colorScheme.onSurface);
+    final spans = <InlineSpan>[TextSpan(text: '${sig.name}(')];
+    for (var i = 0; i < sig.parameters.length; i++) {
+      if (i > 0) {
+        spans.add(const TextSpan(text: ', '));
+      }
+      spans.add(
+        TextSpan(
+          text: sig.parameters[i],
+          style: i == active ? TextStyle(fontWeight: FontWeight.w700, color: c.accent, decoration: TextDecoration.underline) : null,
+        ),
+      );
+    }
+    spans.add(TextSpan(text: ')${sig.returns.isEmpty ? '' : ' → ${sig.returns}'}'));
+    final more = help.signatures.length - 1;
+    return Material(
+      key: const ValueKey<String>('sql-signature'),
+      elevation: 4,
+      color: c.panel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(HdsRadius.sm),
+        side: BorderSide(color: c.border),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: HdsSpace.sm, vertical: HdsSpace.xs),
+          child: Tooltip(
+            message: sig.summary,
+            child: Text.rich(
+              TextSpan(
+                style: base,
+                children: <InlineSpan>[
+                  ...spans,
+                  if (more > 0)
+                    TextSpan(
+                      text: '   +$more',
+                      style: TextStyle(color: c.textSubtle),
+                    ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ),
       ),
     );

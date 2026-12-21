@@ -151,8 +151,8 @@ Future<void> exportConnections(BuildContext context, ConnectionsController ctl, 
   }
   String? passphrase;
   if (includePasswords) {
-    passphrase = await askText(context, title: 'Export passphrase', label: 'Passphrase protecting the passwords', obscure: true);
-    if (passphrase == null || passphrase.isEmpty || !context.mounted) {
+    passphrase = await askNewPassphrase(context, ctl, 'Export passphrase', 'Continue');
+    if (passphrase == null || !context.mounted) {
       return;
     }
   }
@@ -310,6 +310,7 @@ class _TreePanel extends StatelessWidget {
                     ],
                   )
                 : ListView.builder(
+                    key: const Key('conn.tree'),
                     itemCount: rows.length,
                     itemExtent: 28,
                     itemBuilder: (BuildContext context, int i) => _TreeRowView(ctl: ctl, row: rows[i]),
@@ -453,7 +454,7 @@ class _TreeRowView extends StatelessWidget {
                     : null,
               ),
               if (row.loading)
-                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.5))
+                const HdsSpinner(size: 14, strokeWidth: 1.5, semanticsLabel: null)
               else
                 Icon(_iconFor(row), size: 15, color: row.isError ? c.danger : (connected ? c.accent : c.textMuted)),
               const SizedBox(width: 6),
@@ -609,10 +610,239 @@ class _DetailsPanel extends StatelessWidget {
         );
       }
     }
-    return const EmptyState(
-      icon: Icons.storage_outlined,
-      title: 'Connection Manager',
-      message: 'Select a connection to see its properties, or double-click it to connect and browse its databases.',
+    return _Overview(ctl: ctl);
+  }
+}
+
+/// Where a connection points, for lists: the file, or host:port/database.
+String connectionTarget(ConnectionProfileDto p, ConnectionsController ctl) {
+  final s = p.settings;
+  if (s == null) {
+    return '';
+  }
+  if (ctl.driver(s.driver)?.fileBased ?? false) {
+    return s.filePath;
+  }
+  return '${s.host}:${s.port}${s.database.isEmpty ? '' : '/${s.database}'}';
+}
+
+/// The connection's state as a badge: connecting, connected, problem or idle.
+Widget connectionStateBadge(ConnectionsController ctl, String id) {
+  if (ctl.connecting.contains(id)) {
+    return const StatusBadge(label: 'Connecting', tone: HdsTone.info, dot: true);
+  }
+  if (ctl.sessions[id] == null) {
+    return const StatusBadge(label: 'Not connected', dot: true);
+  }
+  if (ctl.health[id]?.healthy == false) {
+    return const StatusBadge(label: 'Problem', tone: HdsTone.danger, dot: true);
+  }
+  return const StatusBadge(label: 'Connected', tone: HdsTone.success, dot: true);
+}
+
+/// Shown when nothing is selected: a summary of every saved connection.
+class _Overview extends StatelessWidget {
+  const _Overview({required this.ctl});
+
+  final ConnectionsController ctl;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    final all = ctl.connections;
+    bool isOpen(ConnectionProfileDto p) => ctl.sessions.containsKey(p.id);
+    final open = all.where(isOpen).length;
+    final readOnly = all.where((ConnectionProfileDto p) => p.settings?.readOnly ?? false).length;
+    final favorites = all.where((ConnectionProfileDto p) => p.favorite).length;
+    final sorted = <ConnectionProfileDto>[...all]
+      ..sort((ConnectionProfileDto a, ConnectionProfileDto b) {
+        final byOpen = (isOpen(b) ? 1 : 0) - (isOpen(a) ? 1 : 0);
+        return byOpen != 0 ? byOpen : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    final types = <String, int>{};
+    for (final p in all) {
+      types[p.driverLabel] = (types[p.driverLabel] ?? 0) + 1;
+    }
+    return ColoredBox(
+      color: c.canvas,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          WorkspaceHeader(
+            icon: Icons.hub_outlined,
+            title: 'Connections',
+            subtitle: 'Saved database connections. Passwords stay in the OS vault or the encrypted credential file.',
+            actions: <Widget>[
+              ToolbarButton(icon: Icons.add_link, label: 'New connection', primary: true, onPressed: () => newConnection(context, ctl)),
+            ],
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(HdsSpace.xl),
+              children: <Widget>[
+                LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints box) {
+                    final tiles = <Widget>[
+                      StatTile(label: 'Saved', value: '${all.length}', icon: Icons.storage_outlined),
+                      StatTile(
+                        label: 'Open now',
+                        value: '$open',
+                        icon: Icons.power_outlined,
+                        tone: open > 0 ? HdsTone.success : HdsTone.neutral,
+                      ),
+                      StatTile(label: 'Read-only', value: '$readOnly', icon: Icons.lock_outline),
+                      StatTile(label: 'Favorites', value: '$favorites', icon: Icons.star_border),
+                    ];
+                    final perRow = box.maxWidth >= 720 ? 4 : 2;
+                    final w = (box.maxWidth - HdsSpace.md * (perRow - 1)) / perRow;
+                    return Wrap(
+                      spacing: HdsSpace.md,
+                      runSpacing: HdsSpace.md,
+                      children: <Widget>[for (final t in tiles) SizedBox(width: w, child: t)],
+                    );
+                  },
+                ),
+                const SizedBox(height: HdsSpace.xl),
+                SectionCard(
+                  title: 'All connections',
+                  description: all.isEmpty ? null : 'Select a row to see its properties. Double-click a connection in the tree to connect.',
+                  icon: Icons.list_alt,
+                  trailing: <Widget>[for (final e in types.entries) StatusBadge(label: '${e.key} · ${e.value}')],
+                  padding: EdgeInsets.zero,
+                  child: all.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.all(HdsSpace.xl),
+                          child: Text(
+                            'No saved connections. Add a PostgreSQL, MySQL, MariaDB, SQLite or DuckDB connection to query it in SQL Studio, '
+                            'reverse-engineer it into a data model or use it as a preparation source.',
+                            style: context.text.bodyMedium?.copyWith(color: c.textMuted),
+                          ),
+                        )
+                      : Column(
+                          children: <Widget>[
+                            const _OverviewRow.header(),
+                            for (final p in sorted) _OverviewRow(ctl: ctl, profile: p),
+                          ],
+                        ),
+                ),
+                if (ctl.drivers.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: HdsSpace.xl),
+                  SectionCard(
+                    title: 'Database types in this build',
+                    icon: Icons.extension_outlined,
+                    child: Wrap(
+                      spacing: HdsSpace.sm,
+                      runSpacing: HdsSpace.sm,
+                      children: <Widget>[
+                        for (final d in ctl.drivers)
+                          StatusBadge(label: d.label, icon: d.fileBased ? Icons.insert_drive_file_outlined : Icons.dns_outlined),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OverviewRow extends StatelessWidget {
+  const _OverviewRow({required ConnectionsController this.ctl, required ConnectionProfileDto this.profile}) : header = false;
+
+  const _OverviewRow.header() : ctl = null, profile = null, header = true;
+
+  final ConnectionsController? ctl;
+  final ConnectionProfileDto? profile;
+  final bool header;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    Widget cell(int flex, Widget child) => Expanded(
+      flex: flex,
+      child: Padding(
+        padding: const EdgeInsets.only(right: HdsSpace.md),
+        child: child,
+      ),
+    );
+    if (header) {
+      final style = context.text.labelSmall?.copyWith(color: c.textMuted, letterSpacing: 0.6, fontWeight: FontWeight.w600);
+      return Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: HdsSpace.xl),
+        decoration: BoxDecoration(
+          color: c.panelAlt,
+          border: Border(
+            top: BorderSide(color: c.border),
+            bottom: BorderSide(color: c.border),
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            cell(4, Text('NAME', style: style)),
+            cell(2, Text('TYPE', style: style)),
+            cell(5, Text('TARGET', style: style)),
+            cell(2, Text('ACCESS', style: style)),
+            cell(2, Text('STATUS', style: style)),
+          ],
+        ),
+      );
+    }
+    final p = profile!;
+    final ctl = this.ctl!;
+    final readOnly = p.settings?.readOnly ?? false;
+    return InkWell(
+      onTap: () => ctl.selectKey('c:${p.id}'),
+      hoverColor: c.hover,
+      child: Container(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: HdsSpace.xl),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.border)),
+        ),
+        child: Row(
+          children: <Widget>[
+            cell(
+              4,
+              Row(
+                children: <Widget>[
+                  Icon(p.favorite ? Icons.star : Icons.storage_outlined, size: 15, color: p.favorite ? c.warning : c.textMuted),
+                  const SizedBox(width: HdsSpace.sm),
+                  Flexible(
+                    child: Text(
+                      p.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            cell(2, Text(p.driverLabel, overflow: TextOverflow.ellipsis, style: context.text.bodySmall)),
+            cell(
+              5,
+              Text(
+                connectionTarget(p, ctl),
+                overflow: TextOverflow.ellipsis,
+                style: context.mono.copyWith(fontSize: 12, color: c.textMuted),
+              ),
+            ),
+            cell(
+              2,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: readOnly
+                    ? const StatusBadge(label: 'Read-only', tone: HdsTone.warning, icon: Icons.lock_outline)
+                    : const StatusBadge(label: 'Read/write'),
+              ),
+            ),
+            cell(2, Align(alignment: Alignment.centerLeft, child: connectionStateBadge(ctl, p.id))),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -696,14 +926,38 @@ class _ConnectionView extends StatelessWidget {
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.all(HdsSpace.lg),
+            padding: const EdgeInsets.all(HdsSpace.xl),
             children: <Widget>[
-              Text(profile.name, style: context.text.titleLarge),
-              const SizedBox(height: HdsSpace.sm),
+              Row(
+                children: <Widget>[
+                  IconTile(icon: drv?.fileBased ?? false ? Icons.insert_drive_file_outlined : Icons.dns_outlined),
+                  const SizedBox(width: HdsSpace.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(profile.name, style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${profile.driverLabel} · ${connectionTarget(profile, ctl)}',
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.bodySmall?.copyWith(color: c.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (s?.readOnly ?? false) ...<Widget>[
+                    const StatusBadge(label: 'Read-only', tone: HdsTone.warning, icon: Icons.lock_outline),
+                    const SizedBox(width: HdsSpace.sm),
+                  ],
+                  connectionStateBadge(ctl, profile.id),
+                ],
+              ),
+              const SizedBox(height: HdsSpace.lg),
               if (profile.settingsError != null) Text(profile.settingsError!, style: TextStyle(color: c.danger)),
               Row(
                 children: <Widget>[
-                  Icon(Icons.circle, size: 10, color: session == null ? c.textMuted : (h?.healthy == false ? c.danger : c.accent)),
+                  Icon(Icons.circle, size: 10, color: session == null ? c.textMuted : (h?.healthy == false ? c.danger : c.success)),
                   const SizedBox(width: HdsSpace.sm),
                   Expanded(
                     child: Text(
@@ -718,23 +972,10 @@ class _ConnectionView extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: HdsSpace.lg),
-              Table(
-                columnWidths: const <int, TableColumnWidth>{0: IntrinsicColumnWidth()},
-                children: <TableRow>[
-                  for (final (k, v) in props)
-                    TableRow(
-                      children: <Widget>[
-                        Padding(
-                          padding: const EdgeInsets.only(right: HdsSpace.lg, bottom: HdsSpace.xs),
-                          child: Text(k, style: TextStyle(color: c.textMuted)),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: HdsSpace.xs),
-                          child: SelectableText(v),
-                        ),
-                      ],
-                    ),
-                ],
+              SectionCard(
+                title: 'Properties',
+                icon: Icons.tune,
+                child: KeyValueTable(rows: props, selectable: true),
               ),
             ],
           ),
@@ -775,7 +1016,7 @@ class _ObjectView extends StatelessWidget {
       return Column(
         children: <Widget>[
           header,
-          const Expanded(child: Center(child: CircularProgressIndicator())),
+          const Expanded(child: HdsLoadingView()),
         ],
       );
     }
@@ -801,7 +1042,7 @@ class _ObjectView extends StatelessWidget {
           'DDL',
           SingleChildScrollView(
             padding: const EdgeInsets.all(HdsSpace.lg),
-            child: SelectableText(st.ddl!, style: const TextStyle(fontFamily: 'monospace')),
+            child: SelectableText(st.ddl!, style: context.mono),
           ),
         ),
     ];
@@ -873,7 +1114,7 @@ class _PreviewViewState extends State<_PreviewView> {
   Widget build(BuildContext context) {
     final d = widget.details;
     if (d.previewLoading && d.preview == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const HdsLoadingView();
     }
     if (d.previewError != null) {
       return EmptyState(

@@ -41,11 +41,98 @@ pub fn check_statement_allowed(stmt: &str) -> FileEngineResult<()> {
         || (kw == "update" && lowered.split_whitespace().nth(1) == Some("extensions"));
     if blocked {
         return Err(FileEngineError::Query(
-            "installing or loading DuckDB extensions is disabled: handu Data Studio never downloads \
+            "installing or loading DuckDB extensions is disabled: handuFORGE never downloads \
              code at runtime. Parquet and JSON support are built in."
                 .into(),
         ));
     }
+    Ok(())
+}
+
+/// How DuckDB's own parser reads a text.
+enum Reading {
+    /// This many SELECT-like statements.
+    Queries(usize),
+    /// At least one statement that is not a query.
+    NotOnlyQueries,
+    /// A syntax error: DuckDB refuses to run any of it.
+    Invalid,
+}
+
+fn duckdb_reading(conn: &Connection, sql: &str) -> FileEngineResult<Reading> {
+    let json: String =
+        conn.query_row("SELECT json_serialize_sql(?::VARCHAR)", [sql], |r| r.get(0))?;
+    let value: serde_json::Value = serde_json::from_str(&json)
+        .map_err(|e| FileEngineError::Query(format!("could not read DuckDB's parse: {e}")))?;
+    if value["error"].as_bool() == Some(true) {
+        let message = value["error_message"].as_str().unwrap_or_default();
+        return Ok(if message.starts_with("Only SELECT statements") {
+            Reading::NotOnlyQueries
+        } else {
+            Reading::Invalid
+        });
+    }
+    Ok(Reading::Queries(
+        value["statements"].as_array().map_or(0, Vec::len),
+    ))
+}
+
+/// Refuse a statement that DuckDB would read as more than one.
+///
+/// The application splits scripts itself ([`split_statements`]) to check
+/// and run each statement, and DuckDB runs every statement in the text it
+/// is given. This asks DuckDB's own parser so a lexical difference (a
+/// comment, a quote) can never hide a second statement. A text that reads
+/// as a query to the splitter must be exactly one query to DuckDB; any other
+/// statement must not be several queries. A syntax error is left for DuckDB
+/// to report: it then runs nothing.
+pub fn check_single_statement(conn: &Connection, stmt: &str) -> FileEngineResult<()> {
+    let hidden = || {
+        FileEngineError::Query(
+            "DuckDB reads more than one statement here: check the comments and quotes, and run \
+             one statement at a time"
+                .into(),
+        )
+    };
+    match duckdb_reading(conn, stmt)? {
+        Reading::Queries(0 | 1) | Reading::Invalid => Ok(()),
+        Reading::Queries(_) => Err(hidden()),
+        Reading::NotOnlyQueries if crate::sql_text::is_row_returning(stmt) => Err(hidden()),
+        Reading::NotOnlyQueries => Ok(()),
+    }
+}
+
+/// Refuse `query` unless DuckDB's parser reads it as exactly one query
+/// (or cannot parse it at all, in which case DuckDB will run none of it).
+/// Needs no connection of the caller's: it uses a private in-memory DuckDB
+/// that only parses.
+pub fn check_single_query(query: &str) -> FileEngineResult<()> {
+    static PARSER: std::sync::OnceLock<std::sync::Mutex<Option<Connection>>> =
+        std::sync::OnceLock::new();
+    let lock = PARSER.get_or_init(|| std::sync::Mutex::new(None));
+    let mut guard = lock
+        .lock()
+        .map_err(|_| FileEngineError::Query("the SQL parser is unavailable".into()))?;
+    if guard.is_none() {
+        *guard = Some(open_engine()?);
+    }
+    let Some(conn) = guard.as_ref() else {
+        return Err(FileEngineError::Query(
+            "the SQL parser is unavailable".into(),
+        ));
+    };
+    match duckdb_reading(conn, query)? {
+        Reading::Queries(1) | Reading::Invalid => Ok(()),
+        _ => Err(FileEngineError::Query(
+            "DuckDB does not read this as a single query: check the comments and quotes".into(),
+        )),
+    }
+}
+
+/// Run one statement that returns no rows, after [`check_single_statement`].
+pub fn execute_one(conn: &Connection, stmt: &str) -> FileEngineResult<()> {
+    check_single_statement(conn, stmt)?;
+    conn.execute_batch(stmt)?;
     Ok(())
 }
 
@@ -67,6 +154,7 @@ pub struct QueryOutcome {
 
 /// Run `sql` (one statement) and collect at most `max_rows` rows.
 pub fn collect(conn: &Connection, sql: &str, max_rows: usize) -> FileEngineResult<(RowSet, bool)> {
+    check_single_statement(conn, sql)?;
     let mut stmt = conn.prepare(sql)?;
     let mut stream = stmt.stream_arrow([])?;
     let mut out = RowSet {
@@ -103,6 +191,17 @@ impl AnalyticsSession {
         })
     }
 
+    /// Start loading rows into the temporary table for `key`
+    /// ([`crate::stage::table_name`]); see [`crate::stage`].
+    pub fn stage(&self, key: &str) -> crate::stage::Stager<'_> {
+        crate::stage::Stager::new(&self.conn, key)
+    }
+
+    /// Whether the table for `key` was loaded with this `fingerprint`.
+    pub fn is_staged(&self, key: &str, fingerprint: &str) -> FileEngineResult<bool> {
+        crate::stage::is_staged(&self.conn, key, fingerprint)
+    }
+
     pub fn interrupt_handle(&self) -> Arc<InterruptHandle> {
         self.conn.interrupt_handle()
     }
@@ -119,7 +218,7 @@ impl AnalyticsSession {
             check_statement_allowed(s)?;
         }
         for s in rest {
-            self.conn.execute_batch(s)?;
+            execute_one(&self.conn, s)?;
         }
         let (result, truncated) = collect(&self.conn, last, max_rows.max(1))?;
         Ok(QueryOutcome {
@@ -152,6 +251,7 @@ impl AnalyticsSession {
             ));
         }
         let body = stmt.trim().trim_end_matches(';');
+        check_single_statement(&self.conn, body)?;
         crate::export::copy_select(&self.conn, body, dest, format, overwrite)
     }
 }
@@ -176,6 +276,37 @@ mod tests {
         assert_eq!(out.result.rows[0][0].as_deref(), Some("1"));
         assert_eq!(out.result.rows[0][2].as_deref(), Some("15.0"));
         assert!(!out.truncated);
+    }
+
+    #[test]
+    fn duckdb_decides_what_one_statement_is() {
+        let s = AnalyticsSession::new().expect("session");
+        let c = &s.conn;
+        assert!(check_single_statement(c, "SELECT 1").is_ok());
+        assert!(check_single_statement(c, "CREATE TABLE x AS SELECT 1").is_ok());
+        assert!(
+            check_single_statement(c, "SELECT 1 FROM nowhere WHERE").is_ok(),
+            "DuckDB reports it"
+        );
+        assert!(check_single_statement(c, "SELECT 1; SELECT 2").is_err());
+        // Looks like a query, but DuckDB reads a second statement after it.
+        assert!(check_single_statement(c, "SELECT 1; CREATE TABLE y AS SELECT 1").is_err());
+        assert!(check_single_query("FROM range(3)").is_ok());
+        assert!(check_single_query("SELECT 1; SELECT 2").is_err());
+        assert!(check_single_query("CREATE TABLE z AS SELECT 1").is_err());
+        // Nothing ran: collect and export refuse before DuckDB executes.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let out = dir.path().join("x.csv");
+        let copy = format!(
+            "SELECT 1; COPY (SELECT 1) TO {}",
+            crate::sql_text::quote_literal(&out.display().to_string())
+        );
+        assert!(collect(c, &copy, 10).is_err());
+        assert!(!out.exists());
+        assert!(
+            s.run("SELECT 1 AS a /* /* */ ' */ ; SELECT 2", 10)
+                .is_ok_and(|o| o.statements_executed == 2)
+        );
     }
 
     #[test]

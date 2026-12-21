@@ -1,7 +1,10 @@
 //! Product identity. These constants are the single source of truth used by the
 //! Rust engine; the Flutter side reads them through the bridge.
 
-pub const APP_NAME: &str = "handu Data Studio";
+pub const APP_NAME: &str = "handuFORGE";
+/// Stable identifier (credential vault service, Linux application id). It is
+/// not the display name and must not change: saved credentials are stored
+/// under it (ADR-0055).
 pub const APP_ID: &str = "com.handu.datastudio";
 pub const COMPANY: &str = "Handu Corporation";
 pub const TAGLINE: &str = "Model. Connect. Explore.";

@@ -82,6 +82,25 @@ impl ReleaseSource {
         ))
     }
 
+    /// A link from the release list that the app may open in the browser:
+    /// a page of this repository on github.com, over HTTPS, with no
+    /// characters that could change where it goes. Anything else (the list
+    /// comes from the network) is replaced with the releases page.
+    pub fn release_link(&self, url: &str) -> String {
+        let prefix = format!("https://github.com/{}/{}/", self.owner, self.repository);
+        let safe = url.starts_with(&prefix)
+            && url.len() <= 2048
+            && !url.contains("..")
+            && url
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~/%+:#?=&".contains(c));
+        if self.is_configured() && safe {
+            url.to_string()
+        } else {
+            self.releases_page().unwrap_or_default()
+        }
+    }
+
     /// Download URLs must point at GitHub release asset hosts over HTTPS.
     pub fn is_trusted_download_url(&self, url: &str) -> bool {
         let prefix = format!(
@@ -105,6 +124,36 @@ pub fn decode_key(b64: &str) -> Option<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_links_stay_on_this_repository() {
+        let s = ReleaseSource {
+            owner: "acme".into(),
+            repository: "studio".into(),
+            api_base: DEFAULT_API_BASE.into(),
+            verifying_key: None,
+        };
+        let page = "https://github.com/acme/studio/releases";
+        let ok = "https://github.com/acme/studio/releases/tag/v1.2.3";
+        assert_eq!(s.release_link(ok), ok);
+        for bad in [
+            "https://github.com/acme/studio-evil/releases",
+            "https://github.com/acme/studio/../../evil/x",
+            "http://github.com/acme/studio/releases/tag/v1",
+            "https://github.com.evil.example/acme/studio/",
+            "https://github.com/acme/studio/a\\b",
+            "https://github.com/acme/studio/\u{202e}gpj.exe",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(s.release_link(bad), page, "{bad}");
+        }
+        let unset = ReleaseSource {
+            owner: PLACEHOLDER_OWNER.into(),
+            ..s
+        };
+        assert_eq!(unset.release_link(ok), "");
+    }
 
     #[test]
     fn placeholders_mean_not_configured() {

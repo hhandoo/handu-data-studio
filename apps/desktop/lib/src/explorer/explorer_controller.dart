@@ -42,16 +42,17 @@ class ExplorerController extends ChangeNotifier {
   }
 
   /// Open a file in the viewer appropriate for its type. If it is already
-  /// open, that tab is focused instead.
-  Future<void> openFile(String path) async {
+  /// open, that tab is focused instead. Returns whether a tab shows it;
+  /// failures are reported as notices unless [report] is false.
+  Future<bool> openFile(String path, {bool report = true}) async {
     final existing = tabs.indexWhere((ExplorerTab t) => t.path == path && t is! SqlTab);
     if (existing >= 0) {
       activate(existing);
-      return;
+      return true;
     }
     final key = 'file:$path';
     if (!_pending.add(key)) {
-      return;
+      return false;
     }
     notifyListeners();
     try {
@@ -83,8 +84,12 @@ class ExplorerController extends ChangeNotifier {
       sessionFiles.remove(path);
       sessionFiles.insert(0, path);
       _add(tab);
+      return true;
     } catch (e) {
-      app.notify('Could not open $path: ${describeError(e)}', isError: true);
+      if (report) {
+        app.notify('Could not open $path: ${describeError(e)}', isError: true);
+      }
+      return false;
     } finally {
       _pending.remove(key);
       notifyListeners();
@@ -92,23 +97,31 @@ class ExplorerController extends ChangeNotifier {
   }
 
   /// Open a table or view of a database file as a read-only dataset tab.
-  Future<void> openDatabaseObject(DatabaseTab db, DbObjectDto object) async {
-    final name = '${object.schema}.${object.name}';
-    final existing = tabs.indexWhere((ExplorerTab t) => t is DatasetTab && t.databasePath == db.filePath && t.databaseObject == name);
+  Future<void> openDatabaseObject(DatabaseTab db, DbObjectDto object) => openDatabaseTable(db.filePath, object.schema, object.name);
+
+  /// Open [schema].[table] of the database file at [path] as a read-only
+  /// dataset tab. Returns whether a tab shows it.
+  Future<bool> openDatabaseTable(String path, String schema, String table, {bool report = true}) async {
+    final name = '$schema.$table';
+    final existing = tabs.indexWhere((ExplorerTab t) => t is DatasetTab && t.databasePath == path && t.databaseObject == name);
     if (existing >= 0) {
       activate(existing);
-      return;
+      return true;
     }
-    final key = 'object:${db.filePath}:$name';
+    final key = 'object:$path:$name';
     if (!_pending.add(key)) {
-      return;
+      return false;
     }
     notifyListeners();
     try {
-      final opened = await engine.openDatabaseTable(db.filePath, object.schema, object.name);
-      _add(DatasetTab(id: _nextId(), engine: engine, opened: opened, databasePath: db.filePath, databaseObject: name, title: object.name));
+      final opened = await engine.openDatabaseTable(path, schema, table);
+      _add(DatasetTab(id: _nextId(), engine: engine, opened: opened, databasePath: path, databaseObject: name, title: table));
+      return true;
     } catch (e) {
-      app.notify('Could not open ${object.name}: ${describeError(e)}', isError: true);
+      if (report) {
+        app.notify('Could not open $table: ${describeError(e)}', isError: true);
+      }
+      return false;
     } finally {
       _pending.remove(key);
       notifyListeners();
@@ -152,6 +165,46 @@ class ExplorerController extends ChangeNotifier {
   }
 
   Future<void> closeActive() => closeTab(active);
+
+  /// Move the tab at [from] to index [to] (counted after it was taken
+  /// out); the same tab stays active.
+  void moveTab(int from, int to) {
+    if (from < 0 || from >= tabs.length || from == to) {
+      return;
+    }
+    final current = activeTab;
+    final t = tabs.removeAt(from);
+    tabs.insert(to.clamp(0, tabs.length), t);
+    active = current == null ? -1 : tabs.indexOf(current);
+    notifyListeners();
+  }
+
+  /// Activate the next (+1) or previous (-1) tab, wrapping around.
+  void activateRelative(int delta) {
+    if (tabs.length > 1) {
+      activate((active + delta) % tabs.length);
+    }
+  }
+
+  /// Close every tab but the one at [keep].
+  Future<void> closeOthers(int keep) async {
+    if (keep < 0 || keep >= tabs.length) {
+      return;
+    }
+    final kept = tabs[keep];
+    for (final t in tabs.where((ExplorerTab t) => !identical(t, kept)).toList()) {
+      await closeTab(tabs.indexOf(t));
+    }
+    active = tabs.indexOf(kept);
+    notifyListeners();
+  }
+
+  /// Close the tabs after [index].
+  Future<void> closeToRight(int index) async {
+    while (tabs.length > index + 1 && index >= 0) {
+      await closeTab(tabs.length - 1);
+    }
+  }
 
   /// Close every tab, releasing its engine resources.
   Future<void> closeAll() async {

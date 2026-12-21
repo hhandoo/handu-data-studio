@@ -11,12 +11,12 @@ Decision record: [ADR-0016](../adr/0016-sql-studio.md).
 
 | Piece | Where | Role |
 | --- | --- | --- |
-| Statement ranges, formatter, completion | `packages/sql_editor` (`statements.dart`, `formatter.dart`, `completion.dart`) | Pure Dart, run per keystroke, unit-tested in the package |
+| Statement ranges, formatter, completion | `packages/sql_editor` (`statements.dart`, `formatter.dart`, `completion.dart`, `signature.dart`) | Pure Dart, run per keystroke, unit-tested in the package |
 | `Driver::explain_sql` | `crates/connectors` | Plan-only statement per engine, or none |
 | `explain_sql`, `sql_session_catalog`, `clear_query_history`, `save_query(target)` | `crates/bridge/src/api` | FFI surface |
 | History for connection queries | `execute_on_connection` | Records `ok` / `error` / `cancelled` under the connection id when a project is open |
 | `SqlStudioController`, `SqlStudioTab`, `StatementRun` | `apps/desktop/lib/src/sql_studio/sql_studio_controller.dart` | Tabs, targets, runs, catalogs, library |
-| `SqlCodeEditor` | `sql_code_editor.dart` | `TextField` with highlighting and the completion list |
+| `SqlCodeEditor` | `sql_code_editor.dart` | `TextField` with highlighting, the completion list and the signature hint |
 | `SqlStudioPage` | `sql_studio_page.dart` | Library panel, tab strip, toolbar, results |
 
 ## Running
@@ -51,6 +51,14 @@ The list opens while typing a name or after `.`, and on Ctrl+Space. Up and Down 
 
 There is no completion inside strings, comments or quoted identifiers. Names that need quoting are inserted quoted.
 
+## Signature help
+
+Inside the parentheses of a known function call, a hint above the caret shows its parameters, with the one under the cursor underlined. Other overloads are counted ("+1"), and the best fit for the number of arguments typed comes first. Commas and parentheses in strings and comments are ignored, and the innermost call wins. Escape hides the hint until the cursor leaves that call.
+
+The functions known:
+- a short, curated list of common built-ins per engine (`builtinSqlFunctions`): aggregates, `coalesce`, `nullif`, string and rounding functions, plus dialect ones such as `date_trunc`, `strftime`, `date_format` or `group_concat`. It is not every function of the engine;
+- on PostgreSQL connections, the database's own functions with the argument lists PostgreSQL reports. The other connectors list routines without arguments, so they are not included.
+
 ## History and saved queries
 
 Both are project features. Without a project, queries still run but nothing is kept.
@@ -61,6 +69,14 @@ Both are project features. Without a project, queries still run but nothing is k
 ## Limits
 
 - Results are bounded by the row limit (100 to 100,000 rows) and kept in memory.
-- Full-result export is available for Local DuckDB only.
-- Open tabs are not restored on launch.
-- Completion knows names, not types or function signatures.
+- Full-result export ignores the row limit:
+  - On Local DuckDB, the statement runs again straight to the file (CSV, Parquet or JSON Lines).
+  - On a connection, the query runs again and its rows stream to a CSV or JSON Lines file (`hds_connectors::export_query`). Nothing is collected in memory.
+  - Only one query that reads is accepted (it must pass the read-only guard, whatever the connection's mode), and read-only connections export inside a read-only transaction.
+  - Parquet is not offered for connections, because their rows arrive as text.
+  - Values are written whole. The grid shortens long text (4,096 characters) and binary values (32 bytes) for display; exports, pipeline Copy activities and recipe table sources do not (HDS-058). Binary values that are not UTF-8 are written as `\x` and the bytes in hex.
+  - JSON Lines writes numbers and booleans for numeric and boolean columns, and strings otherwise.
+  - The export can be cancelled. It does not use the connection's query timeout, so a long export is not cut off.
+  - As everywhere, an existing file is replaced only after confirmation, and a failed or cancelled export leaves it as it was.
+- Open tabs are restored on launch with their title, text, target and row limit, but without results (ADR-0019). Restoring never connects: a tab whose connection is closed waits for the user to connect. A restored tab is no longer linked to the saved query it came from.
+- Completion knows names, not types. Signature help covers a curated list of built-ins, and the database's own functions on PostgreSQL only.

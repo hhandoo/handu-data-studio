@@ -11,11 +11,17 @@ members = [
     "crates/modeler",
     "crates/scheduler",
     "crates/prep",
+    "crates/runtime",
+    "crates/git",
+    "crates/warehouse",
+    "crates/kernel",
+    "crates/service",
+    "crates/governance",
     "crates/bridge",
 ]
 
 [workspace.package]
-version = "0.1.0-alpha.4"
+version = "0.2.0-alpha.1"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -34,6 +40,12 @@ hds-connectors = { path = "crates/connectors" }
 hds-modeler = { path = "crates/modeler" }
 hds-scheduler = { path = "crates/scheduler" }
 hds-prep = { path = "crates/prep" }
+hds-runtime = { path = "crates/runtime" }
+hds-git = { path = "crates/git" }
+hds-warehouse = { path = "crates/warehouse" }
+hds-kernel = { path = "crates/kernel" }
+hds-service = { path = "crates/service" }
+hds-governance = { path = "crates/governance" }
 
 anyhow = "1"
 thiserror = "2"
@@ -47,6 +59,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 croner = { version = "5", default-features = false, features = ["std", "chrono"] }
 chrono-tz = "0.10"
+iana-time-zone = "0.1"
 rusqlite = { version = "0.44", features = ["bundled", "backup", "column_decltype"] }
 duckdb = { version = "1", default-features = false, features = ["bundled", "parquet", "json"] }
 calamine = { version = "0.40", features = ["dates"] }
@@ -59,9 +72,12 @@ ureq = { version = "3", default-features = false, features = ["rustls", "platfor
 keyring = "4"
 tempfile = "3"
 parking_lot = "0.12"
+globset = { version = "0.4", default-features = false }
+walkdir = "2"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "io-util"] }
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["aws-lc-rs"] }
+sqlparser = { version = "0.64", features = ["visitor"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 mysql = { version = "28", default-features = false, features = ["minimal-rust", "rustls-tls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
@@ -70,6 +86,12 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 getrandom = "0.3"
 zeroize = "1"
+git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
+similar = "2"
+zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport"] }
+hmac = "0.13"
+bytes = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

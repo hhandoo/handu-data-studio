@@ -69,6 +69,9 @@ class PrepController extends ChangeNotifier {
 
   bool saving = false;
   bool busy = false;
+
+  /// Database tables (or changed sheets) are being read again.
+  bool readingSources = false;
   String? saveError;
 
   final List<String> _undo = <String>[];
@@ -89,6 +92,12 @@ class PrepController extends ChangeNotifier {
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
   bool get dirty => recipe != null && recipe!.toJson() != _savedJson;
+
+  /// Whether the open recipe reads a database table.
+  bool get readsTables {
+    final r = recipe;
+    return r != null && <Map<String, Object?>>[r.input, ...r.sources].any(isTableSource);
+  }
 
   /// The session previews and runs of the open recipe use.
   int? get session => _session;
@@ -185,10 +194,11 @@ class PrepController extends ChangeNotifier {
     }
   }
 
-  /// A new recipe that reads the data file at [path].
-  Future<bool> create(String name, String path) => _run(() async {
+  /// A new recipe that reads [sourceJson] (from [Engine.newRecipeSource] or
+  /// [Engine.newRecipeTableSource]).
+  Future<bool> create(String name, String sourceJson) => _run(() async {
     await flush();
-    _open(RecipeDoc.fromJson(await engine.createRecipe(name, path)));
+    _open(RecipeDoc.fromJson(await engine.createRecipe(name, sourceJson)));
     await refresh();
   });
 
@@ -413,21 +423,21 @@ class PrepController extends ChangeNotifier {
     r.sources.removeWhere((Map<String, Object?> s) => unused.contains(s['id']));
   }
 
-  /// Add the data file at [path] as a source for join and union steps and
-  /// return its id (an existing source for the same file is reused).
-  Future<String?> addSource(String path) async {
+  /// Add [sourceJson] (from [Engine.newRecipeSource] or
+  /// [Engine.newRecipeTableSource]) as a source for join and union steps and
+  /// return its id. An existing source that reads the same file, sheet or
+  /// table is reused.
+  String? addSource(String sourceJson) {
     final r = recipe;
     if (r == null) {
       return null;
     }
-    final existing = r.sources.where((Map<String, Object?> s) => s['path'] == path).firstOrNull;
-    if (existing != null) {
-      return existing['id']! as String;
-    }
     try {
-      final source = jsonDecode(await engine.newRecipeSource(path)) as Map<String, Object?>;
-      if (recipe != r) {
-        return null;
+      final source = jsonDecode(sourceJson) as Map<String, Object?>;
+      final key = sourceKey(source);
+      final existing = r.sources.where((Map<String, Object?> s) => sourceKey(s) == key).firstOrNull;
+      if (existing != null) {
+        return existing['id']! as String;
       }
       edit((RecipeDoc doc) => doc.sources.add(source));
       return source['id']! as String;
@@ -445,7 +455,7 @@ class PrepController extends ChangeNotifier {
     if (r == null || s == null || src == null) {
       return Future<List<PrepColumnDto>>.value(const <PrepColumnDto>[]);
     }
-    final key = '${src['path']}|${src['format']}';
+    final key = sourceKey(src);
     return _sourceColumns[key] ??= () async {
       final probe = r.copy();
       probe.input
@@ -575,14 +585,51 @@ class PrepController extends ChangeNotifier {
     await _refresh();
   }
 
+  /// Read the recipe's database tables again (and sheets whose file
+  /// changed), then check and preview it.
+  Future<void> reloadSources() async {
+    final r = recipe;
+    final s = _session;
+    if (r == null || s == null || readingSources) {
+      return;
+    }
+    readingSources = true;
+    _notify();
+    try {
+      final staged = await engine.prepReloadSources(s, r.toJson());
+      if (recipe == r && staged.isNotEmpty) {
+        final rows = staged.fold<int>(0, (int n, StagedSourceDto t) => n + t.rows);
+        app.notify('Read ${staged.length} ${staged.length == 1 ? 'source' : 'sources'} again ($rows ${rows == 1 ? 'row' : 'rows'}).');
+      }
+    } catch (e) {
+      app.notify('Could not read the sources: ${describeError(e)}', isError: true);
+    } finally {
+      readingSources = false;
+      _notify();
+    }
+    if (recipe == r) {
+      await reload();
+    }
+  }
+
   /// Stop the preview, count or run in progress.
   Future<void> stop() async {
     final s = _session;
+    final r = recipe;
     if (s == null) {
       return;
     }
     if (running) {
       _runCancelled = true;
+    }
+    // A database table may still be being read into the recipe's session.
+    final connections = <String>{
+      if (r != null)
+        for (final src in <Map<String, Object?>>[r.input, ...r.sources])
+          if (src['table'] case {'connection_id': final String id}) id,
+    };
+    for (final id in connections) {
+      unawaited(engine.cancelConnectionWork(id).catchError((Object _) {}));
     }
     try {
       await engine.cancelSql(s);

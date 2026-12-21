@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=handu Data Studio
+Name=handuFORGE
 Comment=Model. Connect. Explore.
-Exec=handu-data-studio %F
-Icon=handu-data-studio
+Exec=handu-forge %F
+Icon=handu-forge
 Terminal=false
 Categories=Development;Database;
-StartupWMClass=handu_data_studio
+StartupWMClass=handu_forge

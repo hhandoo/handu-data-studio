@@ -4,7 +4,9 @@
 //! The UI never sees driver-specific behaviour: it receives each driver's
 //! capabilities and renders the navigator from them.
 
-use crate::api::explorer::{rowset, RowSetDto};
+use crate::api::explorer::{
+    export_format, export_result, rowset, ExportFormatDto, ExportResultDto, RowSetDto,
+};
 use crate::api::projects::record_history_if_open;
 use crate::state::{self, AppState, LiveSession, SessionHealth};
 use anyhow::{anyhow, bail, Context, Result};
@@ -19,7 +21,7 @@ use hds_credentials::{
 };
 use hds_metadata::StoredConnection;
 use parking_lot::Mutex;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -399,7 +401,7 @@ pub fn list_drivers() -> Vec<DriverInfoDto> {
 
 // ---- credentials ------------------------------------------------------------------
 
-fn file_vault(st: &AppState) -> Result<Option<Arc<EncryptedFileVault>>> {
+pub(crate) fn file_vault(st: &AppState) -> Result<Option<Arc<EncryptedFileVault>>> {
     let mut guard = st.file_vault.lock();
     if guard.is_none() {
         let path = st.credential_file_path();
@@ -410,7 +412,7 @@ fn file_vault(st: &AppState) -> Result<Option<Arc<EncryptedFileVault>>> {
     Ok(guard.clone())
 }
 
-fn store_for(st: &AppState, kind: &str) -> Result<Arc<dyn SecretStore>> {
+pub(crate) fn store_for(st: &AppState, kind: &str) -> Result<Arc<dyn SecretStore>> {
     match kind {
         "os" => {
             OsVault::availability().map_err(|e| anyhow!("{e}"))?;
@@ -560,6 +562,31 @@ pub fn connection_tree() -> Result<ConnectionTreeDto> {
 /// Create or update a profile. Settings are validated first; the password,
 /// when saved, goes to a vault and never to the metadata database.
 pub fn save_connection(request: SaveConnectionRequest) -> Result<ConnectionProfileDto> {
+    let target = request.name.clone();
+    let action = if request.id.is_none() {
+        "created"
+    } else {
+        "changed"
+    };
+    let detail = format!(
+        "{}; read-only {}",
+        request.settings.driver,
+        if request.settings.read_only {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    crate::audit_log::record(
+        "connections",
+        action,
+        &target,
+        detail,
+        save_connection_unaudited(request),
+    )
+}
+
+fn save_connection_unaudited(request: SaveConnectionRequest) -> Result<ConnectionProfileDto> {
     let st = state::get()?;
     let cfg = settings_from_dto(&request.settings)?;
     cfg.validate()?;
@@ -610,16 +637,32 @@ pub fn save_connection(request: SaveConnectionRequest) -> Result<ConnectionProfi
             forget_password(st, &old);
         }
     }
+    close_if_changed(st, &saved.id, &cfg);
     Ok(profile_dto(&saved))
 }
 
 /// Delete a profile and its saved password. Requires confirmation in the UI.
 pub fn delete_connection(id: String) -> Result<()> {
+    let target = crate::audit_log::connection_name(&id);
+    crate::audit_log::record(
+        "connections",
+        "deleted",
+        &target,
+        "",
+        delete_connection_unaudited(id),
+    )
+}
+
+fn delete_connection_unaudited(id: String) -> Result<()> {
     let st = state::get()?;
     disconnect(id.clone())?;
     let p = st.store.lock().get_connection(&id)?;
     st.store.lock().delete_connection(&id)?;
     forget_password(st, &p);
+    // A removed connection is no longer allowed for runs without the app.
+    if let Err(e) = hds_service::set_connection_allowed(&st.store.lock(), &id, false) {
+        tracing::warn!(error = %e, "could not update the connections allowed without the app");
+    }
     Ok(())
 }
 
@@ -690,11 +733,40 @@ pub fn move_connection_folder(id: String, parent_id: Option<String>) -> Result<(
 
 /// Delete a folder; its connections and sub-folders move to its parent.
 pub fn delete_connection_folder(id: String) -> Result<()> {
+    let target = id.clone();
+    crate::audit_log::record(
+        "connections",
+        "deleted a folder",
+        &target,
+        "",
+        delete_connection_folder_unaudited(id),
+    )
+}
+
+fn delete_connection_folder_unaudited(id: String) -> Result<()> {
     state::get()?.store.lock().delete_connection_folder(&id)?;
     Ok(())
 }
 
 // ---- testing and sessions -----------------------------------------------------------------
+
+/// Whether `new` sends the password to the same place, as safely, as
+/// `saved`: the saved password is only used for a test when it is.
+fn same_endpoint(saved: &ConnectionConfig, new: &ConnectionConfig) -> bool {
+    saved.driver == new.driver
+        && saved.host.trim().eq_ignore_ascii_case(new.host.trim())
+        && saved.port == new.port
+        && saved.tls == new.tls
+}
+
+/// Close the open session of `id` when its settings are no longer the saved
+/// ones, so a stricter setting (read-only, TLS) is never left unapplied.
+fn close_if_changed(st: &AppState, id: &str, cfg: &ConnectionConfig) {
+    let changed = st.sessions.lock().get(id).is_some_and(|s| s.config != *cfg);
+    if changed {
+        let _ = disconnect(id.to_string());
+    }
+}
 
 /// Try settings without saving them. With no `password`, the profile's saved
 /// password is used when `profile_id` is given.
@@ -709,6 +781,12 @@ pub fn test_connection(
         (Some(p), _) => Password::new(p),
         (None, Some(id)) => {
             let p = st.store.lock().get_connection(&id)?;
+            if !same_endpoint(&profile_config(&p)?, &cfg) {
+                bail!(
+                    "the server, port or TLS settings changed: type the password to test them, \
+                     so the saved password is not sent to a server it was not saved for"
+                );
+            }
             match saved_password(st, &p)? {
                 Some(s) => Password::new(s.expose()),
                 None => Password::none(),
@@ -881,10 +959,16 @@ pub fn disconnect(id: String) -> Result<()> {
 }
 
 /// Re-open a session with the same settings and password (for example after
-/// the server restarted or the network dropped).
+/// the server restarted or the network dropped). A session whose saved
+/// settings changed is closed instead: connect again to use them.
 pub fn reconnect(id: String) -> Result<SessionInfoDto> {
     let st = state::get()?;
     let s = session(st, &id)?;
+    let saved = profile_config(&st.store.lock().get_connection(&id)?)?;
+    if saved != s.config {
+        disconnect(id)?;
+        bail!("the connection's settings changed since it was opened: connect again to use them");
+    }
     let cancel = s.cancel.lock().clone();
     let _ = cancel.cancel();
     let mut slot = s.connector.lock();
@@ -1102,6 +1186,26 @@ pub fn execute_on_connection(
     sql: String,
     max_rows: u32,
 ) -> Result<QueryResultDto> {
+    let kinds = crate::audit_log::changing_kinds(&sql);
+    if kinds.is_empty() {
+        return execute_on_connection_unaudited(id, database, sql, max_rows);
+    }
+    let target = crate::audit_log::connection_name(&id);
+    crate::audit_log::record(
+        "sql",
+        "ran data-changing statements",
+        &target,
+        kinds,
+        execute_on_connection_unaudited(id, database, sql, max_rows),
+    )
+}
+
+fn execute_on_connection_unaudited(
+    id: String,
+    database: Option<String>,
+    sql: String,
+    max_rows: u32,
+) -> Result<QueryResultDto> {
     let started_at = chrono::Utc::now().to_rfc3339();
     let t0 = Instant::now();
     let out = with_conn(&id, |c, cfg| {
@@ -1146,6 +1250,34 @@ pub fn execute_on_connection(
     }
 }
 
+/// Write the full result of one query on a session to a CSV or JSON Lines
+/// file. Rows stream from the server to the file (no row limit, nothing
+/// held in memory). Only a single query that reads is accepted. Nothing is
+/// written when `dest` exists and `overwrite` is false, and a failed or
+/// cancelled export (`cancel_connection_work`) leaves any existing file as
+/// it was.
+pub fn export_from_connection(
+    id: String,
+    database: Option<String>,
+    sql: String,
+    dest: String,
+    format: ExportFormatDto,
+    overwrite: bool,
+) -> Result<ExportResultDto> {
+    let dest = PathBuf::from(dest);
+    let out = with_conn(&id, |c, _| {
+        hds_connectors::export_query(
+            c,
+            database.as_deref(),
+            &sql,
+            &dest,
+            export_format(format),
+            overwrite,
+        )
+    })?;
+    Ok(export_result(out))
+}
+
 /// The statement that shows the plan of `statement` on `driver` (a driver
 /// token; the DuckDB console uses `duckdb`) without running it, or `None`
 /// when that kind of statement has no plan there.
@@ -1168,6 +1300,27 @@ pub fn cancel_connection_work(id: String) -> Result<()> {
 /// Write profiles to `dest`. Passwords are included only when
 /// `passphrase` is given, sealed with it.
 pub fn export_connections_file(
+    dest: String,
+    ids: Vec<String>,
+    passphrase: Option<String>,
+    overwrite: bool,
+) -> Result<ConnectionsExportResultDto> {
+    let target = crate::audit_log::file_name(&dest);
+    let detail = if passphrase.is_some() {
+        "passwords included, encrypted"
+    } else {
+        "without passwords"
+    };
+    crate::audit_log::record(
+        "connections",
+        "exported connections",
+        &target,
+        detail,
+        export_connections_file_unaudited(dest, ids, passphrase, overwrite),
+    )
+}
+
+fn export_connections_file_unaudited(
     dest: String,
     ids: Vec<String>,
     passphrase: Option<String>,
@@ -1215,13 +1368,23 @@ pub fn export_connections_file(
     })
 }
 
+/// Write through a new temporary file beside `dest` (created exclusively and,
+/// on Unix, readable by the owner only: an export names servers and users,
+/// and may carry encrypted passwords), then move it into place.
 fn write_file_atomic(dest: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = dest.with_extension(format!("tmp-{}", std::process::id()));
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, dest).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        anyhow!("writing {}: {e}", dest.display())
-    })
+    use std::io::Write;
+    let dir = match dest.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)
+        .with_context(|| format!("writing in {}", dir.display()))?;
+    tmp.write_all(bytes)
+        .and_then(|()| tmp.as_file().sync_all())
+        .with_context(|| format!("writing {}", dest.display()))?;
+    tmp.persist(dest)
+        .map_err(|e| anyhow!("writing {}: {}", dest.display(), e.error))?;
+    Ok(())
 }
 
 fn read_bundle(path: &str) -> Result<profiles::ConnectionBundle> {
@@ -1245,6 +1408,21 @@ pub fn inspect_connections_file(path: String) -> Result<ConnectionsFileSummaryDt
 /// Import profiles as new entries. With `passphrase`, included passwords are
 /// decrypted and saved in `password_store`.
 pub fn import_connections_file(
+    path: String,
+    passphrase: Option<String>,
+    password_store: String,
+) -> Result<ImportReportDto> {
+    let target = crate::audit_log::file_name(&path);
+    crate::audit_log::record(
+        "connections",
+        "imported connections",
+        &target,
+        "",
+        import_connections_file_unaudited(path, passphrase, password_store),
+    )
+}
+
+fn import_connections_file_unaudited(
     path: String,
     passphrase: Option<String>,
     password_store: String,

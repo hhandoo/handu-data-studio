@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `issue`, `models_dir`, `new_model_id`, `parse`, `to_json`
+// These functions are ignored because they are not marked as `pub`: `issue`, `models_dir`, `new_model_id`, `parse`, `plan_dto`, `to_json`
 
 Future<List<ModelSummaryDto>> listModels() =>
     RustLib.instance.api.crateApiModelerListModels();
@@ -92,6 +92,23 @@ Future<ReverseResultDto> reverseEngineerModel({
   name: name,
 );
 
+/// Compare the model with the tables of an open connection and return the
+/// statements that would make the database match it. Nothing is run here:
+/// the app shows the plan and runs it only after the user confirms.
+Future<MigrationPlanDto> diffModelWithConnection({
+  required String modelJson,
+  required String connectionId,
+  required String database,
+  String? schema,
+  required bool dropMissingTables,
+}) => RustLib.instance.api.crateApiModelerDiffModelWithConnection(
+  modelJson: modelJson,
+  connectionId: connectionId,
+  database: database,
+  schema: schema,
+  dropMissingTables: dropMissingTables,
+);
+
 class DdlResultDto {
   /// The script, or `None` when errors block generation.
   final String? ddl;
@@ -109,6 +126,68 @@ class DdlResultDto {
           runtimeType == other.runtimeType &&
           ddl == other.ddl &&
           issues == other.issues;
+}
+
+class MigrationPlanDto {
+  /// Statements to run, in order. Empty when the database already matches
+  /// or when `issues` block the comparison.
+  final List<MigrationStepDto> steps;
+
+  /// Differences that are not turned into SQL, with the reason.
+  final List<String> manual;
+
+  /// The steps as one script, destructive ones marked with comments.
+  final String script;
+
+  /// Validation errors of the model that block the comparison.
+  final List<ModelIssueDto> issues;
+
+  const MigrationPlanDto({
+    required this.steps,
+    required this.manual,
+    required this.script,
+    required this.issues,
+  });
+
+  @override
+  int get hashCode =>
+      steps.hashCode ^ manual.hashCode ^ script.hashCode ^ issues.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MigrationPlanDto &&
+          runtimeType == other.runtimeType &&
+          steps == other.steps &&
+          manual == other.manual &&
+          script == other.script &&
+          issues == other.issues;
+}
+
+class MigrationStepDto {
+  final String sql;
+  final String summary;
+
+  /// Dropping a table or column, or narrowing a type, can lose data.
+  final bool destructive;
+
+  const MigrationStepDto({
+    required this.sql,
+    required this.summary,
+    required this.destructive,
+  });
+
+  @override
+  int get hashCode => sql.hashCode ^ summary.hashCode ^ destructive.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MigrationStepDto &&
+          runtimeType == other.runtimeType &&
+          sql == other.sql &&
+          summary == other.summary &&
+          destructive == other.destructive;
 }
 
 class ModelIssueDto {

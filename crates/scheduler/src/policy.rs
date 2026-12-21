@@ -5,11 +5,12 @@
 //! off, asleep, or the clock jumped forward). On-time occurrences always run.
 //! Missed ones follow the trigger's [`MissedRunPolicy`].
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::maintenance::{MaintenanceWindow, WindowAction, compile_windows, window_at};
 use crate::schedule::{Compiled, Occurrence, Schedule};
 
 /// What to do with occurrences that were missed.
@@ -55,6 +56,9 @@ pub struct TriggerDefinition {
     /// to backfill (for example tumbling windows since their start).
     #[serde(default)]
     pub backfill_from: Option<DateTime<Utc>>,
+    /// Times when runs do not start (ADR-0042).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub maintenance: Vec<MaintenanceWindow>,
 }
 
 impl TriggerDefinition {
@@ -66,6 +70,7 @@ impl TriggerDefinition {
             active_from: None,
             active_until: None,
             backfill_from: None,
+            maintenance: Vec::new(),
         }
     }
 
@@ -99,6 +104,17 @@ pub struct Plan {
     /// the scan limit was reached; the next evaluation continues from here.
     pub evaluated_until: DateTime<Utc>,
     pub truncated: bool,
+    /// The most recent occurrences due in a window that skips them, with
+    /// the window (at most [`SKIP_DETAIL`]).
+    pub in_window: Vec<(Occurrence, String)>,
+    /// All occurrences skipped by a window, including those not listed.
+    pub in_window_total: u64,
+    /// Evaluation stopped at an occurrence due in a window that holds it;
+    /// the trigger is looked at again when the window ends.
+    pub held_until: Option<DateTime<Utc>>,
+    /// Occurrence key → the window that held it, for occurrences decided
+    /// now after being held.
+    pub held_by: HashMap<String, String>,
 }
 
 impl Plan {
@@ -116,7 +132,9 @@ impl Plan {
 }
 
 /// Decide what to run for occurrences in `(from, now]`, looking at no more
-/// than `max_scan` occurrences.
+/// than `max_scan` occurrences. The trigger's maintenance windows must have
+/// been checked ([`compile_windows`]); windows that do not compile are not
+/// applied.
 pub fn plan(
     def: &TriggerDefinition,
     compiled: &Compiled,
@@ -145,10 +163,34 @@ pub fn plan(
     let mut on_time: Vec<Occurrence> = Vec::new();
     let mut scanned = 0usize;
     let mut last_seen: Option<DateTime<Utc>> = None;
+    let windows = compile_windows(&def.maintenance).unwrap_or_default();
+    let mut held: Option<(DateTime<Utc>, DateTime<Utc>)> = None;
 
     compiled.scan(after, until, &mut |o| {
         if scanned == max_scan {
             return false;
+        }
+        if let Some((w, end)) = window_at(&windows, o.scheduled_for) {
+            match w.action {
+                WindowAction::Skip => {
+                    scanned += 1;
+                    last_seen = Some(o.scheduled_for);
+                    out.in_window_total += 1;
+                    if out.in_window.len() == SKIP_DETAIL {
+                        out.in_window.remove(0);
+                    }
+                    out.in_window.push((o, w.label()));
+                    return true;
+                }
+                WindowAction::Hold if now < end => {
+                    // Not decided yet: stop just before it until the window ends.
+                    held = Some((o.scheduled_for, end));
+                    return false;
+                }
+                WindowAction::Hold => {
+                    out.held_by.insert(o.key.clone(), w.label());
+                }
+            }
         }
         scanned += 1;
         last_seen = Some(o.scheduled_for);
@@ -177,6 +219,10 @@ pub fn plan(
         };
         out.run = on_time;
         return out;
+    }
+    if let Some((due, end)) = held {
+        out.evaluated_until = due - Duration::milliseconds(1);
+        out.held_until = Some(end);
     }
     if def.missed == MissedRunPolicy::RunLatest && !on_time.is_empty() {
         for o in candidates.drain(..) {

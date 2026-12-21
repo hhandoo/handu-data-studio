@@ -31,7 +31,7 @@ A project (`.hdw` folder) keeps your saved queries and query history together. C
 
 ## Privacy and offline use
 
-handu Data Studio has no accounts and sends no telemetry. Under **Settings → Privacy & network**, **Offline mode** stops all network activity the application would start on its own (update checks and downloads).
+handuFORGE has no accounts and sends no telemetry. Under **Settings → Privacy & network**, **Offline mode** stops all network activity the application would start on its own (update checks and downloads).
 
 ## Updates
 

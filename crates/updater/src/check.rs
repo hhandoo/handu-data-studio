@@ -140,7 +140,11 @@ pub fn check_for_updates(
     let url = source.releases_api()?;
     let body = http.get_bytes(&url, "application/vnd.github+json")?;
     let releases = parse_releases(&body)?;
-    evaluate(&releases, req)
+    let mut outcome = evaluate(&releases, req)?;
+    if let CheckOutcome::Available(offer) = &mut outcome {
+        offer.release_url = source.release_link(&offer.release_url);
+    }
+    Ok(outcome)
 }
 
 /// Fetch the release list for the "release history" view.
@@ -154,6 +158,10 @@ pub fn fetch_release_history(
     let mut releases: Vec<GhRelease> = parse_releases(&body)?
         .into_iter()
         .filter(|r| !r.draft && parse_tag(&r.tag_name).is_ok())
+        .map(|mut r| {
+            r.html_url = source.release_link(&r.html_url);
+            r
+        })
         .collect();
     releases.sort_by(|a, b| {
         parse_tag(&b.tag_name)
@@ -208,8 +216,8 @@ pub(crate) mod tests {
 
     fn full(v: &str) -> Vec<String> {
         vec![
-            format!("handu-data-studio-{v}-linux-x64.AppImage"),
-            format!("handu-data-studio-{v}-windows-x64-setup.exe"),
+            format!("handu-forge-{v}-linux-x64.AppImage"),
+            format!("handu-forge-{v}-windows-x64-setup.exe"),
             "SHA256SUMS".into(),
             "SHA256SUMS.sig".into(),
         ]
@@ -240,10 +248,7 @@ pub(crate) mod tests {
         match evaluate(&rs, &req("1.0.0", Channel::Stable, &[])).expect("eval") {
             CheckOutcome::Available(o) => {
                 assert_eq!(o.version, "1.10.0");
-                assert_eq!(
-                    o.artifact.name,
-                    "handu-data-studio-1.10.0-linux-x64.AppImage"
-                );
+                assert_eq!(o.artifact.name, "handu-forge-1.10.0-linux-x64.AppImage");
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -286,7 +291,7 @@ pub(crate) mod tests {
             "v1.1.0",
             false,
             &[
-                "handu-data-studio-1.1.0-macos-arm64.dmg",
+                "handu-forge-1.1.0-macos-arm64.dmg",
                 "SHA256SUMS",
                 "SHA256SUMS.sig",
             ],
@@ -302,7 +307,7 @@ pub(crate) mod tests {
         let rs = vec![release(
             "v1.1.0",
             false,
-            &["handu-data-studio-1.1.0-linux-x64.AppImage"],
+            &["handu-forge-1.1.0-linux-x64.AppImage"],
         )];
         match evaluate(&rs, &req("1.0.0", Channel::Stable, &[])).expect("eval") {
             CheckOutcome::NoCompatibleArtifact { reason, .. } => assert!(reason.contains("signed")),
@@ -317,7 +322,7 @@ pub(crate) mod tests {
             "v1.1.0",
             false,
             &[
-                "handu-data-studio-1.0.5-linux-x64.AppImage",
+                "handu-forge-1.0.5-linux-x64.AppImage",
                 "SHA256SUMS",
                 "SHA256SUMS.sig",
             ],

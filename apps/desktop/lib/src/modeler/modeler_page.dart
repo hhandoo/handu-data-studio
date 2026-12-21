@@ -113,7 +113,7 @@ class _ModelList extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           PanelHeader(title: 'Data Models', actions: actions),
-          if (ctl.loadingList || ctl.busy) const LinearProgressIndicator(minHeight: 2),
+          if (ctl.loadingList || ctl.busy) const HdsActivityBar(),
           Expanded(
             child: ctl.models.isEmpty
                 ? EmptyState(
@@ -335,18 +335,20 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
     final c = context.hds;
     final m = _ctl.model!;
     final matches = _matches;
+    final app = AppScope.of(context).app;
     return Material(
       color: c.canvas,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _toolbar(context, m, matches),
-          if (_ctl.busy) const LinearProgressIndicator(minHeight: 2),
+          if (_ctl.busy) const HdsActivityBar(),
           Expanded(
             child: ResizableSplit(
               axis: Axis.horizontal,
               sizedPane: SplitPane.second,
-              initialExtent: 340,
+              initialExtent: app.layout.modelerInspectorWidth,
+              onExtentChanged: (double w) => app.updateLayout(app.layout.copyWith(modelerInspectorWidth: w)),
               minFirst: 240,
               minSecond: 260,
               first: CallbackShortcuts(
@@ -545,6 +547,11 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
           ),
         ),
         ToolbarIconButton(icon: Icons.code, tooltip: 'Generate DDL', onPressed: busy || m.entities.isEmpty ? null : _ddl),
+        ToolbarIconButton(
+          icon: Icons.compare_arrows,
+          tooltip: 'Compare with database',
+          onPressed: busy || m.entities.isEmpty ? null : () => compareWithDatabaseFlow(context, ctl),
+        ),
         ToolbarIconButton(icon: Icons.history, tooltip: 'Versions', onPressed: busy ? null : () => showVersions(context, ctl)),
         PopupMenuButton<String>(
           tooltip: 'More',

@@ -16,10 +16,11 @@ pub mod store;
 
 pub use compile::{CompileError, Plan, check_fragment, compile, compile_source};
 pub use exec::{
-    At, ColumnInfo, PrepError, StepState, analyze, count_rows, plan, preview, run_to_file,
+    At, ColumnInfo, PrepError, StagedSource, StepState, TableReader, analyze, count_rows, plan,
+    preview, run_to_file, source_failed, stage_sources,
 };
-pub use recipe::{RECIPE_FORMAT_VERSION, Recipe, Source, Step, StepKind};
+pub use recipe::{RECIPE_FORMAT_VERSION, Recipe, Source, Step, StepKind, TableSource};
 pub use store::{
     RecipeSummary, StoreError, delete_recipe, export_recipe, import_recipe, is_safe_id,
-    list_recipes, load_recipe, recipe_path, save_recipe,
+    list_recipes, load_recipe, load_recipe_with_digest, recipe_path, save_recipe,
 };

@@ -8,18 +8,26 @@ import 'package:material_ui/material_ui.dart';
 import '../app/app_controller.dart';
 import '../app/notifications.dart';
 import '../app/scope.dart';
+import '../catalog/catalog_page.dart';
 import '../connections/connections_page.dart';
 import '../engine/engine.dart';
 import '../explorer/explorer_page.dart';
 import '../home/home_page.dart';
 import '../modeler/modeler_page.dart';
+import '../pipelines/pipelines_page.dart';
+import '../source_control/source_control_page.dart';
+import '../notebooks/notebook_page.dart';
+import '../scheduler/scheduler_page.dart';
+import '../warehouse/warehouse_page.dart';
 import '../prep/prep_page.dart';
 import '../sql_studio/sql_studio_page.dart';
 import '../settings/settings_page.dart';
 import '../updates/update_controller.dart';
 import '../updates/update_dialog.dart';
 import 'actions.dart';
+import 'brand.dart';
 import 'commands.dart';
+import 'window_frame.dart';
 
 /// Main window: menu bar, navigation sidebar, active workspace, Messages
 /// panel and status bar. On narrow (mobile) layouts the sidebar becomes a
@@ -48,11 +56,22 @@ const List<(String, List<_WorkspaceInfo>)> _navGroups = <(String, List<_Workspac
       _WorkspaceInfo(Workspace.home, 'Project', Icons.home_outlined),
       _WorkspaceInfo(Workspace.explorer, 'Data Explorer', Icons.travel_explore),
       _WorkspaceInfo(Workspace.sqlStudio, 'SQL Studio', Icons.code),
+      _WorkspaceInfo(Workspace.notebooks, 'Notebooks', Icons.menu_book_outlined),
       _WorkspaceInfo(Workspace.prep, 'Data Preparation', Icons.auto_fix_high_outlined),
+      _WorkspaceInfo(Workspace.pipelines, 'Pipelines', Icons.account_tree_outlined),
+      _WorkspaceInfo(Workspace.scheduler, 'Schedules', Icons.schedule),
       _WorkspaceInfo(Workspace.modeler, 'Data Modeler', Icons.schema_outlined),
     ],
   ),
-  ('Sources', <_WorkspaceInfo>[_WorkspaceInfo(Workspace.connections, 'Connections', Icons.storage_outlined)]),
+  ('Project', <_WorkspaceInfo>[_WorkspaceInfo(Workspace.sourceControl, 'Source Control', Icons.commit)]),
+  (
+    'Sources',
+    <_WorkspaceInfo>[
+      _WorkspaceInfo(Workspace.connections, 'Connections', Icons.storage_outlined),
+      _WorkspaceInfo(Workspace.warehouse, 'Warehouse', Icons.warehouse_outlined),
+    ],
+  ),
+  ('Governance', <_WorkspaceInfo>[_WorkspaceInfo(Workspace.catalog, 'Catalogue', Icons.manage_search)]),
 ];
 
 class _ShellState extends State<Shell> {
@@ -121,6 +140,16 @@ class _ShellState extends State<Shell> {
     }
   }
 
+  bool _hasTabs(Workspace w) => w == Workspace.explorer || w == Workspace.sqlStudio;
+
+  void _cycleTab(AppScope scope, Workspace w, int delta) {
+    if (w == Workspace.explorer) {
+      scope.explorer.activateRelative(delta);
+    } else if (w == Workspace.sqlStudio) {
+      scope.sqlStudio.activateRelative(delta);
+    }
+  }
+
   List<AppCommand> _commands(BuildContext context) {
     final scope = AppScope.of(context);
     final app = scope.app;
@@ -180,6 +209,16 @@ class _ShellState extends State<Shell> {
         },
       ),
       AppCommand(
+        id: 'pipelines.new',
+        category: 'File',
+        label: 'New Pipeline…',
+        enabled: hasProject,
+        run: () {
+          app.setWorkspace(Workspace.pipelines);
+          return newPipelineFlow(context, scope.pipelines);
+        },
+      ),
+      AppCommand(
         id: 'tab.close',
         category: 'View',
         label: 'Close Tab',
@@ -195,6 +234,25 @@ class _ShellState extends State<Shell> {
             await scope.explorer.closeActive();
           }
         },
+      ),
+      AppCommand(
+        id: 'tab.next',
+        category: 'View',
+        label: 'Next Tab',
+        // Ctrl+Tab on every platform (Cmd+Tab belongs to macOS).
+        shortcut: const SingleActivator(LogicalKeyboardKey.tab, control: true),
+        // Not tied to the tab count: the shell does not rebuild on every SQL Studio change.
+        enabled: _hasTabs(app.workspace),
+        run: () => _cycleTab(scope, app.workspace, 1),
+      ),
+      AppCommand(
+        id: 'tab.previous',
+        category: 'View',
+        label: 'Previous Tab',
+        shortcut: const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true),
+        // Not tied to the tab count: the shell does not rebuild on every SQL Studio change.
+        enabled: _hasTabs(app.workspace),
+        run: () => _cycleTab(scope, app.workspace, -1),
       ),
       AppCommand(
         id: 'view.home',
@@ -224,6 +282,42 @@ class _ShellState extends State<Shell> {
         shortcut: primary(LogicalKeyboardKey.digit5),
         run: () => app.setWorkspace(Workspace.prep),
       ),
+      AppCommand(
+        id: 'view.pipelines',
+        category: 'View',
+        label: 'Go to Pipelines',
+        shortcut: primary(LogicalKeyboardKey.digit6),
+        run: () => app.setWorkspace(Workspace.pipelines),
+      ),
+      AppCommand(
+        id: 'view.sourceControl',
+        category: 'View',
+        label: 'Go to Source Control',
+        shortcut: primary(LogicalKeyboardKey.digit7),
+        run: () => app.setWorkspace(Workspace.sourceControl),
+      ),
+      AppCommand(
+        id: 'view.warehouse',
+        category: 'View',
+        label: 'Go to Warehouse',
+        shortcut: primary(LogicalKeyboardKey.digit8),
+        run: () => app.setWorkspace(Workspace.warehouse),
+      ),
+      AppCommand(
+        id: 'view.notebooks',
+        category: 'View',
+        label: 'Go to Notebooks',
+        shortcut: primary(LogicalKeyboardKey.digit9),
+        run: () => app.setWorkspace(Workspace.notebooks),
+      ),
+      AppCommand(
+        id: 'view.scheduler',
+        category: 'View',
+        label: 'Go to Schedules',
+        shortcut: primary(LogicalKeyboardKey.digit0),
+        run: () => app.setWorkspace(Workspace.scheduler),
+      ),
+      AppCommand(id: 'view.catalog', category: 'View', label: 'Go to Catalogue', run: () => app.setWorkspace(Workspace.catalog)),
       AppCommand(
         id: 'view.connections',
         category: 'View',
@@ -277,7 +371,7 @@ class _ShellState extends State<Shell> {
         enabled: !app.network.offlineMode,
         run: a.checkForUpdates,
       ),
-      AppCommand(id: 'help.about', category: 'Help', label: 'About handu Data Studio', run: a.showAbout),
+      AppCommand(id: 'help.about', category: 'Help', label: 'About handuFORGE', run: a.showAbout),
     ];
     return <AppCommand>[for (final c in commands) c.guarded((Object e) => app.notify(describeError(e), isError: true))];
   }
@@ -306,7 +400,10 @@ class _ShellState extends State<Shell> {
                   autofocus: true,
                   child: Column(
                     children: <Widget>[
-                      if (!narrow && !Platform.isMacOS) _MenuBar(commands: commands),
+                      if (!narrow)
+                        _TitleBar(commands: commands, showMenus: !Platform.isMacOS)
+                      else
+                        PlainTitleBar(window: scope.window, title: 'handuFORGE'),
                       Expanded(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -358,6 +455,12 @@ class _ShellState extends State<Shell> {
     Workspace.modeler => const ModelerPage(),
     Workspace.sqlStudio => const SqlStudioPage(),
     Workspace.prep => const PrepPage(),
+    Workspace.pipelines => const PipelinesPage(),
+    Workspace.sourceControl => const SourceControlPage(),
+    Workspace.warehouse => const WarehousePage(),
+    Workspace.notebooks => const NotebookPage(),
+    Workspace.scheduler => const SchedulerPage(),
+    Workspace.catalog => const CatalogPage(),
   };
 
   List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {
@@ -370,7 +473,7 @@ class _ShellState extends State<Shell> {
     );
     return <PlatformMenuItem>[
       const PlatformMenu(
-        label: 'handu Data Studio',
+        label: 'handuFORGE',
         menus: <PlatformMenuItem>[PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.quit)],
       ),
       menu('File', 'File'),
@@ -382,48 +485,249 @@ class _ShellState extends State<Shell> {
   }
 }
 
-class _MenuBar extends StatelessWidget {
-  const _MenuBar({required this.commands});
+/// The window's title bar: product mark, menus (except on macOS, which uses
+/// the system menu bar), a command search box that opens the palette, and
+/// the open project and network state.
+class _TitleBar extends StatelessWidget {
+  const _TitleBar({required this.commands, required this.showMenus});
 
   final List<AppCommand> commands;
+  final bool showMenus;
 
   @override
   Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    final app = scope.app;
     final c = context.hds;
+    final mod = Theme.of(context).platform == TargetPlatform.macOS ? '⌘' : 'Ctrl+';
     Widget menu(String label, String category) => SubmenuButton(
+      style: ButtonStyle(
+        foregroundColor: WidgetStatePropertyAll(c.chromeText),
+        overlayColor: WidgetStatePropertyAll(c.chromeHover),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
+        // Standard density keeps the 28 px height (compact would make it 20).
+        visualDensity: VisualDensity.standard,
+        minimumSize: const WidgetStatePropertyAll(Size(0, 28)),
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: HdsType.body, fontFamily: HdsFonts.sans, package: HdsFonts.package)),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(HdsRadius.sm))),
+      ),
       menuChildren: <Widget>[
         for (final cmd in commands.where((AppCommand x) => x.category == category))
           MenuItemButton(onPressed: cmd.enabled ? cmd.run : null, shortcut: cmd.shortcut, child: Text(cmd.label)),
       ],
       child: Text(label),
     );
+    final window = scope.window;
+    // The empty parts of the bar move the window; the drag area is under the
+    // controls, so they keep their own clicks (ADR-0033).
     return Container(
-      height: 30,
+      key: const ValueKey<String>('title-bar'),
+      height: HdsSize.titleBarHeight,
       decoration: BoxDecoration(
-        color: c.panel,
-        border: Border(bottom: BorderSide(color: c.border)),
+        color: c.chrome,
+        border: Border(bottom: BorderSide(color: c.chromeBorder)),
       ),
-      child: Row(
+      child: Stack(
         children: <Widget>[
-          Expanded(
-            child: MenuBar(
-              style: const MenuStyle(
-                elevation: WidgetStatePropertyAll(0),
-                backgroundColor: WidgetStatePropertyAll(Colors.transparent),
-                padding: WidgetStatePropertyAll(EdgeInsets.zero),
+          Positioned.fill(
+            child: WindowDragArea(window: window, child: const SizedBox.expand()),
+          ),
+          Row(
+            children: <Widget>[
+              if (window.buttons == WindowButtons.leading)
+                WindowControls(window: window, height: HdsSize.titleBarHeight - 1)
+              else
+                const SizedBox(width: HdsSpace.md),
+              const IgnorePointer(child: _ProductMark()),
+              const SizedBox(width: HdsSpace.lg),
+              if (showMenus)
+                MenuBar(
+                  style: const MenuStyle(
+                    elevation: WidgetStatePropertyAll(0),
+                    backgroundColor: WidgetStatePropertyAll(Colors.transparent),
+                    padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                  ),
+                  children: <Widget>[
+                    menu('File', 'File'),
+                    menu('Project', 'Project'),
+                    menu('View', 'View'),
+                    menu('Network', 'Network'),
+                    menu('Help', 'Help'),
+                  ],
+                ),
+              Expanded(
+                // With the app's own window frame, room on both sides of the
+                // search box is kept free to move the window by.
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: window.buttons == WindowButtons.none ? 0 : HdsSpace.xxxl),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: _CommandSearch(onTap: () => showCommandPalette(context, commands), shortcut: '${mod}K'),
+                    ),
+                  ),
+                ),
               ),
-              children: <Widget>[
-                menu('File', 'File'),
-                menu('Project', 'Project'),
-                menu('View', 'View'),
-                menu('Network', 'Network'),
-                menu('Help', 'Help'),
-              ],
-            ),
+              ListenableBuilder(
+                listenable: app,
+                builder: (BuildContext context, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _ChromeChip(
+                      key: const ValueKey<String>('title-project'),
+                      icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_open_outlined,
+                      label: app.project?.name ?? 'No project',
+                      tooltip: app.project?.path ?? 'Open or create a project to keep your work together',
+                      onTap: () => app.setWorkspace(Workspace.home),
+                    ),
+                    const SizedBox(width: HdsSpace.xs),
+                    _ChromeChip(
+                      icon: app.network.offlineMode ? Icons.cloud_off_outlined : Icons.shield_outlined,
+                      label: app.network.offlineMode ? 'Offline' : 'Local-first',
+                      color: app.network.offlineMode ? c.warning : null,
+                      tooltip: app.network.offlineMode
+                          ? 'Offline mode: no application-initiated network traffic.'
+                          : 'No accounts, no telemetry. Network is used only for your database connections and update checks.',
+                      onTap: () => app.setWorkspace(Workspace.settings),
+                    ),
+                  ],
+                ),
+              ),
+              if (window.buttons == WindowButtons.trailing) ...<Widget>[
+                const SizedBox(width: HdsSpace.sm),
+                WindowControls(window: window, height: HdsSize.titleBarHeight - 1),
+              ] else
+                const SizedBox(width: HdsSpace.md),
+            ],
           ),
         ],
       ),
     );
+  }
+}
+
+/// The product's logo, name and running version, at the title bar's left.
+class _ProductMark extends StatelessWidget {
+  const _ProductMark();
+
+  @override
+  Widget build(BuildContext context) {
+    final version = AppScope.of(context).engine.appInfo().version;
+    return Row(
+      key: const ValueKey<String>('product-mark'),
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const BrandLogo(size: 24),
+        const SizedBox(width: HdsSpace.sm),
+        const BrandWordmark(fontSize: HdsType.bodyLarge),
+        const SizedBox(width: HdsSpace.sm),
+        VersionBadge(version: version),
+      ],
+    );
+  }
+}
+
+/// Looks like a search field; opens the command palette.
+class _CommandSearch extends StatelessWidget {
+  const _CommandSearch({required this.onTap, required this.shortcut});
+
+  final VoidCallback onTap;
+  final String shortcut;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    return Semantics(
+      button: true,
+      label: 'Search commands',
+      child: Material(
+        color: c.chromeHover,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(HdsRadius.md),
+          side: BorderSide(color: c.chromeBorder),
+        ),
+        child: InkWell(
+          key: const ValueKey<String>('command-search'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(HdsRadius.md),
+          hoverColor: c.chromeSelection,
+          child: SizedBox(
+            height: 28,
+            child: Row(
+              children: <Widget>[
+                const SizedBox(width: HdsSpace.md),
+                Icon(Icons.search, size: 16, color: c.chromeMuted),
+                const SizedBox(width: HdsSpace.sm),
+                Expanded(
+                  child: Text(
+                    'Search commands, workspaces and actions',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: HdsType.body, color: c.chromeMuted),
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.only(right: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(HdsRadius.sm),
+                    border: Border.all(color: c.chromeBorder),
+                  ),
+                  child: Text(
+                    shortcut,
+                    style: TextStyle(fontSize: HdsType.caption, color: c.chromeMuted),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A compact clickable label on the chrome.
+class _ChromeChip extends StatelessWidget {
+  const _ChromeChip({super.key, required this.icon, required this.label, required this.onTap, this.tooltip, this.color});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final String? tooltip;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    Widget chip = InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(HdsRadius.sm),
+      hoverColor: c.chromeHover,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 15, color: color ?? c.chromeMuted),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: HdsType.small, color: color ?? c.chromeText, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (tooltip != null) {
+      chip = Tooltip(message: tooltip!, child: chip);
+    }
+    return chip;
   }
 }
 
@@ -454,17 +758,17 @@ class _NavSidebar extends StatelessWidget {
       curve: HdsMotion.standard,
       width: collapsed ? HdsSize.navWidthCollapsed : HdsSize.navWidthExpanded,
       decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: c.border)),
+        border: Border(right: BorderSide(color: c.chromeBorder)),
       ),
       child: Material(
-        color: c.panelAlt,
+        color: c.chrome,
         child: ClipRect(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: HdsSpace.xs),
+                  padding: const EdgeInsets.only(top: HdsSpace.sm, bottom: HdsSpace.xs),
                   children: <Widget>[
                     for (final (title, items) in _navGroups) ...<Widget>[
                       _NavGroupHeader(title: title, collapsed: collapsed),
@@ -480,7 +784,7 @@ class _NavSidebar extends StatelessWidget {
                   ],
                 ),
               ),
-              Divider(height: 1, color: c.border),
+              Divider(height: 1, color: c.chromeBorder),
               const SizedBox(height: HdsSpace.xs),
               _NavButton(
                 icon: Icons.notifications_none,
@@ -528,13 +832,13 @@ class _NavGroupHeader extends StatelessWidget {
       return const SizedBox(height: HdsSpace.md);
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(HdsSpace.lg, HdsSpace.md, HdsSpace.lg, HdsSpace.xs),
+      padding: const EdgeInsets.fromLTRB(HdsSpace.lg + 4, HdsSpace.lg, HdsSpace.lg, HdsSpace.sm),
       child: Text(
         title.toUpperCase(),
         maxLines: 1,
         softWrap: false,
         overflow: TextOverflow.fade,
-        style: context.text.labelSmall?.copyWith(color: context.hds.textMuted, letterSpacing: 0.6),
+        style: context.text.labelSmall?.copyWith(color: context.hds.chromeMuted, letterSpacing: 0.8),
       ),
     );
   }
@@ -572,7 +876,7 @@ class _NavButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
-    Widget glyph = Icon(icon, size: HdsSize.iconMd, color: selected ? c.accent : c.textMuted);
+    Widget glyph = Icon(icon, size: HdsSize.iconMd, color: selected ? c.chromeText : c.chromeMuted);
     if (count > 0 || dot) {
       glyph = Badge(
         label: count > 0 ? Text(count > 99 ? '99+' : '$count') : null,
@@ -581,21 +885,22 @@ class _NavButton extends StatelessWidget {
         child: glyph,
       );
     }
-    final style = context.text.bodyMedium;
+    final style = context.text.bodyMedium?.copyWith(color: selected ? c.chromeText : c.chromeText.withValues(alpha: 0.82));
     Widget tile = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.xs, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.sm, vertical: 1),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(HdsRadius.md),
-        hoverColor: c.hover,
+        borderRadius: BorderRadius.circular(HdsRadius.sm),
+        hoverColor: c.chromeHover,
         child: Container(
           height: 34,
-          decoration: BoxDecoration(color: selected ? c.selection : null, borderRadius: BorderRadius.circular(HdsRadius.md)),
+          decoration: BoxDecoration(color: selected ? c.chromeSelection : null, borderRadius: BorderRadius.circular(HdsRadius.sm)),
+          foregroundDecoration: selected ? _SelectionBar(c.accent) : null,
           // The sidebar animates its width and its right border takes a pixel,
           // so the label is laid out only when there is room for it.
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints box) {
-              const glyphWidth = HdsSize.navWidthCollapsed - 2 * HdsSpace.xs;
+              const glyphWidth = HdsSize.navWidthCollapsed - 2 * HdsSpace.sm - 3;
               if (collapsed || box.maxWidth < glyphWidth + HdsSpace.lg) {
                 return Center(child: glyph);
               }
@@ -626,6 +931,32 @@ class _NavButton extends StatelessWidget {
       tile = Tooltip(message: message, preferBelow: false, child: tile);
     }
     return Semantics(button: true, selected: selected, child: tile);
+  }
+}
+
+/// The accent bar on the left edge of the selected navigation item.
+class _SelectionBar extends Decoration {
+  const _SelectionBar(this.color);
+
+  final Color color;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _SelectionBarPainter(color);
+}
+
+class _SelectionBarPainter extends BoxPainter {
+  _SelectionBarPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final size = configuration.size;
+    if (size == null) {
+      return;
+    }
+    final rect = Rect.fromLTWH(offset.dx, offset.dy + 8, 3, size.height - 16);
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(2)), Paint()..color = color);
   }
 }
 
@@ -751,7 +1082,7 @@ class _StatusBar extends StatelessWidget {
           text: app.project?.name ?? 'No project',
           tooltip: app.project?.path,
         ),
-        if (app.busy) const SizedBox(width: 60, child: LinearProgressIndicator(minHeight: 2)),
+        if (app.busy) const SizedBox(width: 60, child: HdsActivityBar()),
         if (scope.explorer.opening) const StatusItem(icon: Icons.hourglass_top, text: 'Opening…'),
         if (scope.connections.sessions.isNotEmpty)
           StatusItem(

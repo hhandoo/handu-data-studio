@@ -29,11 +29,16 @@ Future<String?> askText(
   return showDialog<String>(context: context, builder: (_) => _TextPromptDialog(title, label, initial, obscure, confirm));
 }
 
-/// Ask for a new passphrase twice. Returns null when cancelled or when the
-/// two entries differ, in which case the user is told.
+/// Ask for a new passphrase twice. Returns null when cancelled, when it is
+/// shorter than 8 characters or when the two entries differ; the user is
+/// told why.
 Future<String?> askNewPassphrase(BuildContext context, ConnectionsController ctl, String title, String confirm) async {
   final pass = await askText(context, title: title, label: 'Passphrase (at least 8 characters)', obscure: true, confirm: confirm);
   if (pass == null || !context.mounted) {
+    return null;
+  }
+  if (pass.characters.length < 8) {
+    ctl.app.notify('The passphrase must be at least 8 characters long.', isError: true);
     return null;
   }
   final again = await askText(context, title: 'Repeat the passphrase', label: 'Passphrase', obscure: true, confirm: confirm);
@@ -190,7 +195,7 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
   final queryTimeout = TextEditingController(text: '0');
   final tags = TextEditingController();
   final description = TextEditingController();
-  TlsModeDto tlsMode = TlsModeDto.prefer;
+  TlsModeDto tlsMode = TlsModeDto.verifyFull;
   bool readOnly = false;
   bool favorite = false;
   String? color;
@@ -239,10 +244,19 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
     } else {
       _applyDriverDefaults();
     }
+    host.addListener(_hostChanged);
+  }
+
+  /// The unverified-server warning depends on the host.
+  void _hostChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
+    host.removeListener(_hostChanged);
     for (final c in _fields) {
       c.dispose();
     }
@@ -277,10 +291,10 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
     }
     if (!d.capabilities.tls) {
       tlsMode = TlsModeDto.disable;
-    } else if (tlsMode == TlsModeDto.prefer && !d.capabilities.tlsPrefer) {
-      tlsMode = TlsModeDto.require;
-    } else if (tlsMode == TlsModeDto.disable) {
-      tlsMode = d.capabilities.tlsPrefer ? TlsModeDto.prefer : TlsModeDto.disable;
+    } else if (tlsMode == TlsModeDto.disable || (tlsMode == TlsModeDto.prefer && !d.capabilities.tlsPrefer)) {
+      // A server connection starts by checking the server's certificate;
+      // weaker modes are a choice the user makes, never a default.
+      tlsMode = TlsModeDto.verifyFull;
     }
   }
 
@@ -302,12 +316,38 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
 
   bool get _hasSavedPassword => widget.existing != null && widget.existing!.passwordStorage != 'none';
 
+  /// Whether the settings still send the password to the server, port and
+  /// TLS settings it was saved for. The engine refuses to test the saved
+  /// password otherwise, so a changed host must have the password typed.
+  bool get _sameEndpoint {
+    final s = widget.existing?.settings;
+    if (s == null) {
+      return false;
+    }
+    return s.driver == driverToken &&
+        s.host.trim().toLowerCase() == host.text.trim().toLowerCase() &&
+        '${s.port}' == port.text.trim() &&
+        s.tlsMode == tlsMode &&
+        s.caCertPath == caPath.text.trim() &&
+        s.clientCertPath == certPath.text.trim() &&
+        s.clientKeyPath == keyPath.text.trim();
+  }
+
+  /// The server's identity is not checked and the host is not this computer.
+  bool get _unverifiedServer {
+    if (tlsMode == TlsModeDto.verifyFull || (driverInfo?.fileBased ?? true)) {
+      return false;
+    }
+    final h = host.text.trim().toLowerCase();
+    return !(h == 'localhost' || h == '::1' || h == '[::1]' || h.startsWith('127.'));
+  }
+
   Future<void> _test() async {
     setState(() {
       testing = true;
       testResult = null;
     });
-    final typed = password.text.isNotEmpty || !_hasSavedPassword || changePassword;
+    final typed = password.text.isNotEmpty || !_hasSavedPassword || changePassword || !_sameEndpoint;
     try {
       final r = await ctl.test(_settings(), password: typed ? password.text : null, profileId: typed ? null : widget.existing?.id);
       if (mounted) {
@@ -529,12 +569,25 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
                     ],
                     onChanged: (TlsModeDto? v) => setState(() => tlsMode = v ?? tlsMode),
                   ),
+                  if (_unverifiedServer)
+                    Padding(
+                      key: const Key('editor.tlsWarning'),
+                      padding: const EdgeInsets.only(top: HdsSpace.xs),
+                      child: Text(
+                        tlsMode == TlsModeDto.disable
+                            ? 'The password and data travel unencrypted, and the server\'s identity is not checked.'
+                            : 'The server\'s identity is not checked: anyone on the network path can pose as it and receive the password.',
+                        style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
+                      ),
+                    ),
                   const SizedBox(height: HdsSpace.sm),
                   if (tlsMode != TlsModeDto.disable) ...<Widget>[
                     _field(
                       caPath,
                       'CA certificate (PEM)',
-                      hint: 'Empty: operating system trust store',
+                      hint: driverToken == 'postgres'
+                          ? 'Empty: operating system trust store'
+                          : 'Empty: the Mozilla roots built into the driver (a file adds to them)',
                       suffix: IconButton(
                         icon: const Icon(Icons.folder_open, size: 18),
                         onPressed: () => _browse(caPath, 'Certificates', const <String>[]),
@@ -614,7 +667,7 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
               ),
               _field(tags, 'Tags (comma separated)'),
               _field(description, 'Description'),
-              if (testing) const LinearProgressIndicator(minHeight: 2),
+              if (testing) const HdsActivityBar(),
               if (testResult != null) _TestResultView(result: testResult!),
             ],
           ),

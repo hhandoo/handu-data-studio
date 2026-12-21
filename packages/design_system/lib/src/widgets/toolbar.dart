@@ -27,14 +27,12 @@ class ToolbarIconButton extends StatelessWidget {
           onTap: onPressed,
           child: Container(
             width: 28,
-            height: 26,
+            height: 28,
             decoration: active ? BoxDecoration(color: c.selection, borderRadius: BorderRadius.circular(HdsSize.radius)) : null,
             child: Icon(
               icon,
               size: HdsSize.iconMd,
-              color: onPressed == null
-                  ? c.textMuted.withValues(alpha: 0.4)
-                  : (color ?? (active ? c.accent : Theme.of(context).colorScheme.onSurface)),
+              color: onPressed == null ? c.textSubtle.withValues(alpha: 0.6) : (color ?? (active ? c.accent : c.textMuted)),
             ),
           ),
         ),
@@ -49,8 +47,8 @@ class ToolbarSeparator extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: 1,
-    height: 18,
-    margin: const EdgeInsets.symmetric(horizontal: HdsSpace.sm),
+    height: 20,
+    margin: const EdgeInsets.symmetric(horizontal: HdsSpace.md),
     color: context.hds.border,
   );
 }

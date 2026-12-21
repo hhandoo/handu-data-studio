@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:design_system/design_system.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
@@ -12,14 +13,23 @@ import 'package:handu_data_studio/src/sql_studio/sql_code_editor.dart';
 import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:handu_data_studio/src/explorer/explorer_tabs.dart' show ExportCancelled;
+import 'package:handu_data_studio/src/platform/file_dialogs.dart';
+
+import 'app_test.dart' show FakeDialogs;
 import 'connections_test.dart' show request;
 import 'fake_engine.dart';
 
-Future<AppScope> pumpStudio(WidgetTester tester, FakeEngine engine, {bool project = true}) async {
+Future<AppScope> pumpStudio(
+  WidgetTester tester,
+  FakeEngine engine, {
+  bool project = true,
+  FileDialogs dialogs = const FileDialogs(),
+}) async {
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: dialogs));
   await tester.pumpAndSettle();
   final scope = AppScope.of(tester.element(find.byType(Shell)));
   if (project) {
@@ -107,6 +117,24 @@ void main() {
     expect(tab.activeRun, 0);
   });
 
+  testWidgets('the editor numbers its lines in a gutter', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    scope.sqlStudio.newTab(sql: 'SELECT 1;\nSELECT 2;\nSELECT 3;');
+    await tester.pumpAndSettle();
+    final gutter = find.byKey(const ValueKey<String>('sql-gutter'));
+    expect(gutter, findsOneWidget);
+    // One painted number per line.
+    expect(
+      gutter,
+      paints
+        ..paragraph()
+        ..paragraph()
+        ..paragraph(),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a selection runs only the selected statements', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpStudio(tester, engine);
@@ -174,8 +202,19 @@ void main() {
     expect(tab.target, ConnectionTarget(profile.id));
     expect(find.text('app · postgres'), findsOneWidget);
 
+    // A statement that changes a server database is confirmed first.
+    final sent = engine.executed.length;
     await typeSql(tester, scope, 'UPDATE users SET active = true');
-    await tab.run();
+    unawaited(tab.run());
+    await tester.pumpAndSettle();
+    expect(find.text('Change the database?'), findsOneWidget);
+    expect(find.textContaining('include UPDATE'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.executed, hasLength(sent), reason: 'cancelled: nothing is sent');
+    unawaited(tab.run());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run').last);
     await tester.pumpAndSettle();
     expect(engine.executed.last, (profile.id, 'app', 'UPDATE users SET active = true'));
     expect(find.text('2 rows affected'), findsOneWidget);
@@ -197,6 +236,47 @@ void main() {
     expect(scope.app.notifications.records.first.notice.message, contains('There is no plan for this statement'));
   });
 
+  testWidgets('exports the full result of a connection query as CSV or JSON Lines, and can cancel', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine, dialogs: FakeDialogs('/out/users.jsonl'));
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    final tab = scope.sqlStudio.newTab(target: ConnectionTarget(profile.id), sql: 'SELECT * FROM users');
+    await tester.pumpAndSettle();
+    expect(tab.exportableSql, isNull, reason: 'nothing has run yet');
+    await tab.run();
+    await tester.pumpAndSettle();
+    expect(tab.exportableSql, 'SELECT * FROM users');
+
+    await tester.tap(find.byTooltip('Export the full result: runs this query again on the connection, without the row limit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Export as CSV…'), findsOneWidget);
+    expect(find.text('Export as Parquet…'), findsNothing, reason: 'Parquet needs typed columns');
+    await tester.tap(find.text('Export as JSON Lines…'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('exportConnection:${profile.id}:app:SELECT * FROM users:/out/users.jsonl:jsonLines:false'));
+    expect(scope.app.notifications.records.first.notice.message, 'Exported 7 rows to /out/users.jsonl');
+
+    // Cancelling interrupts the connection's work, and the export reports it.
+    engine
+      ..exportGate = Completer<void>()
+      ..exportError = Exception('the query was cancelled');
+    final pending = tab.export('/out/again.csv', ExportFormatDto.csv, overwrite: false);
+    await tester.pump();
+    expect(tab.exporting, isTrue);
+    await tab.cancelExport();
+    expect(engine.calls.last, 'cancelConnectionWork:${profile.id}');
+    engine.exportGate!.complete();
+    await expectLater(pending, throwsA(isA<ExportCancelled>()));
+    await tester.pumpAndSettle();
+    expect(tab.exporting, isFalse);
+
+    // Once the connection closes there is nothing to export from.
+    await scope.connections.disconnect(profile.id);
+    await tester.pumpAndSettle();
+    expect(tab.exportableSql, isNull);
+  });
+
   testWidgets('a tab on a closed connection says so and cannot run', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpStudio(tester, engine);
@@ -207,12 +287,67 @@ void main() {
     await scope.connections.disconnect(profile.id);
     await tester.pumpAndSettle();
     expect(find.textContaining('Warehouse is not open'), findsOneWidget);
-    final runAll = tester.widget<ToolbarIconButton>(
-      find.byWidgetPredicate((Widget w) => w is ToolbarIconButton && w.tooltip.startsWith('Run all statements')),
+    final runAll = tester.widget<ToolbarButton>(
+      find.byWidgetPredicate((Widget w) => w is ToolbarButton && (w.tooltip ?? '').startsWith('Run all statements')),
     );
     expect(runAll.onPressed, isNull);
     await tab.run();
     expect(engine.executed, isEmpty);
+  });
+
+  testWidgets('signature help follows the argument under the cursor and closes with Esc', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    scope.sqlStudio.newTab();
+    await tester.pumpAndSettle();
+    final editor = tester.state<SqlCodeEditorState>(find.byType(SqlCodeEditor));
+    final hint = find.byKey(const ValueKey<String>('sql-signature'));
+
+    await typeSql(tester, scope, 'SELECT replace(name, ');
+    expect(hint, findsOneWidget);
+    expect(editor.signature!.best.label, 'replace(text, from, to) → text');
+    expect(editor.signature!.activeParameter, 1);
+    expect(find.descendant(of: hint, matching: find.textContaining('replace(text, from, to)', findRichText: true)), findsOneWidget);
+
+    // DuckDB-specific functions are known on Local DuckDB.
+    await typeSql(tester, scope, "SELECT strftime(ts, '%Y'");
+    expect(editor.signature!.best.parameters, <String>['timestamp', 'format']);
+
+    // Escape dismisses it for this call; it comes back for the next one.
+    await tester.tap(find.byType(SqlCodeEditor));
+    await typeSql(tester, scope, 'SELECT lower(');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
+    await typeChar(tester, scope.sqlStudio.active!, 'x');
+    expect(hint, findsNothing, reason: 'still in the dismissed call');
+    await typeSql(tester, scope, 'SELECT lower(x), upper(');
+    expect(editor.signature!.name, 'upper');
+
+    // Leaving the call hides it.
+    await typeSql(tester, scope, 'SELECT upper(x) ');
+    expect(hint, findsNothing);
+  });
+
+  testWidgets('signature help includes PostgreSQL functions from the connection', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    final tab = scope.sqlStudio.newTab(target: ConnectionTarget(profile.id));
+    await tester.pumpAndSettle();
+    await tab.loadCatalog();
+    await tester.pumpAndSettle();
+    expect(tab.catalog.functions.single.parameters, <String>['user_id integer', 'at timestamp with time zone']);
+    await typeSql(tester, scope, 'SELECT touch(42, ');
+    final editor = tester.state<SqlCodeEditorState>(find.byType(SqlCodeEditor));
+    expect(editor.signature!.best.name, 'touch');
+    expect(editor.signature!.activeParameter, 1);
+    // PostgreSQL built-ins too, and not those of other engines.
+    await typeSql(tester, scope, 'SELECT date_trunc(');
+    expect(editor.signature, isNotNull);
+    await typeSql(tester, scope, 'SELECT date_format(');
+    expect(editor.signature, isNull);
   });
 
   testWidgets('completion offers catalog names, accepts with Enter and closes with Esc', (WidgetTester tester) async {
@@ -341,18 +476,56 @@ void main() {
     final scope = await pumpStudio(tester, engine);
     final tab = scope.sqlStudio.newTab(sql: 'SELECT 1');
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Close'));
+    await tester.tap(find.byTooltip('Close tab'));
     await tester.pumpAndSettle();
     expect(find.textContaining('This query is not saved'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(scope.sqlStudio.tabs, hasLength(1));
-    await tester.tap(find.byTooltip('Close'));
+    await tester.tap(find.byTooltip('Close tab'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Close'));
     await tester.pumpAndSettle();
     expect(scope.sqlStudio.tabs, isEmpty);
     expect(engine.calls, contains('closeSqlSession:${tab.localSession}'));
+  });
+
+  testWidgets('Ctrl+Tab cycles tabs, drag order is kept, and closing several asks once', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    final ctl = scope.sqlStudio;
+    final a = ctl.newTab(sql: 'SELECT 1');
+    final b = ctl.newTab();
+    final c = ctl.newTab(sql: 'SELECT 3');
+    await tester.pumpAndSettle();
+    expect(ctl.active, c);
+    await ctrl(tester, LogicalKeyboardKey.tab);
+    expect(ctl.active, a, reason: 'wraps around');
+    await ctrl(tester, LogicalKeyboardKey.tab, shift: true);
+    expect(ctl.active, c);
+
+    ctl.moveTab(2, 0);
+    await tester.pumpAndSettle();
+    expect(ctl.tabs, <SqlStudioTab>[c, a, b]);
+    expect(ctl.active, c, reason: 'the moved tab stays active');
+
+    // Close Others on b: a and c have unsaved text, so one question covers both.
+    await tester.tap(find.text(b.title), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close Others'));
+    await tester.pumpAndSettle();
+    expect(find.text('Close 2 tabs?'), findsOneWidget);
+    expect(find.textContaining('2 of them have unsaved text'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(ctl.tabs, hasLength(3));
+    await tester.tap(find.text(b.title), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close Others'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(ctl.tabs, <SqlStudioTab>[b]);
   });
 
   testWidgets('history lists runs, reopens them and clears after confirmation', (WidgetTester tester) async {
@@ -390,5 +563,15 @@ void main() {
     await scope.sqlStudio.active!.run();
     await tester.pumpAndSettle();
     expect(find.text('answer'), findsOneWidget);
+  });
+
+  test('destructive statements are recognised past comments and WITH', () {
+    expect(destructiveKeyword('DROP TABLE t'), 'DROP');
+    expect(destructiveKeyword('  -- note\n/* c */ delete from t'), 'DELETE');
+    expect(destructiveKeyword('WITH x AS (SELECT 1) UPDATE t SET a = 1'), 'UPDATE');
+    expect(destructiveKeyword('truncate t'), 'TRUNCATE');
+    expect(destructiveKeyword('SELECT * FROM deleted_rows'), isNull);
+    expect(destructiveKeyword('INSERT INTO t VALUES (1)'), isNull);
+    expect(destructiveKeyword('WITH x AS (SELECT 1) SELECT * FROM x'), isNull);
   });
 }

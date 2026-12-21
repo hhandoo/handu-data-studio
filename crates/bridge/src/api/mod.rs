@@ -1,7 +1,17 @@
 pub mod app;
+pub mod audit;
+pub mod background;
+pub mod catalog;
 pub mod connections;
 pub mod explorer;
+pub mod git;
+pub mod lineage;
 pub mod modeler;
+pub mod notebooks;
+pub mod pipelines;
 pub mod prep;
 pub mod projects;
+pub mod quality;
+pub mod scheduler;
 pub mod updates;
+pub mod warehouse;

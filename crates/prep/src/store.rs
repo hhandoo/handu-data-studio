@@ -24,7 +24,7 @@ pub enum StoreError {
     #[error("not a valid recipe file: {0}")]
     Format(String),
     #[error(
-        "this recipe was saved by a newer version of handu Data Studio (format {0}); update the app to open it"
+        "this recipe was saved by a newer version of handuFORGE (format {0}); update the app to open it"
     )]
     TooNew(u32),
     #[error("recipe file is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024)]
@@ -72,18 +72,40 @@ pub fn recipe_path(dir: &Path, id: &str) -> StoreResult<PathBuf> {
     Ok(dir.join(format!("{id}{EXTENSION}")))
 }
 
-pub fn load_recipe(path: &Path) -> StoreResult<Recipe> {
-    if fs::metadata(path)?.len() > MAX_FILE_BYTES {
-        return Err(StoreError::TooLarge);
+/// Read at most `max` bytes of a regular file (`None` when it is larger).
+/// A symlink to a device or a pipe (`/dev/zero`, a FIFO) in a shared project
+/// is refused instead of read without end.
+fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    if !fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
     }
-    let bytes = fs::read(path)?;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(max.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= max).then_some(bytes))
+}
+
+pub fn load_recipe(path: &Path) -> StoreResult<Recipe> {
+    Ok(load_recipe_with_digest(path)?.0)
+}
+
+/// [`load_recipe`], with the SHA-256 (hex) of the exact bytes it parsed.
+pub fn load_recipe_with_digest(path: &Path) -> StoreResult<(Recipe, String)> {
+    use sha2::Digest;
+    let bytes = read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(StoreError::TooLarge)?;
+    let digest = hex::encode(sha2::Sha256::digest(&bytes));
     let recipe: Recipe =
         serde_json::from_slice(&bytes).map_err(|e| StoreError::Format(e.to_string()))?;
     if recipe.format > RECIPE_FORMAT_VERSION {
         return Err(StoreError::TooNew(recipe.format));
     }
     check_id(&recipe.id)?;
-    Ok(recipe)
+    Ok((recipe, digest))
 }
 
 /// Write `value` via a temporary file in the same directory, so a crash
@@ -105,7 +127,7 @@ fn write_atomic(path: &Path, recipe: &Recipe) -> StoreResult<()> {
 pub fn save_recipe(dir: &Path, recipe: &Recipe) -> StoreResult<PathBuf> {
     let path = recipe_path(dir, &recipe.id)?;
     let mut recipe = recipe.clone();
-    recipe.format = RECIPE_FORMAT_VERSION;
+    recipe.format = recipe.required_format();
     write_atomic(&path, &recipe)?;
     Ok(path)
 }

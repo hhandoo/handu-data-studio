@@ -34,6 +34,8 @@ pub enum ScheduleError {
     TooShort(&'static str),
     #[error("{0} is too long")]
     TooLong(&'static str),
+    #[error("{0}")]
+    Event(&'static str),
 }
 
 /// What to do with a local time that falls in a spring-forward gap.
@@ -69,6 +71,81 @@ pub struct DstPolicy {
 /// Longest interval or window accepted (about 10 years).
 const MAX_SPAN_SECS: u64 = 10 * 366 * 24 * 3600;
 
+/// Longest a file must stay unchanged before it counts as arrived.
+pub const MAX_STABLE_SECS: u64 = 24 * 3600;
+
+fn default_stable_secs() -> u64 {
+    10
+}
+
+/// Which finished runs of an upstream pipeline start a
+/// [`Schedule::PipelineFinished`] trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpstreamOutcome {
+    /// Runs that succeeded.
+    #[default]
+    Succeeded,
+    /// Runs that failed or were interrupted.
+    Failed,
+    /// Runs that succeeded, failed or were interrupted (not cancelled ones).
+    Completed,
+}
+
+impl UpstreamOutcome {
+    /// The `pipeline_runs.status` values this outcome matches.
+    pub fn statuses(self) -> &'static [&'static str] {
+        match self {
+            UpstreamOutcome::Succeeded => &["succeeded"],
+            UpstreamOutcome::Failed => &["failed", "interrupted"],
+            UpstreamOutcome::Completed => &["succeeded", "failed", "interrupted"],
+        }
+    }
+}
+
+/// Which data-quality runs start a [`Schedule::QualityResult`] trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QualityOutcome {
+    /// Runs in which a rule of severity failure did not hold.
+    #[default]
+    Failed,
+    /// Runs in which any rule did not hold, warnings included.
+    Warning,
+}
+
+impl QualityOutcome {
+    /// The `quality_results.status` values this outcome matches.
+    pub fn statuses(self) -> &'static [&'static str] {
+        match self {
+            QualityOutcome::Failed => &["failed"],
+            QualityOutcome::Warning => &["failed", "warning"],
+        }
+    }
+}
+
+/// When a [`Schedule::SqlCondition`] trigger starts a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SqlConditionOn {
+    /// The value turns true (not empty, NULL, 0, false, f, no or off)
+    /// after a check that found it false.
+    #[default]
+    BecomesTrue,
+    /// The value differs from the previous check's.
+    Changes,
+}
+
+/// Shortest and longest time between two checks of a SQL condition.
+pub const MIN_SQL_CHECK_SECS: u64 = 60;
+pub const MAX_SQL_CHECK_SECS: u64 = 86_400;
+/// Longest SQL of a condition, in bytes.
+pub const MAX_CONDITION_SQL: usize = 16 * 1024;
+
+fn default_sql_check_secs() -> u64 {
+    300
+}
+
 /// A time-based schedule, as stored in a trigger definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -98,6 +175,105 @@ pub enum Schedule {
         #[serde(default)]
         delay_secs: u64,
     },
+    /// Event: when the app's scheduler starts (once per start of the app).
+    AppStart,
+    /// Event: when a run of another pipeline finishes with `on`. By default
+    /// only runs started by a trigger count; `include_manual` adds runs
+    /// started by hand (debug runs and "run now" of other triggers count as
+    /// trigger runs).
+    PipelineFinished {
+        pipeline_id: String,
+        #[serde(default)]
+        on: UpstreamOutcome,
+        #[serde(default)]
+        include_manual: bool,
+    },
+    /// Event: when a file matching `pattern` arrives in `folder`, or an
+    /// existing one changes. A file counts as arrived once its size and
+    /// modification time have stayed the same for `stable_secs`.
+    FileArrival {
+        folder: String,
+        pattern: String,
+        #[serde(default = "default_stable_secs")]
+        stable_secs: u64,
+        #[serde(default)]
+        recursive: bool,
+    },
+    /// Event: when data-quality checks of the trigger's project record
+    /// rules that do not hold (`on`), about the table `asset` (its
+    /// catalogue key) or, when empty, any table. Results recorded by runs
+    /// that a data-quality trigger started, directly or through
+    /// pipeline-finished triggers, do not count, so remediation cannot
+    /// loop.
+    QualityResult {
+        #[serde(default)]
+        asset: String,
+        #[serde(default)]
+        on: QualityOutcome,
+    },
+    /// Event: every `every_secs`, one query that reads runs on a saved
+    /// connection (ADR-0043); its first value decides (`on`). The first
+    /// check after the trigger is saved or changed only notes the value.
+    SqlCondition {
+        connection_id: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        database: String,
+        sql: String,
+        #[serde(default = "default_sql_check_secs")]
+        every_secs: u64,
+        #[serde(default)]
+        on: SqlConditionOn,
+    },
+    /// Event: each time an event called `name` is raised, from the app or
+    /// with `hds-runtime raise-event` (ADR-0044).
+    CustomEvent { name: String },
+    /// Event: when this user logs in to the computer (ADR-0045); sessions
+    /// over the network count only with `remote`.
+    Login {
+        #[serde(default)]
+        remote: bool,
+    },
+    /// Event: when the computer wakes from sleep (ADR-0045).
+    Resume,
+}
+
+/// The longest custom event name.
+pub const MAX_EVENT_NAME: usize = 64;
+
+/// Check a custom event name: 1 to 64 letters, digits, `_`, `.` or `-`,
+/// starting with a letter or digit.
+pub fn check_event_name(name: &str) -> Result<(), &'static str> {
+    let mut chars = name.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_alphanumeric());
+    if !first_ok
+        || name.len() > MAX_EVENT_NAME
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    {
+        return Err(
+            "name the event with 1 to 64 letters, digits, _, . or -, starting with a letter or digit",
+        );
+    }
+    Ok(())
+}
+
+impl Schedule {
+    /// Event triggers are not evaluated on the clock: the runtime detects
+    /// their events and records them with `Ledger::commit_events`.
+    pub fn is_event(&self) -> bool {
+        matches!(
+            self,
+            Schedule::AppStart
+                | Schedule::PipelineFinished { .. }
+                | Schedule::FileArrival { .. }
+                | Schedule::QualityResult { .. }
+                | Schedule::SqlCondition { .. }
+                | Schedule::CustomEvent { .. }
+                | Schedule::Login { .. }
+                | Schedule::Resume
+        )
+    }
 }
 
 /// One computed occurrence of a schedule.
@@ -170,6 +346,72 @@ impl Schedule {
                     delay: Duration::seconds(*delay_secs as i64),
                 }
             }
+            Schedule::AppStart => Compiled::Event,
+            Schedule::PipelineFinished { pipeline_id, .. } => {
+                if pipeline_id.trim().is_empty() {
+                    return Err(ScheduleError::Event("choose the pipeline to wait for"));
+                }
+                Compiled::Event
+            }
+            Schedule::FileArrival {
+                folder,
+                pattern,
+                stable_secs,
+                ..
+            } => {
+                if folder.trim().is_empty() {
+                    return Err(ScheduleError::Event("choose the folder to watch"));
+                }
+                if pattern.trim().is_empty() {
+                    return Err(ScheduleError::Event(
+                        "give a file name pattern, such as *.csv",
+                    ));
+                }
+                if *stable_secs > MAX_STABLE_SECS {
+                    return Err(ScheduleError::TooLong("the wait for a file to settle"));
+                }
+                Compiled::Event
+            }
+            Schedule::QualityResult { asset, .. } => {
+                if !asset.is_empty()
+                    && (asset.trim() != asset
+                        || !(asset.starts_with("warehouse:") || asset.starts_with("connection:")))
+                {
+                    return Err(ScheduleError::Event(
+                        "choose a warehouse or connection table, or every table",
+                    ));
+                }
+                Compiled::Event
+            }
+            Schedule::SqlCondition {
+                connection_id,
+                sql,
+                every_secs,
+                ..
+            } => {
+                if connection_id.trim().is_empty() {
+                    return Err(ScheduleError::Event("choose the connection to check"));
+                }
+                if sql.trim().is_empty() {
+                    return Err(ScheduleError::Event("write the query to check"));
+                }
+                if sql.len() > MAX_CONDITION_SQL {
+                    return Err(ScheduleError::Event(
+                        "the query of a condition is at most 16 KiB",
+                    ));
+                }
+                if !(MIN_SQL_CHECK_SECS..=MAX_SQL_CHECK_SECS).contains(every_secs) {
+                    return Err(ScheduleError::Event(
+                        "check a condition every 60 seconds to once a day",
+                    ));
+                }
+                Compiled::Event
+            }
+            Schedule::CustomEvent { name } => {
+                check_event_name(name).map_err(ScheduleError::Event)?;
+                Compiled::Event
+            }
+            Schedule::Login { .. } | Schedule::Resume => Compiled::Event,
         })
     }
 }
@@ -202,6 +444,8 @@ pub enum Compiled {
         start: DateTime<Utc>,
         delay: Duration,
     },
+    /// An event trigger: it has no occurrences on the clock.
+    Event,
 }
 
 /// Largest UTC offset in either direction (with margin). Any wall time `n`
@@ -262,6 +506,7 @@ impl Compiled {
                 }
             }
             Compiled::Cron { cron, tz, dst } => scan_cron(cron, *tz, *dst, after, until, visit),
+            Compiled::Event => {}
         }
     }
 
@@ -478,6 +723,43 @@ mod tests {
             serde_json::from_str(r#"{"type":"cron","expression":"@daily","timezone":"UTC"}"#)
                 .expect("parses");
         assert!(matches!(defaults, Schedule::Cron { dst, .. } if dst == DstPolicy::default()));
+    }
+
+    #[test]
+    fn quality_triggers_are_events_about_a_table_or_all() {
+        let any: Schedule = serde_json::from_str(r#"{"type":"quality_result"}"#).expect("defaults");
+        assert_eq!(
+            any,
+            Schedule::QualityResult {
+                asset: String::new(),
+                on: QualityOutcome::Failed
+            }
+        );
+        assert!(any.is_event());
+        assert!(matches!(any.compile(), Ok(Compiled::Event)));
+        let one = Schedule::QualityResult {
+            asset: "warehouse:sales/main/orders".into(),
+            on: QualityOutcome::Warning,
+        };
+        let json = serde_json::to_string(&one).expect("json");
+        assert!(json.contains("\"on\":\"warning\""), "{json}");
+        assert_eq!(
+            serde_json::from_str::<Schedule>(&json).expect("parses"),
+            one
+        );
+        assert_eq!(QualityOutcome::Warning.statuses(), &["failed", "warning"]);
+        for bad in ["file:/a.csv", " warehouse:a/main/b", "orders"] {
+            let err = Schedule::QualityResult {
+                asset: bad.into(),
+                on: QualityOutcome::Failed,
+            }
+            .compile()
+            .expect_err(bad);
+            assert!(
+                err.to_string()
+                    .contains("choose a warehouse or connection table")
+            );
+        }
     }
 
     #[test]

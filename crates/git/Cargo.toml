@@ -1,0 +1,28 @@
+[package]
+name = "hds-git"
+description = "Project version control over libgit2: status, staging, commits, history, branches, merges with conflict resolution, stashes, remotes, a notebook-aware diff, a secret scanner, and an HTTPS transport that obeys the network policy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+hds-core.workspace = true
+git2.workspace = true
+regex.workspace = true
+similar.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+chrono.workspace = true
+parking_lot.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

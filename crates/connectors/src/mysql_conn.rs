@@ -5,13 +5,15 @@
 //! parameters. MySQL has no schemas inside a database: the navigator shows
 //! objects directly under each database.
 
-use crate::util::{bytes_cell, quote_mysql_ident};
+use crate::util::{bytes_cell, bytes_exact, quote_mysql_ident};
 use crate::{
     CancelHandle, ColumnInfo, ColumnMeta, ConnectionConfig, Connector, ConnectorError,
     ConnectorResult, ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind,
-    ObjectPath, Password, QueryOutcome, RowSet, ServerInfo, TableDetails, TlsMode, check_read_only,
+    ObjectPath, Password, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, TlsMode,
+    check_read_only, single_query,
 };
-use hds_file_engine::sql_text::split_statements;
+use hds_core::NetworkPolicy;
+use hds_file_engine::sql_text::{Dialect, split_statements_in};
 use mysql::prelude::Queryable;
 use mysql::{ClientIdentity, Conn, Opts, OptsBuilder, SslOpts, Value};
 use parking_lot::Mutex;
@@ -37,12 +39,15 @@ pub(crate) struct MySqlConnector {
 
 pub(crate) struct MySqlCancel {
     opts: Opts,
+    policy: NetworkPolicy,
     connection_id: Mutex<u32>,
 }
 
 impl CancelHandle for MySqlCancel {
     fn cancel(&self) -> ConnectorResult<()> {
         let id = *self.connection_id.lock();
+        // Cancelling opens a new connection to the server.
+        crate::check_network(&self.policy)?;
         let mut killer = Conn::new(self.opts.clone()).map_err(map_err)?;
         match killer.query_drop(format!("KILL QUERY {id}")) {
             Ok(()) => Ok(()),
@@ -93,8 +98,16 @@ fn map_connect_err(e: mysql::Error) -> ConnectorError {
 /// Render a value from either protocol as display text.
 fn value_text(v: &Value) -> Option<String> {
     match v {
-        Value::NULL => None,
         Value::Bytes(b) => Some(bytes_cell(b)),
+        other => value_exact(other),
+    }
+}
+
+/// A value as streamed and exported: long text and binary values in full.
+fn value_exact(v: &Value) -> Option<String> {
+    match v {
+        Value::NULL => None,
+        Value::Bytes(b) => Some(bytes_exact(b)),
         Value::Int(i) => Some(i.to_string()),
         Value::UInt(u) => Some(u.to_string()),
         Value::Float(f) => Some(f.to_string()),
@@ -122,7 +135,11 @@ fn type_label(t: mysql::consts::ColumnType) -> String {
 }
 
 impl MySqlConnector {
-    pub(crate) fn connect(config: &ConnectionConfig, password: &Password) -> ConnectorResult<Self> {
+    pub(crate) fn connect(
+        config: &ConnectionConfig,
+        password: &Password,
+        policy: NetworkPolicy,
+    ) -> ConnectorResult<Self> {
         let ssl = match config.tls.mode {
             TlsMode::Disable => None,
             TlsMode::Prefer => {
@@ -182,6 +199,7 @@ impl MySqlConnector {
         }
         let cancel = Arc::new(MySqlCancel {
             opts,
+            policy,
             connection_id: Mutex::new(conn.connection_id()),
         });
         Ok(Self {
@@ -192,6 +210,24 @@ impl MySqlConnector {
             current_db: db,
             cancel,
         })
+    }
+
+    /// Have the server parse `statement` as a prepared statement, which
+    /// holds exactly one: a second statement the splitter missed (behind a
+    /// backslash escape or a comment) is a syntax error here and never runs.
+    /// A statement the prepared protocol does not support (error 1295) was
+    /// still parsed as one, so it passes.
+    fn check_one_statement(&mut self, statement: &str) -> ConnectorResult<()> {
+        match self.conn.prep(statement) {
+            Ok(stmt) => {
+                if let Err(e) = self.conn.close(stmt) {
+                    tracing::debug!(error = %e, "closing a checked statement failed");
+                }
+                Ok(())
+            }
+            Err(mysql::Error::MySqlError(e)) if e.code == 1295 => Ok(()),
+            Err(e) => Err(map_err(e)),
+        }
     }
 
     fn use_db(&mut self, database: Option<&str>) -> ConnectorResult<()> {
@@ -255,6 +291,49 @@ impl MySqlConnector {
         }
         drop(result);
         Ok((out, truncated, affected))
+    }
+
+    /// Stream the rows of one query to `sink`; see [`Connector::stream_query`].
+    fn stream_text(&mut self, sql: &str, sink: &mut dyn RowSink) -> ConnectorResult<u64> {
+        let cancel = self.cancel.clone();
+        let mut result = self.conn.query_iter(sql).map_err(map_err)?;
+        let mut rows = 0u64;
+        let mut failure = None;
+        if let Some(mut set) = result.iter() {
+            let columns: Vec<ColumnMeta> = set
+                .columns()
+                .as_ref()
+                .iter()
+                .map(|c| ColumnMeta {
+                    name: c.name_str().to_string(),
+                    data_type: type_label(c.column_type()),
+                })
+                .collect();
+            if !columns.is_empty() {
+                failure = sink.columns(&columns).err();
+            }
+            if failure.is_none() {
+                for row in set.by_ref() {
+                    let row = row.map_err(map_err)?;
+                    let cells: Vec<Option<String>> = row.unwrap().iter().map(value_exact).collect();
+                    if let Err(e) = sink.row(&cells) {
+                        failure = Some(e);
+                        break;
+                    }
+                    rows += 1;
+                }
+            }
+        }
+        if failure.is_some()
+            && let Err(e) = cancel.cancel()
+        {
+            tracing::debug!(error = %e, "cancel after a failed export failed; draining");
+        }
+        drop(result);
+        match failure {
+            Some(e) => Err(e),
+            None => Ok(rows),
+        }
     }
 }
 
@@ -486,7 +565,7 @@ impl Connector for MySqlConnector {
         sql: &str,
         max_rows: usize,
     ) -> ConnectorResult<QueryOutcome> {
-        let statements = split_statements(sql);
+        let statements = split_statements_in(sql, Dialect::MySql);
         if statements.is_empty() {
             return Err(ConnectorError::Query("nothing to execute".into()));
         }
@@ -496,6 +575,11 @@ impl Connector for MySqlConnector {
             }
         }
         self.use_db(database)?;
+        if self.read_only {
+            for s in &statements {
+                self.check_one_statement(s)?;
+            }
+        }
         let started = Instant::now();
         if self.read_only {
             self.conn
@@ -545,6 +629,29 @@ impl Connector for MySqlConnector {
         })
     }
 
+    fn stream_query(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        let statement = single_query(self.driver, sql)?;
+        self.use_db(database)?;
+        self.check_one_statement(&statement)?;
+        if self.read_only {
+            self.conn
+                .query_drop("START TRANSACTION READ ONLY")
+                .map_err(map_err)?;
+        }
+        let out = self.stream_text(&statement, sink);
+        if self.read_only
+            && let Err(e) = self.conn.query_drop("ROLLBACK")
+        {
+            tracing::debug!(error = %e, "rollback after read-only export failed");
+        }
+        out
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -574,6 +681,64 @@ mod tests {
         }
         c.tls.mode = TlsMode::Disable;
         Some((c, Password::new(pw)))
+    }
+
+    #[test]
+    #[ignore = "needs a MySQL or MariaDB server (HDS_TEST_MYSQL)"]
+    fn blocking_database_connections_stops_the_cancel_connection() {
+        let Some((cfg, pw)) = config() else {
+            eprintln!("HDS_TEST_MYSQL not set; MySQL tests need a server");
+            return;
+        };
+        let policy = NetworkPolicy::default();
+        let mut c = connect(&cfg, &pw, &policy).expect("connect");
+        let cancel = c.cancel_handle();
+        let mut settings = policy.settings();
+        settings.block_database_connections = true;
+        policy.update(settings);
+        c.execute_script(None, "SELECT 1", 1)
+            .expect("same connection");
+        let e = cancel
+            .cancel()
+            .expect_err("a cancel connection while blocked");
+        assert!(matches!(e, ConnectorError::NetworkBlocked(_)), "{e}");
+        settings.block_database_connections = false;
+        policy.update(settings);
+        cancel.cancel().expect("allowed again");
+    }
+
+    #[test]
+    #[ignore = "needs a MySQL or MariaDB server (HDS_TEST_MYSQL)"]
+    fn mysql_export_streams_query_results() {
+        let Some((cfg, pw)) = config() else {
+            eprintln!("HDS_TEST_MYSQL not set; MySQL tests need a server");
+            return;
+        };
+        let mut c = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        let table = format!("hds_export_{}", std::process::id());
+        c.execute_script(
+            None,
+            &format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table} (id INT, name VARCHAR(40), note VARCHAR(40))"),
+            1,
+        )
+        .expect("create");
+        crate::check_export(c.as_mut(), None, &table);
+        let mut ro_cfg = cfg.clone();
+        ro_cfg.read_only = true;
+        let mut ro = connect(&ro_cfg, &pw, &NetworkPolicy::default()).expect("connect read-only");
+        let dir = tempfile::tempdir().expect("tmp");
+        let out = crate::export_query(
+            ro.as_mut(),
+            None,
+            &format!("SELECT * FROM {table}"),
+            &dir.path().join("ro.csv"),
+            crate::ExportFormat::Csv,
+            false,
+        )
+        .expect("read-only export");
+        assert_eq!(out.rows, 1500);
+        c.execute_script(None, &format!("DROP TABLE {table}"), 1)
+            .expect("drop");
     }
 
     #[test]
@@ -724,6 +889,29 @@ mod tests {
         assert!(
             ro.execute_script(None, "SELECT COUNT(*) FROM hds_customers", 1)
                 .is_ok()
+        );
+        // Security audit: a backslash escape ends a standard-SQL string early
+        // and hid a COMMIT and a write; executable comments run as code; and
+        // comments between INTO and OUTFILE.
+        for hidden in [
+            "SELECT 'a\\''; COMMIT; SET SESSION TRANSACTION READ WRITE; DELETE FROM hds_customers; -- '",
+            "SELECT 1 /*!50000 ; DELETE FROM hds_customers */",
+            "SELECT 1 INTO/**/OUTFILE '/tmp/hds_audit_outfile'",
+            "SELECT 1 /*!INTO OUTFILE '/tmp/hds_audit_outfile' */",
+        ] {
+            assert!(ro.execute_script(None, hidden, 1).is_err(), "{hidden}");
+        }
+        let n = c
+            .execute_script(None, "SELECT COUNT(*) FROM hds_customers", 1)
+            .expect("count");
+        assert_ne!(
+            n.result.rows[0][0].as_deref(),
+            Some("0"),
+            "nothing was deleted"
+        );
+        assert!(
+            ro.execute_script(None, "SHOW TABLES", 1).is_ok(),
+            "statements the prepared protocol may not support still run"
         );
 
         let e = match connect(&cfg, &Password::new("wrong"), &policy) {

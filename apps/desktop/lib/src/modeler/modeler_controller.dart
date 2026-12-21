@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
 import '../engine/engine.dart';
+import 'alignment.dart';
+import 'model_canvas.dart' show CardMetrics;
 import 'model_doc.dart';
 
 /// Data Modeler state: the project's models, the open model, selection,
@@ -47,6 +49,13 @@ class ModelerController extends ChangeNotifier {
   final List<String> _redo = <String>[];
   String? _savedJson;
   String? _dragStart;
+  Map<String, Offset> _dragOrigin = <String, Offset>{};
+  Offset _dragTotal = Offset.zero;
+  bool _alignedX = false;
+  bool _alignedY = false;
+
+  /// Alignment guides to draw while tables are being dragged.
+  List<AlignmentGuide> guides = const <AlignmentGuide>[];
   String? _projectPath;
   Timer? _saveTimer;
   Timer? _validateTimer;
@@ -355,21 +364,54 @@ class ModelerController extends ChangeNotifier {
       selectedRelationship = null;
     }
     _dragStart = m.toJson();
+    _dragOrigin = <String, Offset>{
+      for (final id in selectedEntities)
+        if (m.entity(id) case final e?) id: Offset(e.x, e.y),
+    };
+    _dragTotal = Offset.zero;
+    guides = const <AlignmentGuide>[];
     _notify();
   }
 
+  /// Move the selected tables by [delta] from where the drag started. When
+  /// the group comes within a few pixels of lining up with another table
+  /// (edges or centres), it is pulled into line and [guides] show it.
   void dragBy(Offset delta) {
     final m = model;
     if (m == null || _dragStart == null) {
       return;
     }
-    for (final id in selectedEntities) {
+    _dragTotal += delta;
+    Rect? moving;
+    final raw = <String, Offset>{};
+    for (final MapEntry(key: id, value: origin) in _dragOrigin.entries) {
       final e = m.entity(id);
-      if (e != null) {
-        e
-          ..x = (e.x + delta.dx).clamp(0, maxCoordinate)
-          ..y = (e.y + delta.dy).clamp(0, maxCoordinate);
+      if (e == null) {
+        continue;
       }
+      final p = origin + _dragTotal;
+      final at = Offset(p.dx.clamp(0, maxCoordinate), p.dy.clamp(0, maxCoordinate));
+      raw[id] = at;
+      final r = Rect.fromLTWH(at.dx, at.dy, CardMetrics.width, CardMetrics.height(e.columns.length));
+      moving = moving?.expandToInclude(r) ?? r;
+    }
+    var adjust = Offset.zero;
+    if (moving != null) {
+      final others = <Rect>[
+        for (final e in m.entities)
+          if (!_dragOrigin.containsKey(e.id)) CardMetrics.rect(e),
+      ];
+      final a = alignTo(moving, others);
+      adjust = a.adjust;
+      guides = a.guides;
+      _alignedX = a.alignedX;
+      _alignedY = a.alignedY;
+    }
+    for (final MapEntry(key: id, value: at) in raw.entries) {
+      final e = m.entity(id)!;
+      e
+        ..x = (at.dx + adjust.dx).clamp(0, maxCoordinate)
+        ..y = (at.dy + adjust.dy).clamp(0, maxCoordinate);
     }
     _notify();
   }
@@ -382,14 +424,19 @@ class ModelerController extends ChangeNotifier {
     if (m == null || start == null) {
       return;
     }
+    // An axis that lines up with another table keeps that alignment;
+    // the other axis snaps to the grid.
     for (final id in selectedEntities) {
       final e = m.entity(id);
       if (e != null) {
         e
-          ..x = snap(e.x)
-          ..y = snap(e.y);
+          ..x = _alignedX ? e.x : snap(e.x)
+          ..y = _alignedY ? e.y : snap(e.y);
       }
     }
+    guides = const <AlignmentGuide>[];
+    _dragOrigin = <String, Offset>{};
+    _alignedX = _alignedY = false;
     if (m.toJson() != start) {
       _pushUndo(start);
       _changed();
@@ -582,6 +629,31 @@ class ModelerController extends ChangeNotifier {
     } catch (e) {
       app.notify('Could not generate DDL: ${describeError(e)}', isError: true);
       return null;
+    }
+  }
+
+  /// The statements that would bring a connection's tables in line with the
+  /// open model. Nothing is run.
+  Future<MigrationPlanDto?> compareWithDatabase(
+    String connectionId,
+    String database,
+    String? schema, {
+    bool dropMissingTables = false,
+  }) async {
+    final m = model;
+    if (m == null) {
+      return null;
+    }
+    busy = true;
+    _notify();
+    try {
+      return await engine.diffModelWithConnection(m.toJson(), connectionId, database, schema, dropMissingTables: dropMissingTables);
+    } catch (e) {
+      app.notify('Could not compare with the database: ${describeError(e)}', isError: true);
+      return null;
+    } finally {
+      busy = false;
+      _notify();
     }
   }
 

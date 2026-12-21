@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app/scope.dart';
 import '../app/shutdown.dart';
 import '../engine/engine.dart';
+import '../platform/links.dart';
 import 'update_controller.dart';
 
 String formatBytes(int bytes) {
@@ -55,9 +55,7 @@ class _UpdateDialog extends StatelessWidget {
         final d = updates.download;
         final verified = d != null && d.done && d.error == null;
         return AlertDialog(
-          title: Text(
-            s.prerelease ? 'A new pre-release of handu Data Studio is available' : 'A new version of handu Data Studio is available',
-          ),
+          title: Text(s.prerelease ? 'A new pre-release of handuFORGE is available' : 'A new version of handuFORGE is available'),
           content: SizedBox(
             width: 560,
             child: Column(
@@ -111,9 +109,7 @@ class _UpdateDialog extends StatelessWidget {
                 ]
               : <Widget>[
                   TextButton(
-                    onPressed: s.releaseUrl == null
-                        ? null
-                        : () => launchUrl(Uri.parse(s.releaseUrl!), mode: LaunchMode.externalApplication),
+                    onPressed: s.releaseUrl == null ? null : () => openGithubPage(s.releaseUrl!),
                     child: const Text('View Release Notes'),
                   ),
                   TextButton(
@@ -189,7 +185,7 @@ class _DownloadStatus extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          LinearProgressIndicator(value: value, minHeight: 3),
+          if (value == null) const HdsActivityBar(height: 3, semanticsLabel: null) else LinearProgressIndicator(value: value, minHeight: 3),
           const SizedBox(height: HdsSpace.xs),
           Row(
             children: <Widget>[

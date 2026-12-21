@@ -61,19 +61,19 @@ pub fn plan(artifact: &VerifiedArtifact) -> UpdaterResult<InstallPlan> {
     let path = artifact.path().display().to_string();
     Ok(match artifact.name().kind {
         PackageKind::WindowsSetupExe => InstallPlan {
-            summary: "The installer will start, close handu Data Studio and upgrade it in place. \
+            summary: "The installer will start, close handuFORGE and upgrade it in place. \
                       Your projects, connections and settings are kept."
                 .into(),
             requires_exit: true,
             action: InstallAction::LaunchInstaller { path },
         },
         PackageKind::Msix => InstallPlan {
-            summary: "Windows App Installer will open to upgrade handu Data Studio.".into(),
+            summary: "Windows App Installer will open to upgrade handuFORGE.".into(),
             requires_exit: true,
             action: InstallAction::OpenWithSystem { path },
         },
         PackageKind::Dmg => InstallPlan {
-            summary: "The disk image will open. Quit handu Data Studio and drag the new version \
+            summary: "The disk image will open. Quit handuFORGE and drag the new version \
                       into Applications to replace the old one. Your data is kept."
                 .into(),
             requires_exit: false,
@@ -134,7 +134,8 @@ pub fn execute(artifact: &VerifiedArtifact, plan: &InstallPlan) -> UpdaterResult
         InstallAction::OpenWithSystem { path }
         | InstallAction::PackageManagerHandoff { path, .. } => open_with_system(Path::new(path)),
         InstallAction::ReplaceAppImage { new, target } => {
-            replace_appimage(Path::new(new), Path::new(target)).map(|_| ())
+            replace_appimage_checked(Path::new(new), Path::new(target), Some(artifact.sha256()))
+                .map(|_| ())
         }
         InstallAction::PlatformInstaller { .. } => Err(UpdaterError::Unsupported(
             "the platform installer is started by the application UI".into(),
@@ -167,25 +168,68 @@ fn open_with_system(path: &Path) -> UpdaterResult<()> {
 
 /// Replace an AppImage atomically, keeping the previous version.
 pub fn replace_appimage(new: &Path, target: &Path) -> UpdaterResult<PathBuf> {
+    replace_appimage_checked(new, target, None)
+}
+
+/// Replace an AppImage atomically, keeping the previous version. With
+/// `expected_sha256`, the copy that is moved into place is the one hashed,
+/// so a file swapped after verification is never installed (HDS-093).
+pub fn replace_appimage_checked(
+    new: &Path,
+    target: &Path,
+    expected_sha256: Option<&str>,
+) -> UpdaterResult<PathBuf> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
     let dir = target
         .parent()
         .ok_or_else(|| UpdaterError::Unsupported("AppImage has no parent directory".into()))?;
-    let staged = dir.join(format!(
-        ".{}.new",
-        target.file_name().and_then(|s| s.to_str()).unwrap_or("app")
-    ));
-    std::fs::copy(new, &staged).map_err(|e| UpdaterError::io(&staged, e))?;
+    // A random name, created exclusively: never a guessable one that could
+    // already exist as a link.
+    let mut staged = tempfile::Builder::new()
+        .prefix(".hds-update-")
+        .tempfile_in(dir)
+        .map_err(|e| UpdaterError::io(dir, e))?;
+    let mut src = std::fs::File::open(new).map_err(|e| UpdaterError::io(new, e))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = src.read(&mut buf).map_err(|e| UpdaterError::io(new, e))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        staged
+            .write_all(&buf[..n])
+            .map_err(|e| UpdaterError::io(staged.path(), e))?;
+    }
+    staged
+        .as_file()
+        .sync_all()
+        .map_err(|e| UpdaterError::io(staged.path(), e))?;
+    if let Some(expected) = expected_sha256 {
+        let actual = hex::encode(hasher.finalize());
+        if actual != expected {
+            return Err(UpdaterError::ChecksumMismatch {
+                file: new.display().to_string(),
+                expected: expected.to_string(),
+                actual,
+            });
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| UpdaterError::io(&staged, e))?;
+        std::fs::set_permissions(staged.path(), std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| UpdaterError::io(staged.path(), e))?;
     }
     let previous = PathBuf::from(format!("{}.previous", target.display()));
     if target.exists() {
         std::fs::copy(target, &previous).map_err(|e| UpdaterError::io(&previous, e))?;
     }
-    std::fs::rename(&staged, target).map_err(|e| UpdaterError::io(target, e))?;
+    staged
+        .persist(target)
+        .map_err(|e| UpdaterError::io(target, e.error))?;
     Ok(previous)
 }
 
@@ -203,5 +247,30 @@ mod tests {
         let prev = replace_appimage(&new, &target).expect("replace");
         assert_eq!(std::fs::read(&target).expect("t"), b"new");
         assert_eq!(std::fs::read(prev).expect("p"), b"old");
+    }
+
+    #[test]
+    fn the_copy_moved_into_place_is_the_one_checked() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("hds.AppImage");
+        std::fs::write(&target, b"old").expect("old");
+        let new = dir.path().join("download.AppImage");
+        std::fs::write(&new, b"swapped after verification").expect("new");
+        let verified = hex::encode(Sha256::digest(b"the verified bytes"));
+        let e = replace_appimage_checked(&new, &target, Some(&verified)).expect_err("mismatch");
+        assert!(matches!(e, UpdaterError::ChecksumMismatch { .. }));
+        assert_eq!(std::fs::read(&target).expect("read"), b"old");
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .expect("ls")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(names.len(), 2, "no staged copy left: {names:?}");
+        let good = hex::encode(Sha256::digest(b"swapped after verification"));
+        replace_appimage_checked(&new, &target, Some(&good)).expect("replace");
+        assert_eq!(
+            std::fs::read(&target).expect("read"),
+            b"swapped after verification"
+        );
     }
 }

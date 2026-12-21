@@ -11,8 +11,13 @@ use hds_file_engine::analytics::{AnalyticsSession, QueryOutcome};
 use hds_file_engine::export::{ExportFormat, ExportOutcome};
 use serde::{Deserialize, Serialize};
 
-use crate::compile::{CompileError, Plan, compile, compile_source};
-use crate::recipe::{Recipe, StepKind};
+use crate::compile::{
+    CompileError, Plan, compile, compile_source, file_kind, is_spreadsheet, stage_key,
+};
+use crate::recipe::{Recipe, Source, StepKind, TableSource};
+use hds_file_engine::cells::ColumnMeta;
+use hds_file_engine::spreadsheet::Workbook;
+use hds_file_engine::stage::Stager;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PrepError {
@@ -149,6 +154,186 @@ fn describe(session: &AnalyticsSession, plan: &Plan) -> Result<Vec<ColumnInfo>, 
             data_type: r[ty].clone().unwrap_or_default(),
         })
         .collect())
+}
+
+// ---- staging sheets and database tables -----------------------------------------------------
+
+/// Reads a database table into a [`Stager`]: the caller (the bridge) goes
+/// through the connection's connector.
+pub trait TableReader {
+    fn read(&mut self, table: &TableSource, into: &mut Stager<'_>) -> Result<(), PrepError>;
+}
+
+/// A source loaded by [`stage_sources`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StagedSource {
+    pub name: String,
+    pub rows: u64,
+    /// Columns kept as text because a value did not convert to their type.
+    pub text_columns: Vec<String>,
+}
+
+/// The input and the sources that enabled steps use.
+fn used_sources(recipe: &Recipe) -> Vec<&Source> {
+    let mut out = vec![&recipe.input];
+    for step in recipe.steps.iter().filter(|s| s.enabled) {
+        let ids: Vec<&str> = match &step.kind {
+            StepKind::Union { sources, .. } => sources.iter().map(String::as_str).collect(),
+            StepKind::Join { source, .. } => vec![source.as_str()],
+            _ => continue,
+        };
+        for id in ids {
+            if let Some(s) = recipe.sources.iter().find(|s| s.id == id)
+                && !out.iter().any(|o| o.id == s.id)
+            {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
+/// Load the spreadsheet sheets and database tables the recipe uses into
+/// `session`, unless they are loaded already. A sheet is loaded again when
+/// its file changed. A database table is a copy taken when it is first
+/// used; `reload_tables` takes a new one. File sources need nothing.
+pub fn stage_sources(
+    session: &AnalyticsSession,
+    recipe: &Recipe,
+    tables: &mut dyn TableReader,
+    reload_tables: bool,
+) -> Result<Vec<StagedSource>, PrepError> {
+    let mut loaded = Vec::new();
+    for source in used_sources(recipe) {
+        let key = stage_key(recipe, source);
+        let named = |e: PrepError| match e {
+            PrepError::Engine(m) => PrepError::Engine(format!("{}: {m}", source.name)),
+            other => other,
+        };
+        let outcome = if let Some(table) = &source.table {
+            let fingerprint = format!(
+                "table\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+                table.connection_id,
+                table.database,
+                table.schema.as_deref().unwrap_or(""),
+                table.name
+            );
+            if !reload_tables && session.is_staged(&key, &fingerprint)? {
+                continue;
+            }
+            let mut stager = session.stage(&key);
+            tables.read(table, &mut stager).map_err(named)?;
+            stager.finish(&fingerprint)?
+        } else {
+            let kind = file_kind(source).map_err(PrepError::Engine)?;
+            if !is_spreadsheet(kind) {
+                continue;
+            }
+            let path = Path::new(&source.path);
+            hds_file_engine::check_local_path(path)
+                .map_err(|e| PrepError::Engine(format!("{}: {e}", source.name)))?;
+            let meta = std::fs::metadata(path)
+                .map_err(|e| PrepError::Engine(format!("{}: {e}", source.name)))?;
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let fingerprint = format!(
+                "sheet\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{modified}",
+                source.path,
+                source.sheet,
+                meta.len()
+            );
+            if session.is_staged(&key, &fingerprint)? {
+                continue;
+            }
+            stage_sheet(session, &key, source)
+                .map_err(PrepError::from)
+                .map_err(named)?
+                .finish(&fingerprint)?
+        };
+        loaded.push(StagedSource {
+            name: source.name.clone(),
+            rows: outcome.rows,
+            text_columns: outcome.text_columns,
+        });
+    }
+    Ok(loaded)
+}
+
+/// The sheet's rows in a stager, ready to finish. The first row holds the
+/// column names; column types are inferred from the cells.
+fn stage_sheet<'a>(
+    session: &'a AnalyticsSession,
+    key: &str,
+    source: &Source,
+) -> hds_file_engine::FileEngineResult<Stager<'a>> {
+    let mut book = Workbook::open(Path::new(&source.path))?;
+    let names = book.sheet_names();
+    let sheet = if source.sheet.is_empty() {
+        names.first().cloned().ok_or_else(|| {
+            hds_file_engine::FileEngineError::Spreadsheet("the workbook has no sheets".into())
+        })?
+    } else if names.contains(&source.sheet) {
+        source.sheet.clone()
+    } else {
+        return Err(hds_file_engine::FileEngineError::Spreadsheet(format!(
+            "the workbook has no sheet {:?}",
+            source.sheet
+        )));
+    };
+    // A page holds at most 10,000 rows: read every page, so a large sheet is
+    // never cut short without a word (HDS-089).
+    let page = book.page(&sheet, 0, u32::MAX, true)?;
+    let columns: Vec<ColumnMeta> = page
+        .headers
+        .iter()
+        .zip(
+            page.inferred_types
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::repeat("")),
+        )
+        .map(|(h, t)| ColumnMeta {
+            name: h.clone(),
+            data_type: t.to_string(),
+        })
+        .collect();
+    let mut stager = session.stage(key);
+    stager.columns(&columns)?;
+    for row in &page.rows {
+        stager.row(row)?;
+    }
+    let mut offset = page.rows.len() as u64;
+    while offset < page.total_rows {
+        let next = book.page(&sheet, offset, u32::MAX, true)?;
+        if next.rows.is_empty() {
+            break;
+        }
+        for row in &next.rows {
+            stager.row(row)?;
+        }
+        offset += next.rows.len() as u64;
+    }
+    Ok(stager)
+}
+
+/// The states [`analyze`] would report when the sources could not be
+/// loaded: the error on the source, and every step blocked.
+pub fn source_failed(recipe: &Recipe, message: String) -> Vec<StepState> {
+    let mut out = vec![StepState {
+        columns: Vec::new(),
+        error: Some(message),
+        blocked: false,
+    }];
+    out.extend(recipe.steps.iter().map(|_| StepState {
+        columns: Vec::new(),
+        error: None,
+        blocked: true,
+    }));
+    out
 }
 
 /// Check every step and report the columns after each, without reading

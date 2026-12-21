@@ -25,6 +25,18 @@ pub enum MetadataError {
     },
 
     #[error(
+        "the {set} database at {path} has schema version {found}, older than this version of \
+         the application uses ({supported}); open it in the application once to upgrade it. \
+         The file was not modified."
+    )]
+    OlderSchema {
+        set: String,
+        path: String,
+        found: u32,
+        supported: u32,
+    },
+
+    #[error(
         "migrating the {set} database from version {from} to {to} failed: {reason}. \
          Your data was not changed{backup_note}."
     )]

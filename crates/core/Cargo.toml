@@ -1,6 +1,6 @@
 [package]
 name = "hds-core"
-description = "Shared primitives for handu Data Studio: errors, identity, paths, network policy, logging."
+description = "Shared primitives for handuFORGE: errors, identity, paths, network policy, logging."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,9 +17,12 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
 parking_lot.workspace = true
+getrandom.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+log = "0.4"
+tracing-log = "0.2"
 
 [lints]
 workspace = true

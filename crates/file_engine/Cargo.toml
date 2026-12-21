@@ -17,6 +17,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
+sqlparser.workspace = true
+# Already in the build through calamine; used to read workbook sizes first.
+zip = { version = "9.7", default-features = false }
 
 [dev-dependencies]
 tempfile.workspace = true

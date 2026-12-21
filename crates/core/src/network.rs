@@ -1,15 +1,17 @@
 //! Network policy.
 //!
-//! handu Data Studio is local-first. The only application-initiated network
+//! handuFORGE is local-first. The only application-initiated network
 //! traffic allowed is:
 //!
 //! 1. Connections to database servers the user explicitly configured.
 //! 2. Database operations the user explicitly started.
 //! 3. Checking the official GitHub Releases API for updates.
 //! 4. Downloading an update after the user approved it.
+//! 5. Git fetch, pull and push to a remote the user configured, when the user
+//!    starts them (never in the background).
 //!
 //! Every subsystem that can open a socket must call [`NetworkPolicy::check`]
-//! first. Offline mode blocks categories 3 and 4 entirely. User-configured
+//! first. Offline mode blocks categories 3, 4 and 5 entirely. User-configured
 //! database connections (1, 2) remain possible in offline mode only when the
 //! user explicitly connects, because the user asked for that traffic; the
 //! `block_database_connections` switch can forbid them as well.
@@ -28,6 +30,8 @@ pub enum NetworkPurpose {
     UpdateCheck,
     /// Downloading an update artifact the user approved.
     UpdateDownload,
+    /// A Git fetch, pull or push the user started, to a remote they configured.
+    GitSync,
 }
 
 impl std::fmt::Display for NetworkPurpose {
@@ -36,6 +40,7 @@ impl std::fmt::Display for NetworkPurpose {
             NetworkPurpose::UserDatabaseConnection => "database connections",
             NetworkPurpose::UpdateCheck => "update checks",
             NetworkPurpose::UpdateDownload => "update downloads",
+            NetworkPurpose::GitSync => "Git sync",
         })
     }
 }
@@ -106,7 +111,7 @@ impl NetworkPolicy {
                 }
                 Ok(())
             }
-            NetworkPurpose::UpdateDownload => {
+            NetworkPurpose::UpdateDownload | NetworkPurpose::GitSync => {
                 if s.offline_mode {
                     return denied("offline mode is enabled");
                 }
@@ -128,6 +133,7 @@ mod tests {
         });
         assert!(p.check(NetworkPurpose::UpdateCheck).is_err());
         assert!(p.check(NetworkPurpose::UpdateDownload).is_err());
+        assert!(p.check(NetworkPurpose::GitSync).is_err());
         // User-initiated database work is still the user's call.
         assert!(p.check(NetworkPurpose::UserDatabaseConnection).is_ok());
     }

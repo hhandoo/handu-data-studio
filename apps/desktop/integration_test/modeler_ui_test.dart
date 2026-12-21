@@ -74,7 +74,7 @@ void main() {
     Finder card(String name) => find.byWidgetPredicate((Widget w) => w is EntityCard && w.entity.name == name);
 
     await tester.pumpWidget(
-      HanduDataStudio(
+      HanduForgeApp(
         engine: const BridgeEngine(),
         dataDirOverride: '${tmp.path}/data',
         checkUpdatesOnLaunch: false,

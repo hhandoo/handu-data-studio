@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Cardinality, DataModel, Dialect, ModelKind};
+use crate::model::{Cardinality, DataModel, Dialect, ModelKind, RefAction};
 use crate::types;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,40 +71,57 @@ fn name_problem(name: &str) -> Option<&'static str> {
 }
 
 /// SQL fragments (defaults, generated-column expressions) are inserted into
-/// DDL as written. They must be a single expression, so statement separators
-/// and comments are refused.
+/// DDL as written. They must be a single expression, so statement
+/// separators, comments and a comma outside brackets (which would start
+/// another clause of an `ALTER TABLE`) are refused. So is anything whose end
+/// the engines read differently: backslashes (MySQL escapes), `#` (MySQL
+/// comments), `$` (dollar quoting) and `E'…'` strings.
 pub fn fragment_problem(sql: &str) -> Option<&'static str> {
     if sql.trim().is_empty() {
-        Some("is empty")
+        return Some("is empty");
     } else if sql.contains(';') {
-        Some("contains ';'")
-    } else if sql.contains("--") || sql.contains("/*") {
-        Some("contains a comment")
-    } else {
-        let mut depth = 0i32;
-        let mut quote: Option<char> = None;
-        for c in sql.chars() {
-            match (quote, c) {
-                (Some(q), c) if c == q => quote = None,
-                (Some(_), _) => {}
-                (None, '\'' | '"' | '`') => quote = Some(c),
-                (None, '(') => depth += 1,
-                (None, ')') => {
-                    depth -= 1;
-                    if depth < 0 {
-                        return Some("has unbalanced parentheses");
-                    }
-                }
-                _ => {}
+        return Some("contains ';'");
+    } else if sql.contains("--") || sql.contains("/*") || sql.contains('#') {
+        return Some("contains a comment");
+    } else if sql.contains('\\') {
+        return Some("contains a backslash");
+    } else if sql.contains('$') {
+        return Some("contains '$'");
+    }
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut prev: Option<char> = None;
+    let mut before_prev: Option<char> = None;
+    for c in sql.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '\'')
+                if matches!(prev, Some('e' | 'E'))
+                    && !before_prev.is_some_and(|b| b.is_alphabetic() || b == '_') =>
+            {
+                return Some("uses an E'…' string; use '…'");
             }
+            (None, '\'' | '"' | '`') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') => {
+                depth -= 1;
+                if depth < 0 {
+                    return Some("has unbalanced parentheses");
+                }
+            }
+            (None, ',') if depth == 0 => return Some("contains ',' outside brackets"),
+            _ => {}
         }
-        if quote.is_some() {
-            Some("has an unterminated quote")
-        } else if depth != 0 {
-            Some("has unbalanced parentheses")
-        } else {
-            None
-        }
+        before_prev = prev;
+        prev = Some(c);
+    }
+    if quote.is_some() {
+        Some("has an unterminated quote")
+    } else if depth != 0 {
+        Some("has unbalanced parentheses")
+    } else {
+        None
     }
 }
 
@@ -113,6 +130,14 @@ pub fn validate(model: &DataModel) -> Vec<Issue> {
     let mut out = Vec::new();
     let mut ids = HashSet::new();
     let mut names = HashSet::new();
+    // The model's name heads generated DDL as a comment.
+    if model.name.chars().any(char::is_control) {
+        out.push(Issue::new(
+            Error,
+            "invalid_name",
+            "The model name contains control characters (such as a line break)".into(),
+        ));
+    }
     for e in &model.entities {
         if !ids.insert(e.id.as_str()) {
             out.push(
@@ -330,6 +355,26 @@ pub fn validate(model: &DataModel) -> Vec<Issue> {
     }
 
     if model.kind == ModelKind::Physical && model.dialect == Dialect::Duckdb {
+        // DuckDB foreign keys only support NO ACTION / RESTRICT.
+        for r in &model.relationships {
+            if matches!(r.on_delete, RefAction::Cascade | RefAction::SetNull) {
+                let mut issue = Issue::new(
+                    Error,
+                    "duckdb_on_delete",
+                    format!(
+                        "DuckDB foreign keys cannot use ON DELETE {} ({}); choose No action or Restrict",
+                        r.on_delete.sql().unwrap_or_default(),
+                        if r.name.is_empty() {
+                            r.id.as_str()
+                        } else {
+                            r.name.as_str()
+                        }
+                    ),
+                );
+                issue.relationship = Some(r.id.clone());
+                out.push(issue);
+            }
+        }
         // DuckDB cannot add foreign keys after CREATE TABLE, so cycles cannot be created.
         if let Some(cycle) = crate::ddl::fk_cycle(model) {
             out.push(Issue::new(
@@ -405,8 +450,48 @@ mod tests {
         assert!(fragment_problem("(a + b").is_some());
         assert!(fragment_problem("'open").is_some());
         assert!(fragment_problem("x /* c */").is_some());
+        // Security audit: another ALTER TABLE clause after a default, and
+        // text whose end MySQL and PostgreSQL read differently.
+        for bad in [
+            "0, DROP COLUMN \"salary\"",
+            "'a\\', DROP COLUMN salary, ADD x INT DEFAULT '",
+            "1 # comment",
+            "E'\\''",
+            "$$x$$",
+        ] {
+            assert!(fragment_problem(bad).is_some(), "accepted {bad:?}");
+        }
+        for good in [
+            "coalesce(a, b)",
+            "'it''s, fine'",
+            "now()",
+            "lower(name)",
+            "date '2024-01-01'",
+        ] {
+            assert!(fragment_problem(good).is_none(), "refused {good:?}");
+        }
+        let mut named = shop();
+        named.name = "Shop\nDROP TABLE orders;".into();
+        assert!(codes(&named).contains(&"invalid_name".into()));
+        assert!(!crate::ddl::comment_text("a\nDROP TABLE t;\r").contains('\n'));
         let mut m = shop();
         m.entities[1].columns[2].expression = Some("1); drop table orders".into());
         assert!(codes(&m).contains(&"invalid_expression".into()));
+    }
+
+    #[test]
+    fn duckdb_refuses_cascading_foreign_keys() {
+        let mut m = crate::tests_support::shop();
+        m.dialect = Dialect::Duckdb;
+        assert!(!validate(&m).iter().any(|i| i.code == "duckdb_on_delete"));
+        m.relationships[0].on_delete = RefAction::Cascade;
+        let issue = validate(&m)
+            .into_iter()
+            .find(|i| i.code == "duckdb_on_delete")
+            .expect("refused");
+        assert_eq!(issue.severity, Severity::Error);
+        assert_eq!(issue.relationship.as_deref(), Some("r1"));
+        m.dialect = Dialect::Postgres;
+        assert!(!validate(&m).iter().any(|i| i.code == "duckdb_on_delete"));
     }
 }

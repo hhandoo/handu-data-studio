@@ -1,6 +1,6 @@
 //! Application lifecycle, identity and settings.
 
-use crate::state::{self, PREF_LAYOUT, PREF_NETWORK, PREF_THEME};
+use crate::state::{self, PREF_LAYOUT, PREF_NETWORK, PREF_OPEN_TABS, PREF_THEME};
 use anyhow::Result;
 use flutter_rust_bridge::frb;
 use hds_core::network::NetworkSettings;
@@ -104,6 +104,30 @@ pub fn get_network_settings() -> Result<NetworkSettingsDto> {
 }
 
 pub fn set_network_settings(settings: NetworkSettingsDto) -> Result<()> {
+    let detail = format!(
+        "offline {}, database connections {}, update checks {}",
+        if settings.offline_mode { "on" } else { "off" },
+        if settings.block_database_connections {
+            "blocked"
+        } else {
+            "allowed"
+        },
+        if settings.update_checks_enabled {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    crate::audit_log::record(
+        "settings",
+        "changed network settings",
+        "",
+        detail,
+        set_network_settings_unaudited(settings),
+    )
+}
+
+fn set_network_settings_unaudited(settings: NetworkSettingsDto) -> Result<()> {
     let st = state::get()?;
     let s = NetworkSettings {
         offline_mode: settings.offline_mode,
@@ -139,16 +163,61 @@ const MAX_LAYOUT_BYTES: usize = 64 * 1024;
 /// The workbench layout (panel sizes, collapsed panels, last workspace) as a
 /// JSON object owned by the UI; `{}` when nothing was saved yet.
 pub fn get_ui_layout() -> Result<String> {
-    let layout: Option<serde_json::Value> = state::get()?.store.lock().get_pref(PREF_LAYOUT)?;
-    Ok(layout
+    get_ui_object(PREF_LAYOUT)
+}
+
+pub fn set_ui_layout(json: String) -> Result<()> {
+    let layout = parse_ui_object(&json, MAX_LAYOUT_BYTES, "the layout")?;
+    state::get()?.store.lock().set_pref(PREF_LAYOUT, &layout)?;
+    Ok(())
+}
+
+/// Open documents can carry unsaved SQL text, so they get more room than
+/// the layout; anything larger is refused rather than truncated.
+const MAX_OPEN_TABS_BYTES: usize = 4 * 1024 * 1024;
+
+/// The documents open when the app last closed (Explorer files, SQL Studio
+/// tabs with their text), as a JSON object owned by the UI; `{}` when
+/// nothing was saved. Kept in the app preferences on this computer only.
+pub fn get_open_tabs() -> Result<String> {
+    get_ui_object(PREF_OPEN_TABS)
+}
+
+pub fn set_open_tabs(json: String) -> Result<()> {
+    let tabs = parse_ui_object(&json, MAX_OPEN_TABS_BYTES, "the open-tab list")?;
+    state::get()?.store.lock().set_pref(PREF_OPEN_TABS, &tabs)?;
+    Ok(())
+}
+
+fn get_ui_object(key: &str) -> Result<String> {
+    let value: Option<serde_json::Value> = state::get()?.store.lock().get_pref(key)?;
+    Ok(value
         .filter(serde_json::Value::is_object)
         .map_or_else(|| "{}".into(), |v| v.to_string()))
 }
 
-pub fn set_ui_layout(json: String) -> Result<()> {
-    anyhow::ensure!(json.len() <= MAX_LAYOUT_BYTES, "the layout is too large");
-    let layout: serde_json::Value = serde_json::from_str(&json)?;
-    anyhow::ensure!(layout.is_object(), "the layout must be a JSON object");
-    state::get()?.store.lock().set_pref(PREF_LAYOUT, &layout)?;
-    Ok(())
+/// A UI-owned JSON object, size-checked before it is parsed.
+fn parse_ui_object(json: &str, max_bytes: usize, what: &str) -> Result<serde_json::Value> {
+    anyhow::ensure!(json.len() <= max_bytes, "{what} is too large");
+    let value: serde_json::Value = serde_json::from_str(json)?;
+    anyhow::ensure!(value.is_object(), "{what} must be a JSON object");
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_objects_are_size_checked_objects() {
+        assert!(parse_ui_object(r#"{"a":1}"#, 64, "x").is_ok());
+        assert!(
+            parse_ui_object("[1,2]", 64, "x").is_err(),
+            "arrays are refused"
+        );
+        assert!(parse_ui_object("not json", 64, "x").is_err());
+        let big = format!(r#"{{"sql":"{}"}}"#, "x".repeat(100));
+        let err = parse_ui_object(&big, 64, "the open-tab list").unwrap_err();
+        assert!(err.to_string().contains("too large"), "{err}");
+    }
 }

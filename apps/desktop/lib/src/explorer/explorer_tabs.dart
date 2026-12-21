@@ -24,6 +24,9 @@ sealed class ExplorerTab extends ChangeNotifier {
   IconData get icon;
   String? get path => null;
 
+  /// Work is running in the tab (shown on its tab).
+  bool get busy => false;
+
   bool get isClosed => _closed;
 
   /// Overrides must call `super.close()` first.
@@ -95,6 +98,9 @@ class DatasetTab extends ExplorerTab {
   IconData get icon => Icons.table_chart_outlined;
   @override
   String get path => opened.path;
+
+  @override
+  bool get busy => profiling || exporting;
 
   Future<GridPage> _load(int offset, int limit) async {
     final generation = _generation;
@@ -351,10 +357,15 @@ class TextTab extends ExplorerTab {
   @override
   String get path => filePath;
 
-  bool get hasMore => nextOffset != null;
+  /// Lines kept in memory at most; past this the viewer stops loading and
+  /// says so, so a huge log can't exhaust memory (HDS-086).
+  static const int maxLoadedLines = 100000;
+
+  bool get capped => lines.length >= maxLoadedLines;
+  bool get hasMore => nextOffset != null && !capped;
 
   Future<void> loadMore() async {
-    if (loading || nextOffset == null) {
+    if (loading || !hasMore) {
       return;
     }
     loading = true;
@@ -458,6 +469,9 @@ class SqlTab extends ExplorerTab {
   final int session;
   final SqlEditingController editor;
   int maxRows = 10000;
+  @override
+  bool get busy => running || exporting;
+
   bool running = false;
 
   /// When the current run started; null while idle.

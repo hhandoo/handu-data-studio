@@ -34,11 +34,12 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install Linux dependencies
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config
       - run: cargo fmt --all -- --check
@@ -54,9 +55,11 @@ jobs:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config
@@ -86,9 +89,11 @@ jobs:
         ports: ["3307:3306"]
         options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config openssl
       - name: Start PostgreSQL 16 with TLS (self-signed certificate)
         run: |
@@ -106,20 +111,26 @@ jobs:
         env:
           HDS_TEST_PG: host=127.0.0.1 port=5432 user=hds password=hds-test-pw dbname=hds_test
           HDS_TEST_MYSQL: host=127.0.0.1 port=3306 user=hds password=hds-test-pw dbname=hds_test
-        run: cargo test -p hds-connectors --locked -- --include-ignored
+        run: |
+          cargo test -p hds-connectors --locked -- --include-ignored
+          cargo test -p hds-modeler --locked --test migrate
       - name: MariaDB
         env:
           HDS_TEST_MYSQL: host=127.0.0.1 port=3307 user=hds password=hds-test-pw dbname=hds_test
-        run: cargo test -p hds-connectors --locked mysql -- --include-ignored
+        run: |
+          cargo test -p hds-connectors --locked mysql -- --include-ignored
+          cargo test -p hds-modeler --locked --test migrate mysql
 
   rust-msrv:
     name: Rust MSRV (1.89)
     needs: rust-lint
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.89
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # 1.89
+        with:
+          toolchain: "1.89"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config
       - run: cargo check --workspace --locked
 
@@ -128,8 +139,8 @@ jobs:
     needs: connectors-servers
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -145,16 +156,33 @@ jobs:
             echo "::endgroup::"
           done
 
+  licences:
+    name: Third-party licences and SBOM
+    needs: flutter
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Licence policy, notices and SBOM
+        run: |
+          cargo fetch --locked
+          (cd apps/desktop && flutter pub get)
+          python3 scripts/release/test_third_party.py
+
   version:
     name: Version consistency
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: scripts/check_version.sh
 
   build:
     name: Build desktop (${{ matrix.os }})
-    needs: flutter
+    needs: licences
     strategy:
       fail-fast: true
       max-parallel: 1
@@ -168,19 +196,21 @@ jobs:
             target: macos
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ". -> target"
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libsecret-1-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev liblzma-dev libstdc++-12-dev libsecret-1-dev xvfb
       - name: Build
         working-directory: apps/desktop
         run: flutter build ${{ matrix.target }} --release

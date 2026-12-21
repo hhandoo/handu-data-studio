@@ -10,10 +10,12 @@ use crate::util::cell;
 use crate::{
     CancelHandle, ColumnInfo, ColumnMeta, ConnectionConfig, Connector, ConnectorError,
     ConnectorResult, ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind,
-    ObjectPath, Password, QueryOutcome, RowSet, ServerInfo, TableDetails, TlsMode, check_read_only,
+    ObjectPath, Password, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, TlsMode,
+    check_read_only, single_query,
 };
 use futures_util::{StreamExt, pin_mut};
-use hds_file_engine::sql_text::{is_row_returning, quote_ident, split_statements};
+use hds_core::NetworkPolicy;
+use hds_file_engine::sql_text::{Dialect, is_row_returning, quote_ident, split_statements_in};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,6 +33,7 @@ enum Tls {
 
 pub(crate) struct PgConnector {
     rt: Runtime,
+    policy: NetworkPolicy,
     base: Config,
     tls: Tls,
     read_only: bool,
@@ -42,6 +45,7 @@ pub(crate) struct PgConnector {
 pub(crate) struct PgCancel {
     current: Mutex<Option<CancelToken>>,
     tls: Tls,
+    policy: NetworkPolicy,
 }
 
 impl CancelHandle for PgCancel {
@@ -49,6 +53,8 @@ impl CancelHandle for PgCancel {
         let Some(token) = self.current.lock().clone() else {
             return Ok(());
         };
+        // Cancelling opens a new connection to the server.
+        crate::check_network(&self.policy)?;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -144,7 +150,11 @@ async fn open(cfg: &Config, tls: &Tls) -> Result<Client, tokio_postgres::Error> 
 }
 
 impl PgConnector {
-    pub(crate) fn connect(config: &ConnectionConfig, password: &Password) -> ConnectorResult<Self> {
+    pub(crate) fn connect(
+        config: &ConnectionConfig,
+        password: &Password,
+        policy: NetworkPolicy,
+    ) -> ConnectorResult<Self> {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -153,7 +163,7 @@ impl PgConnector {
         base.host(config.host.trim())
             .port(config.port)
             .user(config.username.trim())
-            .application_name("handu Data Studio")
+            .application_name("handuFORGE")
             .connect_timeout(config.connect_timeout());
         if !password.expose().is_empty() {
             base.password(password.expose());
@@ -181,6 +191,7 @@ impl PgConnector {
         let cancel = Arc::new(PgCancel {
             current: Mutex::new(Some(client.cancel_token())),
             tls: tls.clone(),
+            policy: policy.clone(),
         });
         let read_only = config.read_only;
         let default_db = rt
@@ -200,6 +211,7 @@ impl PgConnector {
         clients.insert(default_db.clone(), client);
         Ok(Self {
             rt,
+            policy,
             base,
             tls,
             read_only,
@@ -223,6 +235,9 @@ impl PgConnector {
             ));
         }
         if !self.clients.contains_key(&db) {
+            // Another database is another network connection: offline mode
+            // may have been turned on since the session opened.
+            crate::check_network(&self.policy)?;
             let mut cfg = self.base.clone();
             cfg.dbname(&db);
             let read_only = self.read_only;
@@ -349,6 +364,74 @@ async fn run_simple(
         affected = None;
     }
     Ok((out, truncated, affected))
+}
+
+/// Stream the rows of one query to `sink`. If the sink fails, the server is
+/// told to stop and the connection is drained before the error is returned.
+async fn stream_simple(
+    client: &Client,
+    tls: &Tls,
+    sql: &str,
+    sink: &mut dyn RowSink,
+) -> ConnectorResult<u64> {
+    let types: Option<Vec<String>> = client.prepare(sql).await.ok().map(|st| {
+        st.columns()
+            .iter()
+            .map(|c| c.type_().name().to_uppercase())
+            .collect()
+    });
+    let stream = client.simple_query_raw(sql).await.map_err(map_err)?;
+    pin_mut!(stream);
+    let mut rows = 0u64;
+    let mut failure = None;
+    while let Some(msg) = stream.next().await {
+        let step = match msg.map_err(map_err)? {
+            SimpleQueryMessage::RowDescription(cols) => {
+                let metas: Vec<ColumnMeta> = cols
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| ColumnMeta {
+                        name: c.name().to_string(),
+                        data_type: types
+                            .as_ref()
+                            .and_then(|t| t.get(i).cloned())
+                            .unwrap_or_default(),
+                    })
+                    .collect();
+                sink.columns(&metas)
+            }
+            SimpleQueryMessage::Row(row) => {
+                let cells: Vec<Option<String>> = (0..row.len())
+                    // Streamed rows feed exports and checks: never shortened.
+                    .map(|i| row.get(i).map(str::to_string))
+                    .collect();
+                rows += 1;
+                sink.row(&cells)
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = step {
+            failure = Some(e);
+            break;
+        }
+    }
+    if let Some(e) = failure {
+        let token = client.cancel_token();
+        let cancelled = match tls {
+            Tls::None => token.cancel_query(NoTls).await,
+            Tls::Rustls(t) => token.cancel_query(t.clone()).await,
+        };
+        if let Err(c) = cancelled {
+            tracing::debug!(error = %c, "cancel after a failed export failed; draining");
+        }
+        while let Some(msg) = stream.next().await {
+            if msg.is_err() {
+                break;
+            }
+        }
+        return Err(e);
+    }
+    Ok(rows)
 }
 
 impl Connector for PgConnector {
@@ -547,7 +630,7 @@ impl Connector for PgConnector {
         sql: &str,
         max_rows: usize,
     ) -> ConnectorResult<QueryOutcome> {
-        let statements = split_statements(sql);
+        let statements = split_statements_in(sql, Dialect::Postgres);
         if statements.is_empty() {
             return Err(ConnectorError::Query("nothing to execute".into()));
         }
@@ -574,6 +657,12 @@ impl Connector for PgConnector {
             }
             let mut last = (RowSet::default(), false, None);
             for (i, s) in statements.iter().enumerate() {
+                if read_only {
+                    // The server parses the text first: a prepared statement
+                    // holds exactly one command, so nothing the splitter
+                    // missed (a comment, a quote) can run in its shadow.
+                    client.prepare(s).await.map_err(|e| (i, e))?;
+                }
                 let limit = if i + 1 == count { max_rows.max(1) } else { 0 };
                 let res = if limit == 0 {
                     client
@@ -620,6 +709,34 @@ impl Connector for PgConnector {
             rows_affected,
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
+    }
+
+    fn stream_query(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        let statement = single_query(Driver::Postgres, sql)?;
+        let read_only = self.read_only;
+        let key = self.ensure(database)?;
+        let client = &self.clients[&key];
+        // One command, as the server parses it (see `execute_script`).
+        self.rt
+            .block_on(client.prepare(&statement))
+            .map_err(map_err)?;
+        if read_only {
+            self.rt
+                .block_on(client.batch_execute("BEGIN TRANSACTION READ ONLY"))
+                .map_err(map_err)?;
+        }
+        let out = self
+            .rt
+            .block_on(stream_simple(client, &self.tls, &statement, sink));
+        if read_only && let Err(e) = self.rt.block_on(client.batch_execute("ROLLBACK")) {
+            tracing::debug!(error = %e, "rollback after read-only export failed");
+        }
+        out
     }
 
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
@@ -821,6 +938,17 @@ mod tests {
             )
             .expect_err("must stay read-only");
         assert!(e.to_string().contains("read-only"), "{e}");
+        // Security audit: an E-string with a backslash escape, which a
+        // splitter without E-strings ends early, hiding a COMMIT and a write.
+        let hidden =
+            "SELECT E'\\''; COMMIT; BEGIN READ WRITE; DELETE FROM hds_t.customers; COMMIT; -- '";
+        assert!(ro.execute_script(None, hidden, 10).is_err());
+        // The server, not only the splitter, decides what one statement is:
+        // a nested comment in a single "statement" is still one command.
+        let one = ro
+            .execute_script(None, "SELECT 1 /* /* */ ; */ AS n", 10)
+            .expect("one statement");
+        assert_eq!(one.result.rows[0][0].as_deref(), Some("1"));
         let n = c
             .execute_script(None, "SELECT count(*) FROM hds_t.customers", 10)
             .expect("count");
@@ -834,6 +962,66 @@ mod tests {
         assert!(matches!(e, ConnectorError::Auth(_)), "{e}");
         c.execute_script(None, "DROP SCHEMA hds_t CASCADE", 1)
             .expect("cleanup");
+    }
+
+    #[test]
+    #[ignore = "needs a PostgreSQL server (HDS_TEST_PG)"]
+    fn postgres_export_streams_query_results() {
+        let (cfg, pw) = require_server!();
+        let mut c = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        let table = format!("hds_export_{}", std::process::id());
+        c.execute_script(
+            None,
+            &format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table} (id INT, name VARCHAR(40), note VARCHAR(40))"),
+            1,
+        )
+        .expect("create");
+        crate::check_export(c.as_mut(), None, &table);
+        // Read-only connections export through a read-only transaction.
+        let mut ro_cfg = cfg.clone();
+        ro_cfg.read_only = true;
+        let mut ro = connect(&ro_cfg, &pw, &NetworkPolicy::default()).expect("connect read-only");
+        let dir = tempfile::tempdir().expect("tmp");
+        let out = crate::export_query(
+            ro.as_mut(),
+            None,
+            &format!("SELECT * FROM {table}"),
+            &dir.path().join("ro.csv"),
+            crate::ExportFormat::Csv,
+            false,
+        )
+        .expect("read-only export");
+        assert_eq!(out.rows, 1500);
+        c.execute_script(None, &format!("DROP TABLE {table}"), 1)
+            .expect("drop");
+    }
+
+    #[test]
+    #[ignore = "needs a PostgreSQL server (HDS_TEST_PG)"]
+    fn blocking_database_connections_stops_new_connections_of_open_sessions() {
+        let (cfg, pw) = require_server!();
+        let policy = NetworkPolicy::default();
+        let mut c = connect(&cfg, &pw, &policy).expect("connect");
+        let cancel = c.cancel_handle();
+        let mut settings = policy.settings();
+        settings.block_database_connections = true;
+        policy.update(settings);
+        // The open connection keeps working: it is already established.
+        c.execute_script(None, "SELECT 1", 1)
+            .expect("same connection");
+        // Another database needs a new connection; so does a cancel.
+        let e = c
+            .execute_script(Some("postgres"), "SELECT 1", 1)
+            .expect_err("a new connection while blocked");
+        assert!(matches!(e, ConnectorError::NetworkBlocked(_)), "{e}");
+        let e = cancel
+            .cancel()
+            .expect_err("a cancel connection while blocked");
+        assert!(matches!(e, ConnectorError::NetworkBlocked(_)), "{e}");
+        settings.block_database_connections = false;
+        policy.update(settings);
+        c.execute_script(Some("postgres"), "SELECT 1", 1)
+            .expect("allowed again");
     }
 
     #[test]

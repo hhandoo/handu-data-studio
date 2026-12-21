@@ -112,6 +112,7 @@ class _PaletteState extends State<_Palette> {
     final matches = _matches;
     _index = _index.clamp(0, matches.isEmpty ? 0 : matches.length - 1);
     return Align(
+      key: const ValueKey<String>('command-palette'),
       alignment: const Alignment(0, -0.6),
       child: Material(
         color: c.panel,

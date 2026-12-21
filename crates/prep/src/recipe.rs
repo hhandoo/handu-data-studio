@@ -9,7 +9,12 @@
 use serde::{Deserialize, Serialize};
 
 /// Current recipe file format. Files with a larger number are refused.
-pub const RECIPE_FORMAT_VERSION: u32 = 1;
+///
+/// Format 2 added spreadsheet sheets and database tables as sources. A
+/// recipe is saved as format 1 unless it uses them, so earlier versions of
+/// the app keep opening the recipes they can run. Those versions refuse
+/// format 2, so they cannot drop the new fields by saving over the file.
+pub const RECIPE_FORMAT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Recipe {
@@ -30,7 +35,8 @@ pub struct Recipe {
 impl Recipe {
     pub fn new(id: impl Into<String>, name: impl Into<String>, input: Source) -> Self {
         Self {
-            format: RECIPE_FORMAT_VERSION,
+            // The oldest format; saving records the one the recipe needs.
+            format: 1,
             id: id.into(),
             name: name.into(),
             description: String::new(),
@@ -38,6 +44,14 @@ impl Recipe {
             sources: Vec::new(),
             steps: Vec::new(),
         }
+    }
+
+    /// The oldest file format that holds everything this recipe uses.
+    pub fn required_format(&self) -> u32 {
+        let needs_v2 = std::iter::once(&self.input)
+            .chain(&self.sources)
+            .any(|s| !s.sheet.is_empty() || s.table.is_some());
+        if needs_v2 { 2 } else { 1 }
     }
 
     pub fn source(&self, id: &str) -> Option<&Source> {
@@ -49,8 +63,10 @@ impl Recipe {
     }
 }
 
-/// A local data file. The format is detected from the file when not given.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Where a recipe's rows come from: a local data file (the format is
+/// detected when not given), a sheet of a spreadsheet file, or a table of a
+/// database connection.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Source {
     pub id: String,
     /// Shown in the step list and used as the default column prefix in joins.
@@ -59,6 +75,25 @@ pub struct Source {
     /// `csv`, `tsv`, `parquet`, `json` or `jsonl`; empty to detect.
     #[serde(default)]
     pub format: String,
+    /// The worksheet of a spreadsheet source (Excel, OpenDocument); empty
+    /// for the first one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sheet: String,
+    /// A table of a database connection. When set, `path` and `format` are
+    /// not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<TableSource>,
+}
+
+/// A table or view of a connection profile, read through its connector
+/// when the recipe runs (the connection must be open).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableSource {
+    pub connection_id: String,
+    pub database: String,
+    #[serde(default)]
+    pub schema: Option<String>,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

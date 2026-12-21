@@ -10,6 +10,7 @@ import 'package:handu_data_studio/src/app/shutdown.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:handu_data_studio/src/sql_studio/sql_code_editor.dart';
 
 import 'fake_engine.dart';
 
@@ -17,7 +18,7 @@ Future<AppScope> pumpShell(WidgetTester tester, FakeEngine engine, {Size size = 
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false));
   await tester.pumpAndSettle();
   return AppScope.of(tester.element(find.byType(Shell)));
 }
@@ -40,6 +41,9 @@ void main() {
         messagesOpen: true,
         messagesHeight: 240,
         explorerFilesWidth: 300,
+        sqlLibraryWidth: 310,
+        modelerInspectorWidth: 420,
+        prepStepsWidth: 280,
         workspace: Workspace.explorer,
       );
       expect(LayoutPrefs.fromJson(prefs.toJson()), prefs);
@@ -53,6 +57,10 @@ void main() {
       expect(odd.navCollapsed, isFalse);
       expect(odd.messagesHeight, 80);
       expect(odd.explorerFilesWidth, LayoutPrefs.defaultExplorerFilesWidth);
+      final narrow = LayoutPrefs.fromJson('{"sqlLibraryWidth": 1, "modelerInspectorWidth": 1e9, "prepStepsWidth": null}');
+      expect(narrow.sqlLibraryWidth, 120);
+      expect(narrow.modelerInspectorWidth, 2000);
+      expect(narrow.prepStepsWidth, LayoutPrefs.defaultPrepStepsWidth);
       expect(odd.workspace, Workspace.home, reason: 'only main workspaces are restored');
     });
   });
@@ -110,6 +118,38 @@ void main() {
     expect(LayoutPrefs.fromJson(engine.layout).messagesOpen, isFalse);
   });
 
+  testWidgets('the SQL Studio library width is kept between launches', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpShell(tester, engine);
+    scope.app.setWorkspace(Workspace.sqlStudio);
+    await tester.pumpAndSettle();
+    final handle = find.byWidgetPredicate((Widget w) => w is MouseRegion && w.cursor == SystemMouseCursors.resizeColumn).first;
+    final x0 = tester.getCenter(handle).dx;
+    await tester.drag(handle, const Offset(80, 0));
+    await tester.pumpAndSettle();
+    final saved = LayoutPrefs.fromJson(engine.layout).sqlLibraryWidth;
+    expect(saved, greaterThan(LayoutPrefs.defaultSqlLibraryWidth + 40));
+    expect(tester.getCenter(handle).dx - x0, moreOrLessEquals(saved - LayoutPrefs.defaultSqlLibraryWidth));
+
+    await tester.pumpWidget(const SizedBox());
+    final next = FakeEngine()..layout = const LayoutPrefs(sqlLibraryWidth: 400, workspace: Workspace.sqlStudio).toJson();
+    await pumpShell(tester, next);
+    expect(tester.getCenter(handle).dx - x0, moreOrLessEquals(400 - LayoutPrefs.defaultSqlLibraryWidth));
+  });
+
+  testWidgets('the Home overview follows the credential store and SQL tab count', (WidgetTester tester) async {
+    final scope = await pumpShell(tester, FakeEngine());
+    await scope.app.createProject('/home/projects', 'Demo');
+    await tester.pumpAndSettle();
+    expect(find.text('Test Vault'), findsOneWidget, reason: 'not stuck on "Checking…"');
+    expect(find.text('Checking…'), findsNothing);
+    final sqlTile = find.ancestor(of: find.text('SQL Studio tabs'), matching: find.byType(StatTile));
+    expect(find.descendant(of: sqlTile, matching: find.text('0')), findsOneWidget);
+    scope.sqlStudio.newTab();
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: sqlTile, matching: find.text('1')), findsOneWidget);
+  });
+
   testWidgets('the sidebar collapses, and the layout is restored on the next launch', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpShell(tester, engine);
@@ -152,6 +192,95 @@ void main() {
     expect(scope.app.layout.navCollapsed, isFalse);
   });
 
+  testWidgets('the app can be used with the keyboard alone', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpShell(tester, engine);
+
+    /// Whether keyboard focus is inside [finder].
+    bool focusIn(Finder finder) {
+      final ctx = FocusManager.instance.primaryFocus?.context;
+      if (ctx == null) {
+        return false;
+      }
+      final targets = finder.evaluate().toSet();
+      var inside = false;
+      ctx.visitAncestorElements((Element e) {
+        inside = targets.contains(e);
+        return !inside;
+      });
+      return inside || targets.contains(ctx as Element);
+    }
+
+    /// Press Tab until focus is inside [finder]; fails after [limit] presses.
+    Future<void> tabTo(Finder finder, {int limit = 80}) async {
+      for (var i = 0; i < limit; i++) {
+        if (focusIn(finder)) {
+          return;
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      fail('Tab never reached $finder');
+    }
+
+    // 1. Tab through the sidebar and open a workspace with Enter.
+    final sidebar = find.byKey(_sidebarKey);
+    await tabTo(
+      find
+          .ancestor(
+            of: find.descendant(of: sidebar, matching: find.text('SQL Studio')),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(scope.app.workspace, Workspace.sqlStudio);
+
+    // 2. The command palette finds and runs a command, and Escape closes it.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    // The palette's search field has focus; text arrives as the keyboard would send it.
+    tester.testTextInput.enterText('settings');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(scope.app.workspace, Workspace.settings);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('command-palette')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('command-palette')), findsNothing);
+
+    // 3. A setting is reached with Tab and toggled with Space.
+    final offline = find.ancestor(of: find.text('Offline mode'), matching: find.byType(SettingRow)).first;
+    expect(scope.app.network.offlineMode, isFalse);
+    await tabTo(offline);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(scope.app.network.offlineMode, isTrue);
+
+    // 4. Back to SQL Studio by shortcut: a new query is written and run without the mouse.
+    await pressPrimary(tester, LogicalKeyboardKey.digit4);
+    expect(scope.app.workspace, Workspace.sqlStudio);
+    scope.sqlStudio.newTab();
+    await tester.pumpAndSettle();
+    await tabTo(find.byType(SqlCodeEditor));
+    tester.testTextInput.enterText('SELECT 1');
+    await tester.pump();
+    expect(scope.sqlStudio.active!.editor.text, 'SELECT 1');
+    await pressPrimary(tester, LogicalKeyboardKey.enter);
+    expect(find.text('answer'), findsOneWidget, reason: 'the result grid');
+  });
+
   for (final size in const <Size>[Size(1280, 720), Size(3840, 2160)]) {
     testWidgets('every workspace lays out without overflow at ${size.width.toInt()}x${size.height.toInt()}', (WidgetTester tester) async {
       final scope = await pumpShell(tester, FakeEngine(rowCount: 200), size: size);
@@ -172,6 +301,7 @@ void main() {
           Workspace.sqlStudio,
           Workspace.modeler,
           Workspace.prep,
+          Workspace.pipelines,
           Workspace.connections,
           Workspace.settings,
         ]) {

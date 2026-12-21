@@ -166,6 +166,7 @@ pub fn export_connections(
 
     let sealed_secrets = match secrets {
         Some((passphrase, _)) => {
+            sealed::check_new_passphrase(passphrase).map_err(|e| cfg_err(e.to_string()))?;
             let plain = zeroize::Zeroizing::new(
                 serde_json::to_vec(&sealed_map).map_err(|e| cfg_err(e.to_string()))?,
             );
@@ -173,7 +174,7 @@ pub fn export_connections(
                 zeroize::Zeroize::zeroize(v);
             }
             Some(
-                sealed::seal(passphrase, &plain, SECRETS_AAD)
+                sealed::seal_with(passphrase, &plain, SECRETS_AAD, sealed::KdfParams::EXPORT)
                     .map_err(|e| cfg_err(e.to_string()))?,
             )
         }
@@ -204,9 +205,7 @@ pub fn parse_bundle(json: &str) -> ConnectorResult<ConnectionBundle> {
     let b: ConnectionBundle = serde_json::from_str(json)
         .map_err(|e| cfg_err(format!("this is not a valid connection export: {e}")))?;
     if b.format != EXPORT_FORMAT {
-        return Err(cfg_err(
-            "this file is not a handu Data Studio connection export",
-        ));
+        return Err(cfg_err("this file is not a handuFORGE connection export"));
     }
     if b.version > EXPORT_VERSION {
         return Err(cfg_err(format!(

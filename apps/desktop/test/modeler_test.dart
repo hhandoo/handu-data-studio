@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_data_studio/src/app/app.dart';
 import 'package:handu_data_studio/src/app/app_controller.dart';
+import 'package:handu_data_studio/src/app/layout_prefs.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
+import 'package:handu_data_studio/src/modeler/alignment.dart';
 import 'package:handu_data_studio/src/modeler/model_canvas.dart';
 import 'package:handu_data_studio/src/modeler/model_doc.dart';
 import 'package:handu_data_studio/src/modeler/modeler_controller.dart';
@@ -20,7 +22,7 @@ Future<AppScope> pumpModeler(WidgetTester tester, FakeEngine engine, {bool proje
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
   await tester.pumpAndSettle();
   final scope = AppScope.of(tester.element(find.byType(Shell)));
   if (project) {
@@ -353,6 +355,46 @@ void main() {
     expect(ctl.canUndo, isFalse, reason: 'the whole drag was a single step');
   });
 
+  testWidgets('the inspector is resizable and its width is remembered', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    await tester.pumpAndSettle();
+    final handle = find.byWidgetPredicate((Widget w) => w is MouseRegion && w.cursor == SystemMouseCursors.resizeColumn).last;
+    final x0 = tester.getCenter(handle).dx;
+    // The inspector is on the right: dragging the divider left widens it.
+    await tester.drag(handle, const Offset(-90, 0));
+    await tester.pumpAndSettle();
+    final saved = LayoutPrefs.fromJson(engine.layout).modelerInspectorWidth;
+    expect(saved, greaterThan(LayoutPrefs.defaultModelerInspectorWidth + 40));
+    expect(x0 - tester.getCenter(handle).dx, moreOrLessEquals(saved - LayoutPrefs.defaultModelerInspectorWidth));
+  });
+
+  testWidgets('dragging near another table lines it up, shows a guide, and keeps the alignment', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    await tester.pumpAndSettle();
+    final ctl = scope.modeler;
+    final customers = ctl.model!.entity('e1')!;
+    final orders = ctl.model!.entity('e2')!;
+    // Put orders well below customers, 5 px to the right of its left edge.
+    orders
+      ..x = customers.x + 5
+      ..y = customers.y + 400;
+    ctl.beginDrag('e2');
+    ctl.dragBy(const Offset(0, 3));
+    expect(orders.x, customers.x, reason: 'pulled into line with customers');
+    expect(ctl.guides.where((AlignmentGuide g) => g.vertical && g.position == customers.x), isNotEmpty);
+    ctl.endDrag();
+    expect(ctl.guides, isEmpty);
+    expect(orders.x, customers.x, reason: 'the aligned axis is not snapped away');
+    expect(orders.y % ModelerController.grid, 0, reason: 'the other axis snaps to the grid');
+    expect(ctl.canUndo, isTrue);
+  });
+
   testWidgets('shift-click selects several tables and Delete removes them', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpModeler(tester, engine);
@@ -453,6 +495,101 @@ void main() {
     expect(engine.executed.single.$1, profile.id);
     expect(engine.executed.single.$2, 'app');
     expect(engine.executed.single.$3, contains('CREATE TABLE "orders"'));
+  });
+
+  testWidgets('comparing with a database shows the plan, flags data loss and runs only after confirmation', (WidgetTester tester) async {
+    final engine = FakeEngine()
+      ..migrationPlan = const MigrationPlanDto(
+        steps: <MigrationStepDto>[
+          MigrationStepDto(sql: 'ALTER TABLE "orders" ADD COLUMN "note" TEXT;', summary: 'Add column orders.note', destructive: false),
+          MigrationStepDto(
+            sql: 'ALTER TABLE "customers" DROP COLUMN "legacy";',
+            summary: 'Drop column customers.legacy',
+            destructive: true,
+          ),
+        ],
+        manual: <String>['table audit is not in the model and is left as it is'],
+        script: '-- script',
+        issues: <ModelIssueDto>[],
+      );
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Compare with database'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('target-connection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warehouse').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Compare'));
+    await tester.pumpAndSettle();
+    expect(engine.calls.where((String c) => c.startsWith('diffModel:${profile.id}:app')), hasLength(1));
+    expect(find.text('Changes to the database'), findsOneWidget);
+    expect(find.text('Add column orders.note'), findsOneWidget);
+    expect(find.text('May lose data'), findsOneWidget, reason: 'only the drop is flagged');
+    expect(find.text('table audit is not in the model and is left as it is'), findsOneWidget);
+
+    // Asking to drop missing tables compares again with that option.
+    await tester.tap(find.byKey(const ValueKey<String>('migration-drop-tables')));
+    await tester.pumpAndSettle();
+    expect(engine.calls.last, endsWith(':drop=true'));
+
+    await tester.tap(find.byKey(const ValueKey<String>('apply-migration')));
+    await tester.pumpAndSettle();
+    expect(find.text('Run, including 1 that may lose data'), findsOneWidget);
+    expect(engine.executed, isEmpty, reason: 'nothing runs before confirmation');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.executed, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey<String>('apply-migration')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Run, including 1 that may lose data'));
+    await tester.pumpAndSettle();
+    expect(engine.executed.single.$1, profile.id);
+    expect(engine.executed.single.$3, 'ALTER TABLE "orders" ADD COLUMN "note" TEXT;\nALTER TABLE "customers" DROP COLUMN "legacy";');
+    expect(find.text('Changes to the database'), findsNothing, reason: 'the dialog closes after a successful run');
+  });
+
+  testWidgets('a matching database and a model with errors are reported, with nothing to apply', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpModeler(tester, engine);
+    engine.modelFiles['m1'] = shopJson();
+    await scope.modeler.open('m1');
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    await tester.pumpAndSettle();
+    Future<void> compare() async {
+      await tester.tap(find.byTooltip('Compare with database'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('target-connection')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Warehouse').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Compare'));
+      await tester.pumpAndSettle();
+    }
+
+    await compare();
+    expect(find.text('The database matches the model'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('apply-migration')), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    engine.migrationPlan = const MigrationPlanDto(
+      steps: <MigrationStepDto>[],
+      manual: <String>[],
+      script: '',
+      issues: <ModelIssueDto>[ModelIssueDto(severity: 'error', code: 'invalid_type', message: 'orders.total has an invalid type')],
+    );
+    await compare();
+    expect(find.text('Fix the model first'), findsOneWidget);
+    expect(find.text('orders.total has an invalid type'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('apply-migration')), findsNothing);
   });
 
   testWidgets('suggested relationships are only added when accepted', (WidgetTester tester) async {

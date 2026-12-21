@@ -19,10 +19,11 @@ const SUBDIRS: [&str; 6] = [
 
 pub static PROJECT_MIGRATIONS: MigrationSet = MigrationSet {
     name: "project",
-    migrations: &[Migration {
-        version: 1,
-        name: "datasets, saved queries, query history",
-        sql: r#"
+    migrations: &[
+        Migration {
+            version: 1,
+            name: "datasets, saved queries, query history",
+            sql: r#"
             CREATE TABLE datasets (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -53,7 +54,108 @@ pub static PROJECT_MIGRATIONS: MigrationSet = MigrationSet {
             );
             CREATE INDEX query_history_by_time ON query_history (started_at DESC);
         "#,
-    }],
+        },
+        Migration {
+            version: 2,
+            name: "catalogue inventory and schema drift",
+            // Owned by `hds-governance` (ADR-0029). What this computer found
+            // in its warehouses, connections and project files; the
+            // descriptions, tags and glossary are files under `catalog/`.
+            sql: r#"
+            CREATE TABLE catalog_assets (
+                key TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                source TEXT NOT NULL,
+                location TEXT NOT NULL DEFAULT '',
+                detail TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                columns_json TEXT NOT NULL DEFAULT '[]',
+                row_estimate INTEGER,
+                fingerprint TEXT NOT NULL,
+                first_seen TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                missing_since TEXT
+            );
+            CREATE INDEX catalog_assets_by_source ON catalog_assets (source);
+            CREATE TABLE catalog_drift (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                asset_key TEXT NOT NULL,
+                detected_at TEXT NOT NULL,
+                changes_json TEXT NOT NULL,
+                reviewed_at TEXT
+            );
+            CREATE INDEX catalog_drift_by_asset ON catalog_drift (asset_key, id DESC);
+            CREATE TABLE catalog_scans (
+                source TEXT PRIMARY KEY,
+                scanned_at TEXT NOT NULL,
+                assets INTEGER NOT NULL,
+                truncated INTEGER NOT NULL DEFAULT 0,
+                error TEXT
+            );
+        "#,
+        },
+        Migration {
+            version: 3,
+            name: "lineage seen when notebooks run",
+            // Owned by `hds-governance` (ADR-0030). One row per notebook,
+            // direction and asset: what a notebook read or wrote through the
+            // `hds` module, when first and last, and how often. No SQL text.
+            sql: r#"
+            CREATE TABLE lineage_observed (
+                process TEXT NOT NULL,
+                direction TEXT NOT NULL CHECK (direction IN ('read', 'write')),
+                asset TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                first_at TEXT NOT NULL,
+                last_at TEXT NOT NULL,
+                times INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (process, direction, asset)
+            );
+            CREATE INDEX lineage_observed_by_asset ON lineage_observed (asset);
+        "#,
+        },
+        Migration {
+            version: 4,
+            name: "data quality results",
+            // Owned by `hds-governance` (ADR-0031). Rules live in the
+            // project's `catalog/quality.json`; this computer keeps how they
+            // came out (counts and words, never sample rows or SQL text) and
+            // which custom SQL it approved, as a hash.
+            sql: r#"
+            CREATE TABLE quality_runs (
+                id INTEGER PRIMARY KEY,
+                started_at TEXT NOT NULL,
+                finished_at TEXT NOT NULL,
+                started_by TEXT NOT NULL DEFAULT '',
+                rules INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE quality_results (
+                run_id INTEGER NOT NULL,
+                rule_id TEXT NOT NULL,
+                asset TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('passed', 'warning', 'failed', 'error', 'skipped')),
+                checked INTEGER,
+                failed INTEGER,
+                observed TEXT NOT NULL DEFAULT '',
+                message TEXT NOT NULL DEFAULT '',
+                at TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                rule_fingerprint TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (run_id, rule_id)
+            );
+            CREATE INDEX quality_results_by_rule ON quality_results (rule_id, run_id);
+            CREATE INDEX quality_results_by_asset ON quality_results (asset, run_id);
+            CREATE TABLE quality_approvals (
+                rule_id TEXT PRIMARY KEY,
+                sql_sha256 TEXT NOT NULL,
+                approved_at TEXT NOT NULL
+            );
+        "#,
+        },
+    ],
 };
 
 /// An open project. All edits are written to `metadata.sqlite` immediately
@@ -154,6 +256,28 @@ impl Project {
             conn,
             migration,
         })
+    }
+
+    /// The metadata database of the project at `path` alone, for a second
+    /// writer next to the app (pipeline runs in the background runtime).
+    /// It is never created or migrated here: a project whose metadata is
+    /// not at this build's schema version is refused, unchanged.
+    pub fn database_at(path: &Path) -> ProjectResult<Connection> {
+        if !path.join(MANIFEST).is_file() {
+            return Err(ProjectError::NotAProject {
+                path: path.display().to_string(),
+            });
+        }
+        Ok(hds_metadata::open_current(
+            &path.join(METADATA),
+            &PROJECT_MIGRATIONS,
+        )?)
+    }
+
+    /// The project database, for crates that own tables in it (the
+    /// catalogue in `hds-governance`). Its schema is migrated here.
+    pub fn database(&self) -> &Connection {
+        &self.conn
     }
 
     pub fn root(&self) -> &Path {
@@ -350,6 +474,175 @@ mod tests {
         let copy = Project::open(&backup).expect("open backup");
         assert_eq!(copy.saved_queries().expect("list").len(), 1);
         assert_eq!(copy.manifest().id, p.manifest().id);
+    }
+
+    /// Migration 2 (catalogue tables) on a project the previous release
+    /// wrote: a backup is taken, and datasets, saved queries and history
+    /// are kept.
+    #[test]
+    fn a_project_from_before_the_catalogue_keeps_its_data() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("old.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("Old")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v1 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..1],
+        };
+        let (conn, _) =
+            open_and_migrate(&root.join(METADATA), &v1, &backups_dir(&root)).expect("version 1");
+        conn.execute_batch(
+            "INSERT INTO datasets VALUES ('d1', 'orders', '/data/orders.csv', 'csv', 'all orders', '2026-12-01T00:00:00Z');
+             INSERT INTO saved_queries VALUES ('q1', 'Top', 'SELECT 1', 'local-duckdb', '', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+             INSERT INTO query_history (sql, target, started_at, duration_ms, row_count, status)
+               VALUES ('SELECT 1', 'local-duckdb', '2026-12-01T00:00:00Z', 3, 1, 'ok');",
+        )
+        .expect("data");
+        drop(conn);
+
+        let p = Project::open(&root).expect("open and migrate");
+        assert_eq!(
+            p.migration_report().to_version,
+            PROJECT_MIGRATIONS.migrations.len() as u32
+        );
+        let backup = p
+            .migration_report()
+            .backup_path
+            .clone()
+            .expect("a backup was taken first");
+        assert!(backup.is_file());
+        let ds = p.datasets().expect("datasets");
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].description, "all orders");
+        assert_eq!(p.saved_queries().expect("queries")[0].name, "Top");
+        assert_eq!(p.history(10).expect("history").len(), 1);
+        let n: i64 = p
+            .database()
+            .query_row("SELECT count(*) FROM catalog_assets", [], |r| r.get(0))
+            .expect("catalogue table");
+        assert_eq!(n, 0);
+    }
+
+    /// The database alone opens only at this build's schema; an older
+    /// project is left as it is, with no backup or migration.
+    #[test]
+    fn the_database_alone_is_never_migrated() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("old.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        let not_yet = Project::database_at(&root).expect_err("no manifest");
+        assert!(matches!(not_yet, ProjectError::NotAProject { .. }));
+        ProjectManifest::new("Old")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v1 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..1],
+        };
+        drop(open_and_migrate(&root.join(METADATA), &v1, &backups_dir(&root)).expect("v1"));
+        let older = Project::database_at(&root).expect_err("older");
+        assert!(older.to_string().contains("open it in the application"));
+        assert!(
+            !backups_dir(&root).exists()
+                || std::fs::read_dir(backups_dir(&root))
+                    .expect("dir")
+                    .next()
+                    .is_none()
+        );
+        drop(Project::open(&root).expect("the app migrates"));
+        let db = Project::database_at(&root).expect("current");
+        let n: i64 = db
+            .query_row("SELECT count(*) FROM datasets", [], |r| r.get(0))
+            .expect("read");
+        assert_eq!(n, 0);
+    }
+
+    /// Migration 3 (lineage seen when notebooks run) on a project with a
+    /// catalogue: a backup is taken and the catalogue is kept.
+    #[test]
+    fn a_project_with_a_catalogue_keeps_it_when_lineage_is_added() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("cat.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("Cat")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v2 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..2],
+        };
+        let (conn, _) =
+            open_and_migrate(&root.join(METADATA), &v2, &backups_dir(&root)).expect("version 2");
+        conn.execute_batch(
+            "INSERT INTO catalog_assets (key, kind, name, source, fingerprint, first_seen, last_seen)
+               VALUES ('pipeline:p1', 'pipeline', 'Nightly', 'project', 'f', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z');
+             INSERT INTO catalog_drift (asset_key, detected_at, changes_json)
+               VALUES ('pipeline:p1', '2026-12-02T00:00:00Z', '[]');
+             INSERT INTO catalog_scans VALUES ('project', '2026-12-02T00:00:00Z', 1, 0, NULL);",
+        )
+        .expect("data");
+        drop(conn);
+
+        let p = Project::open(&root).expect("open and migrate");
+        let report = p.migration_report();
+        assert_eq!(report.from_version, 2);
+        assert_eq!(
+            report.to_version,
+            PROJECT_MIGRATIONS.migrations.len() as u32
+        );
+        assert!(report.backup_path.as_ref().expect("a backup").is_file());
+        let count = |table: &str| -> i64 {
+            p.database()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .expect(table)
+        };
+        assert_eq!(count("catalog_assets"), 1);
+        assert_eq!(count("catalog_drift"), 1);
+        assert_eq!(count("catalog_scans"), 1);
+        assert_eq!(count("lineage_observed"), 0);
+    }
+
+    /// Migration 4 (data quality results) on a project with lineage
+    /// observations: a backup is taken and they are kept.
+    #[test]
+    fn a_project_with_lineage_keeps_it_when_quality_results_are_added() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("q.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("Q")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v3 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..3],
+        };
+        let (conn, _) =
+            open_and_migrate(&root.join(METADATA), &v3, &backups_dir(&root)).expect("version 3");
+        conn.execute_batch(
+            "INSERT INTO lineage_observed (process, direction, asset, detail, first_at, last_at, times)
+               VALUES ('notebook:a.ipynb', 'read', 'warehouse:w/main/t', 'hds.table', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z', 2);
+             INSERT INTO catalog_scans VALUES ('project', '2026-12-02T00:00:00Z', 1, 0, NULL);",
+        )
+        .expect("data");
+        drop(conn);
+
+        let p = Project::open(&root).expect("open and migrate");
+        let report = p.migration_report();
+        assert_eq!(report.from_version, 3);
+        assert_eq!(report.to_version, 4);
+        assert!(report.backup_path.as_ref().expect("a backup").is_file());
+        let count = |table: &str| -> i64 {
+            p.database()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .expect(table)
+        };
+        assert_eq!(count("lineage_observed"), 1);
+        assert_eq!(count("catalog_scans"), 1);
+        assert_eq!(count("quality_runs"), 0);
+        assert_eq!(count("quality_results"), 0);
+        assert_eq!(count("quality_approvals"), 0);
     }
 
     #[test]

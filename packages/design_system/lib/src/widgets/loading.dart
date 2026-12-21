@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens.dart';
+import 'spinner.dart';
 
 /// Placeholder block shown where content is still loading. It is static (no
 /// shimmer), so it never animates for users who prefer reduced motion.
@@ -66,7 +67,7 @@ class BusyButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Widget leading = busy
-        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+        ? const HdsSpinner(size: 14, strokeWidth: 2, semanticsLabel: null)
         : Icon(icon ?? Icons.play_arrow, size: 16);
     return Semantics(
       button: true,
@@ -95,7 +96,7 @@ class HdsProgress extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        LinearProgressIndicator(value: v, minHeight: 3),
+        if (v == null) const HdsActivityBar(height: 3, semanticsLabel: null) else LinearProgressIndicator(value: v, minHeight: 3),
         if (label != null || v != null) ...<Widget>[
           const SizedBox(height: HdsSpace.xs),
           Row(

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `duckdb_version`
+// These functions are ignored because they are not marked as `pub`: `duckdb_version`, `get_ui_object`, `parse_ui_object`, `set_network_settings_unaudited`
 
 AppInfo appInfo() => RustLib.instance.api.crateApiAppAppInfo();
 
@@ -36,6 +36,14 @@ Future<String> getUiLayout() => RustLib.instance.api.crateApiAppGetUiLayout();
 
 Future<void> setUiLayout({required String json}) =>
     RustLib.instance.api.crateApiAppSetUiLayout(json: json);
+
+/// The documents open when the app last closed (Explorer files, SQL Studio
+/// tabs with their text), as a JSON object owned by the UI; `{}` when
+/// nothing was saved. Kept in the app preferences on this computer only.
+Future<String> getOpenTabs() => RustLib.instance.api.crateApiAppGetOpenTabs();
+
+Future<void> setOpenTabs({required String json}) =>
+    RustLib.instance.api.crateApiAppSetOpenTabs(json: json);
 
 class AppInfo {
   final String name;

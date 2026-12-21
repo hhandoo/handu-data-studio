@@ -21,6 +21,7 @@ pub const PREF_NETWORK: &str = "network";
 pub const PREF_UPDATES: &str = "updates";
 pub const PREF_THEME: &str = "appearance.theme";
 pub const PREF_LAYOUT: &str = "appearance.layout";
+pub const PREF_OPEN_TABS: &str = "workbench.open_tabs";
 pub const STATE_LAST_CHECK: &str = "last_check_at";
 
 /// An open dataset: a file or DuckDB-database table (DuckDB engine) or a
@@ -150,6 +151,20 @@ pub struct SessionHealth {
     pub last_error: Option<String>,
 }
 
+/// A warehouse the app has open (it is the single writer, ADR-0024). The
+/// interrupter is kept outside the lock so a running query or load can be
+/// cancelled.
+pub struct OpenWarehouse {
+    pub warehouse: Mutex<hds_warehouse::Warehouse>,
+    pub interrupter: hds_warehouse::Interrupter,
+}
+
+/// Warehouses opened by the app, by name.
+#[derive(Default)]
+pub struct OpenWarehouses {
+    pub open: Mutex<HashMap<String, Arc<OpenWarehouse>>>,
+}
+
 pub struct AppState {
     pub paths: AppPaths,
     pub store: Mutex<AppStore>,
@@ -165,6 +180,7 @@ pub struct AppState {
     pub sessions: Mutex<HashMap<String, Arc<LiveSession>>>,
     /// Encrypted credential file (fallback vault), opened on first use.
     pub file_vault: Mutex<Option<Arc<hds_credentials::EncryptedFileVault>>>,
+    pub warehouses: OpenWarehouses,
     next_id: AtomicI64,
 }
 
@@ -184,6 +200,10 @@ pub fn init(paths: AppPaths) -> Result<&'static AppState> {
     paths
         .ensure()
         .context("creating application data directories")?;
+    hds_governance::quality::store::set_approval_key(
+        hds_core::paths::load_or_create_key(&paths.approval_key_file())
+            .context("reading this computer's approval key")?,
+    );
     // Logging failure must not stop the app from starting.
     if let Err(e) = hds_core::logging::init_file_logging(&paths.log_dir) {
         eprintln!("local logging unavailable: {e}");
@@ -204,6 +224,7 @@ pub fn init(paths: AppPaths) -> Result<&'static AppState> {
         cancel_download: std::sync::atomic::AtomicBool::new(false),
         sessions: Mutex::new(HashMap::new()),
         file_vault: Mutex::new(None),
+        warehouses: OpenWarehouses::default(),
         next_id: AtomicI64::new(1),
     };
     let _ = STATE.set(state);

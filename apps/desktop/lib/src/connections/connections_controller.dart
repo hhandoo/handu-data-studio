@@ -114,6 +114,7 @@ class ConnectionsController extends ChangeNotifier {
   final Map<String, SessionStatusDto> health = <String, SessionStatusDto>{};
   final Set<String> connecting = <String>{};
   final Set<String> expanded = <String>{};
+  final Set<String> _seenFolders = <String>{};
   final Map<String, _Loaded> _children = <String, _Loaded>{};
   String? selectedKey;
   ObjectDetails? details;
@@ -176,8 +177,7 @@ class ConnectionsController extends ChangeNotifier {
         drivers = await engine.listDrivers();
       }
       final tree = await engine.connectionTree();
-      folders = tree.folders;
-      connections = tree.connections;
+      _setTree(tree);
       credentials = await engine.credentialStatus();
       loadError = null;
       loaded = true;
@@ -212,11 +212,15 @@ class ConnectionsController extends ChangeNotifier {
 
   Future<ConnectionProfileDto?> save(SaveConnectionRequest request) async {
     try {
+      final before = request.id == null ? null : profile(request.id!)?.settings;
       final saved = await engine.saveConnection(request);
-      await load();
-      if (isConnected(saved.id)) {
-        app.notify('Saved. Reconnect "${saved.name}" to apply the new settings.');
+      if (isConnected(saved.id) && before != null && before != request.settings) {
+        // The engine closed the session: changed settings (read-only, TLS)
+        // never stay unapplied on an open connection.
+        _forgetSession(saved.id);
+        app.notify('Saved. "${saved.name}" was disconnected; connect again to use the new settings.');
       }
+      await load();
       return saved;
     } catch (e) {
       app.notify('Could not save the connection: ${describeError(e)}', isError: true);
@@ -330,11 +334,22 @@ class ConnectionsController extends ChangeNotifier {
     }
   }
 
+  void _setTree(ConnectionTreeDto tree) {
+    folders = tree.folders;
+    connections = tree.connections;
+    // Folders start expanded so their connections are visible; a folder
+    // the user collapsed stays collapsed for the session.
+    for (final f in folders) {
+      if (_seenFolders.add(f.id)) {
+        expanded.add('f:${f.id}');
+      }
+    }
+  }
+
   Future<void> _reloadTreeQuietly() async {
     try {
       final tree = await engine.connectionTree();
-      folders = tree.folders;
-      connections = tree.connections;
+      _setTree(tree);
       _notify();
     } catch (_) {
       // The next explicit load reports the problem.

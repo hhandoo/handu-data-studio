@@ -1,14 +1,12 @@
-import 'dart:io';
-
 import 'package:data_grid/data_grid.dart';
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/gestures.dart' show kMiddleMouseButton;
 import 'package:flutter/services.dart';
 
 import '../app/app_controller.dart';
 import '../app/scope.dart';
 import '../engine/engine.dart';
+import '../platform/safe_image.dart';
 import '../shell/actions.dart';
 import '../updates/update_dialog.dart' show formatBytes;
 import 'explorer_controller.dart';
@@ -63,7 +61,7 @@ class _FilesPanel extends StatelessWidget {
               ToolbarIconButton(icon: Icons.terminal, tooltip: 'New SQL console', onPressed: a.newSqlConsole),
             ],
           ),
-          if (explorer.opening) const LinearProgressIndicator(minHeight: 2),
+          if (explorer.opening) const HdsActivityBar(),
           Expanded(
             child: explorer.sessionFiles.isEmpty
                 ? Padding(
@@ -173,62 +171,26 @@ class _TabStrip extends StatelessWidget {
   final ExplorerController explorer;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.hds;
-    return Container(
-      height: 32,
-      decoration: BoxDecoration(
-        color: c.panelAlt,
-        border: Border(bottom: BorderSide(color: c.border)),
-      ),
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        itemCount: explorer.tabs.length,
-        itemBuilder: (BuildContext context, int i) {
-          final t = explorer.tabs[i];
-          final active = i == explorer.active;
-          return Listener(
-            onPointerDown: (PointerDownEvent e) {
-              if (e.buttons == kMiddleMouseButton) {
-                explorer.closeTab(i);
-              }
-            },
-            child: Semantics(
-              selected: active,
-              button: true,
-              label: 'Tab ${t.title}',
-              child: InkWell(
-                onTap: () => explorer.activate(i),
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 240),
-                  padding: const EdgeInsets.only(left: HdsSpace.md, right: HdsSpace.xs),
-                  decoration: BoxDecoration(
-                    color: active ? c.canvas : null,
-                    border: Border(
-                      right: BorderSide(color: c.border),
-                      top: BorderSide(color: active ? c.accent : Colors.transparent, width: 2),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(t.icon, size: 14, color: active ? c.accent : c.textMuted),
-                      const SizedBox(width: HdsSpace.sm),
-                      Flexible(
-                        child: Text(t.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
-                      ),
-                      const SizedBox(width: HdsSpace.xs),
-                      ToolbarIconButton(icon: Icons.close, tooltip: 'Close tab', onPressed: () => explorer.closeTab(i)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+    // Tabs report their own busy state.
+    listenable: Listenable.merge(explorer.tabs),
+    builder: (BuildContext context, _) => DocumentTabStrip(
+      tabs: <DocumentTab>[
+        for (final t in explorer.tabs) DocumentTab(id: t.id, title: t.title, icon: t.icon, tooltip: t.path, busy: t.busy),
+      ],
+      activeIndex: explorer.active,
+      onActivate: explorer.activate,
+      onClose: explorer.closeTab,
+      onCloseOthers: explorer.closeOthers,
+      onCloseToRight: explorer.closeToRight,
+      onCloseAll: explorer.closeAll,
+      onReorder: explorer.moveTab,
+      trailing: <Widget>[
+        ToolbarIconButton(icon: Icons.terminal, tooltip: 'New SQL console', onPressed: () => explorer.openSqlConsole()),
+        const SizedBox(width: HdsSpace.xs),
+      ],
+    ),
+  );
 }
 
 // ---- tabular dataset --------------------------------------------------------
@@ -308,14 +270,16 @@ class _DatasetViewState extends State<_DatasetView> {
               ),
             ),
             const ToolbarSeparator(),
-            ToolbarIconButton(
+            ToolbarButton(
               icon: Icons.filter_alt_outlined,
+              label: t.filters.isEmpty ? 'Filter' : 'Filter (${t.filters.length})',
               tooltip: 'Add column filter',
               active: t.filters.isNotEmpty,
               onPressed: o.columns.isEmpty ? null : () => _addFilter(context),
             ),
-            ToolbarIconButton(
+            ToolbarButton(
               icon: Icons.analytics_outlined,
+              label: 'Profile',
               tooltip: !o.canProfile
                   ? 'Column profiles are available for files and DuckDB tables'
                   : t.showProfile
@@ -325,8 +289,9 @@ class _DatasetViewState extends State<_DatasetView> {
               onPressed: !o.canProfile ? null : (t.showProfile ? t.hideProfile : t.loadProfile),
             ),
             _ColumnsMenu(tab: t),
-            ToolbarIconButton(
+            ToolbarButton(
               icon: Icons.terminal,
+              label: 'Query',
               tooltip: t.canQueryInConsole ? 'Query this file in a SQL console' : 'Database tables are browsed read-only here',
               onPressed: t.canQueryInConsole ? () => explorer.queryFile(o.path) : null,
             ),
@@ -340,7 +305,7 @@ class _DatasetViewState extends State<_DatasetView> {
             ToolbarIconButton(icon: Icons.refresh, tooltip: 'Reload rows', onPressed: t.source.reset),
             if (t.profiling) ToolbarIconButton(icon: Icons.stop_circle_outlined, tooltip: 'Cancel', color: c.danger, onPressed: t.cancel),
             const Spacer(),
-            Text(o.kindLabel, style: TextStyle(color: c.textMuted, fontSize: 12)),
+            StatusBadge(label: o.kindLabel, icon: Icons.insert_drive_file_outlined),
           ],
         ),
         if (t.filters.isNotEmpty) _FilterBar(tab: t),
@@ -592,7 +557,7 @@ class _SheetView extends StatelessWidget {
         child: Text(tab.error!, style: TextStyle(color: c.danger)),
       );
     } else if (tab.source == null) {
-      body = tab.loading ? const Center(child: CircularProgressIndicator()) : const SizedBox.shrink();
+      body = tab.loading ? const HdsLoadingView() : const SizedBox.shrink();
     } else {
       body = DataGrid(key: ValueKey<PagedGridSource>(tab.source!), source: tab.source!);
     }
@@ -605,7 +570,7 @@ class _SheetView extends StatelessWidget {
             const Text('First row is header', style: TextStyle(fontSize: 13)),
             if (tab.loading) ...<Widget>[
               const SizedBox(width: HdsSpace.md),
-              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              const HdsSpinner(size: 14, strokeWidth: 2, semanticsLabel: null),
             ],
             const Spacer(),
             Text('Read-only view', style: TextStyle(color: c.textMuted, fontSize: 12)),
@@ -701,7 +666,11 @@ class _TextView extends StatelessWidget {
         ),
         _InfoLine(
           parts: <String>[
-            '${_n(tab.lines.length)} lines loaded${tab.hasMore ? ' (more available — scroll to load)' : ''}',
+            '${_n(tab.lines.length)} lines loaded${tab.hasMore
+                ? ' (more available — scroll to load)'
+                : tab.capped
+                ? ' (viewer limit reached — open the file in another editor to see the rest)'
+                : ''}',
             formatBytes(tab.fileSize),
             if (tab.truncatedLines > 0) '${tab.truncatedLines} very long lines truncated for display',
             tab.filePath,
@@ -721,22 +690,11 @@ class _ImageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.hds;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Expanded(
-          child: InteractiveViewer(
-            maxScale: 16,
-            child: Center(
-              child: Image.file(
-                File(tab.filePath),
-                filterQuality: FilterQuality.medium,
-                errorBuilder: (BuildContext context, Object e, StackTrace? _) =>
-                    Text('This image could not be decoded: $e', style: TextStyle(color: c.danger)),
-              ),
-            ),
-          ),
+          child: InteractiveViewer(maxScale: 16, child: Center(child: SafeImage.file(tab.filePath))),
         ),
         _InfoLine(parts: <String>['Scroll or pinch to zoom', tab.filePath]),
       ],
@@ -788,7 +746,7 @@ class _DatabaseViewState extends State<_DatabaseView> {
     final explorer = AppScope.of(context).explorer;
     final Widget body;
     if (tab.loading) {
-      body = const Center(child: CircularProgressIndicator());
+      body = const HdsLoadingView();
     } else if (tab.error != null) {
       body = EmptyState(
         icon: Icons.error_outline,

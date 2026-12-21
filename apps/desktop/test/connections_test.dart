@@ -13,7 +13,7 @@ Future<AppScope> pumpConnections(WidgetTester tester, FakeEngine engine) async {
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduDataStudio(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
   await tester.pumpAndSettle();
   final scope = AppScope.of(tester.element(find.byType(Shell)));
   scope.app.setWorkspace(Workspace.connections);
@@ -46,6 +46,9 @@ SaveConnectionRequest request(String name, {String? password, String? folderId})
   password: password,
   passwordStore: 'os',
 );
+
+/// [text] inside the connection tree (the overview pane lists names too).
+Finder inTree(String text) => find.descendant(of: find.byKey(const Key('conn.tree')), matching: find.text(text));
 
 /// Tree rows also react to double taps, so a single tap is only decided
 /// after the double-tap timeout.
@@ -89,6 +92,84 @@ void main() {
     expect(find.text('Orders DB'), findsWidgets);
   });
 
+  testWidgets('servers are verified by default and a changed host needs the password typed', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpConnections(tester, engine);
+
+    // New connections check the certificate; weaker modes are flagged.
+    await tester.tap(find.text('New Connection'));
+    await tester.pumpAndSettle();
+    expect(find.text('Verify full (certificate and host name)'), findsOneWidget);
+    expect(find.byKey(const Key('editor.tlsWarning')), findsNothing);
+    await tester.enterText(find.byKey(const Key('editor.host')), 'db.example.com');
+    await tester.ensureVisible(find.text('Verify full (certificate and host name)'));
+    await tester.tap(find.text('Verify full (certificate and host name)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Require (encrypt, no verification)').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('editor.tlsWarning')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('editor.host')), 'localhost');
+    await tester.pump();
+    expect(find.byKey(const Key('editor.tlsWarning')), findsNothing, reason: 'this computer');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // A saved password is tested only against the server it was saved for.
+    await engine.saveConnection(request('Prod', password: 'secret'));
+    await scope.connections.load();
+    await tester.pumpAndSettle();
+    await tapAndWait(tester, inTree('Prod'));
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('editor.test')));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('testConnection:db.local:saved'));
+    await tester.enterText(find.byKey(const Key('editor.host')), 'attacker.example');
+    await tester.tap(find.byKey(const Key('editor.test')));
+    await tester.pumpAndSettle();
+    expect(engine.calls, contains('testConnection:attacker.example'));
+    expect(engine.calls, isNot(contains('testConnection:attacker.example:saved')));
+    expect(find.textContaining('Connection failed (auth)'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // Saving changed settings closes the open session.
+    await tester.tap(find.byKey(const Key('conn.connect')));
+    await tester.pumpAndSettle();
+    expect(engine.open, contains('conn-0'));
+    final p = scope.connections.profile('conn-0')!.settings!;
+    final ro = ConnectionSettingsDto(
+      driver: p.driver,
+      host: p.host,
+      port: p.port,
+      database: p.database,
+      username: p.username,
+      filePath: p.filePath,
+      tlsMode: p.tlsMode,
+      caCertPath: p.caCertPath,
+      clientCertPath: p.clientCertPath,
+      clientKeyPath: p.clientKeyPath,
+      readOnly: true,
+      connectTimeoutSecs: p.connectTimeoutSecs,
+      queryTimeoutSecs: p.queryTimeoutSecs,
+    );
+    await scope.connections.save(
+      SaveConnectionRequest(
+        id: 'conn-0',
+        name: 'Prod',
+        settings: ro,
+        favorite: false,
+        tags: const <String>[],
+        description: '',
+        passwordAction: PasswordAction.keep,
+        passwordStore: 'os',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(engine.open, isNot(contains('conn-0')));
+    expect(scope.connections.isConnected('conn-0'), isFalse);
+  });
+
   testWidgets('connect prompts for a password and the navigator adapts to capabilities', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpConnections(tester, engine);
@@ -96,7 +177,7 @@ void main() {
     await scope.connections.load();
     await tester.pumpAndSettle();
 
-    await tapAndWait(tester, find.text('Prod'));
+    await tapAndWait(tester, inTree('Prod'));
     await tester.tap(find.byKey(const Key('conn.connect')));
     await tester.pumpAndSettle();
     expect(find.text('Password for Prod'), findsOneWidget);
@@ -132,7 +213,7 @@ void main() {
     await engine.saveConnection(request('Keep me', password: 'secret'));
     await scope.connections.load();
     await tester.pumpAndSettle();
-    await tapAndWait(tester, find.text('Keep me'));
+    await tapAndWait(tester, inTree('Keep me'));
 
     await tester.tap(find.byTooltip('Delete'));
     await tester.pumpAndSettle();
@@ -160,13 +241,18 @@ void main() {
     await ctl.load();
     await tester.pumpAndSettle();
     expect(find.text('Production'), findsWidgets);
-    expect(find.text('In folder'), findsNothing, reason: 'folder collapsed');
+    expect(inTree('In folder'), findsOneWidget, reason: 'folders start expanded');
+    await tapAndWait(tester, find.byIcon(Icons.expand_more).first);
+    expect(inTree('In folder'), findsNothing, reason: 'folder collapsed');
+    await ctl.load();
+    await tester.pumpAndSettle();
+    expect(inTree('In folder'), findsNothing, reason: 'a collapsed folder stays collapsed on reload');
     await tapAndWait(tester, find.byIcon(Icons.chevron_right).first);
-    expect(find.text('In folder'), findsOneWidget);
+    expect(inTree('In folder'), findsOneWidget);
 
     ctl.setFilter('loose');
     await tester.pumpAndSettle();
-    expect(find.text('Loose'), findsOneWidget);
+    expect(inTree('Loose'), findsOneWidget);
     expect(ctl.rows().map((TreeRow r) => r.label), <String>['Loose']);
 
     ctl.setFilter('');
@@ -174,12 +260,34 @@ void main() {
     await ctl.toggleFavorite(inFolder);
     ctl.setFavoritesOnly(true);
     await tester.pumpAndSettle();
-    expect(find.text('In folder'), findsOneWidget);
-    expect(find.text('Loose'), findsNothing);
+    expect(inTree('In folder'), findsOneWidget);
+    expect(inTree('Loose'), findsNothing);
 
     // Deleting the folder keeps its connection.
     await ctl.deleteFolder(folderId);
     expect(engine.profiles[inFolder.id]!.folderId, isNull);
+  });
+
+  testWidgets('the overview lists every connection and a row opens it', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpConnections(tester, engine);
+    await engine.saveConnection(request('Warehouse', password: 'secret'));
+    await engine.saveConnection(request('Staging'));
+    await scope.connections.load();
+    await tester.pumpAndSettle();
+    expect(find.text('All connections'), findsOneWidget);
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('db.local:5432/app'), findsNWidgets(2));
+    expect(find.text('Not connected'), findsNWidgets(2));
+    await scope.connections.connect('conn-0');
+    await tester.pumpAndSettle();
+    expect(find.text('Connected'), findsOneWidget);
+    // Clicking a row in the overview selects that connection.
+    await tester.tap(find.descendant(of: find.byType(InkWell), matching: find.text('Staging')).last);
+    await tester.pumpAndSettle();
+    expect(scope.connections.selectedKey, 'c:conn-1');
+    expect(find.text('Properties'), findsOneWidget);
+    expect(find.text('All connections'), findsNothing);
   });
 
   testWidgets('duplicate and disconnect go through the engine', (WidgetTester tester) async {

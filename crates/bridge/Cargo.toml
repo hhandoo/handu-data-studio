@@ -1,6 +1,6 @@
 [package]
 name = "hds_bridge"
-description = "flutter_rust_bridge boundary between the Flutter UI and the handu Data Studio engine crates."
+description = "flutter_rust_bridge boundary between the Flutter UI and the handuFORGE engine crates."
 version.workspace = true
 # The generated FFI glue targets edition 2021.
 edition = "2021"
@@ -18,6 +18,8 @@ anyhow.workspace = true
 parking_lot.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
+iana-time-zone.workspace = true
 uuid.workspace = true
 tracing.workspace = true
 hds-core.workspace = true
@@ -29,9 +31,19 @@ hds-file-engine.workspace = true
 hds-connectors.workspace = true
 hds-modeler.workspace = true
 hds-prep.workspace = true
+hds-runtime.workspace = true
+hds-scheduler.workspace = true
+hds-git.workspace = true
+hds-warehouse.workspace = true
+hds-kernel.workspace = true
+hds-service.workspace = true
+hds-governance.workspace = true
+serde.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+rusqlite.workspace = true
 
 # Generated code (frb_generated.rs) uses unsafe FFI, so the workspace-wide
 # `unsafe_code = "deny"` lint is intentionally not inherited here.

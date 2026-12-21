@@ -62,10 +62,17 @@ impl ProjectManifest {
     /// Atomic write: write to a temporary sibling then rename over the target,
     /// so a crash never leaves a truncated manifest.
     pub fn write(&self, path: &Path) -> ProjectResult<()> {
-        let tmp = path.with_extension("json.tmp");
+        // A fresh, randomly named file created exclusively: a fixed name
+        // could be pre-created as a link to somewhere else (HDS-087).
+        use std::io::Write as _;
+        let dir = path.parent().unwrap_or_else(|| Path::new("."));
         let text = serde_json::to_string_pretty(self)?;
-        std::fs::write(&tmp, text).map_err(|e| ProjectError::io(&tmp, e))?;
-        std::fs::rename(&tmp, path).map_err(|e| ProjectError::io(path, e))?;
+        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| ProjectError::io(dir, e))?;
+        tmp.write_all(text.as_bytes())
+            .and_then(|_| tmp.as_file().sync_all())
+            .map_err(|e| ProjectError::io(tmp.path(), e))?;
+        tmp.persist(path)
+            .map_err(|e| ProjectError::io(path, e.error))?;
         Ok(())
     }
 }

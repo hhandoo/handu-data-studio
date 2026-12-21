@@ -50,6 +50,7 @@ The engine already has:
    - Saves are debounced (800 ms), with a flush before the project closes.
    - Checks and previews are debounced (300 ms), and results that arrive after a newer request are dropped.
 7. **Files only, for now.** Sources are CSV, TSV, Parquet, JSON or JSON Lines. Excel sheets and database tables as sources, and Python and Spark steps, are not built. The menu lists Python and Spark as "planned", disabled.
+   - *Update 2026-12-19:* sheets of Excel and OpenDocument workbooks and tables of open connections are now sources ([ADR-0020](0020-prep-spreadsheet-and-table-sources.md)). Python and Spark steps are still planned.
 
 ## Consequences
 

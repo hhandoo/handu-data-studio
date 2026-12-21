@@ -17,7 +17,7 @@ The updater (`crates/updater`) discovers releases on the official GitHub reposit
 
 Every release attaches:
 
-- Platform artifacts named `handu-data-studio-<version>-<os>-<arch>[-setup].<ext>`
+- Platform artifacts named `handu-forge-<version>-<os>-<arch>[-setup].<ext>`
   (`windows-x64-setup.exe`, `windows-x64.msix`, `macos-arm64.dmg`, `macos-x64.dmg`, `linux-x64.AppImage`, `linux-x64.deb`, `linux-x64.rpm`, `android-arm64.apk`, …).
 - `SHA256SUMS` — coreutils format (`<hex>  <file name>`), one line per artifact, no paths.
 - `SHA256SUMS.sig` — base64 Ed25519 signature over the exact bytes of `SHA256SUMS`, produced in CI by `hds-sign-manifest sign` with the `HDS_UPDATE_SIGNING_KEY` secret.
@@ -25,7 +25,7 @@ Every release attaches:
 ## Check
 
 1. `NetworkPolicy::check(UpdateCheck)`.
-2. GET the releases API (HTTPS only, `User-Agent: handu-data-studio/<version>`, OS proxy settings, rustls + platform verifier).
+2. GET the releases API (HTTPS only, `User-Agent: handu-forge-updater/<version>`, OS proxy settings, rustls + platform verifier).
 3. Skip drafts and tags that aren't semver (`v1.2.3`, `v1.3.0-rc.1`).
 4. Channel filter: Stable ignores pre-releases; Pre-release accepts both.
 5. Newest version strictly greater than the installed version (semver ordering).

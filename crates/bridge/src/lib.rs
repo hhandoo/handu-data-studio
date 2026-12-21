@@ -6,5 +6,6 @@
 //! Business logic lives in the engine crates, not here and not in Flutter.
 
 pub mod api;
+mod audit_log;
 mod frb_generated;
 pub mod state;

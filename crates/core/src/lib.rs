@@ -1,4 +1,4 @@
-//! Shared primitives for handu Data Studio.
+//! Shared primitives for handuFORGE.
 //!
 //! This crate has no knowledge of Flutter, databases or file formats. It
 //! defines the identity of the application, the location of user data, the

@@ -8,20 +8,46 @@ import 'explorer.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `at`, `engine_error`, `new_id`, `parse`, `recipes_dir`, `session`, `stem`, `to_json`
+// These functions are ignored because they are not marked as `pub`: `at`, `engine_error`, `file_source`, `new_id`, `parse`, `recipes_dir`, `session`, `stage`, `stem`, `to_json`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectionTables`, `StagerSink`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `columns`, `read`, `row`
 
 Future<List<RecipeSummaryDto>> listRecipes() =>
     RustLib.instance.api.crateApiPrepListRecipes();
 
-/// A new recipe reading `path`, saved in the project. The file must be one
-/// DuckDB reads as a table (CSV, TSV, Parquet, JSON, JSON Lines).
-Future<String> createRecipe({required String name, required String path}) =>
-    RustLib.instance.api.crateApiPrepCreateRecipe(name: name, path: path);
+/// A new recipe reading `source_json` (from [`new_recipe_source`] or
+/// [`new_recipe_table_source`]), saved in the project.
+Future<String> createRecipe({
+  required String name,
+  required String sourceJson,
+}) => RustLib.instance.api.crateApiPrepCreateRecipe(
+  name: name,
+  sourceJson: sourceJson,
+);
 
-/// A source entry for `path`, for join and union steps; the caller adds it
-/// to the recipe.
-Future<String> newRecipeSource({required String path}) =>
-    RustLib.instance.api.crateApiPrepNewRecipeSource(path: path);
+/// The sheets of a spreadsheet file, in workbook order; empty for other
+/// files.
+Future<List<String>> recipeSourceSheets({required String path}) =>
+    RustLib.instance.api.crateApiPrepRecipeSourceSheets(path: path);
+
+/// A source entry for a file (`sheet` picks a spreadsheet's sheet; the
+/// first when empty). The caller adds it to a recipe or creates one with it.
+Future<String> newRecipeSource({required String path, String? sheet}) =>
+    RustLib.instance.api.crateApiPrepNewRecipeSource(path: path, sheet: sheet);
+
+/// A source entry for a table or view of a connection profile. Its rows are
+/// read when the recipe first runs, while the connection is open.
+Future<String> newRecipeTableSource({
+  required String connectionId,
+  required String database,
+  String? schema,
+  required String table,
+}) => RustLib.instance.api.crateApiPrepNewRecipeTableSource(
+  connectionId: connectionId,
+  database: database,
+  schema: schema,
+  table: table,
+);
 
 Future<String> loadRecipe({required String id}) =>
     RustLib.instance.api.crateApiPrepLoadRecipe(id: id);
@@ -86,6 +112,16 @@ Future<String> prepSql({required String recipeJson, required int step}) =>
       recipeJson: recipeJson,
       step: step,
     );
+
+/// Load the recipe's database tables again (and any sheet whose file
+/// changed), so the next preview or run sees their current rows.
+Future<List<StagedSourceDto>> prepReloadSources({
+  required PlatformInt64 sessionId,
+  required String recipeJson,
+}) => RustLib.instance.api.crateApiPrepPrepReloadSources(
+  sessionId: sessionId,
+  recipeJson: recipeJson,
+);
 
 /// Run the whole recipe and write every row to `dest`. An existing file is
 /// replaced only with `overwrite` (after the user confirmed).
@@ -189,4 +225,31 @@ class RecipeSummaryDto {
           steps == other.steps &&
           modified == other.modified &&
           error == other.error;
+}
+
+/// A source the recipe loads into its session before running.
+class StagedSourceDto {
+  final String name;
+  final PlatformInt64 rows;
+
+  /// Columns kept as text because a value did not convert to their type.
+  final List<String> textColumns;
+
+  const StagedSourceDto({
+    required this.name,
+    required this.rows,
+    required this.textColumns,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ rows.hashCode ^ textColumns.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StagedSourceDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          rows == other.rows &&
+          textColumns == other.textColumns;
 }

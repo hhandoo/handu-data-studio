@@ -1,6 +1,6 @@
-# handu_data_studio
+# handuFORGE desktop app
 
-handu Data Studio - Model. Connect. Explore.
+handuFORGE - Model. Connect. Explore.
 
 ## Getting Started
 

@@ -65,19 +65,43 @@ pub fn sha256_file(path: &Path) -> UpdaterResult<String> {
     Ok(hex::encode(h.finalize()))
 }
 
+/// Largest download accepted when the release does not announce a size.
+pub const MAX_ARTIFACT_BYTES: u64 = 1024 * 1024 * 1024;
+
 struct HashingWriter<W: Write> {
     inner: W,
     hasher: Sha256,
+    written: u64,
+    /// Bytes accepted at most: a server that sends more is cut off, so it
+    /// cannot fill the disk (HDS-093).
+    limit: u64,
 }
 
 impl<W: Write> Write for HashingWriter<W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.written.saturating_add(buf.len() as u64) > self.limit {
+            return Err(std::io::Error::other(format!(
+                "the download is larger than the {} bytes announced",
+                self.limit
+            )));
+        }
         let n = self.inner.write(buf)?;
         self.hasher.update(&buf[..n]);
+        self.written += n as u64;
         Ok(n)
     }
     fn flush(&mut self) -> std::io::Result<()> {
         self.inner.flush()
+    }
+}
+
+fn is_newer_than_this_build(version: &str) -> bool {
+    match (
+        crate::version::parse_tag(version),
+        crate::version::parse_tag(hds_core::APP_VERSION),
+    ) {
+        (Ok(offered), Ok(current)) => offered > current,
+        _ => false,
     }
 }
 
@@ -94,6 +118,15 @@ pub fn download_and_verify(
     progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
 ) -> UpdaterResult<VerifiedArtifact> {
     policy.check(NetworkPurpose::UpdateDownload)?;
+    // The offer is read back from the local store: check again that it is
+    // newer than this build, so it can never be used to install an older one.
+    if !is_newer_than_this_build(&offer.version) {
+        return Err(UpdaterError::Unsupported(format!(
+            "{} is not newer than this version ({})",
+            offer.version,
+            hds_core::APP_VERSION
+        )));
+    }
     let key = source
         .verifying_key
         .ok_or(UpdaterError::NoVerificationKey)?;
@@ -137,6 +170,12 @@ pub fn download_and_verify(
     let mut writer = HashingWriter {
         inner: std::io::BufWriter::new(file),
         hasher: Sha256::new(),
+        written: 0,
+        limit: if offer.artifact.size > 0 {
+            offer.artifact.size
+        } else {
+            MAX_ARTIFACT_BYTES
+        },
     };
     let result = http.download(&offer.artifact.browser_download_url, &mut writer, progress);
     let flush = writer.flush();
@@ -193,7 +232,7 @@ mod tests {
     use crate::version::Channel;
     use std::collections::HashMap;
 
-    const ART: &str = "handu-data-studio-1.1.0-linux-x64.AppImage";
+    const ART: &str = "handu-forge-1.1.0-linux-x64.AppImage";
 
     struct FakeServer {
         files: HashMap<String, Vec<u8>>,
@@ -357,5 +396,29 @@ mod tests {
             run(&server, &offer, true, dir.path()),
             Err(UpdaterError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn a_download_larger_than_announced_is_cut_off() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (server, mut offer) = setup(b"binary-payload", b"binary-payload", mt::SEED);
+        offer.artifact.size = 4;
+        let err = run(&server, &offer, true, dir.path()).expect_err("cut off");
+        assert!(err.to_string().contains("larger than the 4 bytes"), "{err}");
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path().join("1.1.0"))
+            .expect("dir")
+            .collect();
+        assert!(leftovers.is_empty(), "nothing left behind");
+    }
+
+    #[test]
+    fn an_offer_not_newer_than_this_build_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (server, mut offer) = setup(b"binary", b"binary", mt::SEED);
+        offer.version = "0.0.1".into();
+        let err = run(&server, &offer, true, dir.path()).expect_err("older");
+        assert!(err.to_string().contains("not newer"), "{err}");
+        assert!(!is_newer_than_this_build(hds_core::APP_VERSION));
+        assert!(!is_newer_than_this_build("not a version"));
     }
 }

@@ -25,4 +25,7 @@ class FileDialogs {
     );
     return file?.path;
   }
+
+  /// Ask for a folder. Returns null when the user cancels.
+  Future<String?> folder({required String confirm}) => fs.getDirectoryPath(confirmButtonText: confirm);
 }

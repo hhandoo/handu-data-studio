@@ -122,7 +122,7 @@ class ExportMenuButton extends StatelessWidget {
         children: <Widget>[
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: HdsSpace.sm),
-            child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            child: HdsSpinner(size: 14, strokeWidth: 2, semanticsLabel: null),
           ),
           if (onCancel != null)
             ToolbarIconButton(icon: Icons.stop_circle_outlined, tooltip: 'Cancel export', color: context.hds.danger, onPressed: onCancel),

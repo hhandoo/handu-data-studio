@@ -37,7 +37,7 @@ A model belongs to a project, must survive app upgrades, and must be easy to dif
    - The DDL dialog shows the script.
    - "Apply to connection…" lists only open connections, and read-only ones cannot be chosen (the engine's read-only guard also refuses writes).
    - A confirmation names the connection and database.
-   - Scripts only create tables. Nothing is dropped or altered: a diff-to-ALTER feature is planned and will need its own preview and confirmation.
+   - Scripts only create tables. Nothing is dropped or altered. Diff-to-ALTER was added later (2026-12-19, `docs/architecture/data-modeler.md`), with its own preview, data-loss flags and confirmation.
 6. **User-typed SQL fragments are checked.** Defaults, calculated-column expressions and dialect-specific types are placed into DDL. Validation refuses a fragment that contains `;`, a comment or unbalanced quotes or brackets, and a type must match a type-name syntax. Identifiers are quoted through `hds_file_engine::sql_text` (backticks for MySQL).
 7. **AppController gains a "before project change" hook**, so the modeler saves pending edits before a project is closed, switched or copied.
 
@@ -45,4 +45,4 @@ A model belongs to a project, must survive app upgrades, and must be easy to dif
 
 - Model files are plain, versioned JSON. They are readable in diffs and can be edited by hand. Unknown fields are not preserved by the Dart mirror, so a future format change must bump `format_version`, and older apps refuse newer files.
 - The Dart mirror duplicates the field list of `DataModel`. A model round-trip test in `modeler_test.dart` and the end-to-end test through the real engine catch drift.
-- Not covered yet: diff-to-ALTER against a live database, alignment guides, sharing the canvas with the future pipeline editor, and import of MySQL `ON DELETE` rules (the MySQL connector does not report them).
+- Not covered yet: sharing the canvas with the future pipeline editor, and import of MySQL `ON DELETE` rules (the MySQL connector does not report them).

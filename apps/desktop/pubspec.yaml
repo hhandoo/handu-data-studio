@@ -1,10 +1,10 @@
 name: handu_data_studio
-description: "handu Data Studio - Model. Connect. Explore."
+description: "handuFORGE - Model. Connect. Explore."
 publish_to: 'none'
 
 # Keep in sync with the Cargo workspace version; the release workflow
 # verifies that the tag, Cargo.toml and this file agree.
-version: 0.1.0-alpha.4+4
+version: 0.2.0-alpha.1+5
 
 environment:
   sdk: ^3.14.3
@@ -26,6 +26,7 @@ dependencies:
   file_selector: ^1.1.0
   url_launcher: ^6.3.3
   path_provider: ^2.1.6
+  window_manager: ^0.7.2
 
 dev_dependencies:
   flutter_test:
@@ -36,3 +37,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/brand/

@@ -4,13 +4,14 @@
 //! empty database. Read-only connections open the file read-only and set
 //! `query_only`.
 
-use crate::util::{bytes_cell, cell};
+use crate::util::{bytes_cell, bytes_exact, cell};
 use crate::{
     CancelHandle, ColumnInfo, ColumnMeta, ConnectionConfig, Connector, ConnectorError,
     ConnectorResult, ConstraintInfo, ConstraintKind, DbObject, Driver, IndexInfo, ObjectKind,
-    ObjectPath, QueryOutcome, RowSet, ServerInfo, TableDetails, check_read_only,
+    ObjectPath, QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, check_read_only,
+    single_query,
 };
-use hds_file_engine::sql_text::{quote_ident, split_statements};
+use hds_file_engine::sql_text::{Dialect, quote_ident, split_statements_in};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, InterruptHandle, OpenFlags};
 use std::path::Path;
@@ -50,6 +51,15 @@ fn value_text(v: ValueRef<'_>) -> Option<String> {
         ValueRef::Real(f) => Some(real_text(f)),
         ValueRef::Text(t) => Some(cell(String::from_utf8_lossy(t).into_owned())),
         ValueRef::Blob(b) => Some(bytes_cell(b)),
+    }
+}
+
+/// A value as streamed and exported: long text and binary values in full.
+fn value_exact(v: ValueRef<'_>) -> Option<String> {
+    match v {
+        ValueRef::Text(t) => Some(String::from_utf8_lossy(t).into_owned()),
+        ValueRef::Blob(b) => Some(bytes_exact(b)),
+        other => value_text(other),
     }
 }
 
@@ -351,7 +361,7 @@ impl Connector for SqliteConnector {
         sql: &str,
         max_rows: usize,
     ) -> ConnectorResult<QueryOutcome> {
-        let statements = split_statements(sql);
+        let statements = split_statements_in(sql, Dialect::Sqlite);
         if statements.is_empty() {
             return Err(ConnectorError::Query("nothing to execute".into()));
         }
@@ -380,6 +390,41 @@ impl Connector for SqliteConnector {
             rows_affected,
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
+    }
+
+    fn stream_query(
+        &mut self,
+        _database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        let statement = single_query(Driver::Sqlite, sql)?;
+        let mut stmt = self.conn.prepare(&statement).map_err(map_err)?;
+        let n = stmt.column_count();
+        if n == 0 {
+            return Err(ConnectorError::Query(
+                "the statement returned no rows to export".into(),
+            ));
+        }
+        let columns: Vec<ColumnMeta> = stmt
+            .columns()
+            .map(|c| ColumnMeta {
+                name: c.name().to_string(),
+                data_type: c.decl_type().unwrap_or("").to_uppercase(),
+            })
+            .collect();
+        sink.columns(&columns)?;
+        let mut rows = stmt.raw_query();
+        let mut count = 0u64;
+        while let Some(r) = rows.next().map_err(map_err)? {
+            let cells = (0..n)
+                .map(|i| r.get_ref(i).map(value_exact))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(map_err)?;
+            sink.row(&cells)?;
+            count += 1;
+        }
+        Ok(count)
     }
 
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
@@ -519,6 +564,20 @@ mod tests {
         )
         .expect_err("timeout");
         assert!(matches!(e, ConnectorError::Timeout(1)), "{e}");
+    }
+
+    #[test]
+    fn sqlite_export_streams_query_results() {
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        c.execute_script(
+            None,
+            "CREATE TABLE people (id INT, name VARCHAR(40), note VARCHAR(40) NULL)",
+            1,
+        )
+        .expect("create");
+        crate::check_export(c.as_mut(), None, "people");
     }
 
     #[test]

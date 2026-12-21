@@ -8,6 +8,7 @@ use chrono::{DateTime, Duration, Utc};
 
 use crate::clock::Clock;
 use crate::ledger::{Ledger, LedgerError, LedgerResult, fmt_time};
+use crate::maintenance::compile_windows;
 use crate::policy::plan;
 
 #[derive(Debug, Clone)]
@@ -52,6 +53,8 @@ pub struct TickReport {
     pub clock_went_back: Vec<String>,
     /// Triggers with more backlog than one tick looks at.
     pub backlog: Vec<String>,
+    /// Triggers waiting for a maintenance window to end.
+    pub held: Vec<String>,
     /// When the next occurrence of any trigger is due.
     pub next_wake: Option<DateTime<Utc>>,
 }
@@ -83,6 +86,11 @@ impl<C: Clock> Scheduler<C> {
         &self.clock
     }
 
+    /// Who this scheduler takes the lease as.
+    pub fn holder(&self) -> &str {
+        &self.config.holder
+    }
+
     /// Release the lease (clean shutdown).
     pub fn shutdown(&self) -> LedgerResult<()> {
         self.ledger.release_lease(&self.config.holder)
@@ -99,6 +107,10 @@ impl<C: Clock> Scheduler<C> {
         }
         report.leader = true;
         for trigger in self.ledger.triggers(true)? {
+            if trigger.definition.schedule.is_event() {
+                // Detected and recorded by the runtime, not on the clock.
+                continue;
+            }
             let compiled = match trigger.definition.schedule.compile() {
                 Ok(c) => c,
                 Err(e) => {
@@ -106,6 +118,10 @@ impl<C: Clock> Scheduler<C> {
                     continue;
                 }
             };
+            if let Err(e) = compile_windows(&trigger.definition.maintenance) {
+                report.invalid.push((trigger.id.clone(), e));
+                continue;
+            }
             let from = trigger.last_evaluated_at.unwrap_or_else(|| {
                 trigger
                     .definition
@@ -148,7 +164,7 @@ impl<C: Clock> Scheduler<C> {
                 }
                 Err(e) => return Err(e),
             };
-            report.skipped += p.skipped_total;
+            report.skipped += p.skipped_total + p.in_window_total;
             report.duplicates += committed.duplicates;
             report.queued.extend(
                 committed
@@ -159,6 +175,9 @@ impl<C: Clock> Scheduler<C> {
             if p.truncated {
                 report.backlog.push(trigger.id.clone());
                 report.next_wake = Some(now);
+            } else if let Some(end) = p.held_until {
+                report.held.push(trigger.id.clone());
+                report.next_wake = Some(report.next_wake.map_or(end, |w| w.min(end)));
             } else {
                 self.note_next(&mut report, &compiled, p.evaluated_until);
             }

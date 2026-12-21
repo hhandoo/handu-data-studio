@@ -34,6 +34,8 @@ Each decision gets an ADR in `docs/adr/` when its phase starts. Rejected alterna
 | D12 | **Git:** the `git2` crate (vendored libgit2, GPLv2 with linking exception) for status, stage, commit, branch, merge, stash, fetch and push over HTTPS/SSH; credentials in the OS vault. The **cell-level notebook diff** is implemented in Rust over parsed nbformat, so the UI needs no Python; nbdime is optional for 3-way merges. Hooks are never executed (libgit2 does not run hooks). Pre-commit/pre-push scanner for prohibited paths and secret patterns. | No Git install needed, and hooks can't run, which is exactly the trust posture required. | Bundling `git.exe` (size, hook execution); gitoxide (push/merge incomplete today). |
 | D13 | **Untrusted code policy:** imported or cloned notebooks, pipelines and scripts are marked untrusted until the user reviews them. Production jobs run **immutable snapshots** (content hash + optional Git commit), never the working copy. | Required by the brief, and the only safe default. | — |
 | D14 | **Worker isolation:** each notebook, Python or Spark execution runs in a child process under the runtime's least-privileged identity, with OS job limits (Windows Job Objects, `setrlimit`/cgroups v2 on Linux, `posix_spawn` limits on macOS). Strict offline profile: Windows Filtering Platform rule per worker (Windows), cgroup-bpf/nftables owner match (Linux), and a sandbox profile (macOS). **Where enforcement is unavailable, the UI says so and strict-offline jobs refuse to run.** | Python can always open sockets; an application toggle is not security. | Claiming isolation from import hooks. |
+
+  - **Progress (unreleased, 2026-12-21):** on Linux 6.7+, kernels in offline mode or with the block on run under Landlock (no TCP connect, bind only the kernel ports) and a seccomp socket filter, both inherited by child processes. Elsewhere they are refused (ADR-0047). Windows Filtering Platform and macOS sandbox adapters are not built.
 | D15 | **Installers:** Windows Inno Setup (exists), extended with optional service registration and the runtime bundles; macOS signed/notarised `.app` in a DMG with `SMAppService` registration; Linux `.deb`/`.rpm` with systemd units, plus an AppImage documented as user-service-only. Separate x64 and arm64 artifacts. | Native installers and honest startup modes. | One "universal" installer. |
 
 **Size budget.** The brief requires bundling Python + scientific stack (~500–800 MB installed), a JRE (~50 MB), Spark (~350 MB) and Git. Expect **0.9–1.4 GB installers** per platform. Phase 10 measures the real numbers; an optional "core" installer without Spark is worth considering.
@@ -54,14 +56,23 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Loading-state kit: skeletons, button busy states, determinate and indeterminate progress, long-operation panel (stage, elapsed time, cancel).
 - **Exit:** golden tests for light and dark themes; keyboard-only navigation test; no layout overflow at 1280×720 or 3840×2160.
 
-**Progress (0.1.0-alpha.3, pass 1):** tokens v2 (type scale, radii, motion with reduced-motion support, elevation) and full `HdsColors.lerp`/`copyWith`; grouped, collapsible navigation that lists only working workspaces; Messages panel backed by a session notification centre, with an unread badge, a status bar indicator and Ctrl+J; sidebar toggle (Ctrl+B); persisted layout (sidebar, Messages panel open and height, Explorer file panel width, last workspace) in `app.sqlite` preferences; the loading kit, used for SQL console runs and column profiling; overflow tests at 1280×720 and 3840×2160; keyboard shortcut tests. **Remaining:** the multi-document tab strip shared by all workspaces, a resizable inspector, open-tab persistence, and golden tests (they need a Flutter toolchain to generate the reference images, which this development machine does not have).
+**Progress (0.1.0-alpha.3, pass 1):** tokens v2 (type scale, radii, motion with reduced-motion support, elevation) and full `HdsColors.lerp`/`copyWith`; grouped, collapsible navigation that lists only working workspaces; Messages panel backed by a session notification centre, with an unread badge, a status bar indicator and Ctrl+J; sidebar toggle (Ctrl+B); persisted layout (sidebar, Messages panel open and height, Explorer file panel width, last workspace) in `app.sqlite` preferences; the loading kit, used for SQL console runs and column profiling; overflow tests at 1280×720 and 3840×2160; keyboard shortcut tests. **Pass 2 (unreleased, 2026-12-19, ADR-0019):**
+- a shared document tab strip for the Explorer and SQL Studio (the Data Modeler and Data Preparation stay single-document, with autosave);
+- open-tab persistence that never connects on restore;
+- resizable, persisted SQL library, modeler inspector and prep step list;
+- golden tests in light and dark, run on Linux.
+
+**Exit met (unreleased, 2026-12-19):** the keyboard-only navigation test passes, alongside the goldens and the overflow checks.
 
 ### Phase 3: Core data engineering (SQL Studio + Data Modeler + Data Preparation)
 - **SQL Studio:** multi-tab editor against any open connection or local DuckDB; schema-aware completion (from connector metadata); formatter; run selection or statement; cancel; multiple result sets in the existing virtualised grid; history and saved queries UI (G-04); export; `EXPLAIN` where supported.
 - **Data Modeler (G-01):** model document stored in the project (`models/*.hdm.json`, versioned schema), with entities, attributes, keys, relationships (1:1, 1:N, M:N with bridge generation), logical and physical views, fact, dimension and bridge stereotypes, and calculated columns. Canvas with pan and zoom, minimap, multi-select, snap and alignment guides, auto-layout (layered/Sugiyama), undo and redo (command stack), and autosave. **Reverse engineering** from connector metadata (tables, PK/FK). **Forward engineering:** dialect-specific DDL preview and diff-to-ALTER, applied only after explicit confirmation on non-read-only connections. Relationship suggestions from naming and type heuristics, labelled as suggestions.
 - **Data Preparation:** a step-based recipe (JSON) compiled to DuckDB SQL; bounded previews using the same SQL with `LIMIT`; the step list with undo and redo.
-  - **Progress (unreleased, 2026-12-18):** built (ADR-0017, `docs/architecture/data-prep.md`). The exit test `previews_match_full_runs_at_every_step` passes. Not yet built: Excel and database-table sources; Python and Spark steps (Phases 4–5).
+  - **Progress (unreleased, 2026-12-18):** built (ADR-0017, `docs/architecture/data-prep.md`). The exit test `previews_match_full_runs_at_every_step` passes. Excel-sheet and database-table sources were added on 2026-12-19 (ADR-0020). Python and Spark steps come in Phases 4–5.
 - **Exit:** modeler round trip test (reverse-engineer a SQLite schema, edit, generate DDL, apply to a scratch DB, re-reverse, then compare); preview vs full-run equivalence tests for recipes.
+  - **Progress (unreleased, 2026-12-19):** both exit tests pass. Diff-to-ALTER (`tests/migrate.rs`, verified on SQLite, DuckDB, PostgreSQL 16 and MariaDB) and alignment guides are built.
+  - Export of connection results and signature help are built too.
+  - Excel-sheet and database-table sources for recipes are built (ADR-0020). **Phase 3 is complete** (unreleased).
 
 ### Phase 4: Python and Notebook Studio
 - Packaging spike first: build the `python-build-standalone` + wheelhouse for Windows x64 in CI and measure size. **This gates the phase.**
@@ -70,6 +81,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Environment manager UI over `uv` (D7): list packages, create, duplicate, import requirements or wheels offline, export lock files.
 - `hds` Python SDK (`hds.connection(name)`, `hds.table(name)`, `hds.write(df, name)`, `hds.params()`, `hds.secret(name)` as a redacted handle, `hds.emit(event)`, `hds.output(**values)`).
 - **Exit:** the notebook scenarios in the brief (items 1–12 and 21), run in CI against the real bundled Python on all three OSes.
+  - **Progress (unreleased, 2026-12-19):** the kernel manager, offline environments, notebook files with trust, the `hds` SDK (`table`, `sql`, `write`, `params`, `output`) and the Notebooks workspace are built (ADR-0025, `docs/architecture/notebooks.md`). They are tested on Linux with a separately installed Python 3.13, including an end-to-end run with a real kernel. Environments use pip in offline mode instead of uv (deviation from D7, see the ADR). Headless runs are built as the Notebook pipeline activity (ADR-0035): the engine's own kernel client runs a trusted, fingerprint-pinned notebook in a fresh kernel, with parameters through `hds.params()` instead of `nbclient` and an injected cell (deviation from D8). Kernel memory and processor-time limits are built for Unix and tested on Linux (ADR-0040). Bundled Python is built for Linux packages (ADR-0051, 2026-12-21: 106 MB compressed). Not built: bundled Python on Windows and macOS, kernel limits on Windows (Job Objects), `hds.connection`/`secret` (`hds.emit` is built, ADR-0054), SQL cells on connections, an outline, environment duplication, and interrupt on Windows. The exit (bundled Python on three OSes in CI) is not met.
 
 ### Phase 5: Pipelines and the unified execution engine
 - `crates/runtime` (D2–D4) as a library first, hosted in-process for debug runs, with the same code later run by the service.
@@ -77,6 +89,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Activity library, in order: SQL, Copy (connection to warehouse/file), Notebook, Python script, data quality checks, control flow (If, ForEach, Until, Wait, variables, Execute pipeline).
 - Pipeline canvas (shared canvas package with the modeler), validation, debug run, run monitor with a Gantt timeline.
 - **Exit:** Scenario A in the brief runs end to end in CI with SQLite and PostgreSQL sources.
+  - **Progress (unreleased, 2026-12-19):** `crates/runtime` is built as a library (ADR-0021, `docs/architecture/pipelines.md`). It has pipeline documents, validation, the DAG executor (conditions, parallel branches, retries with backoff, timeouts, cancellation, resume), published snapshots and run history in `runtime.sqlite`. The Pipelines workspace is built (ADR-0022): project pipeline files, a canvas, an inspector, debug runs in the app through an activity host for SQL, Copy and Run recipe, safe resume, and a run monitor with a timeline. Since built: the Data quality activity (ADR-0032), the Notebook activity (ADR-0035) the If activity with true/false branches (ADR-0036) and Execute pipeline with children pinned into schedules (ADR-0037), and ForEach and Until with another pipeline as the loop body (ADR-0038). The Python script activity is built (ADR-0039). The Load to warehouse activity is built (ADR-0041) and **the Scenario A exit test passes** locally with SQLite and PostgreSQL sources (`crates/service/tests/scenario_a.rs`, 2026-12-20; not yet run in CI, which is paused by the owner). Drag-to-connect on the canvas is built (2026-12-20). The canvas is shared with the modeler (ADR-0052, 2026-12-21): zoom, Fit and an overview map in the pipeline editor.
 
 ### Phase 6: Background runtime and scheduler
 - `hds-runtime` binary + IPC (D3), OS adapters (D6), startup settings UI that shows the **actual** mode.
@@ -84,28 +97,53 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Missed-run policies, catch-up limits, maintenance windows, and concurrency limits at job, trigger and global level.
 - Scheduler Studio: inventory, wizard, calendar, and "why did or didn't this run" diagnostics from the occurrence ledger.
 - **Exit:** deterministic scheduler test suite (injected clock) covering every trigger, DST and clock jumps; on-hardware Scenario C and D per OS, recorded in TEST_REPORT.md.
+  - **Progress (unreleased, 2026-12-20):** schedules are hosted in the app (ADR-0026, `docs/architecture/scheduler.md`). This covers time-based triggers (interval, daily/weekdays/weekly, cron in a time zone, once, tumbling windows), each pinned to a published pipeline version. It also covers missed-run policies, global and per-trigger concurrency limits, run now, turning triggers on and off, removal that keeps history, recovery after a stop, and the Schedules page with an editor, a preview and a "why did or didn't this run" history. Event triggers followed (ADR-0027): app start, upstream pipeline completion (succeeded, failed or either, with loops refused) and file arrival (a reconciliation scan every 5 s with a settle time; files already there are noted, not run), each recorded once per event key in the same ledger. The background runtime followed (ADR-0028): the `hds-runtime` binary hosts the same job service with the app closed, leads through the same lease while the app defers to it, and answers on a Unix socket (0600, per-start token, JSON-RPC 2.0). It opens only the connections the user allowed, with OS-vault passwords. It is started by a systemd user unit on Linux, and Settings shows the mode systemd reports. Runs record their host process, so neither process ends the other's live runs. Still to build: the Windows named pipe and service/Task Scheduler adapter, the macOS launchd adapter, shipping `hds-runtime` in the installers (Phase 10), OS file-change notifications, login triggers on Windows and macOS, and Scenarios C and D on hardware. Maintenance windows (ADR-0042), a 7-day calendar, SQL-condition triggers (ADR-0043) custom-event triggers raised from the app or `hds-runtime raise-event` (ADR-0044), and login (Linux) and resume triggers (ADR-0045) are built (2026-12-21).
 
 ### Phase 7: Spark and warehouse
 - Bundled JRE + Spark (D10), `hds.spark()` session manager, Spark SQL cells, Spark activity, and job monitoring via the local status REST API on 127.0.0.1.
 - Warehouse (D11): explorer, managed and external tables, incremental and merge loads, SCD2 helper, backup and restore, storage usage.
 - **Exit:** Scenario B (Spark parts) and A (warehouse parts); measured benchmarks in PERFORMANCE_REPORT.md.
+  - **Progress (unreleased, 2026-12-19):** the warehouse is built (ADR-0024, `docs/architecture/warehouse.md`), with the Scenario A warehouse parts in `crates/warehouse/tests/scenario.rs` and measured timings in PERFORMANCE_REPORT.md. Spark is built (ADR-0053, 2026-12-21), as follows:
+    - Spark 4.2.1, not 3.5, because 3.5 does not run on the bundled Python 3.12; the bundled Temurin JRE 17 is as planned;
+    - `hds.spark()`, `%%spark_sql` cells, `hds.spark_table` and Spark DataFrames in `hds.write` (Parquet exchange with the warehouse);
+    - a Spark activity;
+    - measured timings in PERFORMANCE_REPORT.md.
+
+    Not built: job monitoring through Spark's status API (the web UI is off), and Windows and macOS bundles.
 
 ### Phase 8: Git and GitHub
 - Source Control panel over `git2` (D12), a notebook-aware diff, stash, branches, and merge with conflict UI.
 - Optional GitHub: OAuth device flow or a token in the vault; push and pull are always user-initiated; the transmission review lists files and scanner results.
 - Jobs pinned to commits.
 - **Exit:** Scenario E against a local bare repository in CI; GitHub against a test repository, run manually.
+  - **Progress (unreleased, 2026-12-19):** built (ADR-0023, `docs/architecture/source-control.md`). Scenario E passes against a local bare repository (`crates/git/tests/scenario.rs`, run locally, not yet in CI). The HTTPS transport passed against a local TLS `git-http-backend`; GitHub against a test repository has not been run. A token in the vault is built; the OAuth device flow is built (ADR-0050, 2026-12-21) and needs an OAuth app client id in release builds. Schedules pinned to a Git commit are built (ADR-0049, 2026-12-21).
 
 ### Phase 9: Governance and security
 - Catalogue (built from the warehouse, connections and pipelines), lineage from declared activity inputs and outputs (verified vs inferred), quality rules and scorecards, audit log, and worker network enforcement (D14).
 - **Exit:** Scenario G with traffic capture (offline verification).
+  - **Progress (unreleased, 2026-12-21):** `scripts/scenario_g.sh` runs `crates/bridge/tests/scenario_g.rs` in a network namespace with only loopback, under `strace`, and passes. With offline mode on, nothing tried to leave the computer. With offline mode off, only failed DNS lookups were tried, and the app kept working. Spark is refused in offline mode (ADR-0053), so it cannot reach the network there. The scheduler in the app stands in for the background runtime process.
+  - **Progress (unreleased, 2026-12-20):** the data catalogue is built (ADR-0029, `docs/architecture/catalog.md`). What people say about assets (descriptions, owners, classifications, sensitivity, tags, glossary terms, column notes, declared retention) is kept in the project's `catalog/` folder as versioned JSON. What this computer found (assets, columns, schema changes) is kept in the project database, read from the project's files and the local warehouses on refresh, and from a connection only when the person asks, through a session they opened. Sensitivity is suggested from column names and applied only when accepted; schema drift is recorded and reviewed, never acted on. Lineage is built (ADR-0030, `docs/architecture/lineage.md`): a graph built from what the project holds (warehouse loads, views and external tables, pipeline activities and their recent runs, recipes, data models, notebook `hds` calls, and links declared in the catalogue), each link labelled observed, declared or inferred, with column flows only where a single SELECT makes them certain, and gaps shown as notes. Data-quality checks are built (ADR-0031, `docs/architecture/quality.md`): rules kept in the project's `catalog/quality.json`, 13 checks that only read (nulls, uniqueness, duplicates, type, range, allowed values, pattern, references, freshness, schema, row count, reconciliation, custom SQL approved per computer), thresholds and warning or failure severity, results, scorecards, trends and history kept per computer, and failing-row examples kept in memory only and masked by the catalogue's sensitive-data flags. Data quality reaches pipelines and schedules (ADR-0032): a Data quality activity that fails a run when rules do not hold, and a data-quality event trigger that starts a remediation pipeline, with a loop guard so remediation that re-checks does not start itself again. The audit log is built (ADR-0034): a per-computer, append-only, hash-chained record of consequential actions in `app.sqlite`, with no SQL text, data or secrets, read, checked and exported in Settings. Remediation notebooks work through the Notebook activity (ADR-0035). Still to build: custom Python rules, worker network enforcement (D14), and Scenario G.
 
 ### Phase 10: Packaging
 - Per-OS, per-arch installers with all runtimes, service registration, repair, upgrade with job drain, uninstall that keeps data, SBOM (CycloneDX via `cargo-cyclonedx` + pip-licenses + bundled-binary inventory), and third-party notices.
 - **Exit:** clean-VM install, upgrade and uninstall tests per OS.
+  - **Progress (unreleased, 2026-12-21, ADR-0046):** built:
+    - the SBOM (CycloneDX 1.5, from `scripts/release/third_party.py` instead of `cargo-cyclonedx`, which is not installed), third-party notices and a licence check in CI and the release;
+    - `hds-runtime` in the Linux packages;
+    - draining stops on `SIGTERM`, `stop --drain` and the `.deb` prerm;
+    - packages that neither create nor remove user data.
+
+    Since built: the Python bundle (ADR-0051) and the JRE and Spark bundle (ADR-0053), both Linux only. Not built: those bundles on Windows and macOS, `pip-licenses`, `hds-runtime` in the Windows and macOS packages, repair. Not run: the clean-VM tests.
 
 ### Phase 11: Hardening
 - Performance suite, accessibility audit, soak tests of the runtime (7-day scheduled workload), and documentation (USER_GUIDE, INSTALLATION, KNOWN_ISSUES).
+  - **Progress (unreleased, 2026-12-21):** built:
+    - the accessibility audit test on all workspaces (HDS-097 to 099 fixed);
+    - a 7-day scheduled workload on a simulated clock (`crates/runtime/tests/soak.rs`);
+    - the Data Explorer benchmark;
+    - the three documents.
+
+    Not done: a soak of a real process over seven real days, and screen readers on real systems.
 
 ## 4. Dependencies between phases
 

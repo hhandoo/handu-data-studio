@@ -67,6 +67,30 @@ pub static APP_MIGRATIONS: MigrationSet = MigrationSet {
             CREATE INDEX connections_by_folder ON connections (folder_id);
         "#,
         },
+        Migration {
+            version: 3,
+            name: "audit log",
+            sql: r#"
+            CREATE TABLE audit_log (
+                id INTEGER PRIMARY KEY,
+                occurred_at TEXT NOT NULL,
+                category TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target TEXT NOT NULL,
+                outcome TEXT NOT NULL,          -- ok | refused | failed
+                detail TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                prev_hash TEXT NOT NULL,
+                hash TEXT NOT NULL
+            );
+            CREATE INDEX audit_log_by_category ON audit_log (category, id);
+            -- Append-only: entries are never changed or removed by the app.
+            CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+            BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
+            CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+            BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
+        "#,
+        },
     ],
 };
 
@@ -199,7 +223,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let (store, report) =
             AppStore::open(&dir.path().join("app.sqlite"), dir.path()).expect("open");
-        assert_eq!(report.to_version, 2);
+        assert_eq!(report.to_version, 3);
 
         assert_eq!(store.get_pref::<bool>("theme.dark").expect("get"), None);
         store.set_pref("theme.dark", &true).expect("set");

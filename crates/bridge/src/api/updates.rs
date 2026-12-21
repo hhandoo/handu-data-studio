@@ -374,6 +374,16 @@ pub fn cancel_update_download() -> Result<()> {
 /// Execute the install plan for the verified download. Only call after the
 /// user confirmed the dialog showing the plan summary.
 pub fn install_downloaded_update() -> Result<()> {
+    crate::audit_log::record(
+        "updates",
+        "installed an update",
+        "",
+        "",
+        install_downloaded_update_unaudited(),
+    )
+}
+
+fn install_downloaded_update_unaudited() -> Result<()> {
     let st = state::get()?;
     let guard = st.pending_update.lock();
     let artifact = guard

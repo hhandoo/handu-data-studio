@@ -24,7 +24,8 @@ use std::path::Path;
 
 use hds_file_engine::FileKind;
 use hds_file_engine::sql_text::{
-    is_row_returning, leading_keyword, quote_ident as qi, quote_literal as ql, split_statements,
+    Dialect, TokenKind, is_row_returning, leading_word, quote_ident as qi, quote_literal as ql,
+    split_statements, tokenize,
 };
 
 use crate::recipe::{
@@ -115,7 +116,10 @@ pub fn compile_source(recipe: &Recipe) -> Result<Plan, CompileError> {
 }
 
 fn build(recipe: &Recipe, end: usize) -> Result<Plan, CompileError> {
-    let mut ctes = vec![("src_0".to_string(), source_body(&recipe.input, None)?)];
+    let mut ctes = vec![(
+        "src_0".to_string(),
+        source_body(recipe, &recipe.input, None)?,
+    )];
     let mut prev = "src_0".to_string();
     // Extra sources are added once, the first time a step refers to them.
     let mut extra: Vec<(String, String)> = Vec::new();
@@ -134,7 +138,10 @@ fn build(recipe: &Recipe, end: usize) -> Result<Plan, CompileError> {
                 })?;
             let name = format!("src_{}", index + 1);
             if !extra.iter().any(|(n, _)| *n == name) {
-                extra.push((name.clone(), source_body(&recipe.sources[index], Some(i))?));
+                extra.push((
+                    name.clone(),
+                    source_body(recipe, &recipe.sources[index], Some(i))?,
+                ));
             }
             Ok(name)
         };
@@ -154,7 +161,10 @@ fn build(recipe: &Recipe, end: usize) -> Result<Plan, CompileError> {
     };
     // Belt and braces: whatever the steps contain, the result must be one
     // statement, so running it can never execute anything else.
-    if split_statements(&plan.sql()).len() != 1 {
+    let sql = plan.sql();
+    if split_statements(&sql).len() != 1
+        || hds_file_engine::analytics::check_single_query(&sql).is_err()
+    {
         return err(None, "the recipe does not compile to a single query");
     }
     Ok(plan)
@@ -167,25 +177,56 @@ fn kind_from_token(token: &str) -> Option<FileKind> {
         "parquet" => FileKind::Parquet,
         "json" => FileKind::Json,
         "jsonl" | "ndjson" | "json_lines" => FileKind::JsonLines,
+        "xlsx" | "xlsm" | "xlsb" => FileKind::Xlsx,
+        "xls" => FileKind::Xls,
+        "ods" => FileKind::Ods,
         _ => return None,
     })
 }
 
-fn source_body(source: &Source, step: Option<usize>) -> Result<String, CompileError> {
-    let path = Path::new(&source.path);
-    let kind = if source.format.trim().is_empty() {
-        hds_file_engine::detect(path)
-            .map_err(|e| CompileError {
-                step,
-                message: format!("{}: {e}", source.name),
-            })?
-            .kind
+/// The key of a source's staged table ([`hds_file_engine::stage`]): sheets
+/// and database tables are loaded into the session before the recipe runs.
+pub fn stage_key(recipe: &Recipe, source: &Source) -> String {
+    format!("{}_{}", recipe.id, source.id)
+}
+
+/// The file kind of a file source (detected when its format is empty).
+pub fn file_kind(source: &Source) -> Result<FileKind, String> {
+    if source.format.trim().is_empty() {
+        hds_file_engine::detect(Path::new(&source.path))
+            .map(|d| d.kind)
+            .map_err(|e| format!("{}: {e}", source.name))
     } else {
-        kind_from_token(&source.format).ok_or_else(|| CompileError {
-            step,
-            message: format!("unknown file format {:?}", source.format),
-        })?
+        kind_from_token(&source.format)
+            .ok_or_else(|| format!("unknown file format {:?}", source.format))
+    }
+}
+
+pub fn is_spreadsheet(kind: FileKind) -> bool {
+    matches!(kind, FileKind::Xlsx | FileKind::Xls | FileKind::Ods)
+}
+
+fn source_body(
+    recipe: &Recipe,
+    source: &Source,
+    step: Option<usize>,
+) -> Result<String, CompileError> {
+    let staged = || {
+        format!(
+            "SELECT * FROM {}",
+            qi(&hds_file_engine::stage::table_name(&stage_key(
+                recipe, source
+            )))
+        )
     };
+    if source.table.is_some() {
+        return Ok(staged());
+    }
+    let kind = file_kind(source).map_err(|message| CompileError { step, message })?;
+    if is_spreadsheet(kind) {
+        return Ok(staged());
+    }
+    let path = Path::new(&source.path);
     let reader = hds_file_engine::tabular::reader_sql(path, kind).map_err(|e| CompileError {
         step,
         message: format!("{}: {e}", source.name),
@@ -295,77 +336,50 @@ pub fn check_fragment(step: usize, text: &str) -> Result<String, CompileError> {
     if trimmed.is_empty() {
         return err(Some(step), "write the SQL for this step");
     }
-    let chars: Vec<char> = trimmed.chars().collect();
+    // DuckDB's own lexical rules (nested comments, E-strings after numbers,
+    // dollar quotes), so this check and DuckDB agree on where text ends.
     let mut depth: i64 = 0;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        match c {
-            '\'' | '"' => {
-                // E'…' strings take backslash escapes, so this scanner could
-                // disagree with DuckDB about where they end: refuse them.
-                let escape_string = c == '\''
-                    && i > 0
-                    && matches!(chars[i - 1], 'e' | 'E')
-                    && (i < 2 || !(chars[i - 2].is_alphanumeric() || chars[i - 2] == '_'));
-                if escape_string {
-                    return err(Some(step), "E'…' strings are not supported here; use '…'");
-                }
-                // Quoted text; a doubled quote is an escaped quote.
-                let mut j = i + 1;
-                loop {
-                    match chars.get(j) {
-                        None => return err(Some(step), "a quote is not closed"),
-                        Some(&q) if q == c => {
-                            if chars.get(j + 1) == Some(&c) {
-                                j += 2;
-                                continue;
-                            }
-                            break;
-                        }
-                        Some(_) => j += 1,
-                    }
-                }
-                i = j + 1;
-                continue;
+    for t in tokenize(trimmed, Dialect::DuckDb) {
+        if !t.closed {
+            return err(
+                Some(step),
+                if t.kind == TokenKind::BlockComment {
+                    "a /* comment is not closed"
+                } else {
+                    "a quote is not closed"
+                },
+            );
+        }
+        match t.kind {
+            // E'…' strings take backslash escapes: refused, to keep the
+            // fragment's text plain.
+            TokenKind::EscapeStr => {
+                return err(Some(step), "E'…' strings are not supported here; use '…'");
             }
-            '-' if chars.get(i + 1) == Some(&'-') => {
-                while i < chars.len() && chars[i] != '\n' {
-                    i += 1;
-                }
-                continue;
-            }
-            '/' if chars.get(i + 1) == Some(&'*') => {
-                let mut j = i + 2;
-                loop {
-                    if j + 1 >= chars.len() {
-                        return err(Some(step), "a /* comment is not closed");
-                    }
-                    if chars[j] == '*' && chars[j + 1] == '/' {
-                        break;
-                    }
-                    j += 1;
-                }
-                i = j + 2;
-                continue;
-            }
-            '$' => {
+            TokenKind::DollarStr => {
                 return err(
                     Some(step),
                     "dollar-quoted text ($…$) is not supported here; use '…'",
                 );
             }
-            '(' => depth += 1,
-            ')' => {
+            TokenKind::Other if t.text(trimmed).contains('$') => {
+                return err(
+                    Some(step),
+                    "dollar-quoted text ($…$) is not supported here; use '…'",
+                );
+            }
+            TokenKind::Open => depth += 1,
+            TokenKind::Close => {
                 depth -= 1;
                 if depth < 0 {
                     return err(Some(step), "a closing bracket has no opening bracket");
                 }
             }
-            ';' => return err(Some(step), "only one statement is allowed (remove the ';')"),
+            TokenKind::Semicolon => {
+                return err(Some(step), "only one statement is allowed (remove the ';')");
+            }
             _ => {}
         }
-        i += 1;
     }
     if depth != 0 {
         return err(Some(step), "a bracket is not closed");
@@ -906,15 +920,23 @@ fn step_body(
                 message: e.to_string(),
             })?;
             let input_cte = format!("{} AS (SELECT * FROM {input})", qi("input"));
-            if leading_keyword(&q) == "with" {
+            // The query's own WITH, when the query starts with it (not
+            // after a bracket), as the token after which its CTEs follow.
+            let own_with = tokenize(&q, Dialect::DuckDb)
+                .into_iter()
+                .find(|t| !t.is_trivia())
+                .filter(|t| t.kind == TokenKind::Word && t.text(&q).eq_ignore_ascii_case("with"));
+            if let Some(with) = own_with {
                 // Merge with the query's own WITH: `WITH input AS (…), <its CTEs>`.
-                let rest = q.trim_start()[4..].trim_start();
-                let (recursive, rest) = match rest.get(..9) {
-                    Some(w) if w.eq_ignore_ascii_case("recursive") => {
-                        ("RECURSIVE ", rest[9..].trim_start())
-                    }
-                    _ => ("", rest),
-                };
+                let mut rest = q[with.end..].trim_start();
+                let mut recursive = "";
+                if let Some(word) = leading_word(rest, Dialect::DuckDb)
+                    && word.start == 0
+                    && word.text(rest).eq_ignore_ascii_case("recursive")
+                {
+                    recursive = "RECURSIVE ";
+                    rest = rest[word.end..].trim_start();
+                }
                 format!("WITH {recursive}{input_cte},\n{rest}\n")
             } else {
                 format!("WITH {input_cte}\n{q}\n")

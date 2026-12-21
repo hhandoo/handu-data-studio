@@ -156,6 +156,7 @@ class SqlStudioTab extends ChangeNotifier {
   bool _closed = false;
   bool exporting = false;
   bool _exportCancelled = false;
+  SqlTarget? _exportTarget;
 
   /// The statements of the last run, in order.
   final List<StatementRun> runs = <StatementRun>[];
@@ -188,6 +189,11 @@ class SqlStudioTab extends ChangeNotifier {
     LocalTarget() => 'duckdb',
     ConnectionTarget() => session?.driver,
   };
+
+  /// Functions for signature help: the curated built-ins of the driver,
+  /// plus the database's own functions where the connector reports their
+  /// arguments (PostgreSQL).
+  List<SqlFunctionSignature> get functions => <SqlFunctionSignature>[...builtinSqlFunctions(driver), ...catalog.functions];
 
   SqlIdentifierQuote get quoteStyle =>
       driver == 'mysql' || driver == 'mariadb' ? SqlIdentifierQuote.backtick : SqlIdentifierQuote.doubleQuote;
@@ -251,6 +257,31 @@ class SqlStudioTab extends ChangeNotifier {
     return at == null ? const <(String, int)>[] : <(String, int)>[(at.text, at.start)];
   }
 
+  /// On a writable server connection, statements that drop, empty or change
+  /// data or structure are run only after the user confirms them. With no
+  /// page to ask (`confirmChanges` unset) they are refused.
+  bool _needsConfirmation(List<(String, int)> statements) =>
+      _target is ConnectionTarget && !(session?.readOnly ?? true) && statements.any(((String, int) s) => destructiveKeyword(s.$1) != null);
+
+  Future<bool> _confirmChanges(List<(String, int)> statements) async {
+    final kinds = <String>{
+      for (final s in statements)
+        if (destructiveKeyword(s.$1) case final String k) k,
+    };
+    final confirm = _owner.confirmChanges;
+    if (confirm == null) {
+      _owner.app.notify('Statements that change the database need confirmation; open SQL Studio to run them.', isError: true);
+      return false;
+    }
+    final n = statements.length;
+    final ok = await confirm(
+      'Change the database?',
+      '${n == 1 ? 'This statement' : 'These $n statements'} will run on $targetLabel and include ${(kinds.toList()..sort()).join(', ')}. '
+          'This cannot be undone from here.',
+    );
+    return ok && !_closed;
+  }
+
   /// Runs statements one by one in the target's session, stopping at the
   /// first error. Each statement gets its own result.
   Future<void> run([RunScope scope = RunScope.current]) => _execute(statementsFor(scope), plan: false);
@@ -278,6 +309,9 @@ class SqlStudioTab extends ChangeNotifier {
     final reason = unavailableReason;
     if (reason != null) {
       _owner.app.notify(reason, isError: true);
+      return;
+    }
+    if (!plan && _needsConfirmation(statements) && !await _confirmChanges(statements)) {
       return;
     }
     for (final r in runs) {
@@ -399,25 +433,46 @@ class SqlStudioTab extends ChangeNotifier {
   }
 
   /// The query whose full result can be exported: the current result, when
-  /// it came from a local statement that returned rows.
+  /// it came from a statement that returned rows. On a connection the
+  /// export runs the query again, without the row limit.
   String? get exportableSql {
     final r = currentRun;
-    if (running || _target is! LocalTarget || r == null || r.isPlan || r.status != StatementStatus.ok || !r.returnsRows) {
+    if (running || r == null || r.isPlan || r.status != StatementStatus.ok || !r.returnsRows) {
+      return null;
+    }
+    if (_target is ConnectionTarget && session == null) {
       return null;
     }
     return r.sql;
   }
 
+  /// Parquet needs typed columns, which only the local engine has.
+  List<ExportFormatDto> get exportFormats => _target is LocalTarget
+      ? const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines]
+      : const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.jsonLines];
+
   Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
     final sql = exportableSql;
     if (sql == null) {
-      throw StateError('Run a query that returns rows on Local DuckDB before exporting.');
+      throw StateError('Run a query that returns rows before exporting.');
     }
+    final target = _target;
+    _exportTarget = target;
     exporting = true;
     _exportCancelled = false;
     notifyListeners();
     try {
-      return await _engine.exportSql(localSession, sql, dest: dest, format: format, overwrite: overwrite);
+      return await switch (target) {
+        LocalTarget() => _engine.exportSql(localSession, sql, dest: dest, format: format, overwrite: overwrite),
+        ConnectionTarget(:final profileId) => _engine.exportFromConnection(
+          profileId,
+          session?.currentDatabase,
+          sql,
+          dest: dest,
+          format: format,
+          overwrite: overwrite,
+        ),
+      };
     } catch (_) {
       if (_exportCancelled) {
         throw const ExportCancelled();
@@ -436,7 +491,12 @@ class SqlStudioTab extends ChangeNotifier {
       return;
     }
     _exportCancelled = true;
-    await _engine.cancelSql(localSession);
+    switch (_exportTarget) {
+      case ConnectionTarget(:final profileId):
+        await _engine.cancelConnectionWork(profileId);
+      case LocalTarget() || null:
+        await _engine.cancelSql(localSession);
+    }
   }
 
   /// Load relations (and, for Local DuckDB, columns) for completion. A
@@ -501,6 +561,9 @@ class SqlStudioTab extends ChangeNotifier {
           final db = s.currentDatabase;
           final schemas = s.capabilities.schemas ? await _engine.listSchemas(profileId, db) : const <String>[];
           final relations = <SqlCatalogRelation>[];
+          final functions = <SqlFunctionSignature>[];
+          // Only PostgreSQL lists routine arguments; elsewhere the detail is empty.
+          final withArguments = s.driver == 'postgres';
           // Objects of each schema (at most 50 schemas, to keep this quick).
           for (final String? schema in schemas.isEmpty ? <String?>[null] : schemas.take(50).toList()) {
             final objects = await _engine.listDbObjects(profileId, db, schema);
@@ -512,8 +575,15 @@ class SqlStudioTab extends ChangeNotifier {
                   .where((DbObjectInfoDto o) => o.isRelation)
                   .map((DbObjectInfoDto o) => SqlCatalogRelation(name: o.name, schema: schema, kind: o.kind)),
             );
+            if (withArguments) {
+              functions.addAll(
+                objects
+                    .where((DbObjectInfoDto o) => o.kind == 'function')
+                    .map((DbObjectInfoDto o) => SqlFunctionSignature.fromDetail(o.name, o.detail)),
+              );
+            }
           }
-          next = SqlCatalog(schemas: schemas, relations: relations);
+          next = SqlCatalog(schemas: schemas, relations: relations, functions: functions);
       }
       if (_closed || _target != target) {
         return;
@@ -596,6 +666,39 @@ class SqlStudioTab extends ChangeNotifier {
 
 /// SQL Studio: editor tabs against Local DuckDB or open connections, plus
 /// the project's query history and saved queries.
+/// The keyword of a statement that drops, empties or changes data or
+/// structure (`DELETE`, `DROP`…), or null. Leading comments are skipped; a
+/// `WITH` statement counts by the data-changing keyword it holds.
+String? destructiveKeyword(String sql) {
+  const words = <String>{'DELETE', 'DROP', 'TRUNCATE', 'ALTER', 'UPDATE', 'RENAME', 'GRANT', 'REVOKE', 'MERGE', 'REPLACE'};
+  var s = sql;
+  for (;;) {
+    s = s.trimLeft();
+    if (s.startsWith('--') || s.startsWith('#')) {
+      final nl = s.indexOf('\n');
+      s = nl < 0 ? '' : s.substring(nl + 1);
+    } else if (s.startsWith('/*')) {
+      final end = s.indexOf('*/', 2);
+      s = end < 0 ? '' : s.substring(end + 2);
+    } else {
+      break;
+    }
+  }
+  final first = RegExp(r'^[A-Za-z]+').stringMatch(s)?.toUpperCase();
+  if (first == null) {
+    return null;
+  }
+  if (words.contains(first)) {
+    return first;
+  }
+  if (first == 'WITH') {
+    for (final m in RegExp(r'\b(DELETE|UPDATE|MERGE)\b', caseSensitive: false).allMatches(s)) {
+      return m.group(1)!.toUpperCase();
+    }
+  }
+  return null;
+}
+
 class SqlStudioController extends ChangeNotifier {
   SqlStudioController(this.engine, this.app, this.connections) {
     app.addListener(_onApp);
@@ -606,6 +709,10 @@ class SqlStudioController extends ChangeNotifier {
   final Engine engine;
   final AppController app;
   final ConnectionsController connections;
+
+  /// Asks the user to confirm statements that change a server database;
+  /// set by the SQL Studio page while it is shown.
+  Future<bool> Function(String title, String message)? confirmChanges;
 
   final List<SqlStudioTab> tabs = <SqlStudioTab>[];
   int _active = -1;
@@ -657,6 +764,11 @@ class SqlStudioController extends ChangeNotifier {
 
   SqlStudioTab newTab({SqlTarget? target, String sql = '', String? title, String? savedQueryId}) {
     _seq++;
+    // Restored "Query N" titles push the counter past N, so new tabs don't repeat them.
+    final n = title == null ? null : RegExp(r'^Query (\d+)$').firstMatch(title)?.group(1);
+    if (n != null && int.parse(n) > _seq) {
+      _seq = int.parse(n);
+    }
     final t = SqlStudioTab._(
       this,
       id: 'sql-$_seq',
@@ -687,6 +799,26 @@ class SqlStudioController extends ChangeNotifier {
     if (i >= 0 && i != _active) {
       _active = i;
       notifyListeners();
+    }
+  }
+
+  /// Move the tab at [from] to index [to] (counted after it was taken
+  /// out); the same tab stays active.
+  void moveTab(int from, int to) {
+    if (from < 0 || from >= tabs.length || from == to) {
+      return;
+    }
+    final current = active;
+    final t = tabs.removeAt(from);
+    tabs.insert(to.clamp(0, tabs.length), t);
+    _active = current == null ? -1 : tabs.indexOf(current);
+    notifyListeners();
+  }
+
+  /// Activate the next (+1) or previous (-1) tab, wrapping around.
+  void activateRelative(int delta) {
+    if (tabs.length > 1) {
+      activate(tabs[(_active + delta) % tabs.length]);
     }
   }
 

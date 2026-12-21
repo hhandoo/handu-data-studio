@@ -1,0 +1,100 @@
+# Source control (`hds-git`)
+
+A project folder can be put under Git version control from the Source Control workspace (Ctrl+7). The engine is the `hds-git` crate over vendored libgit2. The bridge API is `crates/bridge/src/api/git.rs`; the UI is `apps/desktop/lib/src/source_control/`. Decision record: [ADR-0023](../adr/0023-source-control-with-git.md).
+
+## What is versioned
+
+The repository is the project folder itself (`<name>.hdw/`). `init` writes this `.gitignore` when the folder has none (its comments are shortened here):
+
+```
+history/            # the project's local file history (deleted files, old versions)
+.history/
+backups/
+*.tmp
+metadata.sqlite     # the project database: local state, rebuilt from the files
+metadata.sqlite-wal
+metadata.sqlite-shm
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+```
+
+What gets versioned:
+
+- the project manifest;
+- models (`models/*.json`);
+- recipes, pipelines, queries and notebooks.
+
+Credentials are never in the project (connections are named by profile id), so cloning a project needs the person to set up their own connections.
+
+## Operations
+
+| Area | What it does | Safeguards |
+| --- | --- | --- |
+| Status | Staged, unstaged and conflicted files; branch, upstream, ahead/behind; merge state | — |
+| Stage / unstage | Index updates, including deletions | — |
+| Discard | Restores tracked files from the index | UI confirmation; untracked files are refused, never deleted |
+| Commit | Commits the index; finishes a merge (two parents) | Needs a name and email; refuses an empty commit and unresolved conflicts; secret scanner |
+| History | Paged log, a commit's files, a file's diff in a commit | — |
+| Branches | Create (optionally from a revision), switch, delete | Switching never overwrites uncommitted changes; deleting an unmerged branch needs `force` (not offered in the UI) |
+| Merge | Fast-forward, merge commit, or stop with conflicts | Requires no uncommitted changes to tracked files |
+| Conflicts | Ancestor/ours/theirs text; resolve with ours, theirs, or the edited file | Marking the edited file resolved is refused while conflict markers remain |
+| Abort merge | Hard reset to HEAD and clear the merge state | UI confirmation |
+| Stashes | Save (with new files), list, apply, pop, drop | Drop asks first |
+| Remotes | Add/remove; folder paths or `https://` | `http://`, SSH and passwords in URLs are refused |
+| Fetch / pull | `+refs/heads/*:refs/remotes/<remote>/*` with prune, no tags; pull merges the upstream | Network only for HTTPS, through the policy |
+| Push | The current branch, after the review dialog | Non-fast-forward refused ("pull first"); scanner on every file the commits change |
+| Clone | Into a new folder, then opened as a project if it is one | — |
+
+## Diffs
+
+- Text: Patience line diff with three lines of context, shown as hunks with old and new line numbers.
+- Notebooks (`.ipynb`):
+  - cells are matched by id when every cell has one, otherwise by type and source;
+  - each cell is shown as added, removed, modified or unchanged, with line hunks of its source;
+  - outputs that changed are flagged rather than diffed, and notebook metadata changes are flagged;
+  - a notebook that is not valid JSON falls back to a text diff.
+- Binary files (a NUL byte in the first 8 KB) and files over 2 MB are summarised by size.
+
+## Secret scanner
+
+The scanner runs on the staged files before a commit, and on the files each commit a push would send adds or changes (each commit, not only the end result: a secret added in one commit and removed in the next is still pushed). Names are compared in lower case. Files over 5 MB are reported as not scanned, binary files are skipped, and UTF-16 text with a byte-order mark is read as text.
+
+| Rule | Kind | Blocks |
+| --- | --- | --- |
+| `credential-vault` | file name: `credentials.vault.json`, `.git-credentials` | yes |
+| `env-file` | `.env`, `.env.*` (not `.example`, `.sample`, `.template`) | yes |
+| `private-key-file` | `id_rsa`, `id_ed25519`…, `*.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.kdbx` | yes |
+| `password-file` | `.netrc`, `.pgpass`, `.my.cnf` | yes |
+| `project-database` | `metadata.sqlite`, `metadata.sqlite-wal`, `-shm` and backups: this computer's history and approvals | yes |
+| `private-key` | `-----BEGIN … PRIVATE KEY-----` | yes |
+| `aws-access-key`, `github-token`, `slack-token`, `google-api-key`, `stripe-key` | known token formats | yes |
+| `url-with-password` | `scheme://user:password@host` | warning |
+| `assigned-secret` | `password = "…"`, `api_key: …` and similar | warning |
+
+Findings report the file, the line and the rule, never the matched text. Blocking findings cannot be overridden from the UI; the person removes the file from the commit (and adds it to `.gitignore`). Warnings need an explicit "Commit Anyway", or the tick box in the push review.
+
+## Network and tokens
+
+- libgit2 has no TLS or SSH backend in this build. See [network-policy.md](network-policy.md#git) for how HTTPS works through the app's own transport.
+- Tokens:
+  - are kept per host in the OS vault or the encrypted credential file;
+  - are sent as HTTP basic auth (user `x-access-token` unless the URL names one);
+  - are sent only to the host they were saved for: the token is chosen by the address of the operation (the push address for a push), and the transport refuses any request to another host while a token is set, whatever `pushurl`, `insteadOf` or `pushInsteadOf` in the repository's configuration say. Redirects never carry it;
+  - are never returned to the UI or logged.
+- **GitHub sign-in** ([ADR-0050](../adr/0050-github-sign-in-device-flow.md)). On a github.com remote, **Sign In with GitHub** runs the OAuth device flow (`hds_git::device`): the person enters a short code on GitHub's page, while the app polls at GitHub's interval. The token is then saved for `github.com` like a pasted one. This is offered only in builds with a client id (`HDS_GITHUB_OAUTH_CLIENT_ID`), is refused in offline mode, and the device code and token never leave the Rust process except into the vault.
+- The push review shows the address the push goes to (`pushurl`, after rewriting), not the fetch address.
+- Remotes are `https://` addresses or folders on this computer. `git://` (plain TCP), SSH, `http://` and network shares (`\\server\share`, `//server/share`, `file://server/…`) are refused, also when they come from a cloned repository's configuration: the transports for `git`, `ssh`, `git+ssh` and `ssh+git` are replaced by refusals, since libgit2's own `git://` transport would not ask the network policy. An `https://` address with a password in it is refused.
+- A repository opens only if `.git` is a folder in the project folder and its working folder is the project folder: `core.worktree`, or a `.git` file pointing elsewhere, could otherwise make a checkout write outside the project.
+- The app does not read Git's credential helpers or global proxy settings.
+
+## Testing
+
+- `cargo test -p hds-git`: unit tests, `tests/security.rs` (tokens and hosts, refused transports and shares, `core.worktree`, per-commit scanning) and `tests/scenario.rs`. Scenario E covers two people sharing a project through a local bare repository, a conflict, branches and an aborted merge; it also covers stashes, the scanner, remote address rules, offline refusal and hooks never running.
+- `crates/git/tests/device.rs` and `crates/bridge/tests/github_sign_in.rs` (ignored by default) run GitHub sign-in against a local TLS stand-in; see [../development/git-https-test.md](../development/git-https-test.md).
+- `crates/git/tests/https.rs` (ignored by default) runs the real HTTPS transport against a local TLS server; see [../development/git-https-test.md](../development/git-https-test.md).
+- `cargo test -p hds_bridge --test git`: the bridge API with an app state. It covers tokens in the encrypted file (checked absent from the app database and the vault file in plain text) and offline mode.
+- Widget tests: `apps/desktop/test/source_control_test.dart`. End-to-end: the source control test in `integration_test/engine_e2e_test.dart`, and the UI tour.

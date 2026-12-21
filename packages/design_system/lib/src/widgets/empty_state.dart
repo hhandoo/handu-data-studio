@@ -22,14 +22,23 @@ class EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(icon, size: 36, color: c.textMuted),
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: c.panelAlt,
+                  borderRadius: BorderRadius.circular(HdsRadius.lg),
+                  border: Border.all(color: c.border),
+                ),
+                child: Icon(icon, size: 26, color: c.textMuted),
+              ),
               const SizedBox(height: HdsSpace.lg),
               Text(title, style: context.text.titleMedium, textAlign: TextAlign.center),
               if (message != null) ...<Widget>[
                 const SizedBox(height: HdsSpace.sm),
                 Text(
                   message!,
-                  style: context.text.bodyMedium?.copyWith(color: c.textMuted),
+                  style: context.text.bodyMedium?.copyWith(color: c.textMuted, height: 1.45),
                   textAlign: TextAlign.center,
                 ),
               ],

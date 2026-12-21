@@ -11,7 +11,7 @@
 ### Linux packages (Debian/Ubuntu)
 
 ```bash
-sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libsecret-1-dev
+sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev liblzma-dev libstdc++-12-dev libsecret-1-dev
 ```
 
 ### macOS
@@ -41,7 +41,7 @@ flutter run -d linux        # or windows / macos
 flutter build linux --release
 ```
 
-The cargokit build hook compiles `crates/bridge` automatically for the target platform.
+The cargokit build hook compiles `crates/bridge` automatically for the target platform. A Dart build hook compiles `cnativeapi` (the C++ core under `window_manager`, ADR-0033) from source with the same C/C++ toolchain; it downloads nothing. On Linux it needs `gtk+-3.0`, `x11` and `xi` through `pkg-config`.
 
 Useful environment variables:
 
@@ -49,6 +49,7 @@ Useful environment variables:
 | --- | --- |
 | `HDS_DATA_DIR` | Use this directory for application data, logs and cache (development, portable runs, tests). |
 | `HDS_LOG` | Log filter, e.g. `debug` or `hds_updater=trace`. |
+| `HDS_SYSTEM_FRAME` | `1` keeps the operating system's title bar and buttons instead of the app-drawn window frame (ADR-0033), for window managers that cannot move or resize an undecorated window. |
 | `HDS_GITHUB_OWNER`, `HDS_GITHUB_REPOSITORY`, `HDS_UPDATE_PUBLIC_KEY` | Build-time update source (see `docs/architecture/updater.md`). |
 
 ## Regenerating bindings

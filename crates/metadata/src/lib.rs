@@ -12,11 +12,13 @@
 //! result and restores the backup when validation fails.
 
 pub mod app_store;
+pub mod audit;
 pub mod connections;
 pub mod error;
 pub mod migrate;
 
 pub use app_store::{AppStore, RecentProject};
+pub use audit::{AuditEntry, AuditEvent, AuditFilter, AuditOutcome, AuditVerification};
 pub use connections::{ConnectionFolder, StoredConnection};
 pub use error::{MetadataError, MetadataResult};
-pub use migrate::{Migration, MigrationReport, MigrationSet, open_and_migrate};
+pub use migrate::{Migration, MigrationReport, MigrationSet, open_and_migrate, open_current};

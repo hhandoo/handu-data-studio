@@ -5,6 +5,7 @@
 //! model is correct or what SQL it produces lives here.
 
 mod ddl;
+mod diff;
 mod layout;
 mod model;
 mod reverse;
@@ -14,6 +15,7 @@ pub mod types;
 mod validate;
 
 pub use ddl::{fk_cycle, generate as generate_ddl, quote};
+pub use diff::{DiffOptions, MigrationPlan, MigrationStep, diff};
 pub use layout::{CARD_HEADER, CARD_PADDING, CARD_ROW, CARD_WIDTH, GRID, auto_layout, card_height};
 pub use model::*;
 pub use reverse::{MAX_TABLES, ReverseResult, build_model, reverse_engineer};

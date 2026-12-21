@@ -68,7 +68,7 @@ fn source(id: &str, name: &str, path: &str) -> Source {
         id: id.into(),
         name: name.into(),
         path: path.into(),
-        format: String::new(),
+        ..Default::default()
     }
 }
 
@@ -736,6 +736,62 @@ fn sql_from_the_recipe_cannot_escape_its_place() {
     assert!(compile(&r, None).is_err(), "types come from a fixed list");
 }
 
+/// Security audit: SQL in a recipe (from a pulled project, say) that a
+/// splitter without DuckDB's lexical rules reads as one query, but DuckDB
+/// reads as several. Opening the recipe analyzes it, so nothing may run.
+#[test]
+fn recipe_sql_cannot_hide_statements_from_duckdb() {
+    let f = fixture();
+    let marker = f.root.join("written.txt");
+    let target = marker.display().to_string().replace('\'', "''");
+    let payloads = [
+        // A nested comment hides a quote from a non-nesting reader.
+        format!(
+            "SELECT 1 AS a /* /* */ ' */ ) SELECT 1; COPY (SELECT 'x') TO '{target}'; \
+             WITH \"step_1\" AS (SELECT 1 /* ' */"
+        ),
+        // An E-string straight after a number.
+        format!("SELECT 1E'\\'; COPY (SELECT 'x') TO '{target}'; --'"),
+        // Plain hiding attempts.
+        format!("SELECT 1 /* /* */ */ ; COPY (SELECT 'x') TO '{target}'"),
+    ];
+    for query in &payloads {
+        assert!(
+            check_fragment(0, query).is_err(),
+            "fragment accepted {query:?}"
+        );
+        let r = recipe(
+            &f,
+            vec![StepKind::Sql {
+                query: query.clone(),
+            }],
+        );
+        assert!(compile(&r, None).is_err(), "compiled {query:?}");
+        let r = recipe(
+            &f,
+            vec![StepKind::Calculated {
+                name: "c".into(),
+                expression: query.clone(),
+            }],
+        );
+        assert!(compile(&r, None).is_err(), "compiled {query:?}");
+        let _ = analyze(&session(), &r);
+        assert!(!marker.exists(), "{query:?} wrote a file");
+    }
+    // A WITH after a comment that holds a multi-byte character (this used to
+    // panic) is merged with the step's input.
+    let r = recipe(
+        &f,
+        vec![StepKind::Sql {
+            query: "/*€*/WITH big AS (SELECT * FROM input) SELECT count(*) AS n FROM big".into(),
+        }],
+    );
+    let plan = compile(&r, None).expect("compiles");
+    assert!(plan.sql().contains("WITH \"input\""), "{}", plan.sql());
+    let s = session();
+    assert_eq!(rows(&s, &r, At::End)[0]["n"].as_deref(), Some("7"));
+}
+
 #[test]
 fn analyze_reports_columns_per_step_and_the_first_failure() {
     let f = fixture();
@@ -993,4 +1049,285 @@ fn recipe_files_are_kept_in_the_project() {
     assert!(moved.exists());
     assert!(!recipe_path(&dir, "r1").unwrap().exists());
     assert!(delete_recipe(&dir, "r1").is_err());
+}
+
+/// A workbook with an `orders` sheet (header row, mixed types) and a
+/// `regions` sheet.
+fn workbook(dir: &Path) -> String {
+    use rust_xlsxwriter::Workbook as XlsxWriter;
+    let mut wb = XlsxWriter::new();
+    let sheet = wb.add_worksheet().set_name("orders").unwrap();
+    for (c, h) in ["order_id", "customer_id", "amount", "paid", "code"]
+        .iter()
+        .enumerate()
+    {
+        sheet.write_string(0, c as u16, *h).unwrap();
+    }
+    let rows: [(f64, f64, f64, bool, &str); 3] = [
+        (1.0, 10.0, 12.5, true, "A1"),
+        (2.0, 11.0, 8.0, false, "7"),
+        (3.0, 10.0, 30.25, true, "B"),
+    ];
+    for (r, (id, cust, amount, paid, code)) in rows.iter().enumerate() {
+        let r = r as u32 + 1;
+        sheet.write_number(r, 0, *id).unwrap();
+        sheet.write_number(r, 1, *cust).unwrap();
+        sheet.write_number(r, 2, *amount).unwrap();
+        sheet.write_boolean(r, 3, *paid).unwrap();
+        sheet.write_string(r, 4, *code).unwrap();
+    }
+    let regions = wb.add_worksheet().set_name("regions").unwrap();
+    regions.write_string(0, 0, "id").unwrap();
+    regions.write_string(0, 1, "region").unwrap();
+    regions.write_number(1, 0, 10.0).unwrap();
+    regions.write_string(1, 1, "North").unwrap();
+    regions.write_number(2, 0, 11.0).unwrap();
+    regions.write_string(2, 1, "South").unwrap();
+    let path = dir.join("book.xlsx");
+    wb.save(&path).unwrap();
+    path.display().to_string()
+}
+
+/// Serves table sources from memory and counts reads.
+struct FakeTables {
+    reads: u32,
+}
+
+impl TableReader for FakeTables {
+    fn read(
+        &mut self,
+        table: &TableSource,
+        into: &mut hds_file_engine::stage::Stager<'_>,
+    ) -> Result<(), PrepError> {
+        self.reads += 1;
+        if table.name != "accounts" {
+            return Err(PrepError::Engine(format!("no table {}", table.name)));
+        }
+        let col = |n: &str, t: &str| hds_file_engine::cells::ColumnMeta {
+            name: n.into(),
+            data_type: t.into(),
+        };
+        into.columns(&[
+            col("id", "INT4"),
+            col("owner", "TEXT"),
+            col("balance", "NUMERIC"),
+        ])?;
+        for (id, owner, balance) in [("10", "Ana", "5.5"), ("11", "Bo", "12"), ("12", "Cy", "")] {
+            let balance = (!balance.is_empty()).then(|| balance.to_string());
+            into.row(&[v(id), v(owner), balance])?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn spreadsheet_sheets_and_database_tables_are_sources() {
+    let f = fixture();
+    let book = workbook(&f.root);
+    let s = session();
+    let mut tables = FakeTables { reads: 0 };
+
+    // A sheet as the input, typed from its cells, joined with another sheet.
+    let mut r = Recipe::new(
+        "r2",
+        "Sheet",
+        Source {
+            id: "in".into(),
+            name: "orders sheet".into(),
+            path: book.clone(),
+            sheet: "orders".into(),
+            ..Default::default()
+        },
+    );
+    r.sources.push(Source {
+        id: "reg".into(),
+        name: "regions".into(),
+        path: book.clone(),
+        sheet: "regions".into(),
+        ..Default::default()
+    });
+    r.steps = vec![step(
+        0,
+        StepKind::Join {
+            source: "reg".into(),
+            kind: JoinKind::Left,
+            on: vec![JoinKey {
+                left: "customer_id".into(),
+                right: "id".into(),
+            }],
+            prefix: String::new(),
+        },
+    )];
+    let loaded = stage_sources(&s, &r, &mut tables, false).unwrap();
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(loaded[0].rows, 3);
+    assert!(loaded[0].text_columns.is_empty());
+    let states = analyze(&s, &r);
+    let types: Vec<(String, String)> = states[0]
+        .columns
+        .iter()
+        .map(|c| (c.name.clone(), c.data_type.clone()))
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            ("order_id".to_string(), "BIGINT".to_string()),
+            ("customer_id".to_string(), "BIGINT".to_string()),
+            ("amount".to_string(), "DOUBLE".to_string()),
+            ("paid".to_string(), "BOOLEAN".to_string()),
+            ("code".to_string(), "VARCHAR".to_string()),
+        ]
+    );
+    let out = rows(&s, &r, At::End);
+    assert_eq!(
+        col(&out, "region"),
+        vec![v("North"), v("South"), v("North")]
+    );
+    // Loaded once: nothing to do until the file changes.
+    assert!(
+        stage_sources(&s, &r, &mut tables, false)
+            .unwrap()
+            .is_empty()
+    );
+    // A full run reads the same rows.
+    let dest = f.root.join("joined.csv");
+    let run = run_to_file(&s, &r, &dest, ExportFormat::Csv, false).unwrap();
+    assert_eq!(run.rows, 3);
+    // A missing sheet is reported on the source.
+    let mut bad = r.clone();
+    bad.input.sheet = "nope".into();
+    let e = stage_sources(&s, &bad, &mut tables, false).unwrap_err();
+    assert!(e.to_string().contains("no sheet \"nope\""), "{e}");
+
+    // A database table as an extra source, read once and again on reload.
+    let mut r = recipe(&f, vec![]);
+    r.sources.push(Source {
+        id: "acc".into(),
+        name: "accounts".into(),
+        table: Some(TableSource {
+            connection_id: "c1".into(),
+            database: "app".into(),
+            schema: Some("public".into()),
+            name: "accounts".into(),
+        }),
+        ..Default::default()
+    });
+    assert!(
+        stage_sources(&s, &r, &mut tables, false)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(tables.reads, 0, "unused sources are not read");
+    r.steps = vec![step(
+        0,
+        StepKind::Join {
+            source: "acc".into(),
+            kind: JoinKind::Inner,
+            on: vec![JoinKey {
+                left: "customer_id".into(),
+                right: "id".into(),
+            }],
+            prefix: "acc_".into(),
+        },
+    )];
+    let loaded = stage_sources(&s, &r, &mut tables, false).unwrap();
+    assert_eq!(loaded[0].name, "accounts");
+    assert_eq!(tables.reads, 1);
+    stage_sources(&s, &r, &mut tables, false).unwrap();
+    assert_eq!(tables.reads, 1, "a copy is kept until reloaded");
+    stage_sources(&s, &r, &mut tables, true).unwrap();
+    assert_eq!(tables.reads, 2);
+    let out = rows(&s, &r, At::End);
+    assert_eq!(out.len(), 6, "orders of customers 10, 11 and 12");
+    assert!(col(&out, "acc_balance").contains(&v("5.5")));
+    assert!(col(&out, "acc_balance").contains(&None));
+
+    // A failing read leaves the recipe's source with the error.
+    let mut missing = r.clone();
+    missing
+        .sources
+        .last_mut()
+        .unwrap()
+        .table
+        .as_mut()
+        .unwrap()
+        .name = "gone".into();
+    let e = stage_sources(&s, &missing, &mut tables, false).unwrap_err();
+    assert_eq!(e.to_string(), "accounts: no table gone");
+    let failed = source_failed(&missing, e.to_string());
+    assert_eq!(failed.len(), 2);
+    assert!(failed[1].blocked);
+}
+
+#[test]
+fn new_sources_need_format_2_and_older_recipes_stay_format_1() {
+    let f = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let plain = recipe(&f, vec![]);
+    assert_eq!(plain.required_format(), 1);
+    let path = save_recipe(dir.path(), &plain).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(json["format"], 1);
+    assert!(json["input"].get("sheet").is_none() && json["input"].get("table").is_none());
+
+    let mut with_sheet = plain.clone();
+    with_sheet.input.sheet = "orders".into();
+    assert_eq!(with_sheet.required_format(), 2);
+    let path = save_recipe(dir.path(), &with_sheet).unwrap();
+    let back = load_recipe(&path).unwrap();
+    assert_eq!(back.format, 2);
+    assert_eq!(back.input.sheet, "orders");
+
+    // A format this version does not know is refused rather than half read.
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    json["format"] = 3.into();
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(load_recipe(&path).is_err());
+}
+
+/// Security review 2026-12-20 (HDS-073): a recipe file that is a symlink to
+/// a device is refused, not read without end.
+#[cfg(unix)]
+#[test]
+fn a_recipe_that_is_not_a_regular_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("zero.hdr.json");
+    std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+    assert!(load_recipe(&link).is_err());
+    let big = dir.path().join("big.hdr.json");
+    std::fs::write(
+        &big,
+        vec![b' '; (hds_prep::store::MAX_FILE_BYTES + 1) as usize],
+    )
+    .unwrap();
+    assert!(load_recipe(&big).is_err());
+}
+
+#[test]
+fn a_sheet_longer_than_one_page_is_read_whole() {
+    use rust_xlsxwriter::Workbook as XlsxWriter;
+    let f = fixture();
+    let mut wb = XlsxWriter::new();
+    let sheet = wb.add_worksheet().set_name("big").unwrap();
+    sheet.write_string(0, 0, "n").unwrap();
+    for r in 1..=25_000u32 {
+        sheet.write_number(r, 0, f64::from(r)).unwrap();
+    }
+    let path = f.root.join("big.xlsx");
+    wb.save(&path).unwrap();
+    let s = session();
+    let r = Recipe::new(
+        "big",
+        "Big",
+        Source {
+            id: "in".into(),
+            name: "big sheet".into(),
+            path: path.display().to_string(),
+            sheet: "big".into(),
+            ..Default::default()
+        },
+    );
+    let loaded = stage_sources(&s, &r, &mut FakeTables { reads: 0 }, false).unwrap();
+    assert_eq!(loaded[0].rows, 25_000, "every row of the sheet is staged");
 }

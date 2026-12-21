@@ -25,23 +25,43 @@ class SqlStudioPage extends StatefulWidget {
 
 class _SqlStudioPageState extends State<SqlStudioPage> {
   bool _loaded = false;
+  SqlStudioController? _ctl;
+
+  Future<bool> _confirm(String title, String message) async {
+    if (!mounted) {
+      return false;
+    }
+    return confirmAction(context, title: title, message: message, confirm: 'Run');
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_loaded) {
       _loaded = true;
-      unawaited(AppScope.of(context).sqlStudio.loadLibrary());
+      _ctl = AppScope.of(context).sqlStudio..confirmChanges = _confirm;
+      unawaited(_ctl!.loadLibrary());
     }
   }
 
   @override
+  void dispose() {
+    if (_ctl?.confirmChanges == _confirm) {
+      _ctl!.confirmChanges = null;
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final ctl = AppScope.of(context).sqlStudio;
+    final scope = AppScope.of(context);
+    final ctl = scope.sqlStudio;
+    final app = scope.app;
     return ListenableBuilder(
       listenable: ctl,
       builder: (BuildContext context, _) => ResizableSplit(
-        initialExtent: 260,
+        initialExtent: app.layout.sqlLibraryWidth,
+        onExtentChanged: (double w) => app.updateLayout(app.layout.copyWith(sqlLibraryWidth: w)),
         minFirst: 180,
         minSecond: 360,
         first: _Library(ctl: ctl),
@@ -102,6 +122,30 @@ Future<void> closeSqlTab(BuildContext context, SqlStudioController ctl, SqlStudi
   await ctl.closeTab(t);
 }
 
+/// Close several tabs, asking once when any of them has unsaved text.
+Future<void> closeSqlTabs(BuildContext context, SqlStudioController ctl, List<SqlStudioTab> close) async {
+  if (close.isEmpty) {
+    return;
+  }
+  final unsaved = close.where((SqlStudioTab t) => t.dirty).length;
+  if (unsaved > 0) {
+    final ok = await confirmAction(
+      context,
+      title: 'Close ${close.length} tab${close.length == 1 ? '' : 's'}?',
+      message: unsaved == 1
+          ? 'One of them has unsaved text, which will be lost.'
+          : '$unsaved of them have unsaved text, which will be lost.',
+      confirm: 'Close',
+    );
+    if (!ok || !context.mounted) {
+      return;
+    }
+  }
+  for (final t in close) {
+    await ctl.closeTab(t);
+  }
+}
+
 class _TabStrip extends StatelessWidget {
   const _TabStrip({required this.ctl});
 
@@ -109,90 +153,35 @@ class _TabStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.hds;
-    return Container(
-      height: 34,
-      decoration: BoxDecoration(
-        color: c.panel,
-        border: Border(bottom: BorderSide(color: c.border)),
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: <Widget>[
-                for (final t in ctl.tabs)
-                  _TabChip(
-                    tab: t,
-                    active: identical(t, ctl.active),
-                    onTap: () => ctl.activate(t),
-                    onClose: () => closeSqlTab(context, ctl, t),
-                  ),
-              ],
-            ),
+    final tabs = ctl.tabs;
+    return DocumentTabStrip(
+      tabs: <DocumentTab>[
+        for (final t in tabs)
+          DocumentTab(
+            id: t.id,
+            title: t.title,
+            icon: t.target is LocalTarget ? Icons.memory : Icons.storage_outlined,
+            tooltip: '${t.title} · ${t.targetLabel}',
+            dirty: t.dirty,
+            busy: t.running,
           ),
-          ToolbarIconButton(icon: Icons.add, tooltip: 'New query', onPressed: () => ctl.newTab()),
-        ],
+      ],
+      activeIndex: ctl.active == null ? -1 : tabs.indexOf(ctl.active!),
+      onActivate: (int i) => ctl.activate(tabs[i]),
+      onClose: (int i) => unawaited(closeSqlTab(context, ctl, tabs[i])),
+      onCloseOthers: (int i) => unawaited(
+        closeSqlTabs(context, ctl, <SqlStudioTab>[
+          for (final t in tabs)
+            if (!identical(t, tabs[i])) t,
+        ]),
       ),
-    );
-  }
-}
-
-class _TabChip extends StatelessWidget {
-  const _TabChip({required this.tab, required this.active, required this.onTap, required this.onClose});
-
-  final SqlStudioTab tab;
-  final bool active;
-  final VoidCallback onTap;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.hds;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.only(left: HdsSpace.md, right: HdsSpace.xs),
-        decoration: BoxDecoration(
-          color: active ? c.canvas : null,
-          border: Border(
-            right: BorderSide(color: c.border),
-            bottom: BorderSide(color: active ? c.accent : Colors.transparent, width: 2),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(tab.target is LocalTarget ? Icons.memory : Icons.storage_outlined, size: 14, color: c.textMuted),
-            const SizedBox(width: HdsSpace.xs),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(tab.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
-            ),
-            if (tab.dirty)
-              Padding(
-                padding: const EdgeInsets.only(left: HdsSpace.xs),
-                child: Tooltip(
-                  message: 'Unsaved changes',
-                  child: Icon(Icons.circle, size: 7, color: c.textMuted),
-                ),
-              ),
-            if (tab.running)
-              const Padding(
-                padding: EdgeInsets.only(left: HdsSpace.xs),
-                child: SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.5)),
-              ),
-            IconButton(
-              tooltip: 'Close',
-              iconSize: 14,
-              visualDensity: VisualDensity.compact,
-              onPressed: onClose,
-              icon: const Icon(Icons.close),
-            ),
-          ],
-        ),
-      ),
+      onCloseToRight: (int i) => unawaited(closeSqlTabs(context, ctl, tabs.sublist(i + 1))),
+      onCloseAll: () => unawaited(closeSqlTabs(context, ctl, tabs.toList())),
+      onReorder: ctl.moveTab,
+      trailing: <Widget>[
+        ToolbarIconButton(icon: Icons.add, tooltip: 'New query', onPressed: () => ctl.newTab()),
+        const SizedBox(width: HdsSpace.xs),
+      ],
     );
   }
 }
@@ -269,98 +258,105 @@ class _TabViewState extends State<_TabView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            HdsToolbar(
-              children: <Widget>[
-                _TargetPicker(ctl: widget.ctl, tab: tab),
-                const ToolbarSeparator(),
-                ToolbarIconButton(
-                  icon: Icons.play_arrow,
-                  tooltip: 'Run statement at cursor or selection ($mod+Enter)',
-                  color: c.success,
-                  onPressed: canRun ? () => unawaited(tab.run()) : null,
-                ),
-                ToolbarIconButton(
-                  icon: Icons.fast_forward,
-                  tooltip: 'Run all statements ($mod+Shift+Enter)',
-                  color: c.success,
-                  onPressed: canRun ? () => unawaited(tab.run(RunScope.script)) : null,
-                ),
-                ToolbarIconButton(
-                  icon: Icons.account_tree_outlined,
-                  tooltip: 'Show plan (EXPLAIN, $mod+E). Nothing is executed.',
-                  onPressed: canRun ? () => unawaited(tab.explain()) : null,
-                ),
-                ToolbarIconButton(
-                  icon: Icons.stop,
-                  tooltip: 'Cancel (Esc)',
-                  color: c.danger,
-                  onPressed: tab.running ? () => unawaited(tab.cancel()) : null,
-                ),
-                const ToolbarSeparator(),
-                ToolbarIconButton(icon: Icons.format_align_left, tooltip: 'Format ($mod+Shift+F)', onPressed: tab.format),
-                ToolbarIconButton(
-                  icon: Icons.save_outlined,
-                  tooltip: widget.ctl.hasProject
-                      ? (tab.savedQueryId == null ? 'Save to project ($mod+S)' : 'Save changes ($mod+S)')
-                      : 'Open or create a project to save queries',
-                  onPressed: widget.ctl.hasProject ? () => unawaited(_save()) : null,
-                ),
-                if (tab.savedQueryId != null)
-                  ToolbarIconButton(
-                    icon: Icons.bookmark_add_outlined,
-                    tooltip: 'Save as a new query',
-                    onPressed: widget.ctl.hasProject ? () => unawaited(_saveAs()) : null,
-                  ),
-                if (tab.target is LocalTarget)
-                  ExportMenuButton(
-                    formats: const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines],
-                    enabled: tab.exportableSql != null,
-                    busy: tab.exporting,
-                    onCancel: tab.cancelExport,
-                    tooltip: tab.exportableSql != null
-                        ? 'Export the full result of this statement (ignores the row limit)'
-                        : 'Run a query that returns rows to export it',
-                    onSelected: (ExportFormatDto f) => unawaited(_export(f)),
-                  )
-                else
-                  const ToolbarIconButton(
-                    icon: Icons.file_download_outlined,
-                    tooltip: 'Export of connection results is planned',
-                    onPressed: null,
-                  ),
-                const ToolbarSeparator(),
-                Tooltip(
-                  message: 'Most rows each result keeps',
-                  child: DropdownButton<int>(
-                    value: tab.maxRows,
-                    isDense: true,
-                    underline: const SizedBox.shrink(),
-                    style: Theme.of(context).textTheme.bodySmall,
-                    items: sqlRowLimits.map((int v) => DropdownMenuItem<int>(value: v, child: Text('${formatCount(v)} rows'))).toList(),
-                    onChanged: (int? v) => tab.setMaxRows(v ?? 10000),
-                  ),
-                ),
-                const SizedBox(width: HdsSpace.sm),
-                Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: <Widget>[
-                      if (session != null || tab.target is LocalTarget)
-                        Flexible(
-                          child: Text(
-                            session != null ? '${session.currentDatabase} · ${session.driver}' : 'DuckDB · local files only',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: c.textMuted),
-                          ),
-                        ),
-                      if (session?.readOnly ?? false) ...<Widget>[
-                        const SizedBox(width: HdsSpace.sm),
-                        _Badge(label: 'read-only', color: c.warning),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
+            LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints box) {
+                final labels = box.maxWidth >= 860;
+                return HdsToolbar(
+                  children: <Widget>[
+                    _TargetPicker(ctl: widget.ctl, tab: tab),
+                    const ToolbarSeparator(),
+                    ToolbarButton(
+                      icon: Icons.play_arrow,
+                      label: 'Run',
+                      showLabel: labels,
+                      primary: true,
+                      tooltip: 'Run statement at cursor or selection ($mod+Enter)',
+                      onPressed: canRun ? () => unawaited(tab.run()) : null,
+                    ),
+                    const SizedBox(width: HdsSpace.xs),
+                    ToolbarButton(
+                      icon: Icons.fast_forward,
+                      label: 'Run all',
+                      showLabel: labels,
+                      color: c.success,
+                      tooltip: 'Run all statements ($mod+Shift+Enter)',
+                      onPressed: canRun ? () => unawaited(tab.run(RunScope.script)) : null,
+                    ),
+                    ToolbarButton(
+                      icon: Icons.account_tree_outlined,
+                      label: 'Explain',
+                      showLabel: labels,
+                      tooltip: 'Show plan (EXPLAIN, $mod+E). Nothing is executed.',
+                      onPressed: canRun ? () => unawaited(tab.explain()) : null,
+                    ),
+                    ToolbarIconButton(
+                      icon: Icons.stop,
+                      tooltip: 'Cancel (Esc)',
+                      color: c.danger,
+                      onPressed: tab.running ? () => unawaited(tab.cancel()) : null,
+                    ),
+                    const ToolbarSeparator(),
+                    ToolbarIconButton(icon: Icons.format_align_left, tooltip: 'Format ($mod+Shift+F)', onPressed: tab.format),
+                    ToolbarIconButton(
+                      icon: Icons.save_outlined,
+                      tooltip: widget.ctl.hasProject
+                          ? (tab.savedQueryId == null ? 'Save to project ($mod+S)' : 'Save changes ($mod+S)')
+                          : 'Open or create a project to save queries',
+                      onPressed: widget.ctl.hasProject ? () => unawaited(_save()) : null,
+                    ),
+                    if (tab.savedQueryId != null)
+                      ToolbarIconButton(
+                        icon: Icons.bookmark_add_outlined,
+                        tooltip: 'Save as a new query',
+                        onPressed: widget.ctl.hasProject ? () => unawaited(_saveAs()) : null,
+                      ),
+                    ExportMenuButton(
+                      formats: tab.exportFormats,
+                      enabled: tab.exportableSql != null,
+                      busy: tab.exporting,
+                      onCancel: tab.cancelExport,
+                      tooltip: tab.exportableSql == null
+                          ? 'Run a query that returns rows to export it'
+                          : tab.target is LocalTarget
+                          ? 'Export the full result of this statement (ignores the row limit)'
+                          : 'Export the full result: runs this query again on the connection, without the row limit',
+                      onSelected: (ExportFormatDto f) => unawaited(_export(f)),
+                    ),
+                    const ToolbarSeparator(),
+                    Tooltip(
+                      message: 'Most rows each result keeps',
+                      child: DropdownButton<int>(
+                        value: tab.maxRows,
+                        isDense: true,
+                        underline: const SizedBox.shrink(),
+                        style: Theme.of(context).textTheme.bodySmall,
+                        items: sqlRowLimits.map((int v) => DropdownMenuItem<int>(value: v, child: Text('${formatCount(v)} rows'))).toList(),
+                        onChanged: (int? v) => tab.setMaxRows(v ?? 10000),
+                      ),
+                    ),
+                    const SizedBox(width: HdsSpace.sm),
+                    Expanded(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: <Widget>[
+                          if (session != null || tab.target is LocalTarget)
+                            Flexible(
+                              child: Text(
+                                session != null ? '${session.currentDatabase} · ${session.driver}' : 'DuckDB · local files only',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: c.textMuted),
+                              ),
+                            ),
+                          if (session?.readOnly ?? false) ...<Widget>[
+                            const SizedBox(width: HdsSpace.sm),
+                            _Badge(label: 'read-only', color: c.warning),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             if (unavailable != null)
               Container(
@@ -846,7 +842,7 @@ class _LibraryState extends State<_Library> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           PanelHeader(
-            title: _history ? 'History' : 'Saved queries',
+            title: 'Query library',
             actions: <Widget>[
               if (_history)
                 ToolbarIconButton(
@@ -861,24 +857,24 @@ class _LibraryState extends State<_Library> {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.all(HdsSpace.sm),
-            child: SegmentedButton<bool>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: const <ButtonSegment<bool>>[
-                ButtonSegment<bool>(value: false, label: Text('Saved')),
-                ButtonSegment<bool>(value: true, label: Text('History')),
-              ],
-              selected: <bool>{_history},
-              onSelectionChanged: (Set<bool> v) => setState(() => _history = v.first),
-            ),
+          HdsViewTabs(
+            labels: const <String>['Saved', 'History'],
+            counts: <int?>[if (ctl.hasProject) ctl.saved.length else null, null],
+            selected: _history ? 1 : 0,
+            onChanged: (int i) => setState(() => _history = i == 1),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(HdsSpace.sm, 0, HdsSpace.sm, HdsSpace.sm),
+            padding: const EdgeInsets.all(HdsSpace.sm),
             child: TextField(
               controller: _filter,
-              decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search, size: 16), hintText: 'Filter'),
+              style: const TextStyle(fontSize: HdsType.body),
+              decoration: const InputDecoration(
+                isDense: true,
+                prefixIcon: Icon(Icons.search, size: 16),
+                prefixIconConstraints: BoxConstraints(minWidth: 30, minHeight: 28),
+                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                hintText: 'Filter saved queries and history',
+              ),
             ),
           ),
           Expanded(child: body),

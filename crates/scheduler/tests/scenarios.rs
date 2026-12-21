@@ -4,8 +4,9 @@
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use hds_scheduler::{
-    DstPolicy, FoldPolicy, GapPolicy, Ledger, LedgerError, ManualClock, MissedRunPolicy, Schedule,
-    Scheduler, SchedulerConfig, TriggerDefinition, plan,
+    Clock, DetectedEvent, DstPolicy, FoldPolicy, GapPolicy, Ledger, LedgerError, MaintenanceWindow,
+    ManualClock, MissedRunPolicy, Schedule, Scheduler, SchedulerConfig, TriggerDefinition,
+    UpstreamOutcome, WindowAction, plan,
 };
 
 fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
@@ -554,4 +555,357 @@ impl NowUtc for ManualClock {
     fn now_utc(&self) -> DateTime<Utc> {
         hds_scheduler::Clock::now(self)
     }
+}
+
+#[test]
+fn run_now_removal_and_abandoned_requests_keep_the_history() {
+    let env = Env::new();
+    let clock = ManualClock::new(utc(2026, 6, 1, 10, 0));
+    let mut s = env.scheduler("app:1", &clock);
+    s.ledger()
+        .upsert_trigger(
+            "t1",
+            "Nightly",
+            &every_15_min(MissedRunPolicy::Skip),
+            true,
+            clock.now(),
+        )
+        .expect("adds");
+
+    // Run now is an occurrence with its reason and a queued request.
+    let a = s
+        .ledger_mut()
+        .queue_manual("t1", clock.now(), "run now by the person")
+        .expect("queues");
+    let b = s
+        .ledger_mut()
+        .queue_manual("t1", clock.now(), "run now by the person")
+        .expect("queues a second in the same instant");
+    assert_ne!(a, b);
+    let occ = s.ledger().occurrences("t1", 10).expect("reads");
+    assert_eq!(occ.len(), 2);
+    assert!(
+        occ.iter()
+            .all(|o| o.reason == "run now by the person" && o.decision == "run")
+    );
+    assert_eq!(queued_keys(&s).len(), 2);
+    assert!(matches!(
+        s.ledger_mut().queue_manual("nope", clock.now(), "x"),
+        Err(LedgerError::NoTrigger(_))
+    ));
+
+    // A request still dispatched when the process stopped is marked failed.
+    assert!(
+        s.ledger()
+            .transition_request(a, "queued", "dispatched")
+            .expect("moves")
+    );
+    assert_eq!(
+        s.ledger_mut().fail_abandoned(clock.now()).expect("marks"),
+        1
+    );
+    assert!(
+        s.ledger()
+            .requests("failed", 10)
+            .expect("reads")
+            .iter()
+            .any(|r| r.id == a)
+    );
+    assert!(
+        s.ledger()
+            .events(Some("t1"), 10)
+            .expect("reads")
+            .iter()
+            .any(|e| e.kind == "abandoned")
+    );
+
+    // Removal cancels what is still queued, stops scheduling, keeps history.
+    s.ledger_mut()
+        .delete_trigger("t1", clock.now())
+        .expect("removes");
+    assert!(
+        s.ledger()
+            .requests("cancelled", 10)
+            .expect("reads")
+            .iter()
+            .any(|r| r.id == b)
+    );
+    assert!(s.ledger().triggers(false).expect("reads").is_empty());
+    assert_eq!(
+        s.ledger()
+            .occurrences("t1", 10)
+            .expect("history stays")
+            .len(),
+        2
+    );
+    assert!(matches!(
+        s.ledger().set_enabled("t1", true, clock.now()),
+        Err(LedgerError::NoTrigger(_))
+    ));
+    assert!(matches!(
+        s.ledger_mut().delete_trigger("t1", clock.now()),
+        Err(LedgerError::NoTrigger(_))
+    ));
+    clock.advance(Duration::hours(1));
+    let r = s.tick().expect("ticks");
+    assert!(r.queued.is_empty(), "a removed trigger is not evaluated");
+}
+
+#[test]
+fn event_triggers_are_recorded_once_under_the_lease_and_never_ticked() {
+    // The stored JSON forms, with their defaults.
+    let app: Schedule = serde_json::from_str(r#"{"type":"app_start"}"#).expect("app start");
+    assert_eq!(app, Schedule::AppStart);
+    let up: Schedule =
+        serde_json::from_str(r#"{"type":"pipeline_finished","pipeline_id":"load"}"#).expect("up");
+    assert_eq!(
+        up,
+        Schedule::PipelineFinished {
+            pipeline_id: "load".into(),
+            on: UpstreamOutcome::Succeeded,
+            include_manual: false
+        }
+    );
+    let file: Schedule =
+        serde_json::from_str(r#"{"type":"file_arrival","folder":"/in","pattern":"*.csv"}"#)
+            .expect("file");
+    assert!(matches!(
+        file,
+        Schedule::FileArrival {
+            stable_secs: 10,
+            recursive: false,
+            ..
+        }
+    ));
+    for s in [&app, &up, &file] {
+        assert!(s.is_event());
+        let c = s.compile().expect("compiles");
+        assert!(
+            c.next_after(utc(2026, 1, 1, 0, 0), Duration::days(400))
+                .is_none()
+        );
+    }
+    assert!(
+        Schedule::PipelineFinished {
+            pipeline_id: " ".into(),
+            on: UpstreamOutcome::Failed,
+            include_manual: false
+        }
+        .compile()
+        .is_err()
+    );
+    assert_eq!(
+        UpstreamOutcome::Failed.statuses(),
+        ["failed", "interrupted"]
+    );
+
+    let env = Env::new();
+    let clock = ManualClock::new(utc(2026, 3, 2, 8, 0));
+    let mut a = env.scheduler("a", &clock);
+    let mut b = env.scheduler("b", &clock);
+    a.ledger()
+        .upsert_trigger(
+            "e",
+            "Inbox",
+            &TriggerDefinition::new(file),
+            true,
+            clock.now(),
+        )
+        .expect("saves");
+
+    // The clock never produces occurrences for it.
+    clock.advance(Duration::days(2));
+    let r = a.tick().expect("ticks");
+    assert!(r.leader && r.queued.is_empty() && r.next_wake.is_none());
+    assert!(
+        a.ledger()
+            .trigger("e")
+            .expect("reads")
+            .last_evaluated_at
+            .is_none()
+    );
+
+    let now = clock.now();
+    let events = [
+        DetectedEvent {
+            key: "file:a.csv:1:1".into(),
+            at: now,
+            run: true,
+            reason: "a.csv arrived".into(),
+        },
+        DetectedEvent {
+            key: "file:b.csv:1:1".into(),
+            at: now,
+            run: false,
+            reason: "b.csv was already there".into(),
+        },
+    ];
+    // Only the lease holder may record them.
+    assert!(matches!(
+        b.ledger_mut()
+            .commit_events("b", "e", &events, now, None, now),
+        Err(LedgerError::LeaseLost)
+    ));
+    let c = a
+        .ledger_mut()
+        .commit_events("a", "e", &events, now, Some(("watching", "started")), now)
+        .expect("commits");
+    assert_eq!(c.queued, ["file:a.csv:1:1"]);
+    assert_eq!(queued_keys(&a), ["file:a.csv:1:1"]);
+    // Recorded once, however often they are detected.
+    let again = a
+        .ledger_mut()
+        .commit_events("a", "e", &events, now, None, now)
+        .expect("commits");
+    assert!(again.queued.is_empty());
+    assert_eq!(again.duplicates, 2);
+    assert_eq!(
+        a.ledger()
+            .occurrence_keys("e", "file:")
+            .expect("keys")
+            .len(),
+        2
+    );
+    assert_eq!(
+        a.ledger().trigger("e").expect("reads").last_evaluated_at,
+        Some(now)
+    );
+    // Restarting the evaluation never lowers it by a commit, but can reset it.
+    a.ledger().restart_evaluation("e", None).expect("restarts");
+    assert!(
+        a.ledger()
+            .trigger("e")
+            .expect("reads")
+            .last_evaluated_at
+            .is_none()
+    );
+    a.ledger_mut().delete_trigger("e", now).expect("removes");
+    assert!(matches!(
+        a.ledger_mut()
+            .commit_events("a", "e", &events, now, None, now),
+        Err(LedgerError::NoTrigger(_))
+    ));
+}
+
+#[test]
+fn maintenance_windows_hold_or_skip_runs_and_say_why() {
+    let env = Env::new();
+    let clock = ManualClock::new(utc(2026, 6, 1, 1, 0));
+    let mut s = env.scheduler("a", &clock);
+    let hourly = |action: WindowAction, missed: MissedRunPolicy| {
+        let mut def = TriggerDefinition::new(Schedule::Cron {
+            expression: "0 * * * *".into(),
+            timezone: "UTC".into(),
+            dst: DstPolicy::default(),
+        });
+        def.missed = missed;
+        def.maintenance = vec![MaintenanceWindow {
+            name: "backups".into(),
+            days: vec![],
+            start: "02:00".into(),
+            end: "04:00".into(),
+            time_zone: "UTC".into(),
+            action,
+        }];
+        def
+    };
+    let now = clock.now_utc();
+    s.ledger()
+        .upsert_trigger(
+            "hold",
+            "Held",
+            &hourly(WindowAction::Hold, MissedRunPolicy::RunLatest),
+            true,
+            now,
+        )
+        .expect("saved");
+    s.ledger()
+        .upsert_trigger(
+            "hold_all",
+            "Held, all",
+            &hourly(WindowAction::Hold, MissedRunPolicy::RunAll { max: 5 }),
+            true,
+            now,
+        )
+        .expect("saved");
+    s.ledger()
+        .upsert_trigger(
+            "skip",
+            "Skipped",
+            &hourly(WindowAction::Skip, MissedRunPolicy::RunLatest),
+            true,
+            now,
+        )
+        .expect("saved");
+
+    // 02:00 and 03:00 fall in the window: nothing starts, the held
+    // triggers wake when it ends, the skipping one records why.
+    for h in [2, 3] {
+        clock.set(utc(2026, 6, 1, h, 0));
+        let r = s.tick().expect("ticks");
+        assert!(r.queued.is_empty(), "{h}:00 {:?}", r.queued);
+        assert_eq!(r.held, ["hold", "hold_all"], "{h}:00");
+        // The skipping trigger's next hour, or the window's end.
+        assert_eq!(r.next_wake, Some(utc(2026, 6, 1, h + 1, 0)), "{h}:00");
+    }
+    let skipped = s.ledger().history("skip", 10).expect("history");
+    assert_eq!(skipped.len(), 2);
+    assert!(skipped.iter().all(|o| o.decision == "skipped"
+        && o.reason == "due in the maintenance window \"backups\", which skips runs"));
+
+    // 04:00: the window is over. The default policy runs 04:00 and skips
+    // the held ones; "run all" catches them up first.
+    clock.set(utc(2026, 6, 1, 4, 0));
+    let r = s.tick().expect("ticks");
+    assert!(r.held.is_empty());
+    let queued = |t: &str| -> Vec<String> {
+        r.queued
+            .iter()
+            .filter(|(id, _)| id == t)
+            .map(|(_, k)| k.clone())
+            .collect()
+    };
+    assert_eq!(queued("hold").len(), 1);
+    assert_eq!(queued("hold_all").len(), 3);
+    assert_eq!(queued("skip").len(), 1);
+    let held = s.ledger().history("hold", 10).expect("history");
+    let reasons: Vec<(&str, &str)> = held
+        .iter()
+        .map(|o| (o.decision.as_str(), o.reason.as_str()))
+        .collect();
+    assert!(reasons.contains(&("run", "due")), "{reasons:?}");
+    assert_eq!(
+        reasons
+            .iter()
+            .filter(|(d, r)| *d == "skipped"
+                && *r == "held by the maintenance window \"backups\"; skipped by the missed-run policy when it ended")
+            .count(),
+        2,
+        "{reasons:?}"
+    );
+    let caught_up = s.ledger().history("hold_all", 10).expect("history");
+    assert_eq!(
+        caught_up
+            .iter()
+            .filter(|o| o.reason
+                == "held by the maintenance window \"backups\"; run by the missed-run policy when it ended")
+            .count(),
+        2
+    );
+
+    // A window that does not compile makes the trigger invalid, not ignored.
+    let mut bad = hourly(WindowAction::Hold, MissedRunPolicy::RunLatest);
+    bad.maintenance[0].end = "02:00".into();
+    s.ledger()
+        .upsert_trigger("bad", "Bad", &bad, true, clock.now_utc())
+        .expect("saved");
+    clock.set(utc(2026, 6, 1, 5, 0));
+    let r = s.tick().expect("ticks");
+    assert_eq!(
+        r.invalid,
+        [(
+            "bad".to_string(),
+            "a maintenance window needs different start and end times".to_string()
+        )]
+    );
 }
