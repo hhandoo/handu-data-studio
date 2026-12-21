@@ -125,6 +125,23 @@ fn notebooks_run_with_trust_the_sdk_and_sql_cells() {
     let q = wh::warehouse_query("sales".into(), "SELECT count(*) FROM big".into(), 10).expect("q");
     assert_eq!(q.result.rows[0][0].as_deref(), Some("2"));
 
+    // hds.emit raises a custom event for the schedules, recorded as from
+    // this notebook and audit-logged (ADR-0054).
+    let d = run(
+        k.id,
+        "import hds\nprint(hds.emit('orders_ready') > 0)",
+        None,
+        None,
+    );
+    assert_eq!(done(&d).status.as_deref(), Some("ok"), "{}", text(done(&d)));
+    assert_eq!(text(done(&d)), "True\n");
+    let events = hds_bridge::api::scheduler::scheduler_events(None, 50).expect("events");
+    assert!(
+        events.iter().any(|e| e.kind == "custom_event"
+            && e.detail == format!("orders_ready raised from notebook {}", doc.path)),
+        "the event is in the schedules' history"
+    );
+
     // Without a warehouse, the SDK says what to do.
     let d = run(k.id, "import hds\nhds.table('orders')", None, None);
     assert_eq!(done(&d).status.as_deref(), Some("error"));

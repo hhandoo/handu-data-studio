@@ -37,7 +37,7 @@ pub use exec::{
 pub use jobs::{
     CALENDAR_MAX_PER_TRIGGER, ConditionProbe, DEFAULT_GLOBAL_LIMIT, DeferCheck, FILE_POLL_SECS,
     JobError, JobHost, JobResult, JobService, JobStatus, QualityRun, QualityRuns, StepReport,
-    TriggerInfo, calendar, condition_holds, next_due, preview,
+    TriggerInfo, calendar, condition_holds, event_source_of_pipeline, next_due, preview,
 };
 pub use pipeline::{
     Activity, ActivityKind, Condition, Dependency, FailOn, PIPELINE_FORMAT_VERSION, Pipeline,

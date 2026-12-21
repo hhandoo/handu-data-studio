@@ -89,7 +89,8 @@ Notebook code imports `hds`; it is on `PYTHONPATH`. Requests travel as `input()`
 | `hds.spark_table(name, warehouse=None, limit=None)` | A warehouse table as a Spark DataFrame |
 | `hds.spark_sql(query, as_pandas=False)` | Spark SQL in that session |
 | `hds.stop_spark()` | Stops the session |
-| `hds.connection`, `hds.secret`, `hds.emit` | Not built: raise `HdsError` |
+| `hds.emit(event)` | Raises a custom event that schedules wait for (ADR-0054); returns its id |
+| `hds.connection`, `hds.secret` | Not built: raise `HdsError` |
 
 `hds.write` also takes a Spark DataFrame. A cell that starts with `%%spark_sql [rows]` runs as Spark SQL and shows up to `rows` rows (1,000 by default).
 

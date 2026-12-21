@@ -86,6 +86,13 @@ pub const FILE_POLL_SECS: i64 = 5;
 /// wait for the next step.
 pub const MAX_EVENT_RUNS: usize = 100;
 
+/// Where a custom event raised by a run of pipeline `pipeline_id` comes
+/// from, as kept in the history; a notebook or script may follow in
+/// brackets. A trigger never starts its own pipeline for such an event.
+pub fn event_source_of_pipeline(pipeline_id: &str) -> String {
+    format!("from a run of pipeline {pipeline_id}")
+}
+
 /// Most data-quality runs read in one step.
 const QUALITY_PAGE: usize = 1_000;
 
@@ -881,7 +888,8 @@ impl JobService {
     }
 
     /// Raise the custom event `name` (ADR-0044); `source` says from where,
-    /// such as "from the app". Triggers waiting for it start at the next
+    /// such as "from the app", or [`event_source_of_pipeline`] for a run.
+    /// Triggers waiting for it start at the next
     /// step of whichever process leads; this one is woken now.
     pub fn raise_event(&self, name: &str, source: &str) -> JobResult<i64> {
         hds_scheduler::check_event_name(name).map_err(|e| JobError::Invalid(e.into()))?;
@@ -917,16 +925,32 @@ impl JobService {
         let page_end = (raised.len() >= UPSTREAM_PAGE)
             .then(|| raised.last().map(|e| e.at))
             .flatten();
+        // An event raised by a run of the pipeline this trigger starts would
+        // start it again, and again: such events are recorded, not run.
+        let own = self
+            .sched
+            .lock()
+            .ledger()
+            .target(&t.id)?
+            .map(|tg| event_source_of_pipeline(&tg.pipeline_id));
         let events: Vec<DetectedEvent> = raised
             .into_iter()
             .map(|e| {
                 let active = in_active_period(&t.definition, e.at);
                 let what = format!("the event \"{name}\" was raised {}", e.source);
+                let looped = own.as_ref().is_some_and(|own| {
+                    e.source == *own || e.source.starts_with(&format!("{own} ("))
+                });
                 DetectedEvent {
                     key: format!("event:{}", e.id),
                     at: e.at,
-                    run: active,
-                    reason: if active {
+                    run: active && !looped,
+                    reason: if looped {
+                        format!(
+                            "{what}; not started, because a run of this pipeline raised it and \
+                             starting it again would repeat without end"
+                        )
+                    } else if active {
                         what
                     } else {
                         format!("{what}; {OUTSIDE_PERIOD}")

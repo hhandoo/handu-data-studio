@@ -459,6 +459,18 @@ fn scheduler_raise_event_unaudited(name: String) -> Result<i64> {
     Ok(id)
 }
 
+/// Raise the custom event `name` from a notebook cell (`hds.emit`,
+/// ADR-0054), recorded as raised `source`. Audit-logged like the app's own.
+pub(crate) fn raise_event_from(name: &str, source: &str) -> Result<i64> {
+    crate::audit_log::record("schedules", "raised an event", name, source, {
+        let id = service().and_then(|s| Ok(s.raise_event(name, source)?));
+        if id.is_ok() {
+            poke_scheduler();
+        }
+        id
+    })
+}
+
 /// Cancel the trigger's runs in progress. Returns how many.
 pub fn scheduler_cancel_runs(id: String) -> Result<u32> {
     let here = service()?.cancel_runs(&id);

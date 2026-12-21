@@ -10,6 +10,7 @@ staging folder, so pyarrow is needed for tables (pandas is optional).
     hds.write(df, "orders_clean")            # replace (or mode="append")
     hds.params()                             # the notebook's parameters
     hds.output(rows=len(df))                 # values for a pipeline run
+    hds.emit("orders_ready")                 # start schedules waiting for it
     spark = hds.spark()                      # local Spark (bundled builds)
     sdf = hds.spark_table("orders")          # a warehouse table in Spark
     hds.write(sdf, "orders_by_day")          # Spark DataFrames too
@@ -114,9 +115,14 @@ def secret(name):
     raise HdsError("hds.secret is not available yet")
 
 
-def emit(event, **data):
-    """Planned: custom events need the background runtime, not built yet."""
-    raise HdsError("hds.emit is not available yet")
+def emit(event):
+    """Raise the custom event `event` (letters, digits, "_", "-" and ".").
+
+    Schedules waiting for it start their pipelines, in the app or the
+    background runtime. A pipeline is never started by an event its own
+    run raised. Returns the event's id.
+    """
+    return _call("emit", event=str(event))
 
 
 # --- Spark (ADR-0053) -------------------------------------------------------

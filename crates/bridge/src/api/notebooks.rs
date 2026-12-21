@@ -1077,6 +1077,12 @@ impl CellRun<'_> {
                 Ok(json!(rows))
             }
             SdkRequest::Params => Ok(self.params.clone()),
+            SdkRequest::Emit { event } => {
+                let source = format!("from notebook {}", self.entry.notebook);
+                Ok(json!(crate::api::scheduler::raise_event_from(
+                    &event, &source
+                )?))
+            }
             SdkRequest::Output { values } => {
                 let Value::Object(m) = values else {
                     bail!("hds.output takes named values");

@@ -1372,3 +1372,51 @@ fn logind_session_files_and_sleep_gaps_are_read_carefully() {
         "1 day 2 h"
     );
 }
+
+/// ADR-0054: an event raised by a run of the pipeline a trigger starts is
+/// recorded but does not start that pipeline again; from another pipeline
+/// it does.
+#[test]
+fn an_event_raised_by_a_run_of_the_same_pipeline_does_not_start_it_again() {
+    let f = Fixture::new();
+    f.svc
+        .save_trigger(
+            "e",
+            "Orders",
+            &on_event("orders_ready"),
+            true,
+            &pipeline("orders"),
+            "/p",
+            2,
+        )
+        .expect("save");
+    f.clock.advance(Duration::seconds(1));
+    let own = format!(
+        "{} (notebooks/load.ipynb)",
+        hds_runtime::event_source_of_pipeline("orders")
+    );
+    f.svc.raise_event("orders_ready", &own).expect("raise");
+    let r = f.step();
+    assert!(r.started.is_empty(), "a loop is not started");
+    let (decision, reason) = f.reasons("e")[0].clone();
+    assert_eq!(decision, "skipped");
+    assert!(
+        reason.contains("a run of this pipeline raised it"),
+        "{reason}"
+    );
+
+    // A pipeline whose id only starts the same is another pipeline.
+    f.clock.advance(Duration::seconds(1));
+    let other = format!(
+        "{} (scripts/x.py)",
+        hds_runtime::event_source_of_pipeline("orders_daily")
+    );
+    f.svc.raise_event("orders_ready", &other).expect("raise");
+    let r = f.step();
+    assert_eq!(r.started.len(), 1);
+    assert!(
+        f.reasons("e")[1]
+            .1
+            .ends_with("from a run of pipeline orders_daily (scripts/x.py)")
+    );
+}

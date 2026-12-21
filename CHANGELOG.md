@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **`hds.emit("name")`** in notebooks, Python scripts and Spark scripts raises a custom event that schedules wait for (ADR-0054). A schedule never restarts its own pipeline for an event that pipeline raised.
 - **Spark in local mode** (ADR-0053), in the Linux packages: a bundled Eclipse Temurin JRE 17 and Apache Spark 4.2.1, checked against pinned checksums when the package is built.
   - `hds.spark()` and `%%spark_sql` cells in notebooks;
   - `hds.spark_table()` to read warehouse tables, and `hds.write()` to write Spark results back;

@@ -121,6 +121,7 @@ Points to settle:
    - `hds.write` only accepts files in that kernel's staging folder.
    - Built: `hds.table`, `hds.sql`, `hds.write`, `hds.params`, `hds.output`.
    - Not built: `hds.connection`, `hds.secret` and `hds.emit` raise "not available yet". They need the credential broker and the background runtime.
+     - *Update 2026-12-21:* `hds.emit` is built ([ADR-0054](0054-hds-emit-custom-events.md)).
 
 9. **Outputs follow D9.**
    - Shown: streams, errors (with terminal colour codes removed), Table Schema data resources, PNG, Markdown and plain text.

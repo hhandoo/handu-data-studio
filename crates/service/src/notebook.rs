@@ -229,7 +229,11 @@ impl NotebookRun<'_> {
             self.setup,
             spec,
             ctx,
-            Headless::new(self.warehouses.clone(), warehouse, Value::Object(params)),
+            Headless::new(self.warehouses.clone(), warehouse, Value::Object(params)).emitting(
+                &self.setup.data_dir,
+                &ctx.pipeline_id,
+                rel,
+            ),
             &cells,
             |i| format!("cell {} of {rel}", i + 1),
         )?;
@@ -332,7 +336,8 @@ impl ScriptRun<'_> {
                 self.warehouses.clone(),
                 warehouse,
                 Value::Object(self.parameters.clone()),
-            ),
+            )
+            .emitting(&self.setup.data_dir, &ctx.pipeline_id, rel),
             &cells,
             |i| {
                 if i == usize::MAX {
@@ -600,6 +605,9 @@ struct Headless {
     outputs: Map<String, Value>,
     asked_input: bool,
     collector: OutputCollector,
+    /// Where `hds.emit` raises events, and the source it records; `None`
+    /// where events cannot be raised (quality rules).
+    events: Option<(PathBuf, String)>,
 }
 
 fn split_name(name: &str) -> (String, String) {
@@ -619,7 +627,19 @@ impl Headless {
             outputs: Map::new(),
             asked_input: false,
             collector: OutputCollector::new(),
+            events: None,
         }
+    }
+
+    /// Let `hds.emit` raise events in the schedules of `data_dir`, as
+    /// raised by a run of `pipeline_id` from `place`.
+    fn emitting(mut self, data_dir: &Path, pipeline_id: &str, place: &str) -> Self {
+        let source = format!(
+            "{} ({place})",
+            hds_runtime::event_source_of_pipeline(pipeline_id)
+        );
+        self.events = Some((data_dir.to_path_buf(), source));
+        self
     }
 
     fn warehouse(&self, asked: Option<String>) -> Result<Arc<dyn WarehouseHandle>, String> {
@@ -703,6 +723,13 @@ impl Headless {
                 res.map(|_| json!(rows))
             }
             SdkRequest::Params => Ok(self.params.clone()),
+            SdkRequest::Emit { event } => {
+                let (data_dir, source) = self
+                    .events
+                    .as_ref()
+                    .ok_or("hds.emit cannot be used in a data-quality rule")?;
+                crate::events::raise(data_dir, &event, source).map(|(id, _)| json!(id))
+            }
             SdkRequest::Output { values } => {
                 let Value::Object(m) = values else {
                     return Err("hds.output takes named values".into());

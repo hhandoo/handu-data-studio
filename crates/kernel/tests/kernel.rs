@@ -311,6 +311,10 @@ fn the_sdk_reads_and_writes_through_the_app() {
                 assert_eq!(values, json!({"rows": 3}));
                 Ok(Value::Null)
             }
+            SdkRequest::Emit { event } => {
+                assert_eq!(event, "clean_ready");
+                Ok(json!(41))
+            }
         }
     });
     let r = k
@@ -320,6 +324,7 @@ fn the_sdk_reads_and_writes_through_the_app() {
              n = hds.write(pd.DataFrame({'id': [1, 2, 3], 'day': [p['day']] * 3}), 'clean')\n\
              back = hds.table('clean')\n\
              hds.output(rows=len(back))\n\
+             assert hds.emit('clean_ready') == 41\n\
              print(n, list(back.columns), back['id'].sum())\n\
              try:\n    hds.sql('select * from nope')\nexcept hds.HdsError as e:\n    print('refused:', e)",
             &mut h,
@@ -333,7 +338,7 @@ fn the_sdk_reads_and_writes_through_the_app() {
         "hds requests are not shown as input prompts"
     );
     drop(h);
-    assert_eq!(requests.len(), 6);
+    assert_eq!(requests.len(), 7);
 
     // Planned calls say so.
     let mut h = Collect::new();

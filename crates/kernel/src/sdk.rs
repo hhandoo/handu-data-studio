@@ -42,6 +42,10 @@ pub enum SdkRequest {
     Output {
         values: Value,
     },
+    /// Raise a custom event that schedules can wait for (ADR-0054).
+    Emit {
+        event: String,
+    },
 }
 
 /// The request in an input prompt, if it is one. `Some(Err)` for a request

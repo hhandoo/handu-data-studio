@@ -806,6 +806,17 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## `hds.emit` custom events (Phase 4/6, ADR-0054, unreleased, 2026-12-21)
+
+Run locally on Linux, with the bundled Python.
+
+| Check | Command | Result |
+|---|---|---|
+| The SDK sends `emit` and returns the app's answer | `HDS_TEST_PYTHON=… cargo test -p hds-kernel --test kernel` | 9 passed (1 ignored: the bundle-location test) |
+| In the Notebooks editor: the event is raised `from notebook <path>` and appears in the schedules' history | `HDS_TEST_PYTHON=… cargo test -p hds_bridge --test notebooks` | 1 passed |
+| In a Notebook activity: recorded in `runtime.sqlite` as `from a run of pipeline nightly (notebooks/load.ipynb)`, the id returned; a bad name fails the cell | `HDS_TEST_PYTHON=… cargo test -p hds-service --test notebook` | 8 passed |
+| A trigger skips, with the reason, an event raised by a run of its own pipeline, and runs for one from `orders_daily` | `cargo test -p hds-runtime --test events` | 12 passed |
+
 ## Spark in local mode (Phase 7, ADR-0053, unreleased, 2026-12-21)
 
 Run locally on Linux 6.18 x86_64, with Java and Spark from the bundle only (`JAVA_HOME` unset).

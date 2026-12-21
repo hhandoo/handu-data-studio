@@ -656,3 +656,51 @@ fn a_spark_activity_reads_and_writes_the_warehouse_with_local_spark() {
     );
     host.close();
 }
+
+/// ADR-0054: `hds.emit` in a pipeline's notebook raises a custom event in
+/// the schedules of the data folder, recorded as raised by that pipeline's
+/// run; a bad name is refused in the cell.
+#[test]
+fn a_notebook_in_a_pipeline_raises_custom_events() {
+    let Some(py) = python() else { return };
+    let f = Fixture::new(py);
+    let nb = notebook(
+        &[
+            "import hds\nn = hds.emit('orders_ready')\nhds.output(id=n)",
+            "",
+        ],
+        json!({}),
+    );
+    f.save("notebooks/load.ipynb", &nb, true);
+    let before = chrono::Utc::now() - chrono::Duration::seconds(5);
+    let out = f
+        .writable()
+        .run(
+            &activity("notebooks/load.ipynb", json!({}), ""),
+            &ctx(CancelToken::new()),
+        )
+        .expect("runs");
+    let ledger =
+        hds_scheduler::Ledger::open(&f.data.join("runtime.sqlite"), &f.data.join("backups"))
+            .expect("ledger");
+    let raised = ledger
+        .raised_events("orders_ready", before, 10)
+        .expect("events");
+    assert_eq!(raised.len(), 1);
+    assert_eq!(out["outputs"]["id"], json!(raised[0].id));
+    assert_eq!(
+        raised[0].source,
+        "from a run of pipeline nightly (notebooks/load.ipynb)"
+    );
+
+    let bad = notebook(&["import hds\nhds.emit('two words')", ""], json!({}));
+    f.save("notebooks/bad.ipynb", &bad, true);
+    let e = f
+        .writable()
+        .run(
+            &activity("notebooks/bad.ipynb", json!({}), ""),
+            &ctx(CancelToken::new()),
+        )
+        .expect_err("bad name");
+    assert!(e.contains("name the event"), "{e}");
+}
