@@ -650,3 +650,85 @@ fn schedules_pin_called_pipelines_and_refuse_loops() {
     .expect_err("missing");
     assert!(err.starts_with("pipeline missing: "), "{err}");
 }
+
+#[test]
+fn a_draining_stop_lets_the_run_in_progress_finish() {
+    let root = tempfile::tempdir().expect("tmp");
+    let paths = AppPaths::rooted_at(root.path());
+    paths.ensure().expect("dirs");
+    let rt = RuntimeDir::new(&paths.data_dir);
+    let client = Client::new(rt.clone());
+    let runtime_db = paths.data_dir.join("runtime.sqlite");
+    let app_store = Arc::new(
+        RunStore::open_as(
+            &runtime_db,
+            &paths.backups_dir(),
+            Arc::new(SystemClock),
+            "app:test",
+        )
+        .expect("store"),
+    );
+    let app = Arc::new(JobService::new(
+        Ledger::open(&runtime_db, &paths.backups_dir()).expect("ledger"),
+        app_store.clone(),
+        Arc::new(SystemClock),
+        "app:test",
+        Arc::new(NoHost),
+        Arc::new(ThreadSleeper),
+        2,
+    ));
+    let probe = client.clone();
+    app.set_defer(Some(Box::new(move || {
+        probe.call("status", Value::Null).is_ok()
+    })));
+    let mut p = Pipeline::new("slow", "Slow");
+    p.activities = vec![Activity::new("wait", ActivityKind::Wait { seconds: 3 })];
+    let def = TriggerDefinition::new(Schedule::Interval {
+        every_secs: 86_400,
+        anchor: chrono::Utc::now() + chrono::Duration::days(1),
+    });
+    app.save_trigger(
+        "t",
+        "Slow",
+        &def,
+        true,
+        &p,
+        &root.path().display().to_string(),
+        1,
+    )
+    .expect("save");
+
+    let mut child = spawn(&paths);
+    until("the runtime to lead", 30, || {
+        client
+            .call("status", Value::Null)
+            .ok()
+            .filter(|s| s["leader"] == json!(true))
+    });
+    app.step().expect("step");
+    app.run_now("t").expect("run now");
+    client.call("poke", Value::Null).expect("poke");
+    until("the run to start", 30, || {
+        app_store
+            .runs("slow", 5)
+            .ok()
+            .and_then(|r| r.into_iter().next())
+            .filter(|r| r.status == "running")
+    });
+
+    // `stop --drain`: the runtime starts nothing new and lets the run end.
+    let out = Command::new(env!("CARGO_BIN_EXE_hds-runtime"))
+        .args(["stop", "--drain", "--data-dir"])
+        .arg(&paths.data_dir)
+        .output()
+        .expect("stop");
+    assert!(out.status.success());
+    assert!(wait_exit(&mut child, 30).success());
+    let run = app_store
+        .runs("slow", 5)
+        .expect("runs")
+        .into_iter()
+        .next()
+        .expect("run");
+    assert_eq!(run.status, "succeeded", "{:?}", run.message);
+}

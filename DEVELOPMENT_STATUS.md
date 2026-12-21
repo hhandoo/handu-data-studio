@@ -51,7 +51,8 @@ Unreleased; committed locally. See [docs/architecture/pipelines.md](docs/archite
 | --- | --- |
 | Pipeline runtime (`hds-runtime`): pipeline documents and validation, DAG executor with dependency conditions, parallel branches, retries with backoff, timeouts, cancellation and resume; published snapshots and run history in `runtime.sqlite` (migration 2, crash recovery) | ✅ 12 Rust tests pass (Linux, 2026-12-19) |
 | Pipelines workspace: project pipeline files (import, export, delete to history), canvas with drag-to-move, inspector, live validation, debug runs in the app (SQL and Copy on an open connection or Local DuckDB, Run recipe), Stop, Resume that reruns edited activities and what follows them, run monitor with attempts and a timeline | ✅ Rust, widget and end-to-end tests pass (Linux, 2026-12-19; see TEST_REPORT.md) |
-| Notebook, Python, data-quality and control-flow activities; canvas shared with the modeler; drag-to-connect | ⏳ |
+| Notebook (ADR-0035), Python script (ADR-0039), data-quality (ADR-0032), If (ADR-0036), For each and Until (ADR-0038), Run pipeline (ADR-0037) and Load to warehouse (ADR-0041) activities; drag-to-connect | ✅ see the rows below and TEST_REPORT.md |
+| Canvas shared with the modeler | ⏳ |
 
 ### Phase 8: source control (IMPLEMENTATION_PLAN numbering)
 
@@ -132,7 +133,8 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Data quality in pipelines and schedules (ADR-0032): a Data quality activity (a table or every table, chosen rules or all, fail on failures or on warnings too; errors and skipped rules fail it; results recorded with the run; cancellable), a data-quality event trigger that starts a remediation pipeline for each quality run with a failed (or warning) rule, a loop guard that records checks by remediation runs as skipped, project databases read without migration (`hds_metadata::open_current`), warehouses lent by the app or opened read-only by the background runtime; activity inspector and trigger editor | ✅ 11 Rust tests (runtime, scheduler, governance, metadata, project, service with a real project and warehouse), 4 widget tests and extended schedule-draft unit tests, and the data-quality end-to-end test running a pipeline, the trigger, the remediation and the loop guard through the real engine (Linux, 2026-12-20; see TEST_REPORT.md). Not verified: the background runtime running a check under systemd, Windows and macOS |
 | Remediation notebooks: a data-quality trigger starts a pipeline with a Notebook activity (ADR-0035) | ✅ unreleased |
 | Custom Python rules | ⏳ planned |
-| Audit log, worker network controls (D14), Scenario G | ⏳ |
+| Audit log (ADR-0034): who did what, kept in the app database, shown in Settings | ✅ unreleased; see TEST_REPORT.md, "Audit log" |
+| Worker network controls (D14) beyond kernel limits, Scenario G | ⏳ |
 
 ### Window frame (ADR-0033, unreleased, 2026-12-20)
 
@@ -163,7 +165,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
 | 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); the audit log built (ADR-0034, unreleased); remediation notebooks, custom Python rules and worker network controls not built |
-| 10 | Packaging | ⏳ |
+| 10 | Packaging | 🟡 SBOM, third-party notices and the licence check (ADR-0046); `hds-runtime` in the Linux packages; draining stops on upgrade and `SIGTERM`; packages that keep user data. Not built: bundled Python, JRE and Spark; `hds-runtime` in the Windows and macOS packages; repair. Not run: clean-VM install, upgrade and uninstall tests |
 | 11 | Hardening | ⏳ |
 
 Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export) is 🟡 with Avro, ORC, Arrow IPC, PDF and ZIP pending; the Connection Manager (PostgreSQL, MySQL, MariaDB, SQLite, DuckDB) is 🟡 with SSH tunnels, proxies, data editing and import pending; mobile targets are scaffolded but never built.
@@ -182,7 +184,7 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 | hds-prep | ✅ | 8 (step kinds, SQL confinement, check, preview vs full-run equivalence, files) |
 | hds-scheduler (hosted by `hds_runtime::JobService` in the app or the background runtime) | ✅ core, targets, history, event triggers (app start, upstream completion, file arrival, data quality, SQL condition, custom events, login on Linux, resume); ⏳ login on Windows and macOS | 17 unit + 11 scenarios |
 | hds-service (`hds-runtime` background runtime, shared activity host, IPC, systemd user unit) | ✅ Linux; ⏳ Windows IPC and adapters, macOS adapter | 6 (IPC and systemd 3, runtime 3) |
-| hds-governance (data catalogue: notes, inventory, drift, suggestions, search; lineage; data quality) | ✅ catalogue, lineage, data-quality checks; ⏳ quality activity and trigger | 11 unit + 16 integration (2 need PostgreSQL, 1 needs MySQL/MariaDB) |
+| hds-governance (data catalogue: notes, inventory, drift, suggestions, search; lineage; data quality) | ✅ catalogue, lineage, data-quality checks, the quality activity and trigger | 11 unit + 16 integration (2 need PostgreSQL, 1 needs MySQL/MariaDB) |
 | hds-git (libgit2, HTTPS transport, scanner) | ✅ | 8 unit + 5 scenarios (+1 manual HTTPS test) |
 | hds-warehouse (local DuckDB warehouses) | ✅ | 3 unit + 7 scenarios (+1 ignored benchmark) |
 | hds-updater | ✅ logic; 🟡 real GitHub release not yet exercised (no release published) | 35 |

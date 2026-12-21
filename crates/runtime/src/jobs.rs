@@ -286,6 +286,8 @@ pub struct JobService {
     defer: Mutex<Option<DeferCheck>>,
     /// Whether starting the loop counts as an app start.
     counts_own_start: AtomicBool,
+    /// Set by [`JobService::drain`]: start nothing new, as when deferring.
+    draining: AtomicBool,
     last_recovery: Mutex<Option<Instant>>,
     /// Where data-quality triggers read results.
     quality: Mutex<Option<Arc<dyn QualityRuns>>>,
@@ -384,6 +386,7 @@ impl JobService {
             watch: Mutex::new(HashMap::new()),
             defer: Mutex::new(None),
             counts_own_start: AtomicBool::new(true),
+            draining: AtomicBool::new(false),
             last_recovery: Mutex::new(None),
             quality: Mutex::new(None),
             conditions: Mutex::new(None),
@@ -404,6 +407,27 @@ impl JobService {
     /// step, so it must be quick.
     pub fn set_defer(&self, check: Option<DeferCheck>) {
         *self.defer.lock() = check;
+    }
+
+    /// Drain before an upgrade or a stop: start no new run from now on
+    /// (another process may lead instead, as when deferring), and wait up to
+    /// `timeout` for the runs in progress to end. Returns whether they all
+    /// ended. Draining lasts for the rest of this service's life.
+    pub fn drain(&self, timeout: StdDuration) -> bool {
+        self.draining.store(true, Ordering::SeqCst);
+        self.poke();
+        let deadline = Instant::now() + timeout;
+        let mut running = self.running.lock();
+        while !running.is_empty() {
+            if self
+                .finished_cv
+                .wait_until(&mut running, deadline)
+                .timed_out()
+            {
+                break;
+            }
+        }
+        running.is_empty()
     }
 
     /// Whether the first [`JobService::start_loop`] records an app start
@@ -432,7 +456,8 @@ impl JobService {
     }
 
     fn deferring(&self) -> bool {
-        self.defer.lock().as_ref().is_some_and(|check| check())
+        self.draining.load(Ordering::SeqCst)
+            || self.defer.lock().as_ref().is_some_and(|check| check())
     }
 
     /// One step while deferring: lead nothing, and give the lease up once

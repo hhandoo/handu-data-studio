@@ -291,6 +291,7 @@ pub fn unit_text(binary: &Path, paths: &AppPaths) -> Result<String, ServiceError
          ExecStart={exec}\n\
          Restart=on-failure\n\
          RestartSec=10\n\
+         TimeoutStopSec=90\n\
          \n\
          [Install]\n\
          WantedBy=default.target\n"

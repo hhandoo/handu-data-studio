@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # Package the Linux release bundle as an AppImage and a .deb.
 #   scripts/package/linux.sh <version> <outdir>
-# Requires: flutter build linux --release already run; appimagetool on PATH;
-# dpkg-deb. APPIMAGE_RUNTIME may name a checked AppImage runtime file, so
-# appimagetool does not download one itself. Produces handu-data-studio-<version>-linux-x64.{AppImage,deb}.
+# Requires: flutter build linux --release already run; cargo; python3 and
+# flutter (third-party notices, SBOM); appimagetool on PATH unless
+# SKIP_APPIMAGE=1; dpkg-deb. APPIMAGE_RUNTIME may name a checked AppImage
+# runtime file, so appimagetool does not download one itself.
+# Produces handu-data-studio-<version>-linux-x64.{AppImage,deb} and
+# handu-data-studio-<version>-sbom.cdx.json (ADR-0046).
+#
+# The packages install program files only. User data lives in each user's
+# data folder and is neither created nor removed by install, upgrade or
+# uninstall.
 set -euo pipefail
 version="$1"; out="$(realpath -m "$2")"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -13,6 +20,15 @@ name="handu-data-studio-$version-linux-x64"
 [[ -x "$bundle/$bin" ]] || { echo "missing $bundle/$bin; run flutter build linux --release" >&2; exit 1; }
 mkdir -p "$out"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+
+# ---- Background runtime, notices, SBOM (ADR-0046) --------------------------
+# hds-runtime goes into the bundle's lib folder, where the app looks for it.
+(cd "$root" && cargo build --locked --release -p hds-service --bin hds-runtime)
+install -m 0755 "$root/target/release/hds-runtime" "$bundle/lib/hds-runtime"
+python3 "$root/scripts/release/third_party.py" check
+python3 "$root/scripts/release/third_party.py" notices "$bundle/THIRD_PARTY_NOTICES.txt"
+install -m 0644 "$root/LICENSE" "$root/NOTICE" "$bundle/"
+python3 "$root/scripts/release/third_party.py" sbom "$out/handu-data-studio-$version-sbom.cdx.json"
 
 # ---- AppImage ---------------------------------------------------------------
 app="$work/AppDir"
@@ -30,7 +46,9 @@ RUN
 chmod +x "$app/AppRun"
 runtime_args=()
 if [[ -n "${APPIMAGE_RUNTIME:-}" ]]; then runtime_args=(--runtime-file "$APPIMAGE_RUNTIME"); fi
-ARCH=x86_64 appimagetool --no-appstream "${runtime_args[@]}" "$app" "$out/$name.AppImage"
+if [[ "${SKIP_APPIMAGE:-}" != 1 ]]; then
+  ARCH=x86_64 appimagetool --no-appstream "${runtime_args[@]}" "$app" "$out/$name.AppImage"
+fi
 
 # ---- .deb -------------------------------------------------------------------
 deb="$work/deb"
@@ -51,5 +69,19 @@ Depends: libgtk-3-0, libsecret-1-0
 Description: handu Data Studio - Model. Connect. Explore.
  Local-first data modeling, database connections, SQL and data exploration.
 CTRL
+# Before an upgrade or removal, ask running background runtimes to stop: on
+# SIGTERM they start nothing new and let runs in progress finish (up to 60 s).
+# A user's systemd unit starts the new runtime again. User data is left alone.
+cat > "$deb/DEBIAN/prerm" <<'PRERM'
+#!/bin/sh
+set -e
+if command -v pkill >/dev/null 2>&1; then
+  pkill -TERM -x hds-runtime || true
+  i=0
+  while pgrep -x hds-runtime >/dev/null 2>&1 && [ "$i" -lt 90 ]; do sleep 1; i=$((i + 1)); done
+fi
+exit 0
+PRERM
+chmod 0755 "$deb/DEBIAN/prerm"
 dpkg-deb --build --root-owner-group "$deb" "$out/$name.deb"
 ls -l "$out"

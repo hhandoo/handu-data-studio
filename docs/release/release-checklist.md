@@ -29,6 +29,8 @@ To release: run the checks locally, bump the version on `dev` (both files, plus 
 - [ ] Version bumped consistently: `Cargo.toml` `[workspace.package] version` and `apps/desktop/pubspec.yaml` `version` (the release workflow fails on mismatch with the tag).
 - [ ] `CHANGELOG.md`: move "Unreleased" to the new version with date.
 - [ ] `DEVELOPMENT_STATUS.md` updated.
+- [ ] `python3 scripts/release/third_party.py check` passes (licence policy, ADR-0046). The release attaches `handu-data-studio-<ver>-sbom.cdx.json` and puts `THIRD_PARTY_NOTICES.txt`, `LICENSE` and `NOTICE` into every package.
+- [ ] Upgrade with a job running: a run in the background runtime finishes before the old runtime stops (`.deb` prerm sends `SIGTERM`, the runtime drains for up to 60 s). User data folders are untouched by install, upgrade and uninstall.
 - [ ] Migration tests cover any schema change; upgrade tested from the previous release with real data.
 - [ ] Open a pull request `dev` → `main` and merge it; the release workflow runs CI, then tags and publishes.
 - [ ] Release workflow: builds, names artifacts `handu-data-studio-<ver>-<os>-<arch>[-setup].<ext>`, generates `SHA256SUMS`, signs `SHA256SUMS.sig` when configured, verifies the signature, publishes the release.

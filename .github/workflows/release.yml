@@ -121,6 +121,21 @@ jobs:
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime-x86_64" scripts/package/linux.sh "$VERSION" dist
+      - name: Third-party notices (Windows and macOS)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          # Linux packaging writes its own; here the notices go into the bundle.
+          if [ "$RUNNER_OS" = Windows ]; then
+            dest=apps/desktop/build/windows/x64/runner/Release
+            py=python
+          else
+            dest="$(find apps/desktop/build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)/Contents/Resources"
+            py=python3
+          fi
+          $py scripts/release/third_party.py check
+          $py scripts/release/third_party.py notices "$dest/THIRD_PARTY_NOTICES.txt"
+          cp LICENSE NOTICE "$dest/"
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

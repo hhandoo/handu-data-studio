@@ -3,7 +3,7 @@
 //! ```text
 //! hds-runtime run [--data-dir D --log-dir L --cache-dir C]
 //! hds-runtime status [--data-dir D]
-//! hds-runtime stop [--data-dir D]
+//! hds-runtime stop [--drain] [--data-dir D]
 //! hds-runtime raise-event NAME [--data-dir D]
 //! hds-runtime --version
 //! ```
@@ -19,13 +19,14 @@ use std::sync::atomic::AtomicBool;
 use hds_core::AppPaths;
 use hds_service::{Client, IpcError, RuntimeDir};
 
-const USAGE: &str =
-    "usage: hds-runtime run|status|stop|raise-event NAME [--data-dir D --log-dir L --cache-dir C]";
+const USAGE: &str = "usage: hds-runtime run|status|stop [--drain]|raise-event NAME [--data-dir D --log-dir L --cache-dir C]";
 
 struct Args {
     command: String,
     /// The event name of `raise-event`.
     name: Option<String>,
+    /// `stop --drain`: let runs in progress end first.
+    drain: bool,
     data: Option<PathBuf>,
     log: Option<PathBuf>,
     cache: Option<PathBuf>,
@@ -42,11 +43,16 @@ fn parse() -> Result<Args, String> {
     let mut args = Args {
         command,
         name,
+        drain: false,
         data: None,
         log: None,
         cache: None,
     };
     while let Some(flag) = it.next() {
+        if flag == "--drain" && args.command == "stop" {
+            args.drain = true;
+            continue;
+        }
         let value = it
             .next()
             .map(PathBuf::from)
@@ -117,7 +123,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        "stop" => match client(&p).call("shutdown", serde_json::Value::Null) {
+        "stop" => match client(&p).call("shutdown", serde_json::json!({ "drain": args.drain })) {
             Ok(_) | Err(IpcError::NotRunning) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");
@@ -156,13 +162,20 @@ fn run(p: &AppPaths) -> ExitCode {
         eprintln!("local logging unavailable: {e}");
     }
     let stop = Arc::new(AtomicBool::new(false));
+    // SIGTERM (systemd stopping the unit, a package upgrade) drains: runs in
+    // progress may end first. SIGINT stops at once.
+    let drain = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         if let Err(e) = signal_hook::flag::register(signal, stop.clone()) {
             eprintln!("could not watch for signal {signal}: {e}");
         }
     }
-    match hds_service::daemon::run(p, Arc::new(hds_credentials::OsVault), stop) {
+    #[cfg(unix)]
+    if let Err(e) = signal_hook::flag::register(signal_hook::consts::SIGTERM, drain.clone()) {
+        eprintln!("could not watch for signal SIGTERM: {e}");
+    }
+    match hds_service::daemon::run_with(p, Arc::new(hds_credentials::OsVault), stop, drain) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!("background runtime stopped: {e:#}");

@@ -38,6 +38,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Software bill of materials and third-party notices** (ADR-0046).
+  - Each release attaches a CycloneDX SBOM listing every Rust crate, Dart package and font that ships.
+  - Every package includes `THIRD_PARTY_NOTICES.txt`, `LICENSE` and `NOTICE`.
+  - CI and the release check that each shipped component's licence is on the allow-list.
+- **Background runtime in the Linux packages:** the `.deb` and the AppImage include `hds-runtime` next to the app, so schedules can run with the app closed. Windows and macOS packages do not include it yet.
+- **Draining stops:**
+  - On `SIGTERM` (systemd, or a package upgrade) the background runtime starts nothing new and lets runs in progress finish, for up to 60 seconds, before stopping.
+  - `hds-runtime stop --drain` does the same from a terminal.
+  - The `.deb` stops running runtimes this way before an upgrade or removal.
 - **Login and wake triggers** (ADR-0045): a trigger can run when you log in to the computer (Linux, read from systemd-logind; network logins optional) or when the computer wakes from sleep.
 - **Custom-event triggers** (ADR-0044): a trigger can wait for an event by name. Raise it with Raise event on the trigger's page or from a terminal with `hds-runtime raise-event NAME`. Each event starts one run; events raised while the trigger is off do not count.
 - **SQL-condition triggers** (ADR-0043): a trigger can check one read-only query on a connection every 1 minute to once a day. It starts its pipeline when the first value becomes true or whenever it changes. Queries that write are refused. Only a hash of the value is kept. The background runtime checks only on connections allowed for it.

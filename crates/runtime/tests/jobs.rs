@@ -773,3 +773,43 @@ fn the_calendar_lists_runs_in_range_with_window_notes_and_saving_checks_windows(
         .expect_err("refused");
     assert!(e.to_string().contains("timed schedules only"), "{e}");
 }
+
+#[test]
+fn draining_starts_nothing_new_and_waits_for_runs_in_progress() {
+    let f = fixture(false, 2);
+    f.svc
+        .save_trigger(
+            "t",
+            "T",
+            &every_minute(&f.clock),
+            true,
+            &pipeline("p"),
+            "/p",
+            2,
+        )
+        .expect("save");
+    f.svc.run_now("t").expect("run now");
+    assert_eq!(f.svc.step().expect("step").started.len(), 1);
+
+    // A run that does not end in time: the drain says so.
+    assert!(!f.svc.drain(StdDuration::from_millis(100)));
+    // Draining, it starts nothing new, even what is queued.
+    f.svc.run_now("t").expect("run now");
+    let r = f.svc.step().expect("step");
+    assert!(r.started.is_empty() && !r.tick.leader);
+    assert!(f.svc.status().deferred);
+
+    // The run in progress ends during a drain: it returns true.
+    let svc = f.svc.clone();
+    let waiter = std::thread::spawn(move || svc.drain(StdDuration::from_secs(10)));
+    std::thread::sleep(StdDuration::from_millis(50));
+    f.jobs.open.store(true, Ordering::SeqCst);
+    assert!(waiter.join().expect("join"));
+    assert_eq!(f.store.runs("p", 10).expect("runs")[0].status, "succeeded");
+
+    // The lease is handed over, and another process runs what was queued.
+    f.svc.step().expect("step");
+    let other = service(&f._dir, &f.clock, &f.store, &f.jobs, "runtime:2", 2);
+    assert_eq!(other.step().expect("step").started.len(), 1);
+    settle(&other);
+}

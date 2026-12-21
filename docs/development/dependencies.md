@@ -62,3 +62,18 @@ Both licences ship next to the fonts and are registered with Flutter's licence p
 ## Policy
 
 New dependencies need a license from the allow-list in CONTRIBUTING.md, must not perform network access on their own, and must be recorded here.
+
+`scripts/release/third_party.py` checks this mechanically (ADR-0046). It reads `cargo metadata --locked --offline`, `flutter pub deps --json` and the licence files already in the local caches, and downloads nothing.
+- `check`: fails on any shipped crate or package whose licence is not in the allow-list, or cannot be determined. After a human review, a component goes into `scripts/release/licence-overrides.json` (`{"cargo:name" or "pub:name": "SPDX expression"}`).
+- `sbom OUT`: writes the CycloneDX 1.5 SBOM.
+- `notices OUT`: writes `THIRD_PARTY_NOTICES.txt`.
+
+The tables above list direct dependencies. The SBOM lists every crate and package that ships, transitive ones included (about 550 in December 2026).
+
+Run the check after adding a dependency:
+
+```bash
+python3 scripts/release/third_party.py check
+python3 scripts/release/test_third_party.py
+```
+

@@ -37,6 +37,11 @@ use crate::unattended::UnattendedConnections;
 /// How long runs in progress get to stop when the runtime is asked to.
 pub const STOP_GRACE: Duration = Duration::from_secs(5);
 
+/// How long a draining stop (before an upgrade, or from systemd) waits for
+/// runs in progress to end before they are cancelled. The systemd unit
+/// allows `TimeoutStopSec` for both.
+pub const DRAIN_GRACE: Duration = Duration::from_secs(60);
+
 /// Activity hosts of runs the runtime starts: connections opened from
 /// saved profiles, warehouses opened read-only from the app's data folder,
 /// recipes and data-quality rules from the trigger's project.
@@ -99,6 +104,7 @@ struct RuntimeHandler {
     holder: String,
     started_at: DateTime<Utc>,
     stop: Arc<AtomicBool>,
+    drain: Arc<AtomicBool>,
 }
 
 fn time(t: Option<DateTime<Utc>>) -> Value {
@@ -155,6 +161,9 @@ impl Handler for RuntimeHandler {
                 Ok(json!(self.svc.cancel_runs(id)))
             }
             "shutdown" => {
+                if params.get("drain").and_then(Value::as_bool) == Some(true) {
+                    self.drain.store(true, Ordering::SeqCst);
+                }
                 self.stop.store(true, Ordering::SeqCst);
                 Ok(Value::Bool(true))
             }
@@ -170,6 +179,19 @@ impl Handler for RuntimeHandler {
 /// the caller on a signal). `os_vault` is where saved passwords are read.
 #[cfg(unix)]
 pub fn run(paths: &AppPaths, os_vault: Arc<dyn SecretStore>, stop: Arc<AtomicBool>) -> Result<()> {
+    run_with(paths, os_vault, stop, Arc::new(AtomicBool::new(false)))
+}
+
+/// [`run`], draining first when `drain` is set by the time it stops: no new
+/// run starts, and runs in progress get [`DRAIN_GRACE`] to end before they
+/// are cancelled.
+#[cfg(unix)]
+pub fn run_with(
+    paths: &AppPaths,
+    os_vault: Arc<dyn SecretStore>,
+    stop: Arc<AtomicBool>,
+    drain: Arc<AtomicBool>,
+) -> Result<()> {
     paths.ensure().context("creating the data folders")?;
     hds_governance::quality::store::set_approval_key(
         hds_core::paths::load_or_create_key(&paths.approval_key_file())
@@ -228,12 +250,29 @@ pub fn run(paths: &AppPaths, os_vault: Arc<dyn SecretStore>, stop: Arc<AtomicBoo
         holder,
         started_at: Utc::now(),
         stop: stop.clone(),
+        drain: drain.clone(),
     });
     server.serve(handler, stop);
+    if drain.load(Ordering::SeqCst) {
+        tracing::info!("background runtime draining");
+        if !svc.drain(DRAIN_GRACE) {
+            tracing::warn!("runs still in progress after the drain period are cancelled");
+        }
+    }
     tracing::info!("background runtime stopping");
     svc.stop(STOP_GRACE);
     drop(server);
     Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn run_with(
+    paths: &AppPaths,
+    os_vault: Arc<dyn SecretStore>,
+    stop: Arc<AtomicBool>,
+    _drain: Arc<AtomicBool>,
+) -> Result<()> {
+    run(paths, os_vault, stop)
 }
 
 #[cfg(not(unix))]

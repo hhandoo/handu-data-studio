@@ -118,6 +118,13 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 ### Phase 10: Packaging
 - Per-OS, per-arch installers with all runtimes, service registration, repair, upgrade with job drain, uninstall that keeps data, SBOM (CycloneDX via `cargo-cyclonedx` + pip-licenses + bundled-binary inventory), and third-party notices.
 - **Exit:** clean-VM install, upgrade and uninstall tests per OS.
+  - **Progress (unreleased, 2026-12-21, ADR-0046):** built:
+    - the SBOM (CycloneDX 1.5, from `scripts/release/third_party.py` instead of `cargo-cyclonedx`, which is not installed), third-party notices and a licence check in CI and the release;
+    - `hds-runtime` in the Linux packages;
+    - draining stops on `SIGTERM`, `stop --drain` and the `.deb` prerm;
+    - packages that neither create nor remove user data.
+
+    Not built: Python, JRE and Spark bundles (and `pip-licenses` with them), `hds-runtime` in the Windows and macOS packages, repair. Not run: the clean-VM tests.
 
 ### Phase 11: Hardening
 - Performance suite, accessibility audit, soak tests of the runtime (7-day scheduled workload), and documentation (USER_GUIDE, INSTALLATION, KNOWN_ISSUES).

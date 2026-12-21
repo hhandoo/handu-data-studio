@@ -806,6 +806,28 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Packaging: SBOM, notices, Linux runtime, draining stops (Phase 10, ADR-0046, unreleased, 2026-12-21)
+
+All checks were run in the Linux container (Ubuntu 24.04, x86-64). They were not run on Windows or macOS.
+
+| Check | Result |
+| --- | --- |
+| `python3 scripts/release/test_third_party.py`: SPDX expression rules, licence classification, and against the real lock files: the policy check, the SBOM (CycloneDX 1.5) and the notices | 6 passed |
+| `third_party.py check` on the shipped dependency graph | 550 components (474 crates, 74 pub packages, 2 fonts); none outside the policy |
+| `flutter build linux --release`, then `SKIP_APPIMAGE=1 scripts/package/linux.sh 0.1.0-alpha.4 dist` | Built `handu-data-studio-0.1.0-alpha.4-linux-x64.deb` (64 MB) and `handu-data-studio-0.1.0-alpha.4-sbom.cdx.json` (550 components) |
+| `dpkg-deb -c` / `-I` on the `.deb` | Contains `opt/handu-data-studio/lib/hds-runtime` (103 MB, debug info stripped; DuckDB is linked in, as in `libhds_bridge.so`), `THIRD_PARTY_NOTICES.txt`, `LICENSE`, `NOTICE` and a `prerm` script. The unpacked `hds-runtime` prints its usage. |
+| `prerm` against a live `hds-runtime run` (temporary data folders) | The runtime logged "background runtime draining", then "stopping", and exited 0; prerm returned after about 1 s |
+| `draining_starts_nothing_new_and_waits_for_runs_in_progress` (`crates/runtime/tests/jobs.rs`) | passed |
+| `a_draining_stop_lets_the_run_in_progress_finish` (`crates/service/tests/runtime.rs`): the real binary, a 3 s Wait activity, `stop --drain`, and the run recorded as succeeded | passed |
+| `cargo test -p hds-runtime -p hds-service -p hds-scheduler` | 103 passed |
+| `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` | clean |
+
+**Not run:**
+- the AppImage (appimagetool is not installed here; CI builds it);
+- installing the `.deb` with `dpkg -i`, an upgrade between two versions, and an uninstall on a clean machine (the Phase 10 exit tests);
+- the Windows and macOS notices step in `release.yml`;
+- the new CI job `licences`.
+
 ## Login and resume triggers (Phase 6, ADR-0045, unreleased, 2026-12-21)
 
 Environment: Linux x86_64 container, Rust stable, Flutter 3.50.3. Nothing was pushed and nothing ran on GitHub. No bridge API changed.

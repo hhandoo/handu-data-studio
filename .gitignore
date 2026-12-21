@@ -24,3 +24,4 @@ SHA256SUMS.sig.tmp
 *.iml
 .DS_Store
 *.swp
+__pycache__/
