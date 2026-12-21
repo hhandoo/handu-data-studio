@@ -19,4 +19,4 @@ D14 asks for OS job limits on every notebook, Python or Spark worker. Kernels ar
 
 - Runaway notebooks and scheduled scripts no longer take the whole computer's memory or a processor forever, on Linux.
 - RLIMIT_AS counts reserved address space: libraries that reserve large virtual areas need a higher memory limit than they use.
-- macOS applies RLIMIT_AS loosely and is not verified. Windows is not enforced. Network enforcement (the other half of D14) is not built.
+- macOS applies RLIMIT_AS loosely and is not verified. Windows is not enforced. Network enforcement, the other half of D14, is ADR-0047.

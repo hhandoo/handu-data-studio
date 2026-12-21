@@ -326,6 +326,9 @@ abstract interface class Engine {
 
   /// The most memory (MiB) and processor time (seconds) a kernel may use; null for no limit.
   Future<PythonStatusDto> pythonSetLimits({BigInt? memoryMb, BigInt? cpuSecs});
+
+  /// Cut Python kernels and scripts off from the network even when the app is online (offline mode always does).
+  Future<PythonStatusDto> pythonSetBlockNetwork(bool blocked);
   Future<List<PythonEnvDto>> pythonEnvs();
   Future<PythonEnvDto> pythonEnvCreate(String name, {required bool inherit});
   Future<List<PythonPackageDto>> pythonEnvPackages(String name);
@@ -1055,6 +1058,9 @@ class BridgeEngine implements Engine {
   @override
   Future<PythonStatusDto> pythonSetLimits({BigInt? memoryMb, BigInt? cpuSecs}) =>
       rust.pythonSetLimits(memoryMb: memoryMb, cpuSecs: cpuSecs);
+
+  @override
+  Future<PythonStatusDto> pythonSetBlockNetwork(bool blocked) => rust.pythonSetBlockNetwork(blocked: blocked);
   @override
   Future<List<PythonEnvDto>> pythonEnvs() => rust.pythonEnvs();
   @override

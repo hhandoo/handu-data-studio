@@ -55,13 +55,27 @@ pub struct NotebookSetup {
 /// Preferences: kernel memory (MiB) and processor time (seconds) limits.
 pub const PREF_LIMIT_MEMORY: &str = "python.limit.memory_mb";
 pub const PREF_LIMIT_CPU: &str = "python.limit.cpu_secs";
+/// Preference: Python kernels and scripts may not reach the network (D14),
+/// even when the app is online. Offline mode blocks it too.
+pub const PREF_BLOCK_NETWORK: &str = "python.block_network";
 
-/// The limits kept in the app's preferences.
+/// The limits kept in the app's preferences. Python is cut off from the
+/// network when [`PREF_BLOCK_NETWORK`] is set or offline mode is on; a
+/// preference that cannot be read counts as blocked.
 pub fn kernel_limits(store: &AppStore) -> KernelLimits {
     let read = |key: &str| store.get_pref::<u64>(key).ok().flatten().filter(|v| *v > 0);
+    let blocked = store
+        .get_pref::<bool>(PREF_BLOCK_NETWORK)
+        .map(|v| v.unwrap_or(false))
+        .unwrap_or(true);
+    let offline = store
+        .get_pref::<hds_core::network::NetworkSettings>(crate::unattended::PREF_NETWORK)
+        .map(|v| v.unwrap_or_default().offline_mode)
+        .unwrap_or(true);
     KernelLimits {
         memory_mb: read(PREF_LIMIT_MEMORY),
         cpu_secs: read(PREF_LIMIT_CPU),
+        block_network: blocked || offline,
     }
 }
 
@@ -593,7 +607,8 @@ mod tests {
             setup.limits,
             KernelLimits {
                 memory_mb: Some(2048),
-                cpu_secs: None
+                cpu_secs: None,
+                block_network: false,
             }
         );
         let spec = NotebookSetup {
@@ -603,6 +618,25 @@ mod tests {
         .kernel_spec(&dir.path().join("n.ipynb"), None)
         .expect("spec");
         assert_eq!(spec.limits.memory_mb, Some(2048));
+
+        // Offline mode, or the preference on its own, cuts Python off.
+        let offline = hds_core::network::NetworkSettings {
+            offline_mode: true,
+            ..Default::default()
+        };
+        store
+            .set_pref(crate::unattended::PREF_NETWORK, &offline)
+            .expect("pref");
+        assert!(kernel_limits(&store).block_network);
+        store
+            .set_pref(
+                crate::unattended::PREF_NETWORK,
+                &hds_core::network::NetworkSettings::default(),
+            )
+            .expect("pref");
+        assert!(!kernel_limits(&store).block_network);
+        store.set_pref(PREF_BLOCK_NETWORK, &true).expect("pref");
+        assert!(kernel_limits(&store).block_network);
     }
 
     #[test]

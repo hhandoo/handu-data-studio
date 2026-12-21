@@ -65,33 +65,130 @@ pub struct KernelLimits {
     /// The most processor time the kernel may use, in seconds. Past it, the
     /// operating system stops the kernel.
     pub cpu_secs: Option<u64>,
+    /// No network access: the kernel, and every process it starts, may not
+    /// open a TCP connection, bind any port but the kernel's own, or create
+    /// a UDP, raw or other internet socket. Local (Unix) sockets still work.
+    /// Enforced on Linux 6.7 or later with Landlock and a seccomp filter
+    /// ([`NETWORK_BLOCK_AVAILABLE`]); where it cannot be enforced the kernel
+    /// does not start.
+    pub block_network: bool,
 }
 
 impl KernelLimits {
     pub fn is_none(&self) -> bool {
-        self.memory_mb.is_none() && self.cpu_secs.is_none()
+        self.memory_mb.is_none() && self.cpu_secs.is_none() && !self.block_network
     }
 }
 
 /// Whether [`KernelLimits`] are enforced on this platform.
 pub const LIMITS_ENFORCED: bool = cfg!(unix);
 
+/// Whether [`KernelLimits::block_network`] can be enforced on this platform.
+/// It also needs Landlock network rules (Linux 6.7 or later) at run time:
+/// without them a kernel that must not reach the network does not start.
+pub const NETWORK_BLOCK_AVAILABLE: bool = cfg!(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+));
+
 /// Sets the limits, then runs ipykernel as `python -m ipykernel_launcher`
 /// would. A limit that cannot be set stops the start: a kernel never runs
 /// without the limits it was given.
+///
+/// Arguments: memory MiB, processor seconds (0: none), then `-` or the
+/// kernel's own ports, comma-separated, when the network is blocked.
+///
+/// The network block (Linux, ADR-0047) is two layers, both inherited by
+/// every process the kernel starts and impossible to lift from inside:
+/// - Landlock handles TCP connect and bind; binding is allowed only on the
+///   kernel's own ports, so no TCP connection can be made at all, not even
+///   to this machine.
+/// - A seccomp filter allows only Unix, netlink and plain TCP sockets
+///   (no UDP, raw, SCTP or other families), refuses io_uring (which could
+///   create sockets past the filter), TCP Fast Open sends and system calls
+///   of another architecture.
 const LIMITS_BOOTSTRAP: &str = r#"import resource, runpy, sys
+def _hds_block_network(ports):
+    import ctypes, os, platform, struct
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    def fail(what):
+        raise SystemExit("hds: could not block network access (" + what + ", errno "
+                         + str(ctypes.get_errno()) + "); the kernel was not started")
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64"):
+        arch, nr = 0xC000003E, (41, 44, 46, 307)
+    elif machine in ("aarch64", "arm64"):
+        arch, nr = 0xC00000B7, (198, 206, 211, 269)
+    else:
+        raise SystemExit("hds: network blocking is not available on " + machine + "; the kernel was not started")
+    sock_nr, sendto_nr, sendmsg_nr, sendmmsg_nr = nr
+    if libc.syscall(444, None, ctypes.c_size_t(0), 1) < 4:
+        fail("Landlock network rules need Linux 6.7 or later")
+    class Ruleset(ctypes.Structure):
+        _fields_ = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64)]
+    class PortRule(ctypes.Structure):
+        _fields_ = [("access", ctypes.c_uint64), ("port", ctypes.c_uint64)]
+    ruleset = Ruleset(0, 3)
+    fd = libc.syscall(444, ctypes.byref(ruleset), ctypes.c_size_t(ctypes.sizeof(ruleset)), 0)
+    if fd < 0:
+        fail("landlock_create_ruleset")
+    for port in ports:
+        rule = PortRule(1, port)
+        if libc.syscall(445, fd, 2, ctypes.byref(rule), 0) != 0:
+            fail("landlock_add_rule")
+    if libc.prctl(38, 1, 0, 0, 0) != 0:
+        fail("PR_SET_NO_NEW_PRIVS")
+    if libc.syscall(446, fd, 0) != 0:
+        fail("landlock_restrict_self")
+    os.close(fd)
+    ALLOW, LD, JEQ, JGE, JSET, AND, RET = 0x7FFF0000, 0x20, 0x15, 0x35, 0x45, 0x54, 0x06
+    EPERM, EAFNOSUPPORT = 0x00050001, 0x00050061
+    prog, labels = [], {}
+    def op(code, k=0, jt=0, jf=0):
+        prog.append((code, jt, jf, k))
+    def at(name):
+        labels[name] = len(prog)
+    op(LD, 4); op(JEQ, arch, 1, 0); op(RET, EPERM)
+    op(LD, 0); op(JGE, 0x40000000, "eperm")
+    op(JEQ, 425, "eperm")
+    op(JEQ, sock_nr, "socket")
+    op(JEQ, sendto_nr, "flags3"); op(JEQ, sendmmsg_nr, "flags3"); op(JEQ, sendmsg_nr, "flags2")
+    op(RET, ALLOW)
+    at("socket"); op(LD, 16)
+    op(JEQ, 1, "allow"); op(JEQ, 16, "allow")
+    op(JEQ, 2, "inet"); op(JEQ, 10, "inet")
+    op(RET, EAFNOSUPPORT)
+    at("inet"); op(LD, 24); op(AND, 0xF); op(JEQ, 1, 0, "family")
+    op(LD, 32); op(JEQ, 0, "allow"); op(JEQ, 6, "allow")
+    at("family"); op(RET, EAFNOSUPPORT)
+    at("flags3"); op(LD, 40); op(JSET, 0x20000000, "eperm", "allow")
+    at("flags2"); op(LD, 32); op(JSET, 0x20000000, "eperm", "allow")
+    at("allow"); op(RET, ALLOW)
+    at("eperm"); op(RET, EPERM)
+    def rel(i, t):
+        return labels[t] - i - 1 if isinstance(t, str) else t
+    code = b"".join(struct.pack("=HBBI", c, rel(i, jt), rel(i, jf), k) for i, (c, jt, jf, k) in enumerate(prog))
+    buf = ctypes.create_string_buffer(code, len(code))
+    class Fprog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+    fprog = Fprog(len(prog), ctypes.addressof(buf))
+    if libc.prctl(22, 2, ctypes.byref(fprog), 0, 0) != 0:
+        fail("seccomp")
 def _hds_limit(kind, value):
     soft, hard = resource.getrlimit(kind)
     if hard != resource.RLIM_INFINITY:
         value = min(value, hard)
     resource.setrlimit(kind, (value, value))
-_hds_mem, _hds_cpu = int(sys.argv[1]), int(sys.argv[2])
+_hds_mem, _hds_cpu, _hds_net = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 if _hds_mem:
     _hds_limit(resource.RLIMIT_AS, _hds_mem * 1024 * 1024)
 if _hds_cpu:
     _hds_limit(resource.RLIMIT_CPU, _hds_cpu)
-sys.argv = ["ipykernel_launcher"] + sys.argv[3:]
-del _hds_limit, _hds_mem, _hds_cpu
+if _hds_net != "-":
+    _hds_block_network([int(p) for p in _hds_net.split(",")])
+sys.argv = ["ipykernel_launcher"] + sys.argv[4:]
+del _hds_limit, _hds_block_network, _hds_mem, _hds_cpu, _hds_net
 runpy.run_module("ipykernel_launcher", run_name="__main__", alter_sys=True)
 "#;
 
@@ -248,6 +345,13 @@ fn log_tail(path: &Path) -> String {
 
 impl Kernel {
     pub fn start(spec: KernelSpec) -> KernelResult<Kernel> {
+        if spec.limits.block_network && !NETWORK_BLOCK_AVAILABLE {
+            return Err(KernelError::Start(
+                "Python must not reach the network (offline mode or Notebooks > Python), \
+                 and this operating system cannot enforce that yet: the kernel was not started"
+                    .into(),
+            ));
+        }
         create_private_dir(&spec.runtime_dir)?;
         let startup = spec.runtime_dir.join("ipython/profile_default/startup");
         fs::create_dir_all(&startup).map_err(|e| KernelError::io(&startup, e))?;
@@ -279,10 +383,20 @@ impl Kernel {
 
         let mut cmd = Command::new(&spec.python);
         if LIMITS_ENFORCED && !spec.limits.is_none() {
+            let net = if spec.limits.block_network {
+                ports
+                    .iter()
+                    .map(u16::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            } else {
+                "-".to_string()
+            };
             cmd.arg("-c")
                 .arg(LIMITS_BOOTSTRAP)
                 .arg(spec.limits.memory_mb.unwrap_or(0).to_string())
-                .arg(spec.limits.cpu_secs.unwrap_or(0).to_string());
+                .arg(spec.limits.cpu_secs.unwrap_or(0).to_string())
+                .arg(net);
         } else {
             cmd.arg("-m").arg("ipykernel_launcher");
         }

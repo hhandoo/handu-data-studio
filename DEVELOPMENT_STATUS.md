@@ -84,7 +84,8 @@ Unreleased; developed and tested locally on Linux with a separately installed Py
 | Kernel memory and processor-time limits on Linux (ADR-0040) | ✅ unreleased |
 | Load to warehouse pipeline activity (ADR-0041); Scenario A end to end with SQLite and PostgreSQL sources | ✅ unreleased (local run; CI paused) |
 | Pipeline canvas: drag from a box's handle onto another box to add a dependency; duplicates and loops refused | ✅ unreleased |
-| Bundled Python and the packaging spike, kernel limits on Windows and macOS, network enforcement (D14), SQL cells on connections, outline, environment duplication | ⏳ |
+| Python cut off from the network in offline mode or on request (D14, ADR-0047): Landlock and seccomp on Linux 6.7+, refused elsewhere | ✅ unreleased (Linux, real Python); Windows and macOS refuse |
+| Bundled Python and the packaging spike, kernel limits on Windows and macOS, network enforcement on Windows and macOS, SQL cells on connections, outline, environment duplication | ⏳ |
 
 ### Phase 7: warehouse (IMPLEMENTATION_PLAN numbering)
 
@@ -134,7 +135,8 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Remediation notebooks: a data-quality trigger starts a pipeline with a Notebook activity (ADR-0035) | ✅ unreleased |
 | Custom Python rules | ⏳ planned |
 | Audit log (ADR-0034): who did what, kept in the app database, shown in Settings | ✅ unreleased; see TEST_REPORT.md, "Audit log" |
-| Worker network controls (D14) beyond kernel limits, Scenario G | ⏳ |
+| Worker network controls (D14): Python kernels on Linux (ADR-0047) | ✅ unreleased |
+| Scenario G (offline run with traffic capture) | ⏳ |
 
 ### Window frame (ADR-0033, unreleased, 2026-12-20)
 
@@ -225,7 +227,7 @@ No platform beyond Linux is claimed as supported until built and tested.
 - Data Modeler: generated DDL only creates tables; changing existing tables goes through Compare with database. That diff does not detect renames (a drop plus an add), does not change primary keys, and leaves SQLite column changes for a manual table rebuild. DuckDB cannot alter tables that other tables' foreign keys refer to. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
 - Without the background runtime, schedules run only while the app is open; occurrences missed while it is closed follow each trigger's missed-run policy at the next launch. In the app, scheduled SQL and Copy activities on a database connection need that connection open. In the background runtime they need the connection allowed for runs without the app, with its password in the OS vault (the encrypted credential file cannot be unlocked there). The background runtime is Linux-only for now (systemd user unit; no launchd or Windows adapter, no Windows IPC), and `hds-runtime` is not yet shipped in the installers, so Settings reports "Not included in this build" in packaged builds. Event triggers cover app start, upstream pipeline completion, file arrival and data-quality results; folders are scanned every 5 seconds (no OS file-change notifications yet), and a file counts once its size and time stay unchanged for the trigger's settle time.
 - Catalogue: columns and schema changes come only from what this computer has read; another computer shows the project's notes at once but needs its own refresh, or its own connection reads, for the rest. Schema changes are recorded from the second read of an asset. Connections are read only on request, up to a limit (1,000 by default, at most 10,000), and their assets are keyed by the connection's name. Search runs in memory over the whole catalogue and was tested only with small projects. Retention periods are declared, never enforced.
-- Notebooks: you choose the Python (3.9+ with ipykernel; pyarrow and pandas for the `hds` data calls), because no Python is bundled yet. Kernel code runs with your permissions and is not network-restricted, even in offline mode (D14 is not built). Interrupt is unavailable on Windows (HDS-041). SQL cells run only in warehouses, show at most 1,000 rows, and table outputs show 200 rows.
+- Notebooks: you choose the Python (3.9+ with ipykernel; pyarrow and pandas for the `hds` data calls), because no Python is bundled yet. Kernel code runs with your permissions. In offline mode, or with Block network access for Python, it is cut off from the network on Linux 6.7+ and refused elsewhere (ADR-0047). Interrupt is unavailable on Windows (HDS-041). SQL cells run only in warehouses, show at most 1,000 rows, and table outputs show 200 rows.
 
 ## Next milestones
 

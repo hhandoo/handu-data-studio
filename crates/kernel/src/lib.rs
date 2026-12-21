@@ -18,7 +18,7 @@ pub use env::{EnvInfo, EnvStore, Package};
 pub use error::{KernelError, KernelResult};
 pub use kernel::{
     ExecStatus, ExecuteHandler, ExecuteOutcome, Kernel, KernelLimits, KernelSpec, LIMITS_ENFORCED,
-    create_private_dir,
+    NETWORK_BLOCK_AVAILABLE, create_private_dir,
 };
 pub use notebook::{Cell, CellType, Notebook};
 pub use output::{Output, OutputCollector};

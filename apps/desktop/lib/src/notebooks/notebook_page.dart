@@ -200,6 +200,12 @@ class _PythonPanel extends StatelessWidget {
               onPressed: idle && py != null ? () => _limits(context, py) : null,
             ),
             ToolbarIconButton(
+              key: const ValueKey<String>('nb-python-network'),
+              icon: py?.networkBlockSetting ?? false ? Icons.public_off : Icons.public,
+              tooltip: py?.networkBlockSetting ?? false ? 'Allow network access for Python' : 'Block network access for Python',
+              onPressed: idle && py != null ? () => controller.setBlockNetwork(!py.networkBlockSetting) : null,
+            ),
+            ToolbarIconButton(
               key: const ValueKey<String>('nb-python-choose'),
               icon: Icons.tune,
               tooltip: 'Choose the Python interpreter',
@@ -253,6 +259,12 @@ class _PythonPanel extends StatelessWidget {
                     key: const ValueKey<String>('nb-python-limits-label'),
                     style: TextStyle(color: py.limitsEnforced ? c.textMuted : c.warning, fontSize: 12),
                   ),
+                ),
+              if (py != null)
+                Text(
+                  networkLabel(py),
+                  key: const ValueKey<String>('nb-python-network-label'),
+                  style: TextStyle(color: py.networkBlocked && !py.networkBlockAvailable ? c.warning : c.textMuted, fontSize: 12),
                 ),
             ],
           ),
@@ -1082,6 +1094,18 @@ String limitsLabel(PythonStatusDto py) {
     return 'Kernels have no memory or processor time limit';
   }
   return 'Kernel limits: ${parts.join(' · ')}${py.limitsEnforced ? '' : ' (not enforced on this operating system)'}';
+}
+
+/// Whether kernels may reach the network, and why not (D14, ADR-0047).
+String networkLabel(PythonStatusDto py) {
+  if (!py.networkBlocked) {
+    return 'Network: kernels may reach the network';
+  }
+  final why = py.networkBlockSetting ? '' : ' (offline mode)';
+  if (!py.networkBlockAvailable) {
+    return 'Network: must be blocked$why, which this operating system cannot enforce yet, so kernels will not start';
+  }
+  return 'Network: blocked for kernels and the programs they start$why';
 }
 
 class _LimitsDialog extends StatefulWidget {

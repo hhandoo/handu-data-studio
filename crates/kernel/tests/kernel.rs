@@ -469,6 +469,7 @@ fn kernels_run_within_their_memory_and_processor_limits() {
     s.limits = hds_kernel::KernelLimits {
         memory_mb: Some(1024),
         cpu_secs: Some(3),
+        block_network: false,
     };
     let k = Kernel::start(s).expect("start");
 
@@ -522,4 +523,93 @@ fn kernels_run_within_their_memory_and_processor_limits() {
         .execute("while True:\n    pass", &mut h)
         .expect_err("stopped by the system");
     assert!(matches!(e, KernelError::Died(_)), "{e}");
+}
+
+/// D14 / ADR-0047: a kernel that must not reach the network cannot open a
+/// TCP connection (not even to this machine), bind another port, or create
+/// a UDP socket, and neither can a process it starts; the kernel itself,
+/// the hds SDK and local sockets keep working.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kernel_without_network_access_cannot_reach_any_host() {
+    let Some(py) = python_or_skip() else { return };
+    let dir = tempfile::tempdir().expect("tempdir");
+    // A server on this machine the kernel would otherwise reach.
+    let server = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("listen");
+    let port = server.local_addr().expect("addr").port();
+    // Without the block the same connection is made.
+    let open = Kernel::start(spec(&py, &dir.path().join("open"))).expect("start");
+    let mut h = Collect::new();
+    open.execute(
+        &format!("import socket\nsocket.create_connection(('127.0.0.1', {port}), timeout=3).close()\nprint('reached')"),
+        &mut h,
+    )
+    .expect("run");
+    assert_eq!(h.text().trim(), "reached");
+    drop(open);
+    server.accept().expect("the open kernel's connection");
+
+    let mut s = spec(&py, dir.path());
+    s.limits = hds_kernel::KernelLimits {
+        block_network: true,
+        ..Default::default()
+    };
+    let k = match Kernel::start(s) {
+        Ok(k) => k,
+        // Older kernels without Landlock network rules: the start is refused.
+        Err(e) if e.to_string().contains("Linux 6.7") => {
+            eprintln!("skipped: {e}");
+            return;
+        }
+        Err(e) => panic!("start: {e}"),
+    };
+    let probe = format!(
+        r#"import socket, subprocess, sys
+def attempt(f):
+    try:
+        f()
+        return "allowed"
+    except OSError as e:
+        return "blocked"
+print("tcp", attempt(lambda: socket.create_connection(("127.0.0.1", {port}), timeout=3)))
+print("bind", attempt(lambda: socket.socket().bind(("127.0.0.1", 0))))
+print("udp", attempt(lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("127.0.0.1", {port}))))
+print("udp6", attempt(lambda: socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)))
+print("fastopen", attempt(lambda: socket.socket().sendto(b"x", 0x20000000, ("127.0.0.1", {port}))))
+print("unix", attempt(lambda: socket.socketpair(socket.AF_UNIX)))
+child = subprocess.run([sys.executable, "-c", "import socket; socket.create_connection(('127.0.0.1', {port}), timeout=3)"], capture_output=True, text=True)
+print("child", "blocked" if child.returncode != 0 and "PermissionError" in child.stderr else "allowed")
+"#
+    );
+    let mut h = Collect::new();
+    k.execute(&probe, &mut h).expect("run");
+    assert_eq!(
+        h.text().trim(),
+        "tcp blocked\nbind blocked\nudp blocked\nudp6 blocked\nfastopen blocked\nunix allowed\nchild blocked",
+        "{:?}",
+        h.outputs.outputs()
+    );
+    // The kernel still answers, and the hds SDK (over the kernel's own
+    // channel) still works.
+    let mut h = Collect::new();
+    k.execute("21 * 2", &mut h).expect("run");
+    assert_eq!(h.text(), "42");
+    let mut h = Collect::new();
+    h.sdk = Box::new(|_| Ok(json!({"day": "2026-12-21"})));
+    k.execute("import hds\nprint(hds.params()['day'])", &mut h)
+        .expect("run");
+    assert_eq!(h.text().trim(), "2026-12-21");
+    server.set_nonblocking(true).expect("nonblocking");
+    assert!(server.accept().is_err(), "the server was reached");
+}
+
+/// Where the block cannot be enforced, a kernel that must not reach the
+/// network is not started at all.
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn a_kernel_without_network_access_is_refused_where_it_cannot_be_enforced() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut s = spec(Path::new("python3"), dir.path());
+    s.limits.block_network = true;
+    assert!(Kernel::start(s).is_err());
 }

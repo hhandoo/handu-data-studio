@@ -806,6 +806,22 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Python network block (Phase 9, D14, ADR-0047, unreleased, 2026-12-21)
+
+Run locally on Linux 6.18 (x86-64, Landlock ABI 7), with a real Python 3 and ipykernel (`HDS_TEST_PYTHON`).
+
+| Check | Command | Result |
+|---|---|---|
+| A cut-off kernel is refused TCP to a local server, binding another port, UDP and UDP6 sockets, TCP Fast Open, and a subprocess's connection. Unix sockets, cells and the `hds` SDK still work, and the server receives nothing. An unblocked kernel does reach the same server. | `cargo test -p hds-kernel --test kernel` | 8 passed (`a_kernel_without_network_access_cannot_reach_any_host`) |
+| Offline mode or the preference sets the block | `cargo test -p hds-service --lib notebook` | passed (`kernel_limits_come_from_the_app_preferences`) |
+| The Python panel button and status line, including offline mode and the "cannot enforce" message | `flutter test test/notebook_test.dart` | 18 passed |
+| Standalone prototype of the bootstrap: SCTP refused as well | script in the session scratchpad | refused (`EAFNOSUPPORT`) |
+
+Not verified here:
+- Linux older than 6.7 (the start is refused with "Landlock network rules need Linux 6.7 or later");
+- arm64;
+- Windows and macOS, where the start is refused by design. The `cfg(not(linux))` test was not run.
+
 ## Soak, benchmarks and restart after upgrade (Phase 11, unreleased, 2026-12-21)
 
 | Check | Result |

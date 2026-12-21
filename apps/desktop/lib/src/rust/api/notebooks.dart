@@ -7,13 +7,21 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `notebook_delete_unaudited`, `notebook_import_unaudited`, `notebook_setup`, `notebook_trust_unaudited`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `python_env_install_unaudited`, `python_env_uninstall_unaudited`, `python_set_limits_unaudited`, `relative`, `require_base_python`, `resolve`, `script_trust_unaudited`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
+// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `network_block_setting`, `notebook_delete_unaudited`, `notebook_import_unaudited`, `notebook_setup`, `notebook_trust_unaudited`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `python_env_install_unaudited`, `python_env_uninstall_unaudited`, `python_set_block_network_unaudited`, `python_set_limits_unaudited`, `relative`, `require_base_python`, `resolve`, `script_trust_unaudited`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CellRun`, `KernelEntry`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `input`, `output`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `kernel_execute_with`
 
 Future<PythonStatusDto> pythonStatus() =>
     RustLib.instance.api.crateApiNotebooksPythonStatus();
+
+/// Cut Python kernels and scripts off from the network even when the app
+/// is online (offline mode always does). Applies to kernels started
+/// afterwards, in the editor and in pipeline runs.
+Future<PythonStatusDto> pythonSetBlockNetwork({required bool blocked}) =>
+    RustLib.instance.api.crateApiNotebooksPythonSetBlockNetwork(
+      blocked: blocked,
+    );
 
 /// The most memory (MiB) and processor time (seconds) a kernel may use;
 /// `None` for no limit. Applies to kernels started afterwards, in the
@@ -488,6 +496,17 @@ class PythonStatusDto {
   /// Whether this operating system enforces those limits.
   final bool limitsEnforced;
 
+  /// Whether kernels started now are cut off from the network (D14):
+  /// the preference or offline mode.
+  final bool networkBlocked;
+
+  /// The "block network access" preference on its own.
+  final bool networkBlockSetting;
+
+  /// Whether this operating system can enforce the block. Where it
+  /// cannot, kernels that must be cut off are not started.
+  final bool networkBlockAvailable;
+
   const PythonStatusDto({
     required this.source,
     this.executable,
@@ -499,6 +518,9 @@ class PythonStatusDto {
     this.memoryLimitMb,
     this.cpuLimitSecs,
     required this.limitsEnforced,
+    required this.networkBlocked,
+    required this.networkBlockSetting,
+    required this.networkBlockAvailable,
   });
 
   @override
@@ -512,7 +534,10 @@ class PythonStatusDto {
       problem.hashCode ^
       memoryLimitMb.hashCode ^
       cpuLimitSecs.hashCode ^
-      limitsEnforced.hashCode;
+      limitsEnforced.hashCode ^
+      networkBlocked.hashCode ^
+      networkBlockSetting.hashCode ^
+      networkBlockAvailable.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -528,7 +553,10 @@ class PythonStatusDto {
           problem == other.problem &&
           memoryLimitMb == other.memoryLimitMb &&
           cpuLimitSecs == other.cpuLimitSecs &&
-          limitsEnforced == other.limitsEnforced;
+          limitsEnforced == other.limitsEnforced &&
+          networkBlocked == other.networkBlocked &&
+          networkBlockSetting == other.networkBlockSetting &&
+          networkBlockAvailable == other.networkBlockAvailable;
 }
 
 /// A script's text as it is on disk, and whether it may run.

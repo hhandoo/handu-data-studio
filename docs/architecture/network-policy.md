@@ -45,11 +45,12 @@ The app itself adds no network path for notebooks (ADR-0025):
 - **Python packages are installed offline.** pip always runs with `--no-index`, `--only-binary :all:`, `PIP_NO_INDEX=1`, and `PIP_CONFIG_FILE` set to the null device. Inputs are wheel files and folders the person picks.
 - **Nothing is downloaded,** and the app never looks for Python on the system: the person chooses an interpreter.
 
-**This is not enforcement over user code.**
+**Enforcement over user code (D14, ADR-0047):**
 
-- Code in a notebook runs with the person's own permissions and can open sockets like any program they run.
-- Offline mode does not stop it. Per-worker network enforcement (D14) needs the background runtime's sandbox and is not built.
-- The trust prompt for an imported notebook says that its code can open network connections.
+- In offline mode, or with **Block network access for Python** on, a kernel cannot open TCP connections (not even to this machine), bind ports other than its own, or create UDP, raw or other internet sockets. This also holds for every program it starts.
+- This is enforced on Linux 6.7 or later with Landlock and a seccomp filter applied before ipykernel starts. Where it cannot be enforced (older Linux, Windows, macOS), such a kernel is not started.
+- Otherwise, code in a notebook runs with the person's own permissions and can open sockets like any program they run. The trust prompt for an imported notebook says so.
+- Unix sockets stay open. One that leads to a proxy or container engine could still reach elsewhere.
 
 ## Git
 

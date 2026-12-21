@@ -9,6 +9,7 @@ import 'package:handu_data_studio/src/app/app_controller.dart';
 import 'package:handu_data_studio/src/app/scope.dart';
 import 'package:handu_data_studio/src/engine/engine.dart';
 import 'package:handu_data_studio/src/notebooks/notebook_controller.dart';
+import 'package:handu_data_studio/src/notebooks/notebook_page.dart' show networkLabel;
 import 'package:handu_data_studio/src/notebooks/notebook_outputs.dart';
 import 'package:handu_data_studio/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
@@ -344,6 +345,38 @@ void main() {
     expect(find.textContaining('No Python is set up'), findsOneWidget);
     expect(enabled(tester, 'nb-env-new'), isFalse);
     expect(engine.calls, contains('pythonSetInterpreter:null'));
+  });
+
+  testWidgets('network access for Python is blocked and allowed, and offline mode keeps it blocked', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    await pumpNotebooks(tester, engine);
+    expect(find.text('Network: kernels may reach the network'), findsOneWidget);
+
+    await tester.tap(find.byKey(key('nb-python-network')));
+    await settle(tester);
+    expect(engine.calls, contains('pythonSetBlockNetwork:true'));
+    expect(find.text('Network: blocked for kernels and the programs they start'), findsOneWidget);
+
+    // Offline mode blocks it whatever the switch says.
+    engine.pythonOffline = true;
+    await tester.tap(find.byKey(key('nb-python-network')));
+    await settle(tester);
+    expect(engine.calls, contains('pythonSetBlockNetwork:false'));
+    expect(find.text('Network: blocked for kernels and the programs they start (offline mode)'), findsOneWidget);
+  });
+
+  test('the network label says when the block cannot be enforced', () {
+    const py = PythonStatusDto(
+      source: 'configured',
+      limitsEnforced: true,
+      networkBlocked: true,
+      networkBlockSetting: false,
+      networkBlockAvailable: false,
+    );
+    expect(
+      networkLabel(py),
+      'Network: must be blocked (offline mode), which this operating system cannot enforce yet, so kernels will not start',
+    );
   });
 
   testWidgets('kernel memory and processor time limits are set, checked and cleared', (WidgetTester tester) async {

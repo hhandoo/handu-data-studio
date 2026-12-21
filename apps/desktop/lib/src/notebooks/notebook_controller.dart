@@ -262,6 +262,22 @@ class NotebookController extends ChangeNotifier {
     }
   }
 
+  Future<void> setBlockNetwork(bool blocked) async {
+    final r = await _run<PythonStatusDto>(
+      blocked ? 'Blocking network access for Python…' : 'Allowing network access for Python…',
+      () => engine.pythonSetBlockNetwork(blocked),
+      done: (PythonStatusDto s) => blocked
+          ? 'Python kernels started from now on cannot reach the network'
+          : s.networkBlocked
+          ? 'Saved; Python stays cut off from the network while offline mode is on'
+          : 'Python kernels started from now on may reach the network',
+    );
+    if (r != null) {
+      python = r;
+      _notify();
+    }
+  }
+
   Future<void> createEnv(String name, {required bool inherit}) async {
     final r = await _run<PythonEnvDto>(
       'Creating environment…',

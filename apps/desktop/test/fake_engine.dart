@@ -3419,6 +3419,9 @@ class FakeEngine implements Engine {
     pyarrow: '26.0.1',
     pandas: '3.1.2',
     limitsEnforced: true,
+    networkBlocked: false,
+    networkBlockSetting: false,
+    networkBlockAvailable: true,
   );
 
   /// Environments by name, with their packages.
@@ -3457,7 +3460,14 @@ class FakeEngine implements Engine {
   Future<PythonStatusDto> pythonSetInterpreter(String? path) async {
     calls.add('pythonSetInterpreter:$path');
     if (path == null) {
-      python = const PythonStatusDto(source: 'none', problem: 'No Python is set up. Choose a Python interpreter.', limitsEnforced: true);
+      python = PythonStatusDto(
+        source: 'none',
+        problem: 'No Python is set up. Choose a Python interpreter.',
+        limitsEnforced: true,
+        networkBlocked: python.networkBlocked,
+        networkBlockSetting: python.networkBlockSetting,
+        networkBlockAvailable: true,
+      );
     } else if (!path.contains('python')) {
       throw Exception('"$path" is not a Python interpreter');
     } else {
@@ -3470,6 +3480,9 @@ class FakeEngine implements Engine {
         memoryLimitMb: python.memoryLimitMb,
         cpuLimitSecs: python.cpuLimitSecs,
         limitsEnforced: true,
+        networkBlocked: python.networkBlocked,
+        networkBlockSetting: python.networkBlockSetting,
+        networkBlockAvailable: true,
       );
     }
     return python;
@@ -3496,6 +3509,34 @@ class FakeEngine implements Engine {
       memoryLimitMb: memoryMb,
       cpuLimitSecs: cpuSecs,
       limitsEnforced: p.limitsEnforced,
+      networkBlocked: p.networkBlocked,
+      networkBlockSetting: p.networkBlockSetting,
+      networkBlockAvailable: p.networkBlockAvailable,
+    );
+    return python;
+  }
+
+  /// Offline mode, as [pythonStatus] reports it for kernels.
+  bool pythonOffline = false;
+
+  @override
+  Future<PythonStatusDto> pythonSetBlockNetwork(bool blocked) async {
+    calls.add('pythonSetBlockNetwork:$blocked');
+    final p = python;
+    python = PythonStatusDto(
+      source: p.source,
+      executable: p.executable,
+      version: p.version,
+      ipykernel: p.ipykernel,
+      pyarrow: p.pyarrow,
+      pandas: p.pandas,
+      problem: p.problem,
+      memoryLimitMb: p.memoryLimitMb,
+      cpuLimitSecs: p.cpuLimitSecs,
+      limitsEnforced: p.limitsEnforced,
+      networkBlocked: blocked || pythonOffline,
+      networkBlockSetting: blocked,
+      networkBlockAvailable: p.networkBlockAvailable,
     );
     return python;
   }

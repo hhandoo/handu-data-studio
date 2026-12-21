@@ -120,3 +120,13 @@ The kernel, bridge and end-to-end tests need `HDS_TEST_PYTHON`: a Python with ip
 ## Kernel limits
 
 Decision record: [ADR-0040](../adr/0040-kernel-resource-limits.md). Notebooks > Python > Kernel limits sets the most memory (MiB) and processor time (seconds) a kernel may use; empty fields mean no limit. On Unix the kernel starts through a small bootstrap that sets both as hard `setrlimit` limits and then runs `ipykernel_launcher`; a limit that cannot be set stops the start. Past the memory limit allocations raise `MemoryError`; past the processor time the system stops the kernel. The limits apply to kernels started afterwards, including Notebook and Python script activities in the background runtime. Windows does not apply them yet, and the status line says so.
+
+## Network access
+
+Decision record: [ADR-0047](../adr/0047-python-network-block.md). In offline mode, or with **Block network access for Python** (the globe button in Notebooks > Python), kernels are cut off from the network:
+- no TCP connections, not even to this machine;
+- no binding of ports other than the kernel's own;
+- no UDP, raw or other internet sockets;
+- the same for every program a kernel starts.
+
+The bootstrap applies Landlock and a seccomp filter before ipykernel starts (Linux 6.7 or later). Where that cannot be done, the kernel is not started, and the status line explains why. The `hds` SDK, the app's own connection to the kernel, and Unix sockets keep working.

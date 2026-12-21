@@ -57,6 +57,14 @@ pub struct PythonStatusDto {
     pub cpu_limit_secs: Option<u64>,
     /// Whether this operating system enforces those limits.
     pub limits_enforced: bool,
+    /// Whether kernels started now are cut off from the network (D14):
+    /// the preference or offline mode.
+    pub network_blocked: bool,
+    /// The "block network access" preference on its own.
+    pub network_block_setting: bool,
+    /// Whether this operating system can enforce the block. Where it
+    /// cannot, kernels that must be cut off are not started.
+    pub network_block_available: bool,
 }
 
 pub struct PythonEnvDto {
@@ -209,6 +217,9 @@ pub fn python_status() -> Result<PythonStatusDto> {
             memory_limit_mb: None,
             cpu_limit_secs: None,
             limits_enforced: false,
+            network_blocked: false,
+            network_block_setting: false,
+            network_block_available: false,
             problem: Some(
                 "Python is not bundled with this build yet. Choose a Python 3 interpreter that has ipykernel installed."
                     .into(),
@@ -224,6 +235,9 @@ pub fn python_status() -> Result<PythonStatusDto> {
             memory_limit_mb: None,
             cpu_limit_secs: None,
             limits_enforced: false,
+            network_blocked: false,
+            network_block_setting: false,
+            network_block_available: false,
             problem: Some(e),
         },
         Some(Ok(i)) => PythonStatusDto {
@@ -239,12 +253,51 @@ pub fn python_status() -> Result<PythonStatusDto> {
             memory_limit_mb: None,
             cpu_limit_secs: None,
             limits_enforced: false,
+            network_blocked: false,
+            network_block_setting: false,
+            network_block_available: false,
         },
     };
     status.memory_limit_mb = limits.memory_mb;
     status.cpu_limit_secs = limits.cpu_secs;
     status.limits_enforced = hds_kernel::LIMITS_ENFORCED;
+    status.network_blocked = limits.block_network;
+    status.network_block_setting = network_block_setting(&state::get()?.store.lock());
+    status.network_block_available = hds_kernel::NETWORK_BLOCK_AVAILABLE;
     Ok(status)
+}
+
+fn network_block_setting(store: &hds_metadata::AppStore) -> bool {
+    store
+        .get_pref::<bool>(hds_service::notebook::PREF_BLOCK_NETWORK)
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+}
+
+/// Cut Python kernels and scripts off from the network even when the app
+/// is online (offline mode always does). Applies to kernels started
+/// afterwards, in the editor and in pipeline runs.
+pub fn python_set_block_network(blocked: bool) -> Result<PythonStatusDto> {
+    crate::audit_log::record(
+        "settings",
+        if blocked {
+            "blocked network access for Python"
+        } else {
+            "allowed network access for Python"
+        },
+        "python",
+        "",
+        python_set_block_network_unaudited(blocked),
+    )
+}
+
+fn python_set_block_network_unaudited(blocked: bool) -> Result<PythonStatusDto> {
+    state::get()?
+        .store
+        .lock()
+        .set_pref(hds_service::notebook::PREF_BLOCK_NETWORK, &blocked)?;
+    python_status()
 }
 
 /// The most memory (MiB) and processor time (seconds) a kernel may use;

@@ -20,7 +20,7 @@ What does not work yet, or works with limits, in the current development version
 - **Spark** is not built: no bundled JRE or Spark, no `hds.spark()`, no Spark activity.
 - **Source control:** no GitHub sign-in (OAuth device flow); use a token instead. No SSH remotes, LFS, submodules or rebase. Schedules run published pipeline versions, not Git commits.
 - **Data quality:** no custom Python rules.
-- **Network isolation of Python workers (D14):** Python code in notebooks and activities runs with your account's network access. Only kernel limits on Linux are enforced.
+- **Network isolation of Python workers (D14):** on Linux 6.7 or later, offline mode (or **Block network access for Python**) cuts kernels and the programs they start off from the network. Unix sockets stay open. On Windows, macOS and older Linux such kernels are refused, so offline mode stops notebooks and Python activities there. Otherwise Python code runs with your account's network access.
 - **Data Preparation:** no Python or Spark steps. Previews show the first rows, not a sample.
 - **Data Explorer:** no Avro, ORC, Arrow IPC, PDF or ZIP files.
 - **Connections:** no SSH tunnels, proxies, data editing or import.
