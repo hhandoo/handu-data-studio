@@ -806,6 +806,53 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Full local verification and handuFORGE rename: release 0.2.0-alpha.1 (2026-12-21)
+
+The run on Linux (Ubuntu container, Xvfb), version 0.2.0-alpha.1. It ran on commit `3a9acf7` (the rename), with `f9709bb` (the two test fixes) before it.
+
+The environment:
+- PostgreSQL and MariaDB running locally;
+- `HDS_TEST_PYTHON` and `HDS_TEST_SPARK_BUNDLE` pointing at a bundle built by `bundle_python.sh` and `bundle_spark.sh`.
+
+| Step | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | clean |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
+| `cargo test --workspace --locked` (with Python, Spark, PostgreSQL and MySQL) | 445 passed, 0 failed |
+| `cargo test -p hds-connectors -- --include-ignored` (live servers) | 26 passed |
+| `cargo +1.89 check --workspace --locked` (MSRV) | ok |
+| `design_system`: format, analyze, test | clean, clean, 27 passed |
+| `data_grid`: format, analyze, test | clean, clean, 10 passed |
+| `sql_editor`: format, analyze, test | clean, clean, 28 passed |
+| App: format, analyze, `flutter test` | clean, clean, 230 passed |
+| `integration_test/engine_e2e_test.dart` (real engine, Linux) | 13 passed |
+| `integration_test/modeler_ui_test.dart` | 1 passed |
+| `integration_test/prep_ui_test.dart` | 1 passed |
+| `integration_test/ui_tour_test.dart` | 1 passed |
+
+### Problems the earlier run found, now fixed
+
+- **HDS-101.** The SQL Studio integration test hung for 12 minutes and more, in two runs. Instrumenting it showed that `run()` was waiting on the confirmation dialog that HDS-081 added. The test now answers the dialog.
+- **HDS-102.** The Spark kernel test failed in 1 of 2 runs because Spark's timestamped log lines contained "36". After the fix it passed in 3 runs out of 3.
+
+### The rename (ADR-0055)
+
+New tests:
+- `names_from_before_the_rename_are_read` (updater): old release names are still read.
+- `units_written_before_the_rename_are_still_ours` (systemd marker).
+- `packages/design_system/test/spinner_test.dart` (4 tests): the spinner, the activity bar and the loading view.
+- In `test/window_frame_test.dart`, the splash test now checks the logo, "Starting…", the spinner and the version. Once the engine starts, the splash is gone and the title bar's top-left mark holds the logo, "handuFORGE" and the version.
+- New golden `splash.png`. The goldens `home_*.png` and `sql_studio_*.png` were regenerated with the new title bar, and the design system's `surfaces_*.png` with the new spinner on a busy tab.
+
+All goldens were checked by eye. In the first version, the light theme's dark gold "FORGE" was hard to read on the dark title bar; the gold is now chosen by the title bar's colour.
+
+The Linux debug build is named `handu_forge`, and the integration tests ran on it.
+
+### Not verified
+
+- The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
+- The `.deb` replacing an installed `handu-data-studio`. `linux.sh` was checked for syntax only; the package is built by the release workflow.
+
 ## `hds.emit` custom events (Phase 4/6, ADR-0054, unreleased, 2026-12-21)
 
 Run locally on Linux, with the bundled Python.
