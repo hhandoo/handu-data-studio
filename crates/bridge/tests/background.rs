@@ -18,17 +18,23 @@ use hds_bridge::api::connections::{
 use hds_bridge::api::{app, background as bg, pipelines, projects, scheduler as sch};
 use serde_json::json;
 
-/// `target/<profile>/hds-runtime`, built with the workspace's tests.
+/// `target/<profile>/hds-runtime`, built with the workspace's tests. The
+/// test binary sits in `target/<profile>/deps` with older Cargo and deeper
+/// (`target/<profile>/build/<crate>/<hash>/…`) with Cargo's newer build-dir
+/// layout, so look in each folder above it (HDS-104).
 fn runtime_binary() -> PathBuf {
     let exe = std::env::current_exe().expect("exe");
-    let dir = exe.parent().and_then(Path::parent).expect("target dir");
-    let bin = dir.join("hds-runtime");
-    assert!(
-        bin.is_file(),
-        "{} is missing: build it first (cargo build -p hds-service)",
-        bin.display()
-    );
-    bin
+    let found = exe
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("hds-runtime"))
+        .find(|bin| bin.is_file());
+    found.unwrap_or_else(|| {
+        panic!(
+            "hds-runtime is missing above {}: build it first (cargo build -p hds-service)",
+            exe.display()
+        )
+    })
 }
 
 /// A stand-in `systemctl --user`: records its arguments and answers

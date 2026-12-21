@@ -857,6 +857,14 @@ After the fix:
 - `cargo +1.89 check -p hds-git`: ok;
 - `cargo test -p hds-git`: 25 passed.
 
+### Release run 2 stopped at the Rust tests (HDS-104)
+
+The second release run, on merge commit `c115cbf`, stopped at CI's "Rust tests (ubuntu-24.04)": `the_app_defers_to_the_background_runtime_and_runs_go_there` did not find `hds-runtime`, because Cargo in Rust 1.100 puts test executables under `target/debug/build/<crate>/<hash>/`. Nothing was published.
+
+After the fix, with the toolchain CI uses:
+- `cargo +1.100.1 fmt --all -- --check`: clean;
+- `cargo +1.100.1 test --workspace --locked --no-fail-fast`: 445 passed, 0 failed.
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
