@@ -7,6 +7,8 @@
 # runtime file, so appimagetool does not download one itself.
 # HDS_BUNDLE_PYTHON=0 leaves out the bundled Python (ADR-0051), which
 # otherwise is downloaded and checked against its pins by bundle_python.sh.
+# HDS_BUNDLE_SPARK=0 leaves out the bundled JRE and Spark (ADR-0053), which
+# otherwise are downloaded and checked by bundle_spark.sh.
 # Produces handu-data-studio-<version>-linux-x64.{AppImage,deb} and
 # handu-data-studio-<version>-sbom.cdx.json (ADR-0046).
 #
@@ -35,6 +37,13 @@ if [[ "${HDS_BUNDLE_PYTHON:-1}" != 0 ]]; then
   printf '\nThe bundled Python runtime and its packages are listed, with their licences,\nin python/THIRD_PARTY_PYTHON.txt.\n' >> "$bundle/THIRD_PARTY_NOTICES.txt"
 else
   rm -rf "$bundle/python"
+fi
+# A JRE and Spark for hds.spark() and Spark activities (ADR-0053).
+if [[ "${HDS_BUNDLE_SPARK:-1}" != 0 ]]; then
+  "$root/scripts/package/bundle_spark.sh" "$bundle" linux-x64
+  printf '\nThe bundled Eclipse Temurin JRE and Apache Spark, with their licences, are\ndescribed in spark/THIRD_PARTY_SPARK.txt.\n' >> "$bundle/THIRD_PARTY_NOTICES.txt"
+else
+  rm -rf "$bundle/jre" "$bundle/spark"
 fi
 install -m 0644 "$root/LICENSE" "$root/NOTICE" "$bundle/"
 python3 "$root/scripts/release/third_party.py" sbom "$out/handu-data-studio-$version-sbom.cdx.json"

@@ -153,6 +153,13 @@ final List<ActivityType> activityTypes = <ActivityType>[
     () => <String, Object?>{'script': ''},
   ),
   ActivityType(
+    'spark',
+    'Spark script',
+    Icons.bolt_outlined,
+    'Run a trusted Python script of the project with a local Spark session',
+    () => <String, Object?>{'script': ''},
+  ),
+  ActivityType(
     'execute_pipeline',
     'Run pipeline',
     Icons.account_tree_outlined,
@@ -305,6 +312,7 @@ String describeActivity(Map<String, Object?> a, {String? Function(String id)? co
     'data_quality' => _describeQuality(a),
     'notebook' => _describeNotebook(a),
     'python' => _describeScript(a),
+    'spark' => _describeScript(a, spark: true),
     'if' => _describeIf(a),
     'execute_pipeline' => describeRunPipeline(a, pipelineName),
     'for_each' => describeForEach(a, pipelineName),
@@ -330,13 +338,15 @@ String _describeTest(Map<String, Object?> a) {
   return '${a['reference']} $op${takesValue ? ' ${jsonEncode(a['value'])}' : ''}';
 }
 
-String _describeScript(Map<String, Object?> a) {
+String _describeScript(Map<String, Object?> a, {bool spark = false}) {
   final path = a['script'] as String? ?? '';
   if (path.isEmpty) {
-    return 'Run a Python script';
+    return spark ? 'Run a script with Spark' : 'Run a Python script';
   }
   final params = (a['parameters'] as Map<Object?, Object?>? ?? const <Object?, Object?>{}).length;
-  return 'Run ${path.split('/').last}${params == 0 ? '' : ' with $params parameter${params == 1 ? '' : 's'}'}';
+  final cores = (a['cores'] as num?)?.toInt() ?? 0;
+  final on = spark ? ' on Spark (${cores == 0 ? 'all processors' : '$cores thread${cores == 1 ? '' : 's'}'})' : '';
+  return 'Run ${path.split('/').last}$on${params == 0 ? '' : ' with $params parameter${params == 1 ? '' : 's'}'}';
 }
 
 String _describeNotebook(Map<String, Object?> a) {

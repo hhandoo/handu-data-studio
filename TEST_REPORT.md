@@ -806,6 +806,26 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Spark in local mode (Phase 7, ADR-0053, unreleased, 2026-12-21)
+
+Run locally on Linux 6.18 x86_64, with Java and Spark from the bundle only (`JAVA_HOME` unset).
+
+| Check | Command | Result |
+|---|---|---|
+| Bundling: the JRE and Spark are downloaded, checked against the pinned SHA-256 and SHA-512, trimmed, pyspark precompiled for the bundled Python | `scripts/package/bundle_spark.sh <dir> linux-x64` | passed, about 40 s; JRE 136 MB, Spark 511 MB, 479 MB as `tar.xz` |
+| Spark 3.5.10 tried first: pyspark fails on Python 3.12 (`No module named 'distutils'`), so 4.2.1 is pinned | ad hoc | as recorded in ADR-0053 |
+| The runtime is found next to the app only; the kernel's environment says where it is, or why Spark is refused | `cargo test -p hds-kernel --lib spark` | 2 passed |
+| In a real kernel: `%%spark_sql 3` shows 3 rows; master `local[*]`, UI off, no packages; under a 2,048 MiB memory limit the driver gets 512 MiB and runs; under 1,024 MiB Spark is refused with the reason; refused when the app says the network is blocked; with the network block on, Spark cannot start even when given its folders | `HDS_TEST_PYTHON=<dir>/python/bin/python3 HDS_TEST_SPARK_BUNDLE=<dir> cargo test -p hds-kernel --test kernel spark` | 1 passed |
+| Spark activity: refused before the script without Spark; with Spark, a trusted script reads a warehouse table into Spark, writes a Spark result to the warehouse (2 of 3 rows flagged), reports `local[2]`, UI off, driver on 127.0.0.1, the `%%spark_sql` magic present; refused with the reason when Python is cut off from the network | `… cargo test -p hds-service --test notebook spark` | 1 passed (13.0 s) |
+| Both tests again with the whole bundle read-only: nothing written into it (no file newer than a marker) | `chmod -R a-w <dir>`; `find <dir> -newer …` | passed; 0 files |
+| No Java process left after the tests | `pgrep -af java` | none |
+| The Spark activity round-trips as JSON and is validated like a Python script | `cargo test -p hds-runtime --test pipelines spark` | 1 passed |
+| Pipeline editor: the Spark script activity, its script, threads and description | `flutter test test/pipelines_test.dart` | 20 passed |
+| Timings | `scripts/bench/spark_local.py` | PERFORMANCE_REPORT.md |
+| Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check`, `flutter analyze` | clean |
+
+Not run: the full `linux.sh` package build and the release workflow with Spark; the AppImage and `.deb` on a clean system; Windows and macOS (not bundled).
+
 ## Shared diagram canvas (Phase 5, ADR-0052, unreleased, 2026-12-21)
 
 Run locally on Linux.

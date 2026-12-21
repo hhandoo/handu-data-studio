@@ -829,6 +829,7 @@ pub(crate) fn notebook_setup() -> Result<hds_service::NotebookSetup> {
             .map(|p| p.executable)
             .map_err(|e| e.to_string()),
         limits: hds_service::notebook::kernel_limits(&state::get()?.store.lock()),
+        spark: hds_kernel::SparkRuntime::find(std::env::current_exe().ok().as_deref()),
     })
 }
 

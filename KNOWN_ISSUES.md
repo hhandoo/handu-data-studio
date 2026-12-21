@@ -17,11 +17,11 @@ What does not work yet, or works with limits, in the current development version
 ## Not built yet
 
 - **Python is bundled on Linux only.** Linux packages carry Python 3.12 with ipykernel, pandas and pyarrow. On Windows and macOS, notebooks and Python activities need a Python 3 with `ipykernel` that you choose under Notebooks → Python. `uv` is not bundled; environments use `venv` and `pip`, offline. The bundled Python needs glibc 2.34 or later (for example Ubuntu 22.04, Debian 12, Fedora 35).
-- **Spark** is not built: no bundled JRE or Spark, no `hds.spark()`, no Spark activity.
+- **Spark** (ADR-0053) is bundled only in the Linux packages. It does not run in offline mode, or while Python is cut off from the network, because Spark's parts talk over this computer's network ports. It needs a kernel memory limit of at least 2,048 MiB, or none. A session takes about 8 seconds to start. There is no Spark web UI or job monitor. pyspark warns that pandas 3 is not yet fully supported. Data Preparation has no Spark steps.
 - **Source control:** **Sign In with GitHub** appears only in builds made with a GitHub OAuth client id; current builds have none, so paste a token instead. It has not been tried against github.com itself. No SSH remotes, LFS, submodules or rebase.
 - **Data quality:** custom Python rules check warehouse tables only, and read the whole table into memory.
 - **Network isolation of Python workers (D14):** on Linux 6.7 or later, offline mode (or **Block network access for Python**) cuts kernels and the programs they start off from the network. Unix sockets stay open. On Windows, macOS and older Linux such kernels are refused, so offline mode stops notebooks and Python activities there. Otherwise Python code runs with your account's network access.
-- **Data Preparation:** no Python or Spark steps. Previews show the first rows, not a sample.
+- **Data Preparation:** no Python or Spark steps (Spark runs in notebooks and Spark activities). Previews show the first rows, not a sample.
 - **Data Explorer:** no Avro, ORC, Arrow IPC, PDF or ZIP files.
 - **Connections:** no SSH tunnels, proxies, data editing or import.
 - **Installers:** no repair option. Clean-machine install, upgrade and uninstall tests have not been run on any system.

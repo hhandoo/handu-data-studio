@@ -289,6 +289,34 @@ void main() {
     expect(find.text('Run clean.py with 1 parameter'), findsWidgets);
   });
 
+  testWidgets('a Spark script activity picks a script and Spark\'s threads', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    engine.scriptFiles['scripts/big.py'] = ('import hds\nhds.spark()\n', true);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[]);
+    await addActivity(tester, 'spark');
+    expect(scope.pipelines.selected, 'spark_1');
+    expect(find.text('Run a script with Spark'), findsWidgets);
+    expect(find.text('choose a Python script of the project (scripts/….py)'), findsWidgets);
+    expect(find.textContaining('local mode on this computer only'), findsOneWidget);
+
+    await tester.tap(find.byKey(key('field-spark_1-script')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('scripts/big.py').last);
+    await settle(tester);
+    expect(activities(engine, id).single, containsPair('script', 'scripts/big.py'));
+    expect(activities(engine, id).single.containsKey('cores'), isFalse);
+    expect(find.text('Run big.py on Spark (all processors)'), findsWidgets);
+    expect(find.text('Trusted on this computer'), findsOneWidget);
+
+    await enter(tester, 'field-spark_1-cores', '4');
+    expect(activities(engine, id).single['cores'], 4);
+    expect(find.text('Run big.py on Spark (4 threads)'), findsWidgets);
+    await enter(tester, 'field-spark_1-cores', '0');
+    expect(activities(engine, id).single.containsKey('cores'), isFalse);
+    expect(find.byKey(key('pipeline-issues')), findsNothing);
+  });
+
   testWidgets('a notebook activity runs a project notebook with parameters', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpPipelines(tester, engine);

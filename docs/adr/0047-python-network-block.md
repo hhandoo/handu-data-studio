@@ -39,4 +39,4 @@ Constraints:
   - A Unix socket that leads elsewhere (a proxy, a container engine socket) is still reachable. Landlock scoping of those sockets is future work.
   - Windows and macOS refuse to start cut-off kernels instead of enforcing the block: offline mode there stops notebooks and Python activities from running.
   - Kernels on Linux older than 6.7 are refused in the same way.
-  - Spark is not built, so it is not covered.
+  - Spark (ADR-0053) cannot run in a cut-off kernel: its Python and Java sides talk over loopback ports. It is refused with that reason, and the block stops it even past the refusal.

@@ -92,7 +92,7 @@ Unreleased; developed and tested locally on Linux with a separately installed Py
 
 ### Phase 7: warehouse (IMPLEMENTATION_PLAN numbering)
 
-Unreleased; developed and tested locally. See [docs/architecture/warehouse.md](docs/architecture/warehouse.md) and ADR-0024. Spark (D10) is not built.
+Unreleased; developed and tested locally. See [docs/architecture/warehouse.md](docs/architecture/warehouse.md) and ADR-0024. Spark is in ADR-0053.
 
 | Item | Status |
 | --- | --- |
@@ -103,7 +103,8 @@ Unreleased; developed and tested locally. See [docs/architecture/warehouse.md](d
 | Backups (full copy with the connection closed), restore with a safety backup, delete; storage usage; removal moves the folder aside | ✅ tests pass (Linux, 2026-12-19) |
 | Warehouse workspace (Ctrl+8): explorer, preview, SQL tab, load/SCD2/external dialogs, load history, backups, storage | ✅ 8 widget tests and an end-to-end test pass (Linux, 2026-12-19; see TEST_REPORT.md) |
 | Benchmarks | ✅ measured on Linux, see [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) |
-| Spark (bundled JRE + Spark, `hds.spark()`, Spark activity), Parquet exchange with Spark/Python, the runtime as single writer, Delta/Iceberg | ⏳ |
+| Spark (ADR-0053): bundled Temurin JRE 17 and Spark 4.2.1 in the Linux packages, `hds.spark()`, `%%spark_sql` cells, `hds.spark_table` and Spark DataFrames in `hds.write` (Parquet exchange with the warehouse), Spark activity, refused offline and under small memory limits | ✅ bundle made locally (647 MB, 479 MB xz); kernel, Spark activity and widget tests pass on the read-only bundle (Linux, 2026-12-21); timings in PERFORMANCE_REPORT.md. Release workflow not run |
+| Spark job monitoring (status API), Spark on Windows and macOS, the runtime as single writer, Delta/Iceberg | ⏳ |
 
 ### Phase 6: schedules (IMPLEMENTATION_PLAN numbering)
 
@@ -139,7 +140,7 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Custom Python rules (ADR-0048): `check(df)` over a warehouse table in a fresh kernel, approved per computer | ✅ unreleased (real Python) |
 | Audit log (ADR-0034): who did what, kept in the app database, shown in Settings | ✅ unreleased; see TEST_REPORT.md, "Audit log" |
 | Worker network controls (D14): Python kernels on Linux (ADR-0047) | ✅ unreleased |
-| Scenario G (offline run with traffic capture): `scripts/scenario_g.sh` runs the app's work through the bridge in a network namespace with no route out, under `strace` | ✅ unreleased (Linux, local run); Spark and the separate background-runtime process not covered |
+| Scenario G (offline run with traffic capture): `scripts/scenario_g.sh` runs the app's work through the bridge in a network namespace with no route out, under `strace` | ✅ unreleased (Linux, local run); the separate background-runtime process not covered; Spark is refused in offline mode (ADR-0053) |
 
 ### Window frame (ADR-0033, unreleased, 2026-12-20)
 
@@ -167,10 +168,10 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 4 | Python and Notebook Studio | 🟡 kernels, environments, notebooks and the SDK built (unreleased, see above); the Notebook pipeline activity built (ADR-0035); bundled Python on Linux (ADR-0051), D14 on Linux (ADR-0047); not on Windows or macOS; verified on Linux only |
 | 5 | Pipelines and the execution engine | 🟡 runtime library and Pipelines workspace (unreleased); more activity kinds pending |
 | 6 | Background runtime and scheduler | 🟡 schedules hosted in the app, time-based and event triggers (app start, upstream completion, file arrival), the background runtime with a systemd user unit on Linux (unreleased, see above); Windows and macOS start-up adapters, installer packaging and the other event kinds not built |
-| 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
+| 7 | Spark and warehouse | 🟡 warehouse and Spark built (unreleased, Linux; see above); no Spark job monitor; Spark not bundled on Windows and macOS |
 | 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; schedules can be pinned to a Git commit (ADR-0049) |
 | 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); the audit log built (ADR-0034, unreleased); Python kernels cut off from the network on Linux (ADR-0047) and Scenario G passes with traffic capture (unreleased); custom Python rules built (ADR-0048, unreleased) |
-| 10 | Packaging | 🟡 SBOM, third-party notices and the licence check (ADR-0046); `hds-runtime` in the Linux packages; draining stops on upgrade and `SIGTERM`; packages that keep user data. Bundled Python in the Linux packages (ADR-0051). Not built: bundled Python on Windows and macOS, JRE and Spark; `hds-runtime` in the Windows and macOS packages; repair. Not run: clean-VM install, upgrade and uninstall tests |
+| 10 | Packaging | 🟡 SBOM, third-party notices and the licence check (ADR-0046); `hds-runtime` in the Linux packages; draining stops on upgrade and `SIGTERM`; packages that keep user data. Bundled Python in the Linux packages (ADR-0051). Bundled JRE and Spark in the Linux packages (ADR-0053). Not built: bundled Python, JRE and Spark on Windows and macOS; `hds-runtime` in the Windows and macOS packages; repair. Not run: clean-VM install, upgrade and uninstall tests |
 | 11 | Hardening | 🟡 Built:<br>- accessibility audit on all 13 workspaces in both themes (HDS-097–099);<br>- a simulated 7-day soak of the job service;<br>- the Data Explorer benchmark (PERFORMANCE_REPORT.md);<br>- USER_GUIDE.md, INSTALLATION.md and KNOWN_ISSUES.md.<br>Not done: screen readers on real systems, a soak of a real process over real days, measurements on Windows and macOS |
 
 Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parquet/JSON/JSONL/Excel/ODS/text/images, read-only SQLite/DuckDB browsing, column filters, export) is 🟡 with Avro, ORC, Arrow IPC, PDF and ZIP pending; the Connection Manager (PostgreSQL, MySQL, MariaDB, SQLite, DuckDB) is 🟡 with SSH tunnels, proxies, data editing and import pending; mobile targets are scaffolded but never built.

@@ -85,7 +85,13 @@ Notebook code imports `hds`; it is on `PYTHONPATH`. Requests travel as `input()`
 | `hds.write(df, name, warehouse=None, mode="replace")` | Loads a DataFrame into a warehouse table in one transaction (`replace` or `append`) |
 | `hds.params()` | The notebook's parameters |
 | `hds.output(**values)` | Records JSON values shown above the cells |
+| `hds.spark(cores=None, memory=None)` | The kernel's local Spark session, started on first use (builds that include Spark; ADR-0053) |
+| `hds.spark_table(name, warehouse=None, limit=None)` | A warehouse table as a Spark DataFrame |
+| `hds.spark_sql(query, as_pandas=False)` | Spark SQL in that session |
+| `hds.stop_spark()` | Stops the session |
 | `hds.connection`, `hds.secret`, `hds.emit` | Not built: raise `HdsError` |
+
+`hds.write` also takes a Spark DataFrame. A cell that starts with `%%spark_sql [rows]` runs as Spark SQL and shows up to `rows` rows (1,000 by default).
 
 When a project is open, each `hds.table`, `hds.sql` and `hds.write` call, and each SQL cell that succeeds, is recorded for lineage: the notebook, the table, read or write, and when (ADR-0030, [lineage.md](lineage.md)). For SQL, only the table and file names read from the text are kept, never the text. Code that reads or writes data in other ways is not seen; its inputs and outputs can be declared in the Catalogue's Lineage view.
 
@@ -120,6 +126,25 @@ The kernel, bridge and end-to-end tests need `HDS_TEST_PYTHON`: a Python with ip
 ## Kernel limits
 
 Decision record: [ADR-0040](../adr/0040-kernel-resource-limits.md). Notebooks > Python > Kernel limits sets the most memory (MiB) and processor time (seconds) a kernel may use; empty fields mean no limit. On Unix the kernel starts through a small bootstrap that sets both as hard `setrlimit` limits and then runs `ipykernel_launcher`; a limit that cannot be set stops the start. Past the memory limit allocations raise `MemoryError`; past the processor time the system stops the kernel. The limits apply to kernels started afterwards, including Notebook and Python script activities in the background runtime. Windows does not apply them yet, and the status line says so.
+
+## Spark
+
+Decision record: [ADR-0053](../adr/0053-bundled-spark-local-mode.md). Linux packages carry Eclipse Temurin JRE 17 and Apache Spark 4.2.1 next to the app (`jre`, `spark`), fetched and checked at packaging time by `scripts/package/bundle_spark.sh`.
+
+`hds.spark()` starts Spark in `local[N]` mode with these settings:
+- no web UI;
+- the driver bound to 127.0.0.1;
+- no package or jar downloads;
+- scratch files in `<data folder>/spark`.
+
+Warehouse tables reach Spark, and Spark results reach the warehouse, through the kernel's staged Parquet files.
+
+Spark is refused in these cases:
+- the build does not include it;
+- Python is cut off from the network (offline mode): Spark's own processes talk over loopback ports;
+- the kernel memory limit is below 2,048 MiB.
+
+Under a memory limit, Spark's Java process is sized to fit the limit.
 
 ## Network access
 

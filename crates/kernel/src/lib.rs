@@ -1,7 +1,7 @@
 //! Python for notebooks (ADR-0025): interpreter discovery, offline
 //! virtual environments, Jupyter kernels over ZeroMQ on loopback with
-//! signed messages, cell outputs, `.ipynb` files, notebook trust, and the
-//! `hds` Python SDK.
+//! signed messages, cell outputs, `.ipynb` files, notebook trust, the
+//! `hds` Python SDK, and the bundled JRE and Spark (ADR-0053).
 
 pub mod env;
 pub mod error;
@@ -11,6 +11,7 @@ pub mod output;
 mod process;
 pub mod python;
 pub mod sdk;
+pub mod spark;
 pub mod trust;
 pub mod wire;
 
@@ -24,4 +25,5 @@ pub use notebook::{Cell, CellType, Notebook};
 pub use output::{Output, OutputCollector};
 pub use python::PythonInfo;
 pub use sdk::SdkRequest;
+pub use spark::SparkRuntime;
 pub use trust::TrustStore;

@@ -978,7 +978,8 @@ fn attempt_once(
                 | ActivityKind::DataQuality { .. }
                 | ActivityKind::WarehouseLoad { .. }
                 | ActivityKind::Notebook { .. }
-                | ActivityKind::Python { .. } => shared.host.run(&a, &ctx),
+                | ActivityKind::Python { .. }
+                | ActivityKind::Spark { .. } => shared.host.run(&a, &ctx),
             };
             let _ = tx.send(r);
         });

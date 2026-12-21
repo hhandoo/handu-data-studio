@@ -1092,7 +1092,8 @@ class FakeEngine implements Engine {
         if (<String>['execute_pipeline', 'for_each', 'until'].contains(a['type']) && (a['pipeline_id'] as String? ?? '').isEmpty)
           PipelineIssueDto(activity: a['id']! as String, message: 'choose a pipeline to run'),
       for (final a in acts)
-        if (a['type'] == 'python' && !RegExp(r'^scripts/([^/.][^/]*/)*[^/]+\.py$').hasMatch(a['script'] as String? ?? ''))
+        if ((a['type'] == 'python' || a['type'] == 'spark') &&
+            !RegExp(r'^scripts/([^/.][^/]*/)*[^/]+\.py$').hasMatch(a['script'] as String? ?? ''))
           PipelineIssueDto(activity: a['id']! as String, message: 'choose a Python script of the project (scripts/….py)'),
       for (final a in acts)
         if (a['type'] == 'warehouse_load') ...<PipelineIssueDto>[

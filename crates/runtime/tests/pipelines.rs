@@ -1735,6 +1735,44 @@ fn python_script_activities_round_trip_and_validate_their_path() {
 }
 
 #[test]
+fn spark_activities_round_trip_and_validate_like_python_scripts() {
+    let spark = |script: &str, cores: u32| {
+        Activity::new(
+            "sp",
+            ActivityKind::Spark {
+                script: script.into(),
+                cores,
+                parameters: serde_json::Map::new(),
+                warehouse: String::new(),
+                environment: String::new(),
+                script_fingerprint: String::new(),
+            },
+        )
+    };
+    let a = spark("scripts/big.py", 0);
+    let text = serde_json::to_string(&a).expect("json");
+    assert_eq!(
+        text,
+        r#"{"id":"sp","name":"sp","type":"spark","script":"scripts/big.py"}"#
+    );
+    assert_eq!(serde_json::from_str::<Activity>(&text).expect("back"), a);
+    let four = spark("scripts/big.py", 4);
+    let text = serde_json::to_string(&four).expect("json");
+    assert!(text.contains(r#""cores":4"#), "{text}");
+    assert_eq!(serde_json::from_str::<Activity>(&text).expect("back"), four);
+    assert_eq!(four.kind.type_name(), "spark");
+    assert!(validate(&pipeline(vec![a])).is_empty());
+    let issues: Vec<String> = validate(&pipeline(vec![spark("notebooks/x.py", 0)]))
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        issues,
+        ["sp: choose a Python script of the project (scripts/….py)"]
+    );
+}
+
+#[test]
 fn warehouse_load_activities_round_trip_and_validate_their_mode() {
     let load = |mode: &str, watermark: &str, keys: &[&str], format: &str| {
         Activity::new(

@@ -1,0 +1,8 @@
+# The JRE and Spark bundled with the app (ADR-0053, D10), pinned by version,
+# download URL and checksum. The JRE is Eclipse Temurin (GPLv2 with the
+# Classpath Exception) from its GitHub release; its SHA-256 is the release's
+# .sha256.txt. Spark is the Apache Spark binary distribution (Apache-2.0) from
+# archive.apache.org; its SHA-512 is the release's .sha512.
+# component  platform   url                                                                                                                                   algo    checksum
+jre          linux-x64  https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_linux_hotspot_17.0.21.1_2.tar.gz  sha256  5a092a0bc21de4c3d855480edd7945be9cfe157b38cdb84dac280511893bb009
+spark        any        https://archive.apache.org/dist/spark/spark-4.2.1/spark-4.2.1-bin-hadoop3.tgz                                                        sha512  2f76b113ebb2f3677766e38b6dc78f27756c5ae5a7c103f1a76dac523dba8e5f82077b7f480360391c0cceee79ad712d7843f23389fbfeb18bc018fb85e27866

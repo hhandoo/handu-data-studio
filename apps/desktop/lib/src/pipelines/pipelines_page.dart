@@ -1049,7 +1049,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     if (type == 'notebook') {
       unawaited(_loadNotebooks());
     }
-    if (type == 'python') {
+    if (type == 'python' || type == 'spark') {
       unawaited(_loadScripts());
     }
     if (type == 'warehouse_load') {
@@ -1374,6 +1374,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       'data_quality' => _quality(context, a, k),
       'notebook' => _notebook(context, a, k),
       'python' => _python(context, a, k),
+      'spark' => _python(context, a, k, spark: true),
       'if' => _if(context, a, k),
       'execute_pipeline' => _runPipeline(context, a, k),
       'for_each' => _forEach(context, a, k),
@@ -1571,7 +1572,7 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
     ];
   }
 
-  List<Widget> _python(BuildContext context, Map<String, Object?> a, Key Function(String) k) {
+  List<Widget> _python(BuildContext context, Map<String, Object?> a, Key Function(String) k, {bool spark = false}) {
     final c = context.hds;
     final scripts = _scripts;
     if (scripts == null) {
@@ -1646,13 +1647,20 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
           ),
         ),
       ],
+      if (spark) ...<Widget>[
+        const SizedBox(height: HdsSpace.md),
+        _number(k('cores'), 'Spark threads (0: one per processor)', a['cores'] ?? 0, (int? n) {
+          final cores = n == null || n < 0 ? 0 : n;
+          _ctl.setField(id, 'cores', cores == 0 ? null : cores);
+        }),
+      ],
       const SizedBox(height: HdsSpace.md),
       _childVariables(a, k, label: 'Parameters', hint: 'A JSON object; hds.params() returns it'),
       const SizedBox(height: HdsSpace.md),
       CommitField(
         key: k('warehouse'),
         label: 'Warehouse',
-        hint: 'Used by hds.table, hds.sql and hds.write',
+        hint: spark ? 'Used by hds.spark_table and hds.write' : 'Used by hds.table, hds.sql and hds.write',
         value: a['warehouse'] as String? ?? '',
         onCommit: (String v) => _ctl.setField(id, 'warehouse', v.trim().isEmpty ? null : v.trim()),
       ),
@@ -1668,7 +1676,8 @@ class _ActivityInspectorState extends State<_ActivityInspector> {
       _help(
         context,
         'Only a script you trusted runs, as it was when you trusted it; a change (an edit, a Git pull) needs a new review. '
-        'It runs in a fresh kernel; values passed to hds.output() become the activity\'s output.',
+        'It runs in a fresh kernel; values passed to hds.output() become the activity\'s output.'
+        '${spark ? ' Spark starts first, in local mode on this computer only, and hds.spark() returns it. It needs a build that includes Spark, and does not run while Python is cut off from the network (offline mode).' : ''}',
       ),
     ];
   }

@@ -631,3 +631,94 @@ fn the_bundled_python_is_found_next_to_the_app_and_runs_notebooks() {
     // Elsewhere nothing is found: the app never searches the system.
     assert!(python::bundled_candidate(&dir.join("elsewhere").join("app")).is_none());
 }
+
+/// ADR-0053: with the bundled JRE and Spark (`HDS_TEST_SPARK_BUNDLE`, a
+/// folder made by `scripts/package/bundle_spark.sh`), a kernel runs
+/// `%%spark_sql` cells and `hds.spark()` in local mode. Under a memory limit
+/// Spark's Java process is sized to fit; below 2 GiB, Spark is refused.
+#[cfg(unix)]
+#[test]
+fn spark_sql_cells_run_in_local_spark_within_the_kernel_limits() {
+    let Some(py) = python_or_skip() else { return };
+    let Some(bundle) = std::env::var_os("HDS_TEST_SPARK_BUNDLE").filter(|d| !d.is_empty()) else {
+        eprintln!("skipped: set HDS_TEST_SPARK_BUNDLE to a folder made by bundle_spark.sh");
+        return;
+    };
+    let bundle = PathBuf::from(bundle);
+    let rt =
+        hds_kernel::SparkRuntime::at(bundle.join("jre"), bundle.join("spark")).expect("bundle");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let scratch = dir.path().join("spark");
+    hds_kernel::create_private_dir(&scratch).expect("scratch");
+    let start = |memory_mb: Option<u64>| {
+        let mut s = spec(&py, dir.path());
+        s.env = rt.kernel_env(&scratch);
+        s.limits.memory_mb = memory_mb;
+        Kernel::start(s).expect("start")
+    };
+
+    let k = start(Some(2048));
+    let mut h = Collect::new();
+    let r = k
+        .execute(
+            "%%spark_sql 3\nSELECT id, id * id AS sq FROM range(10) ORDER BY id DESC",
+            &mut h,
+        )
+        .expect("run");
+    assert_eq!(r.status, ExecStatus::Ok, "{:?}", h.outputs.outputs());
+    let shown = h.text();
+    assert!(
+        shown.contains("81") && shown.contains("64") && shown.contains("49"),
+        "{shown}"
+    );
+    assert!(!shown.contains("36"), "only 3 rows are shown: {shown}");
+    let mut h = Collect::new();
+    k.execute(
+        "import hds\nc = hds.spark().sparkContext.getConf()\nprint(c.get('spark.master'), c.get('spark.ui.enabled'), c.get('spark.driver.memory'), c.get('spark.jars.packages') or '-')",
+        &mut h,
+    )
+    .expect("run");
+    assert_eq!(h.text().trim(), "local[*] false 512m -");
+    k.shutdown(Duration::from_secs(5));
+
+    let k = start(Some(1024));
+    let mut h = Collect::new();
+    let r = k.execute("import hds\nhds.spark()", &mut h).expect("run");
+    assert_eq!(r.status, ExecStatus::Error);
+    let refused = format!("{:?}", h.outputs.outputs());
+    assert!(
+        refused.contains("Spark needs a memory limit of at least 2048 MiB"),
+        "{refused}"
+    );
+    k.shutdown(Duration::from_secs(5));
+
+    // Refused outright when the app says so (Python cut off from the network).
+    let mut s = spec(&py, dir.path());
+    s.env = hds_kernel::spark::refused_env(hds_kernel::spark::REFUSED_NETWORK_BLOCKED);
+    let k = Kernel::start(s).expect("start");
+    let mut h = Collect::new();
+    let r = k.execute("%%spark_sql\nSELECT 1", &mut h).expect("run");
+    assert_eq!(r.status, ExecStatus::Error);
+    assert!(format!("{:?}", h.outputs.outputs()).contains("cut off from the network"));
+    k.shutdown(Duration::from_secs(5));
+
+    // Even given Spark's folders, a kernel cut off from the network cannot
+    // start it: the operating system's block stops Spark's own ports.
+    if hds_kernel::NETWORK_BLOCK_AVAILABLE {
+        let mut s = spec(&py, dir.path());
+        s.env = rt.kernel_env(&scratch);
+        s.limits.block_network = true;
+        let k = Kernel::start(s).expect("start");
+        let mut h = Collect::new();
+        let r = k.execute("import hds\nhds.spark()", &mut h).expect("run");
+        assert_eq!(r.status, ExecStatus::Error);
+        let failed = format!("{:?}", h.outputs.outputs());
+        assert!(
+            failed.contains("JAVA_GATEWAY_EXITED")
+                || failed.contains("Connection refused")
+                || failed.contains("PermissionError"),
+            "{failed}"
+        );
+        k.shutdown(Duration::from_secs(5));
+    }
+}

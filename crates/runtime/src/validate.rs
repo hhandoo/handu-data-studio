@@ -228,6 +228,12 @@ pub fn validate(p: &Pipeline) -> Vec<Issue> {
                 parameters,
                 environment,
                 ..
+            }
+            | ActivityKind::Spark {
+                script,
+                parameters,
+                environment,
+                ..
             } => {
                 if !script_path_ok(script) {
                     issue("choose a Python script of the project (scripts/….py)".into());

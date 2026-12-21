@@ -295,7 +295,8 @@ pub fn create_private_dir(dir: &Path) -> KernelResult<()> {
 /// `json.py` or `pandas.py` in a shared project) is imported while Python
 /// and IPython start, before the notebook is trusted. Afterwards the folder
 /// is the working folder, for relative paths, and is searched for imports
-/// last, after the standard library and installed packages.
+/// last, after the standard library and installed packages. It also
+/// registers the `%%spark_sql` cell magic (ADR-0053).
 const STARTUP_SCRIPT: &str = r#"# Written by handu Data Studio at every kernel start.
 import os as _hds_os, sys as _hds_sys
 _hds_dir = _hds_os.environ.pop("HDS_NOTEBOOK_DIR", None)
@@ -305,6 +306,17 @@ if _hds_dir:
     _hds_os.chdir(_hds_dir)
     _hds_sys.path.append(_hds_dir)
 del _hds_os, _hds_sys, _hds_dir, _hds_here
+
+def _hds_spark_sql(line, cell):
+    """%%spark_sql [rows]: run the cell as Spark SQL and show up to rows rows (1000)."""
+    import hds
+    rows = int(line.strip() or 1000)
+    if rows < 1:
+        raise ValueError("%%spark_sql takes the number of rows to show, 1 or more")
+    return hds.spark_sql(cell).limit(rows).toPandas()
+
+get_ipython().register_magic_function(_hds_spark_sql, "cell", "spark_sql")
+del _hds_spark_sql
 "#;
 
 fn to_zmq(frames: Vec<bytes::Bytes>) -> KernelResult<ZmqMessage> {

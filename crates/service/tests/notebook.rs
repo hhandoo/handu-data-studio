@@ -110,6 +110,7 @@ impl Fixture {
             data_dir: data.clone(),
             base_python: Ok(python),
             limits: Default::default(),
+            spark: None,
         };
         Self {
             _dir: dir,
@@ -433,6 +434,7 @@ fn python_quality_rules_check_a_warehouse_table() {
         data_dir: dir.path().join("data"),
         base_python: Ok(python),
         limits: Default::default(),
+        spark: None,
     };
     let warehouses: Arc<dyn Warehouses> = Arc::new(Writable(whs));
     let run = |code: &str| {
@@ -534,4 +536,123 @@ fn a_data_quality_activity_runs_python_rules() {
     let latest = store::latest(project.database()).expect("latest");
     let r = &latest[&rule.id];
     assert_eq!((r.checked, r.failed), (Some(3), Some(2)));
+}
+
+/// The JRE and Spark folders a bundle carries (`scripts/package/bundle_spark.sh`).
+fn spark_bundle() -> Option<hds_kernel::SparkRuntime> {
+    let dir = std::env::var_os("HDS_TEST_SPARK_BUNDLE").filter(|d| !d.is_empty());
+    let Some(dir) = dir.map(PathBuf::from) else {
+        eprintln!("skipped: set HDS_TEST_SPARK_BUNDLE to a folder made by bundle_spark.sh");
+        return None;
+    };
+    Some(hds_kernel::SparkRuntime::at(dir.join("jre"), dir.join("spark")).expect("a Spark bundle"))
+}
+
+fn spark_activity(rel: &str, cores: u32) -> Activity {
+    Activity::new(
+        "sp",
+        ActivityKind::Spark {
+            script: rel.into(),
+            cores,
+            parameters: serde_json::Map::new(),
+            warehouse: "w".into(),
+            environment: String::new(),
+            script_fingerprint: String::new(),
+        },
+    )
+}
+
+/// ADR-0053: a Spark activity runs a trusted script with a local Spark
+/// session; warehouse tables go to Spark and back through staged Parquet.
+/// Without a bundled Spark, or with Python cut off from the network, it is
+/// refused before the script runs.
+#[test]
+fn a_spark_activity_reads_and_writes_the_warehouse_with_local_spark() {
+    let Some(py) = python() else { return };
+    let Some(spark) = spark_bundle() else { return };
+    let mut f = Fixture::new(py);
+    std::fs::create_dir_all(f.project.join("scripts")).expect("dirs");
+    let path = f.project.join("scripts/by_size.py");
+    let text = "import hds\n\
+                s = hds.spark()\n\
+                orders = hds.spark_table('orders')\n\
+                orders.createOrReplaceTempView('orders')\n\
+                big = s.sql(\"SELECT id, amount, amount > 15 AS big FROM orders ORDER BY id\")\n\
+                hds.write(big, 'sized')\n\
+                conf = s.sparkContext.getConf()\n\
+                hds.output(\n\
+                    rows=big.count(),\n\
+                    master=s.sparkContext.master,\n\
+                    ui=conf.get('spark.ui.enabled'),\n\
+                    host=conf.get('spark.driver.host'),\n\
+                    magic=get_ipython().find_cell_magic('spark_sql') is not None,\n\
+                )\n";
+    std::fs::write(&path, text).expect("write");
+    f.setup
+        .trust_store()
+        .trust(&path, &hds_service::notebook::script_notebook(text))
+        .expect("trust");
+
+    // No Spark in this build: refused before the script runs.
+    let host = f.writable();
+    let e = host
+        .run(
+            &spark_activity("scripts/by_size.py", 2),
+            &ctx(CancelToken::new()),
+        )
+        .expect_err("no spark");
+    assert!(
+        e.starts_with("starting Spark failed: HdsError: Spark is not available"),
+        "{e}"
+    );
+    host.close();
+
+    f.setup.spark = Some(spark);
+    let host = f.writable();
+    let started = Instant::now();
+    let out = host
+        .run(
+            &spark_activity("scripts/by_size.py", 2),
+            &ctx(CancelToken::new()),
+        )
+        .expect("spark runs");
+    eprintln!("Spark activity: {:?}", started.elapsed());
+    assert_eq!(
+        out,
+        json!({"outputs": {"rows": 3, "master": "local[2]", "ui": "false", "host": "127.0.0.1", "magic": true}})
+    );
+    host.close();
+    let wh = WarehouseStore::new(f.data.join("warehouses"))
+        .open("w")
+        .expect("open");
+    let r = wh
+        .query(
+            "SELECT count(*) FILTER (WHERE big), count(*) FROM sized",
+            10,
+        )
+        .expect("query");
+    assert_eq!(
+        r.result.rows[0][0].as_deref(),
+        Some("2"),
+        "two orders are over 15"
+    );
+    assert_eq!(r.result.rows[0][1].as_deref(), Some("3"));
+    drop(wh);
+    // Nothing of Spark's is left in the data folder but its private scratch.
+    assert!(f.data.join("spark").is_dir());
+
+    // Cut off from the network: Spark is refused with the reason.
+    f.setup.limits.block_network = true;
+    let host = f.writable();
+    let e = host
+        .run(
+            &spark_activity("scripts/by_size.py", 0),
+            &ctx(CancelToken::new()),
+        )
+        .expect_err("blocked");
+    assert!(
+        e.contains("Spark cannot run while Python is cut off from the network"),
+        "{e}"
+    );
+    host.close();
 }

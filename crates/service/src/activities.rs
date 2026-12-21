@@ -492,6 +492,32 @@ impl ActivityHost for RunHost {
                     environment,
                     fingerprint: script_fingerprint,
                     warehouses: self.warehouses.clone(),
+                    spark_cores: None,
+                }
+                .run(ctx)
+            }
+            ActivityKind::Spark {
+                script,
+                cores,
+                parameters,
+                warehouse,
+                environment,
+                script_fingerprint,
+            } => {
+                let setup = self
+                    .notebooks
+                    .as_ref()
+                    .ok_or("Spark activities cannot run here")?;
+                crate::notebook::ScriptRun {
+                    setup,
+                    project: self.project()?,
+                    script,
+                    parameters,
+                    warehouse,
+                    environment,
+                    fingerprint: script_fingerprint,
+                    warehouses: self.warehouses.clone(),
+                    spark_cores: Some(*cores),
                 }
                 .run(ctx)
             }
@@ -577,6 +603,11 @@ fn pin_within(
                 *notebook_fingerprint = nb.code_fingerprint();
             }
             ActivityKind::Python {
+                script,
+                script_fingerprint,
+                ..
+            }
+            | ActivityKind::Spark {
                 script,
                 script_fingerprint,
                 ..

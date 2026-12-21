@@ -2,6 +2,36 @@
 
 Measured timings only. Each section says how the numbers were produced, so they can be reproduced. Nothing here is an estimate.
 
+## Spark in local mode (Phase 7, ADR-0053, unreleased, 2026-12-21)
+
+### How it was run
+
+- **Machine:** the same Linux x86_64 container: 4 vCPUs (Intel Xeon @ 2.30 GHz), 15 GB RAM.
+- **Runtime:** the bundle made by `scripts/package/bundle_spark.sh`: Temurin JRE 17.0.21.1, Spark 4.2.1, the bundled CPython 3.12.16 with pandas 3.1.2 and pyarrow 26.0.1. `local[*]` (4 threads), no memory limit.
+- **Command:**
+
+  ```bash
+  HDS_JAVA_HOME=<bundle>/jre HDS_SPARK_HOME=<bundle>/spark HDS_SPARK_SCRATCH=<private dir> \
+  PYTHONPATH=crates/kernel/python <bundle>/python/bin/python3 scripts/bench/spark_local.py <rows>
+  ```
+
+- **What is timed:** each step through the `hds` SDK, wall clock, a single run, each run in a fresh process. The order rows are `id`, `customer_id` (10,000 values), `amount` and `city` (6 values).
+
+### Results
+
+| Step | 1,000,000 rows | 10,000,000 rows |
+| --- | ---: | ---: |
+| Start the session (`hds.spark()`, Java start included) | 7.60 s | 7.48 s |
+| Write the rows as Parquet | 5.91 s | 6.43 s |
+| Read them and aggregate by customer (top 10) | 2.85 s | 2.27 s |
+| Spark SQL join with a 6-row table and aggregate by city | 1.73 s | 1.41 s |
+| Write 10,000 aggregated rows as the one staged Parquet file `hds.write` loads | 1.27 s | 0.49 s |
+| Stop the session | 0.35 s | 0.27 s |
+
+At these sizes, the time is mostly Spark's fixed cost (start-up and planning), not data volume. The same aggregates in the DuckDB warehouse take milliseconds (below). A whole Spark activity that reads a 3-row warehouse table, writes a result back and stops took 13.0 s (`crates/service/tests/notebook.rs`).
+
+Size: the JRE is 136 MB and Spark 511 MB installed (examples, data, SparkR, YARN and Kubernetes removed; pyspark precompiled), 479 MB together as `tar.xz -6`.
+
 ## Data Explorer (Phase 11, unreleased, 2026-12-21)
 
 ### How it was run

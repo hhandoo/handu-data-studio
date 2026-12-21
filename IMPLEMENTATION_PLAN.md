@@ -103,7 +103,13 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Bundled JRE + Spark (D10), `hds.spark()` session manager, Spark SQL cells, Spark activity, and job monitoring via the local status REST API on 127.0.0.1.
 - Warehouse (D11): explorer, managed and external tables, incremental and merge loads, SCD2 helper, backup and restore, storage usage.
 - **Exit:** Scenario B (Spark parts) and A (warehouse parts); measured benchmarks in PERFORMANCE_REPORT.md.
-  - **Progress (unreleased, 2026-12-19):** the warehouse is built (ADR-0024, `docs/architecture/warehouse.md`), with the Scenario A warehouse parts in `crates/warehouse/tests/scenario.rs` and measured timings in PERFORMANCE_REPORT.md. Spark (D10) is not built: it needs a bundled JRE and Spark distribution, which is packaging work, plus the Python/notebook layer from Phase 4.
+  - **Progress (unreleased, 2026-12-19):** the warehouse is built (ADR-0024, `docs/architecture/warehouse.md`), with the Scenario A warehouse parts in `crates/warehouse/tests/scenario.rs` and measured timings in PERFORMANCE_REPORT.md. Spark is built (ADR-0053, 2026-12-21), as follows:
+    - Spark 4.2.1, not 3.5, because 3.5 does not run on the bundled Python 3.12; the bundled Temurin JRE 17 is as planned;
+    - `hds.spark()`, `%%spark_sql` cells, `hds.spark_table` and Spark DataFrames in `hds.write` (Parquet exchange with the warehouse);
+    - a Spark activity;
+    - measured timings in PERFORMANCE_REPORT.md.
+
+    Not built: job monitoring through Spark's status API (the web UI is off), and Windows and macOS bundles.
 
 ### Phase 8: Git and GitHub
 - Source Control panel over `git2` (D12), a notebook-aware diff, stash, branches, and merge with conflict UI.
@@ -115,7 +121,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 ### Phase 9: Governance and security
 - Catalogue (built from the warehouse, connections and pipelines), lineage from declared activity inputs and outputs (verified vs inferred), quality rules and scorecards, audit log, and worker network enforcement (D14).
 - **Exit:** Scenario G with traffic capture (offline verification).
-  - **Progress (unreleased, 2026-12-21):** `scripts/scenario_g.sh` runs `crates/bridge/tests/scenario_g.rs` in a network namespace with only loopback, under `strace`, and passes. With offline mode on, nothing tried to leave the computer. With offline mode off, only failed DNS lookups were tried, and the app kept working. Spark is not built, so it is not covered. The scheduler in the app stands in for the background runtime process.
+  - **Progress (unreleased, 2026-12-21):** `scripts/scenario_g.sh` runs `crates/bridge/tests/scenario_g.rs` in a network namespace with only loopback, under `strace`, and passes. With offline mode on, nothing tried to leave the computer. With offline mode off, only failed DNS lookups were tried, and the app kept working. Spark is refused in offline mode (ADR-0053), so it cannot reach the network there. The scheduler in the app stands in for the background runtime process.
   - **Progress (unreleased, 2026-12-20):** the data catalogue is built (ADR-0029, `docs/architecture/catalog.md`). What people say about assets (descriptions, owners, classifications, sensitivity, tags, glossary terms, column notes, declared retention) is kept in the project's `catalog/` folder as versioned JSON. What this computer found (assets, columns, schema changes) is kept in the project database, read from the project's files and the local warehouses on refresh, and from a connection only when the person asks, through a session they opened. Sensitivity is suggested from column names and applied only when accepted; schema drift is recorded and reviewed, never acted on. Lineage is built (ADR-0030, `docs/architecture/lineage.md`): a graph built from what the project holds (warehouse loads, views and external tables, pipeline activities and their recent runs, recipes, data models, notebook `hds` calls, and links declared in the catalogue), each link labelled observed, declared or inferred, with column flows only where a single SELECT makes them certain, and gaps shown as notes. Data-quality checks are built (ADR-0031, `docs/architecture/quality.md`): rules kept in the project's `catalog/quality.json`, 13 checks that only read (nulls, uniqueness, duplicates, type, range, allowed values, pattern, references, freshness, schema, row count, reconciliation, custom SQL approved per computer), thresholds and warning or failure severity, results, scorecards, trends and history kept per computer, and failing-row examples kept in memory only and masked by the catalogue's sensitive-data flags. Data quality reaches pipelines and schedules (ADR-0032): a Data quality activity that fails a run when rules do not hold, and a data-quality event trigger that starts a remediation pipeline, with a loop guard so remediation that re-checks does not start itself again. The audit log is built (ADR-0034): a per-computer, append-only, hash-chained record of consequential actions in `app.sqlite`, with no SQL text, data or secrets, read, checked and exported in Settings. Remediation notebooks work through the Notebook activity (ADR-0035). Still to build: custom Python rules, worker network enforcement (D14), and Scenario G.
 
 ### Phase 10: Packaging
@@ -127,7 +133,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
     - draining stops on `SIGTERM`, `stop --drain` and the `.deb` prerm;
     - packages that neither create nor remove user data.
 
-    Not built: Python, JRE and Spark bundles (and `pip-licenses` with them), `hds-runtime` in the Windows and macOS packages, repair. Not run: the clean-VM tests.
+    Since built: the Python bundle (ADR-0051) and the JRE and Spark bundle (ADR-0053), both Linux only. Not built: those bundles on Windows and macOS, `pip-licenses`, `hds-runtime` in the Windows and macOS packages, repair. Not run: the clean-VM tests.
 
 ### Phase 11: Hardening
 - Performance suite, accessibility audit, soak tests of the runtime (7-day scheduled workload), and documentation (USER_GUIDE, INSTALLATION, KNOWN_ISSUES).

@@ -243,6 +243,30 @@ pub enum ActivityKind {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         script_fingerprint: String,
     },
+    /// Run a trusted Python script of the project with a local Spark
+    /// session (ADR-0053): like [`ActivityKind::Python`], but `hds.spark()`
+    /// is started with `cores` worker threads before the script runs. It
+    /// fails when this build has no bundled Spark, or Python is cut off from
+    /// the network.
+    Spark {
+        /// The script's project-relative path (`scripts/….py`).
+        script: String,
+        /// Spark's worker threads; 0 for one per processor.
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        cores: u32,
+        /// What `hds.params()` returns.
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        parameters: serde_json::Map<String, serde_json::Value>,
+        /// The warehouse `hds.spark_table` and `hds.write` use by default.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        warehouse: String,
+        /// The Python environment; empty for the base Python.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        environment: String,
+        /// The script's fingerprint when a schedule pinned this pipeline.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        script_fingerprint: String,
+    },
     /// Run another pipeline of the project to the end, as part of this
     /// run. It fails when the child run fails or is cancelled.
     ExecutePipeline {
@@ -331,6 +355,7 @@ impl ActivityKind {
             Self::WarehouseLoad { .. } => "warehouse_load",
             Self::Notebook { .. } => "notebook",
             Self::Python { .. } => "python",
+            Self::Spark { .. } => "spark",
             Self::If { .. } => "if",
             Self::ExecutePipeline { .. } => "execute_pipeline",
             Self::ForEach { .. } => "for_each",
@@ -352,6 +377,10 @@ fn replace_mode() -> String {
 
 fn one_u32() -> u32 {
     1
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
 }
 
 fn is_one(n: &u32) -> bool {

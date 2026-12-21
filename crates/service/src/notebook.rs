@@ -25,7 +25,7 @@ use hds_kernel::env::EnvStore;
 use hds_kernel::sdk::{self, SdkRequest};
 use hds_kernel::{
     CellType, ExecStatus, ExecuteHandler, Kernel, KernelLimits, KernelSpec, Notebook, Output,
-    OutputCollector, TrustStore,
+    OutputCollector, SparkRuntime, TrustStore,
 };
 use hds_metadata::AppStore;
 use hds_runtime::{ActivityContext, notebook_path_ok, script_path_ok};
@@ -50,6 +50,8 @@ pub struct NotebookSetup {
     pub base_python: Result<PathBuf, String>,
     /// Limits on every kernel (D14), set in Notebooks > Python.
     pub limits: KernelLimits,
+    /// The bundled JRE and Spark, if this build has them (ADR-0053).
+    pub spark: Option<SparkRuntime>,
 }
 
 /// Preferences: kernel memory (MiB) and processor time (seconds) limits.
@@ -106,7 +108,24 @@ impl NotebookSetup {
             data_dir,
             base_python,
             limits: kernel_limits(store),
+            spark: SparkRuntime::find(exe),
         }
+    }
+
+    /// What a kernel needs for `hds.spark()`: where the bundled JRE and
+    /// Spark are, or why Spark is refused (ADR-0053).
+    fn spark_env(&self) -> Result<Vec<(String, String)>, String> {
+        let Some(spark) = &self.spark else {
+            return Ok(vec![]);
+        };
+        if self.limits.block_network {
+            return Ok(hds_kernel::spark::refused_env(
+                hds_kernel::spark::REFUSED_NETWORK_BLOCKED,
+            ));
+        }
+        let scratch = self.data_dir.join("spark");
+        hds_kernel::create_private_dir(&scratch).map_err(|e| e.to_string())?;
+        Ok(spark.kernel_env(&scratch))
     }
 
     pub fn trust_store(&self) -> TrustStore {
@@ -128,13 +147,13 @@ impl NotebookSetup {
         let runtime_dir = self.data_dir.join("kernels");
         let sdk_dir = sdk::install(&self.data_dir.join("python-sdk")).map_err(|e| e.to_string())?;
         Ok(KernelSpec {
+            env: self.spark_env()?,
             python,
             cwd: notebook
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| runtime_dir.clone()),
             runtime_dir,
-            env: vec![],
             pythonpath: vec![sdk_dir],
             startup_timeout: STARTUP,
             limits: self.limits,
@@ -260,6 +279,9 @@ pub struct ScriptRun<'a> {
     pub environment: &'a str,
     pub fingerprint: &'a str,
     pub warehouses: Arc<dyn Warehouses>,
+    /// Start a local Spark session with this many worker threads (0: one
+    /// per processor) before the script (a Spark activity, ADR-0053).
+    pub spark_cores: Option<u32>,
 }
 
 impl ScriptRun<'_> {
@@ -287,6 +309,21 @@ impl ScriptRun<'_> {
         let environment = Some(self.environment).filter(|e| !e.is_empty());
         let spec = self.setup.kernel_spec(&path, environment)?;
         let warehouse = Some(self.warehouse.to_string()).filter(|w| !w.is_empty());
+        // A Spark activity starts Spark first, so a missing or refused Spark
+        // is reported before any of the script runs.
+        let start = self.spark_cores.map(|cores| {
+            let cores = if cores == 0 {
+                "None".to_string()
+            } else {
+                cores.to_string()
+            };
+            format!("import hds as _hds\n_hds.spark(cores={cores})\ndel _hds\n")
+        });
+        let mut cells: Vec<(usize, &str)> = Vec::new();
+        if let Some(start) = &start {
+            cells.push((usize::MAX, start.as_str()));
+        }
+        cells.push((0, text.as_str()));
         let (_, outputs) = run_cells(
             self.setup,
             spec,
@@ -296,8 +333,14 @@ impl ScriptRun<'_> {
                 warehouse,
                 Value::Object(self.parameters.clone()),
             ),
-            &[(0, text.as_str())],
-            |_| rel.to_string(),
+            &cells,
+            |i| {
+                if i == usize::MAX {
+                    "starting Spark".to_string()
+                } else {
+                    rel.to_string()
+                }
+            },
         )?;
         Ok(json!({ "outputs": outputs }))
     }

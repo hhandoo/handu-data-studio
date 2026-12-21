@@ -103,6 +103,12 @@ Decision record: [ADR-0039](../adr/0039-python-script-activity.md). `{ "type": "
 - The text that was checked runs as one cell in a fresh kernel (the environment, or the base Python), from the script's folder, with the `hds` SDK; `hds.params()` returns `parameters`. The kernel stops when the activity ends; cancelling or a time-out stops it.
 - It fails with one line (`scripts/clean.py failed: ValueError: …`), when it asks for input, or when the script is missing, too large, untrusted, or changed since a schedule pinned it (`script_fingerprint`). Output: `{outputs}` from `hds.output()`.
 
+### Spark activities
+
+Decision record: [ADR-0053](../adr/0053-bundled-spark-local-mode.md). `{ "type": "spark", "script": "scripts/big.py", "cores": 4, "warehouse": "sales" }`.
+
+A Python script activity (above, same trust, pinning and failures) that starts a local Spark session with `cores` threads (0 or absent: one per processor) before the script runs. In the script, `hds.spark()` returns that session. It fails with `starting Spark failed: …` before any of the script runs when the build has no Spark, when Python is cut off from the network, or when the memory limit is too small.
+
 ### For each and Until activities
 
 Decision record: [ADR-0038](../adr/0038-foreach-until.md). The loop body is another pipeline of the project, run as by Run pipeline (same host, variable checks, loop and depth limits, pinned copies in schedules).
