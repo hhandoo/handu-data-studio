@@ -37,6 +37,7 @@ use serde_json::{json, Value};
 
 /// A path that never exists: connecting to it marks the start of the phase
 /// where offline mode is off.
+#[cfg(unix)]
 const PHASE_MARKER: &str = "/nonexistent/hds-scenario-g/offline-mode-off";
 
 fn cell(id: i64, code: &str, warehouse: Option<&str>) -> (String, String) {
@@ -308,6 +309,9 @@ fn the_app_works_offline_and_makes_no_outside_connection() {
 
     // Offline mode off, with no internet: GitHub cannot be reached, and the
     // rest goes on.
+    // The phase marker is for `scripts/scenario_g.sh`, which runs on Linux;
+    // Windows has no `std::os::unix` (HDS-105).
+    #[cfg(unix)]
     let _ = std::os::unix::net::UnixStream::connect(PHASE_MARKER);
     net.offline_mode = false;
     app::set_network_settings(net).expect("online");
