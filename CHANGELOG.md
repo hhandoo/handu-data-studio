@@ -10,6 +10,12 @@ All notable changes to this project are documented here. The format follows [Kee
   - Where this cannot be enforced (older Linux, Windows, macOS), such kernels are refused instead of running unrestricted.
 - `scripts/scenario_g.sh` checks offline operation against captured traffic (Scenario G). The app's work runs in a network namespace with no route out, under `strace`. Every destination is checked: with offline mode on, nothing may leave the computer.
 
+### Added
+
+- **Custom Python data-quality rules** (ADR-0048). Write `check(df)` for a warehouse table; it returns the rows that break the rule, a True/False Series, or a count.
+  - It runs in a fresh kernel with the kernel limits and network block.
+  - Like custom SQL, it runs only once approved on this computer.
+
 ### Changed
 
 - The app draws its whole window on Windows, Linux and macOS (ADR-0033). The system title bar and its buttons are gone.

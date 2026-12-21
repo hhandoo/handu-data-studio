@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `check_from`, `count`, `dialect_for`, `load_rules`, `one_rule`, `open_source`, `profiles_named`, `quality_approve_unaudited`, `quality_delete_rule_unaudited`, `quality_save_rule_unaudited`, `result_dto`, `rule_dto`, `sample_dto`, `text`, `threshold_from`, `to_i64`, `trimmed`, `with_project`, `with`, `with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppSession`, `AppSources`, `Running`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `columns`, `columns`, `dialect`, `dialect`, `drop`, `read`, `read`, `source`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `columns`, `columns`, `dialect`, `dialect`, `drop`, `python`, `read`, `read`, `source`
 
 /// The project's rules, all or those about `asset`, each with its latest
 /// result when that is about the rule as it is now.
@@ -25,7 +25,8 @@ Future<QualityRuleDto> qualitySaveRule({required QualityRuleDto rule}) =>
 Future<void> qualityDeleteRule({required String id}) =>
     RustLib.instance.api.crateApiQualityQualityDeleteRule(id: id);
 
-/// Approves a custom SQL rule's query, as it is now, on this computer.
+/// Approves a custom SQL rule's query, or a Python rule's code, as it is
+/// now, on this computer.
 Future<QualityRuleDto> qualityApprove({required String id}) =>
     RustLib.instance.api.crateApiQualityQualityApprove(id: id);
 
@@ -191,6 +192,9 @@ class QualityRuleDto {
   final double tolerancePercent;
   final String sql;
 
+  /// A Python rule's code, which defines `check(df)` (ADR-0048).
+  final String code;
+
   /// `warning` or `failure`.
   final String severity;
   final PlatformInt64? maxFailed;
@@ -225,6 +229,7 @@ class QualityRuleDto {
     required this.allowExtra,
     required this.tolerancePercent,
     required this.sql,
+    required this.code,
     required this.severity,
     this.maxFailed,
     this.maxFailedPercent,
@@ -256,6 +261,7 @@ class QualityRuleDto {
       allowExtra.hashCode ^
       tolerancePercent.hashCode ^
       sql.hashCode ^
+      code.hashCode ^
       severity.hashCode ^
       maxFailed.hashCode ^
       maxFailedPercent.hashCode ^
@@ -289,6 +295,7 @@ class QualityRuleDto {
           allowExtra == other.allowExtra &&
           tolerancePercent == other.tolerancePercent &&
           sql == other.sql &&
+          code == other.code &&
           severity == other.severity &&
           maxFailed == other.maxFailed &&
           maxFailedPercent == other.maxFailedPercent &&

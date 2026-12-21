@@ -2814,6 +2814,13 @@ class FakeEngine implements Engine {
 
   /// Approved custom SQL by rule id.
   final Map<String, String> qualityApprovedSql = <String, String>{};
+
+  /// The SQL or Python a rule runs only once approved, as the engine's `custom_code`.
+  String? _qualityCustom(QualityRuleDto r) => switch (r.kind) {
+    'custom_sql' => r.sql,
+    'custom_python' => r.code,
+    _ => null,
+  };
   int qualityRunCount = 0;
 
   /// When set, [qualityRun] waits for it before checking.
@@ -2883,12 +2890,13 @@ class FakeEngine implements Engine {
       allowExtra: r.allowExtra,
       tolerancePercent: r.tolerancePercent,
       sql: r.sql,
+      code: r.code,
       severity: r.severity,
       maxFailed: r.maxFailed,
       maxFailedPercent: r.maxFailedPercent,
       enabled: r.enabled,
       updatedAt: updatedAt ?? r.updatedAt,
-      approved: r.kind == 'custom_sql' && qualityApprovedSql[id ?? r.id] == r.sql,
+      approved: _qualityCustom(r) != null && qualityApprovedSql[id ?? r.id] == _qualityCustom(r),
       last: last,
     );
   }
@@ -2916,6 +2924,14 @@ class FakeEngine implements Engine {
     if (columnKinds.contains(rule.kind) && rule.column.trim().isEmpty) {
       throw Exception('choose the column');
     }
+    if (rule.kind == 'custom_python') {
+      if (!rule.asset.startsWith('warehouse:')) {
+        throw Exception('Python rules check warehouse tables only');
+      }
+      if (!rule.code.contains('def check(')) {
+        throw Exception('the Python code must define check(df), which returns the rows that break the rule');
+      }
+    }
     if (rule.kind == 'custom_sql') {
       final head = rule.sql.trim().toLowerCase();
       if (!head.startsWith('select') && !head.startsWith('with')) {
@@ -2935,8 +2951,9 @@ class FakeEngine implements Engine {
     }
     final saved = _qualityView(rule, id: id, updatedAt: _qualityNow());
     qualityRuleMap[id] = saved;
-    if (rule.kind == 'custom_sql') {
-      qualityApprovedSql[id] = rule.sql;
+    final custom = _qualityCustom(rule);
+    if (custom != null) {
+      qualityApprovedSql[id] = custom;
     }
     return _qualityView(saved);
   }
@@ -2959,10 +2976,11 @@ class FakeEngine implements Engine {
     if (r == null) {
       throw Exception('there is no rule "$id"');
     }
-    if (r.kind != 'custom_sql') {
-      throw Exception('only custom SQL rules need approving');
+    final custom = _qualityCustom(r);
+    if (custom == null) {
+      throw Exception('only custom SQL and Python rules need approving');
     }
-    qualityApprovedSql[id] = r.sql;
+    qualityApprovedSql[id] = custom;
     return _qualityView(r);
   }
 
@@ -2996,7 +3014,7 @@ class FakeEngine implements Engine {
           cancelled = true;
           break;
         }
-        final approved = r.kind != 'custom_sql' || qualityApprovedSql[r.id] == r.sql;
+        final approved = _qualityCustom(r) == null || qualityApprovedSql[r.id] == _qualityCustom(r);
         final o = approved
             ? (qualityOutcomes[r.id] ?? const FakeQualityOutcome(status: 'passed', checked: 10, failed: 0))
             : const FakeQualityOutcome(

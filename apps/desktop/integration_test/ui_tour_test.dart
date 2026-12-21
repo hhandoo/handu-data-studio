@@ -506,6 +506,7 @@ void main() {
       allowExtra: false,
       tolerancePercent: 0,
       sql: sql,
+      code: '',
       severity: severity,
       enabled: true,
       updatedAt: '',

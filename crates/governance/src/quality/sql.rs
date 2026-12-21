@@ -299,6 +299,9 @@ pub fn plan(check: &Check, loc: &Location, d: SqlDialect) -> Result<Plan, String
                 other,
             }
         }
+        Check::CustomPython { .. } => {
+            return Err("a Python rule is not checked with SQL".into());
+        }
         Check::CustomSql { sql } => {
             let q = bare(sql);
             Plan::Counts {

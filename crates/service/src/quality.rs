@@ -18,8 +18,8 @@ use std::sync::Arc;
 use hds_file_engine::sql_refs::SqlDialect;
 use hds_governance::quality::pipeline::{PipelineChecks, started_by};
 use hds_governance::quality::{
-    ConnectionSource, Location, QualitySource, Sources, Status, WarehouseSource, dialect_of,
-    run_for_pipeline,
+    ConnectionSource, Location, PythonFound, QualitySource, Sources, Status, WarehouseSource,
+    dialect_of, run_for_pipeline,
 };
 use hds_runtime::{ActivityContext, FailOn};
 use hds_warehouse::{Interrupter, Warehouse, WarehouseStore};
@@ -234,6 +234,8 @@ pub(crate) struct RunSources {
     pub(crate) warehouses: Arc<dyn Warehouses>,
     pub(crate) in_use: Arc<InUse>,
     open: HashMap<String, Result<Box<dyn QualitySource>, String>>,
+    /// Where Python rules run, when this host has Python (ADR-0048).
+    pub(crate) python: Option<(crate::notebook::NotebookSetup, ActivityContext)>,
 }
 
 impl RunSources {
@@ -247,6 +249,7 @@ impl RunSources {
             warehouses,
             in_use,
             open: HashMap::new(),
+            python: None,
         }
     }
 
@@ -294,6 +297,29 @@ impl Sources for RunSources {
             Some(Err(e)) => Err(e.clone()),
             None => Err("the source was not opened".into()),
         }
+    }
+
+    fn python(&mut self, loc: &Location, code: &str) -> Result<PythonFound, String> {
+        let Location::Warehouse {
+            warehouse,
+            schema,
+            table,
+        } = loc
+        else {
+            return Err("Python rules check warehouse tables only".into());
+        };
+        let (setup, ctx) = self
+            .python
+            .as_ref()
+            .ok_or("Python rules need Python, which this run does not have")?;
+        crate::notebook::run_python_rule(
+            setup,
+            self.warehouses.clone(),
+            warehouse,
+            &format!("{schema}.{table}"),
+            code,
+            ctx,
+        )
     }
 }
 

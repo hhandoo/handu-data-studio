@@ -13355,6 +13355,7 @@ impl SseDecode for crate::api::quality::QualityRuleDto {
         let mut var_allowExtra = <bool>::sse_decode(deserializer);
         let mut var_tolerancePercent = <f64>::sse_decode(deserializer);
         let mut var_sql = <String>::sse_decode(deserializer);
+        let mut var_code = <String>::sse_decode(deserializer);
         let mut var_severity = <String>::sse_decode(deserializer);
         let mut var_maxFailed = <Option<i64>>::sse_decode(deserializer);
         let mut var_maxFailedPercent = <Option<f64>>::sse_decode(deserializer);
@@ -13384,6 +13385,7 @@ impl SseDecode for crate::api::quality::QualityRuleDto {
             allow_extra: var_allowExtra,
             tolerance_percent: var_tolerancePercent,
             sql: var_sql,
+            code: var_code,
             severity: var_severity,
             max_failed: var_maxFailed,
             max_failed_percent: var_maxFailedPercent,
@@ -17544,6 +17546,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::quality::QualityRuleDto {
             self.allow_extra.into_into_dart().into_dart(),
             self.tolerance_percent.into_into_dart().into_dart(),
             self.sql.into_into_dart().into_dart(),
+            self.code.into_into_dart().into_dart(),
             self.severity.into_into_dart().into_dart(),
             self.max_failed.into_into_dart().into_dart(),
             self.max_failed_percent.into_into_dart().into_dart(),
@@ -21033,6 +21036,7 @@ impl SseEncode for crate::api::quality::QualityRuleDto {
         <bool>::sse_encode(self.allow_extra, serializer);
         <f64>::sse_encode(self.tolerance_percent, serializer);
         <String>::sse_encode(self.sql, serializer);
+        <String>::sse_encode(self.code, serializer);
         <String>::sse_encode(self.severity, serializer);
         <Option<i64>>::sse_encode(self.max_failed, serializer);
         <Option<f64>>::sse_encode(self.max_failed_percent, serializer);

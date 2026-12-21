@@ -12217,8 +12217,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   QualityRuleDto dco_decode_quality_rule_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 27)
-      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
+    if (arr.length != 28)
+      throw Exception('unexpected arr length: expect 28 but see ${arr.length}');
     return QualityRuleDto(
       id: dco_decode_String(arr[0]),
       asset: dco_decode_String(arr[1]),
@@ -12240,13 +12240,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       allowExtra: dco_decode_bool(arr[17]),
       tolerancePercent: dco_decode_f_64(arr[18]),
       sql: dco_decode_String(arr[19]),
-      severity: dco_decode_String(arr[20]),
-      maxFailed: dco_decode_opt_box_autoadd_i_64(arr[21]),
-      maxFailedPercent: dco_decode_opt_box_autoadd_f_64(arr[22]),
-      enabled: dco_decode_bool(arr[23]),
-      updatedAt: dco_decode_String(arr[24]),
-      approved: dco_decode_bool(arr[25]),
-      last: dco_decode_opt_box_autoadd_quality_result_dto(arr[26]),
+      code: dco_decode_String(arr[20]),
+      severity: dco_decode_String(arr[21]),
+      maxFailed: dco_decode_opt_box_autoadd_i_64(arr[22]),
+      maxFailedPercent: dco_decode_opt_box_autoadd_f_64(arr[23]),
+      enabled: dco_decode_bool(arr[24]),
+      updatedAt: dco_decode_String(arr[25]),
+      approved: dco_decode_bool(arr[26]),
+      last: dco_decode_opt_box_autoadd_quality_result_dto(arr[27]),
     );
   }
 
@@ -16384,6 +16385,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_allowExtra = sse_decode_bool(deserializer);
     var var_tolerancePercent = sse_decode_f_64(deserializer);
     var var_sql = sse_decode_String(deserializer);
+    var var_code = sse_decode_String(deserializer);
     var var_severity = sse_decode_String(deserializer);
     var var_maxFailed = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_maxFailedPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
@@ -16412,6 +16414,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       allowExtra: var_allowExtra,
       tolerancePercent: var_tolerancePercent,
       sql: var_sql,
+      code: var_code,
       severity: var_severity,
       maxFailed: var_maxFailed,
       maxFailedPercent: var_maxFailedPercent,
@@ -20067,6 +20070,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.allowExtra, serializer);
     sse_encode_f_64(self.tolerancePercent, serializer);
     sse_encode_String(self.sql, serializer);
+    sse_encode_String(self.code, serializer);
     sse_encode_String(self.severity, serializer);
     sse_encode_opt_box_autoadd_i_64(self.maxFailed, serializer);
     sse_encode_opt_box_autoadd_f_64(self.maxFailedPercent, serializer);

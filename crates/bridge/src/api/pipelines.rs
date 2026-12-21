@@ -334,7 +334,7 @@ impl Connections for OpenSessions {
 const WAREHOUSE_WAIT: Duration = Duration::from_secs(30);
 
 /// The warehouses the app has open (opened on first use, as when browsing).
-struct AppWarehouses;
+pub(crate) struct AppWarehouses;
 
 struct AppWarehouse {
     name: String,

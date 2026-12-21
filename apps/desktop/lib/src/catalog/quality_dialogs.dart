@@ -211,6 +211,7 @@ class _RuleDialogState extends State<_RuleDialog> {
   );
   late final TextEditingController _tolerance = TextEditingController(text: _num(widget.rule.tolerancePercent));
   late final TextEditingController _sql = TextEditingController(text: widget.rule.sql);
+  late final TextEditingController _code = TextEditingController(text: widget.rule.code.isEmpty ? customPythonTemplate : widget.rule.code);
   late final TextEditingController _maxFailed = TextEditingController(text: widget.rule.maxFailed?.toString() ?? '');
   late final TextEditingController _maxPercent = TextEditingController(
     text: widget.rule.maxFailedPercent == null ? '' : _num(widget.rule.maxFailedPercent!),
@@ -260,6 +261,7 @@ class _RuleDialogState extends State<_RuleDialog> {
       _schema,
       _tolerance,
       _sql,
+      _code,
       _maxFailed,
       _maxPercent,
     ]) {
@@ -319,6 +321,7 @@ class _RuleDialogState extends State<_RuleDialog> {
       allowExtra: _allowExtra,
       tolerancePercent: _kind == 'reconcile' ? number(_tolerance, 'the tolerance in percent') : widget.rule.tolerancePercent,
       sql: _sql.text,
+      code: _code.text,
       severity: _severity,
       maxFailed: maxFailed,
       maxFailedPercent: maxPercent,
@@ -610,6 +613,23 @@ class _RuleDialogState extends State<_RuleDialog> {
             mono: true,
           ),
         ];
+      case 'custom_python':
+        return <Widget>[
+          if (!widget.rule.asset.startsWith('warehouse:'))
+            Text('Python rules check warehouse tables only.', style: TextStyle(color: c.warning)),
+          _field(
+            _code,
+            'q-rule-code',
+            'Python',
+            helper:
+                'Define check(df): df is the whole table as a pandas DataFrame. Return the rows that break the rule, a '
+                'True/False Series (True where a row breaks it), or a count. It runs in a fresh kernel of the Python set up in '
+                'Notebooks, with its limits and network block. Saving it here approves it on this computer; code changed '
+                'elsewhere, such as by a pull, runs only once approved again.',
+            maxLines: 14,
+            mono: true,
+          ),
+        ];
       default:
         return <Widget>[Text(widget.rule.unreadable ?? 'This version cannot read this check.', style: TextStyle(color: c.warning))];
     }
@@ -644,7 +664,6 @@ class _RuleDialogState extends State<_RuleDialog> {
                   items: <DropdownMenuItem<String>>[
                     for (final (k, label) in qualityKinds) DropdownMenuItem<String>(value: k, child: Text(label)),
                     if (unknown) const DropdownMenuItem<String>(value: 'unknown', child: Text('Needs a newer version')),
-                    const DropdownMenuItem<String>(enabled: false, value: 'python', child: Text('Custom Python (planned)')),
                   ],
                   onChanged: unknown ? null : (String? v) => setState(() => _kind = v ?? _kind),
                 ),

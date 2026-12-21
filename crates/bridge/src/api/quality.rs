@@ -21,8 +21,8 @@ use hds_file_engine::sql_refs::SqlDialect;
 use hds_governance::catalog::{name_from_key, Annotation, CatalogFiles};
 use hds_governance::quality::{
     self, check_rules, dialect_of, mask_sample, store, Check, ConnectionSource, ExpectedColumn,
-    Location, QualityFiles, QualitySource, Rule, Sample, Severity, Sources, StoredResult,
-    Threshold, ValueType, WarehouseSource,
+    Location, PythonFound, QualityFiles, QualitySource, Rule, Sample, Severity, Sources,
+    StoredResult, Threshold, ValueType, WarehouseSource,
 };
 use hds_project::Project;
 
@@ -67,6 +67,8 @@ pub struct QualityRuleDto {
     pub allow_extra: bool,
     pub tolerance_percent: f64,
     pub sql: String,
+    /// A Python rule's code, which defines `check(df)` (ADR-0048).
+    pub code: String,
     /// `warning` or `failure`.
     pub severity: String,
     pub max_failed: Option<i64>,
@@ -198,6 +200,7 @@ fn rule_dto(rule: Rule, approved: bool, last: Option<StoredResult>) -> QualityRu
         allow_extra: false,
         tolerance_percent: 0.0,
         sql: String::new(),
+        code: String::new(),
         severity: rule.severity.token().into(),
         max_failed: to_i64(rule.threshold.max_failed),
         max_failed_percent: rule.threshold.max_failed_percent,
@@ -270,6 +273,7 @@ fn rule_dto(rule: Rule, approved: bool, last: Option<StoredResult>) -> QualityRu
             d.tolerance_percent = tolerance_percent;
         }
         Check::CustomSql { sql } => d.sql = sql,
+        Check::CustomPython { code } => d.code = code,
     }
     d
 }
@@ -354,6 +358,9 @@ fn check_from(d: &QualityRuleDto) -> Result<Check> {
             tolerance_percent: d.tolerance_percent,
         },
         "custom_sql" => Check::CustomSql { sql: d.sql.clone() },
+        "custom_python" => Check::CustomPython {
+            code: d.code.clone(),
+        },
         "unknown" => bail!(
             "this rule's check needs a newer version of handu Data Studio; it cannot be changed here"
         ),
@@ -578,6 +585,53 @@ impl Sources for AppSources {
             Err(e) => Err(e.clone()),
         }
     }
+
+    /// In a fresh kernel of the Python set up in Notebooks > Python, with
+    /// its limits and network block; Stop ends it at once.
+    fn python(&mut self, loc: &Location, code: &str) -> Result<PythonFound, String> {
+        let Location::Warehouse {
+            warehouse,
+            schema,
+            table,
+        } = loc
+        else {
+            return Err("Python rules check warehouse tables only".into());
+        };
+        let setup = crate::api::notebooks::notebook_setup().map_err(|e| e.to_string())?;
+        setup.base_python.clone()?;
+        let cancel = hds_runtime::CancelToken::new();
+        let ctx = hds_runtime::ActivityContext {
+            pipeline_id: "quality".into(),
+            run_id: 0,
+            attempt: 1,
+            cancel: cancel.clone(),
+            variables: Default::default(),
+        };
+        let done = Arc::new(AtomicBool::new(false));
+        let watcher = {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                while !done.load(Ordering::SeqCst) {
+                    if CANCEL.load(Ordering::SeqCst) {
+                        cancel.cancel();
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            })
+        };
+        let found = hds_service::notebook::run_python_rule(
+            &setup,
+            Arc::new(crate::api::pipelines::AppWarehouses),
+            warehouse,
+            &format!("{schema}.{table}"),
+            code,
+            &ctx,
+        );
+        done.store(true, Ordering::SeqCst);
+        let _ = watcher.join();
+        found
+    }
 }
 
 // ---- runs ----------------------------------------------------------------------------------
@@ -641,8 +695,8 @@ fn quality_save_rule_unaudited(rule: QualityRuleDto) -> Result<QualityRuleDto> {
     r.enabled = rule.enabled;
     with_project(|p| {
         let saved = QualityFiles::new(p.root()).save_rule(&r, dialect, Utc::now())?;
-        if let Ok(Check::CustomSql { sql }) = &saved.check {
-            store::approve(p.database(), &saved.id, sql, Utc::now())?;
+        if let Some(code) = saved.check.as_ref().ok().and_then(Check::custom_code) {
+            store::approve(p.database(), &saved.id, code, Utc::now())?;
         }
         one_rule(p, &saved.id)
     })
@@ -670,12 +724,13 @@ fn quality_delete_rule_unaudited(id: String) -> Result<()> {
     })
 }
 
-/// Approves a custom SQL rule's query, as it is now, on this computer.
+/// Approves a custom SQL rule's query, or a Python rule's code, as it is
+/// now, on this computer.
 pub fn quality_approve(id: String) -> Result<QualityRuleDto> {
     let target = id.clone();
     crate::audit_log::record(
         "quality",
-        "approved custom SQL",
+        "approved custom SQL or Python",
         &target,
         "",
         quality_approve_unaudited(id),
@@ -687,10 +742,10 @@ fn quality_approve_unaudited(id: String) -> Result<QualityRuleDto> {
         let rule = QualityFiles::new(p.root())
             .rule(&id)?
             .ok_or_else(|| anyhow!("there is no rule {id:?}"))?;
-        let Ok(Check::CustomSql { sql }) = &rule.check else {
-            bail!("only custom SQL rules need approving");
+        let Some(code) = rule.check.as_ref().ok().and_then(Check::custom_code) else {
+            bail!("only custom SQL and Python rules need approving");
         };
-        store::approve(p.database(), &rule.id, sql, Utc::now())?;
+        store::approve(p.database(), &rule.id, code, Utc::now())?;
         one_rule(p, &id)
     })
 }
@@ -750,7 +805,11 @@ pub fn quality_run(asset: Option<String>, rule_ids: Vec<String>) -> Result<Quali
             .results
             .into_iter()
             .map(|r| {
-                let custom = matches!(r.rule.check, Ok(Check::CustomSql { .. }));
+                let custom = r
+                    .rule
+                    .check
+                    .as_ref()
+                    .is_ok_and(|c| c.custom_code().is_some());
                 let sample = r
                     .outcome
                     .sample

@@ -387,6 +387,7 @@ impl ActivityHost for RunHost {
                             self.warehouses.clone(),
                             in_use,
                         );
+                        sources.python = self.notebooks.clone().map(|n| (n, ctx.clone()));
                         run_checks(root, asset, rule_ids, &mut sources, ctx)
                     },
                 )?;

@@ -20,6 +20,7 @@ const List<(String, String)> qualityKinds = <(String, String)>[
   ('row_count', 'Row count'),
   ('reconcile', 'Reconcile row counts'),
   ('custom_sql', 'Custom SQL'),
+  ('custom_python', 'Custom Python'),
 ];
 
 String qualityKindLabel(String kind) =>
@@ -52,6 +53,13 @@ String qualityStatusLabel(String? status) => switch (status) {
 const List<String> qualityTableKinds = <String>['warehouse_table', 'warehouse_view', 'db_table', 'db_view'];
 
 /// A rule with no settings yet, about [asset].
+/// What a new Python rule starts with.
+const String customPythonTemplate = '''def check(df):
+    # df is the whole table as a pandas DataFrame.
+    # Return the rows that break the rule, a True/False Series, or a count.
+    return df[df["amount"] < 0]
+''';
+
 QualityRuleDto blankQualityRule(String asset, {String kind = 'not_null'}) => QualityRuleDto(
   id: '',
   asset: asset,
@@ -70,6 +78,7 @@ QualityRuleDto blankQualityRule(String asset, {String kind = 'not_null'}) => Qua
   allowExtra: false,
   tolerancePercent: 0,
   sql: '',
+  code: kind == 'custom_python' ? customPythonTemplate : '',
   severity: 'failure',
   enabled: true,
   updatedAt: '',
@@ -98,6 +107,7 @@ QualityRuleDto qualityRuleEnabled(QualityRuleDto r, bool enabled) => QualityRule
   allowExtra: r.allowExtra,
   tolerancePercent: r.tolerancePercent,
   sql: r.sql,
+  code: r.code,
   severity: r.severity,
   maxFailed: r.maxFailed,
   maxFailedPercent: r.maxFailedPercent,
@@ -344,7 +354,7 @@ class QualityController extends ChangeNotifier {
   }
 
   Future<bool> approve(QualityRuleDto rule) async {
-    final r = await _change('Could not approve the query', () => engine.qualityApprove(rule.id));
+    final r = await _change('Could not approve the rule', () => engine.qualityApprove(rule.id));
     if (r != null && !_disposed) {
       app.notify('Approved the query of "${rule.name}" on this computer');
       await load();

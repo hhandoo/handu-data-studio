@@ -161,10 +161,16 @@ pub enum Check {
     /// A query that returns the rows breaking the rule. It runs only once
     /// approved on this computer (ADR-0031).
     CustomSql { sql: String },
+    /// Python code that defines `check(df)`. `df` is the whole table as a
+    /// pandas DataFrame. The function returns the rows that break the rule
+    /// (a DataFrame), a True/False Series (True where a row breaks it), or
+    /// a count. Warehouse tables only. It runs in a Python kernel, only
+    /// once approved on this computer (ADR-0048).
+    CustomPython { code: String },
 }
 
 /// Every kind this version knows, in the order the app offers them.
-pub const KINDS: [&str; 13] = [
+pub const KINDS: [&str; 14] = [
     "not_null",
     "unique",
     "duplicates",
@@ -178,6 +184,7 @@ pub const KINDS: [&str; 13] = [
     "row_count",
     "reconcile",
     "custom_sql",
+    "custom_python",
 ];
 
 impl Check {
@@ -196,6 +203,17 @@ impl Check {
             Self::RowCount { .. } => "row_count",
             Self::Reconcile { .. } => "reconcile",
             Self::CustomSql { .. } => "custom_sql",
+            Self::CustomPython { .. } => "custom_python",
+        }
+    }
+
+    /// The SQL or Python a person wrote, which runs only once approved on
+    /// this computer.
+    pub fn custom_code(&self) -> Option<&str> {
+        match self {
+            Self::CustomSql { sql } => Some(sql),
+            Self::CustomPython { code } => Some(code),
+            _ => None,
         }
     }
 
@@ -644,6 +662,22 @@ fn clean_rule(rule: &Rule, dialect: SqlDialect) -> GovernanceResult<Check> {
                 asset: asset.clone(),
                 tolerance_percent: *tolerance_percent,
             }
+        }
+        Check::CustomPython { code } => {
+            if !matches!(Location::of(&rule.asset), Ok(Location::Warehouse { .. })) {
+                return Err(invalid("Python rules check warehouse tables only"));
+            }
+            if code.trim().is_empty() || code.len() > MAX_CUSTOM_SQL {
+                return Err(invalid(format!(
+                    "the Python code is between 1 and {MAX_CUSTOM_SQL} bytes"
+                )));
+            }
+            if !code.contains("def check(") {
+                return Err(invalid(
+                    "the Python code must define check(df), which returns the rows that break the rule",
+                ));
+            }
+            Check::CustomPython { code: code.clone() }
         }
         Check::CustomSql { sql } => {
             let sql = sql.trim();

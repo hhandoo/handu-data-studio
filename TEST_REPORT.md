@@ -806,6 +806,20 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Custom Python data-quality rules (Phase 9, ADR-0048, unreleased, 2026-12-21)
+
+Run locally on Linux with a real Python 3, ipykernel, pandas and pyarrow (`HDS_TEST_PYTHON`).
+
+| Check | Command | Result |
+|---|---|---|
+| Saving checks the code (must define `check(df)`) and the table (warehouse only). Not approved: skipped and not run. Approved: 1 of 4 rows within a 30% share passes, and fails without a threshold, with its sample. Changed code: skipped. An error in the code is the rule's error. | `cargo test -p hds-governance --test quality` | 11 passed |
+| A real kernel: rows returned (with NULL kept), a True/False Series, a numpy count. Errors: a string or a bool returned, a NameError, a syntax error, a missing table, each naming its cell. | `cargo test -p hds-service --test notebook` | 6 passed (`python_quality_rules_check_a_warehouse_table`) |
+| A Data quality pipeline activity: an unapproved Python rule is skipped and fails the activity; once approved, 2 of 3 rows fail it, recorded with those counts | same | passed (`a_data_quality_activity_runs_python_rules`) |
+| Through the bridge: saved and so approved here; without Python an error that says so; with Python, failed 1 of 3 with the sample row; a connection table refused | `cargo test -p hds_bridge --test quality_python --test quality` | 2 passed |
+| Quality view: the Custom Python kind with its template and share threshold, a code check message, saving approves, code changed elsewhere is skipped, and Review and Approve shows the Python | `flutter test test/quality_test.dart` | 4 passed |
+
+Not run: Windows and macOS.
+
 ## Scenario G: offline operation with traffic capture (Phase 9 exit, unreleased, 2026-12-21)
 
 Run locally on Linux 6.18 with `HDS_TEST_PYTHON` set: `scripts/scenario_g.sh`.

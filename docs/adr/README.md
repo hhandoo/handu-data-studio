@@ -49,3 +49,4 @@
 | [0045](0045-login-and-resume-triggers.md) | Login triggers read this user's systemd-logind sessions (Linux); resume triggers notice the wall clock outrunning the monotonic clock by 90 s or more | Accepted |
 | [0046](0046-sbom-notices-and-draining-upgrades.md) | SBOM, third-party notices and a licence check from one offline script; `hds-runtime` in the Linux packages; the runtime drains on `SIGTERM` and `stop --drain`; packages never touch user data | Accepted |
 | [0047](0047-python-network-block.md) | Python kernels and scripts are cut off from the network in offline mode or on request: Landlock (no TCP connect, bind only the kernel ports) and a seccomp socket filter on Linux 6.7+; refused where it cannot be enforced | Accepted |
+| [0048](0048-python-quality-rules.md) | Custom Python data-quality rules: `check(df)` over a warehouse table in a fresh kernel, approved per computer like custom SQL, with kernel limits and the network block | Accepted |

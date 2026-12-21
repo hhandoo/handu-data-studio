@@ -278,8 +278,8 @@ pub fn is_approved(db: &Connection, rule_id: &str, sql: &str) -> GovernanceResul
 pub fn approved_rules(db: &Connection, rules: &[Rule]) -> GovernanceResult<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for rule in rules {
-        if let Ok(Check::CustomSql { sql }) = &rule.check
-            && is_approved(db, &rule.id, sql)?
+        if let Some(code) = rule.check.as_ref().ok().and_then(Check::custom_code)
+            && is_approved(db, &rule.id, code)?
         {
             out.insert(rule.id.clone());
         }

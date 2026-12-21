@@ -13,8 +13,9 @@ use hds_governance::GovernanceError;
 use hds_governance::quality::rules::KINDS;
 use hds_governance::quality::store;
 use hds_governance::quality::{
-    Check, ConnectionSource, ExpectedColumn, Location, QualityFiles, QualitySource, Rule,
-    RunReport, Severity, Sources, Status, Threshold, ValueType, WarehouseSource, run_rules,
+    Check, ConnectionSource, ExpectedColumn, Location, PythonFound, QualityFiles, QualitySource,
+    Rule, RunReport, Sample, Severity, Sources, Status, Threshold, ValueType, WarehouseSource,
+    run_rules,
 };
 use hds_project::Project;
 use hds_warehouse::WarehouseStore;
@@ -780,7 +781,7 @@ fn rules_are_checked_before_they_are_saved_and_kept_as_written() {
         std::fs::read_to_string(&path).expect("read"),
         newer.to_string()
     );
-    assert_eq!(KINDS.len(), 13);
+    assert_eq!(KINDS.len(), 14);
 }
 
 #[test]
@@ -1424,4 +1425,133 @@ fn approvals_do_not_travel_with_a_copied_project_database() {
         )
         .expect("forge");
     assert!(!store::is_approved(&copied, "r1", sql).expect("read"));
+}
+
+/// A stand-in for the Python kernel: answers as `check(df)` would, and
+/// records what it was asked to run.
+struct FakePython {
+    ran: Vec<(String, String)>,
+    answer: Result<PythonFound, String>,
+}
+
+impl Sources for FakePython {
+    fn source(&mut self, _loc: &Location) -> Result<&mut dyn QualitySource, String> {
+        Err("Python rules read no SQL source".into())
+    }
+
+    fn python(&mut self, loc: &Location, code: &str) -> Result<PythonFound, String> {
+        self.ran.push((loc.table().to_string(), code.to_string()));
+        self.answer.clone()
+    }
+}
+
+/// ADR-0048: Python rules are kept like other rules, run only once their
+/// code is approved here (and again only as approved), count rows against
+/// the whole table so a share threshold applies, and check warehouse tables
+/// only.
+#[test]
+fn python_rules_run_only_as_approved_and_count_rows() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (p, files) = project(&dir);
+    let db = p.database();
+    let asset = "warehouse:sales/main/orders";
+    let code = "def check(df):\n    return df[df.amount < 0]\n";
+    let now = Utc::now();
+
+    // Saving checks the code and the table.
+    let save = |asset: &str, code: &str, change: &dyn Fn(&mut Rule)| {
+        let mut r = Rule::new(
+            asset,
+            "no negative amounts (Python)",
+            Check::CustomPython { code: code.into() },
+        );
+        change(&mut r);
+        files.save_rule(&r, SqlDialect::Duckdb, now)
+    };
+    assert!(save(asset, "", &|_| {}).is_err(), "empty code");
+    assert!(save(asset, "print('hi')", &|_| {}).is_err(), "no check(df)");
+    assert!(
+        save("connection:Shop/main//orders", code, &|_| {}).is_err(),
+        "warehouse tables only"
+    );
+    let rule = save(asset, code, &|r| {
+        r.threshold.max_failed_percent = Some(30.0);
+    })
+    .expect("save");
+    assert_eq!(rule.kind(), "custom_python");
+    assert_eq!(files.rules().expect("rules")[0].check, rule.check);
+
+    let mut py = FakePython {
+        ran: vec![],
+        answer: Ok(PythonFound {
+            checked: 4,
+            failed: 1,
+            sample: Some(Sample {
+                columns: vec!["id".into(), "amount".into()],
+                rows: vec![vec![Some("3".into()), Some("-5.0".into())]],
+                counted: false,
+            }),
+        }),
+    };
+    // Not approved here: not run.
+    let first =
+        run_rules(std::slice::from_ref(&rule), &mut py, db, "test", &|| false).expect("run");
+    let o = &first.results[0].outcome;
+    assert_eq!(o.status, Status::Skipped);
+    assert!(
+        o.message.contains("Python has not been approved"),
+        "{}",
+        o.message
+    );
+    assert!(py.ran.is_empty(), "nothing ran");
+
+    // Approved: run, 1 of 4 rows is within 30%.
+    store::approve(db, &rule.id, code, now).expect("approve");
+    let second =
+        run_rules(std::slice::from_ref(&rule), &mut py, db, "test", &|| false).expect("run");
+    let o = &second.results[0].outcome;
+    assert_eq!(
+        (o.status, o.checked, o.failed),
+        (Status::Passed, Some(4), Some(1)),
+        "{}",
+        o.message
+    );
+    assert_eq!(
+        o.observed,
+        "check(df) found 1 of 4 rows that break the rule"
+    );
+    assert_eq!(py.ran, vec![("orders".to_string(), code.to_string())]);
+
+    // Without a threshold the same answer fails, with its sample.
+    let mut strict = rule.clone();
+    strict.threshold = Threshold::default();
+    let strict = files
+        .save_rule(&strict, SqlDialect::Duckdb, now)
+        .expect("save");
+    let third = run_rules(std::slice::from_ref(&strict), &mut py, db, "test", &|| {
+        false
+    })
+    .expect("run");
+    let o = &third.results[0].outcome;
+    assert_eq!(o.status, Status::Failed);
+    assert_eq!(o.sample.as_ref().expect("sample").rows.len(), 1);
+
+    // Code changed after approval (a pull, say): not run.
+    let mut changed = strict.clone();
+    changed.check = Ok(Check::CustomPython {
+        code: format!("{code}# changed\n"),
+    });
+    let fourth = run_rules(&[changed], &mut py, db, "test", &|| false).expect("run");
+    assert_eq!(fourth.results[0].outcome.status, Status::Skipped);
+    assert_eq!(py.ran.len(), 2);
+
+    // An error in the code is the rule's error, not the run's.
+    py.answer = Err("check(df) failed: NameError: name 'x' is not defined".into());
+    let fifth = run_rules(std::slice::from_ref(&strict), &mut py, db, "test", &|| {
+        false
+    })
+    .expect("run");
+    let o = &fifth.results[0].outcome;
+    assert_eq!(o.status, Status::Error);
+    assert!(o.message.contains("NameError"), "{}", o.message);
 }

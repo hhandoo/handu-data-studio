@@ -410,3 +410,128 @@ fn a_trusted_script_runs_once_reviewed_and_pinned() {
     }
     host.close();
 }
+
+/// ADR-0048: a Python data-quality rule's `check(df)` runs in a fresh
+/// kernel against a warehouse table. It may return the breaking rows, a
+/// True/False Series or a count; anything else, or an error in the code,
+/// is reported.
+#[test]
+fn python_quality_rules_check_a_warehouse_table() {
+    let Some(python) = python() else { return };
+    let dir = tempfile::tempdir().expect("tmp");
+    let whs = dir.path().join("warehouses");
+    let w = WarehouseStore::new(&whs)
+        .create("sales")
+        .expect("warehouse");
+    w.query(
+        "CREATE TABLE orders AS SELECT * FROM (VALUES (1, 5.0, 'a'), (2, -20.0, NULL), (3, -1.0, 'c'), (4, 7.5, 'd')) t(id, amount, note)",
+        1,
+    )
+    .expect("table");
+    drop(w);
+    let setup = NotebookSetup {
+        data_dir: dir.path().join("data"),
+        base_python: Ok(python),
+        limits: Default::default(),
+    };
+    let warehouses: Arc<dyn Warehouses> = Arc::new(Writable(whs));
+    let run = |code: &str| {
+        hds_service::notebook::run_python_rule(
+            &setup,
+            warehouses.clone(),
+            "sales",
+            "main.orders",
+            code,
+            &ctx(CancelToken::new()),
+        )
+    };
+
+    // The breaking rows, with a sample (NULL stays NULL).
+    let f = run("def check(df):\n    return df[df.amount < 0]\n").expect("rows");
+    assert_eq!((f.checked, f.failed), (4, 2));
+    let s = f.sample.expect("sample");
+    assert_eq!(s.columns, vec!["id", "amount", "note"]);
+    assert_eq!(
+        s.rows[0],
+        vec![Some("2".into()), Some("-20.0".into()), None]
+    );
+
+    // A True/False Series, and a count.
+    let f = run("def check(df):\n    return df.note.isna()\n").expect("series");
+    assert_eq!((f.checked, f.failed), (4, 1));
+    let f = run("import numpy as np\ndef check(df):\n    return np.int64((df.amount > 6).sum())\n")
+        .expect("count");
+    assert_eq!((f.checked, f.failed, f.sample.is_none()), (4, 1, true));
+
+    // What it cannot use, and errors in the code.
+    let e = run("def check(df):\n    return 'no'\n").expect_err("a string");
+    assert!(e.contains("must return the rows"), "{e}");
+    let e = run("def check(df):\n    return True\n").expect_err("a bool");
+    assert!(e.contains("must return the rows"), "{e}");
+    let e = run("def check(df):\n    return missing\n").expect_err("NameError");
+    assert!(e.starts_with("check(df) failed: NameError"), "{e}");
+    let e = run("def check(df:\n").expect_err("syntax");
+    assert!(e.starts_with("the rule's code failed: "), "{e}");
+    let e = hds_service::notebook::run_python_rule(
+        &setup,
+        warehouses.clone(),
+        "sales",
+        "main.nope",
+        "def check(df):\n    return 0\n",
+        &ctx(CancelToken::new()),
+    )
+    .expect_err("no table");
+    assert!(e.starts_with("reading the table failed"), "{e}");
+}
+
+/// ADR-0048 in a pipeline: a Data quality activity runs an approved Python
+/// rule in a kernel and fails on what it finds; an unapproved one is
+/// skipped, which the activity also fails on.
+#[test]
+fn a_data_quality_activity_runs_python_rules() {
+    use hds_governance::quality::{Check, QualityFiles, Rule, store};
+    let Some(python) = python() else { return };
+    let fx = Fixture::new(python);
+    let project = hds_project::Project::create(&fx.data.join("proj"), "Q").expect("project");
+    let code = "def check(df):\n    return df[df.amount > 15]\n";
+    let rule = QualityFiles::new(project.root())
+        .save_rule(
+            &Rule::new(
+                "warehouse:w/main/orders",
+                "Small orders",
+                Check::CustomPython { code: code.into() },
+            ),
+            hds_file_engine::sql_refs::SqlDialect::Duckdb,
+            chrono::Utc::now(),
+        )
+        .expect("rule");
+    let host = RunHost::new(
+        Arc::new(NoConnections),
+        Arc::new(Writable(fx.data.join("warehouses"))),
+        Ok(project.root().to_path_buf()),
+    )
+    .with_notebooks(fx.setup.clone());
+    let activity = Activity::new(
+        "check",
+        ActivityKind::DataQuality {
+            asset: String::new(),
+            rule_ids: vec![],
+            fail_on: hds_runtime::FailOn::Failure,
+        },
+    );
+
+    let e = host
+        .run(&activity, &ctx(CancelToken::new()))
+        .expect_err("not approved");
+    assert!(e.contains("Small orders"), "{e}");
+    assert!(e.contains("skipped"), "{e}");
+
+    store::approve(project.database(), &rule.id, code, chrono::Utc::now()).expect("approve");
+    let e = host
+        .run(&activity, &ctx(CancelToken::new()))
+        .expect_err("2 of 3 rows break it");
+    assert!(e.contains("Small orders") && e.contains("failed"), "{e}");
+    let latest = store::latest(project.database()).expect("latest");
+    let r = &latest[&rule.id];
+    assert_eq!((r.checked, r.failed), (Some(3), Some(2)));
+}

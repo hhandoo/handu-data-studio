@@ -303,6 +303,115 @@ impl ScriptRun<'_> {
     }
 }
 
+/// Loads the rule's table as `df` for `check(df)`.
+const QUALITY_LOAD: &str =
+    "import hds as _hds_sdk\n_hds_quality_df = _hds_sdk.table(_HDS_TABLE)\ndel _HDS_TABLE\n";
+
+/// Calls the rule's `check(df)` and reports what it found through
+/// `hds.output`, with a sample small enough for a run record.
+const QUALITY_EVALUATE: &str = r#"import json as _hds_json
+import pandas as _hds_pd
+_hds_r = check(_hds_quality_df.copy())
+_hds_why = "check(df) must return the rows that break the rule (a DataFrame), a True/False Series (True where a row breaks it), or a count"
+if _hds_r is None or isinstance(_hds_r, bool):
+    raise TypeError(_hds_why)
+if isinstance(_hds_r, _hds_pd.Series):
+    if _hds_r.dtype != bool:
+        raise TypeError(_hds_why)
+    _hds_r = _hds_quality_df[_hds_r.reindex(_hds_quality_df.index, fill_value=False)]
+if isinstance(_hds_r, _hds_pd.DataFrame):
+    _hds_failed = len(_hds_r)
+    def _hds_cell(v):
+        try:
+            if v is None or bool(_hds_pd.isna(v)):
+                return None
+        except (TypeError, ValueError):
+            pass
+        return str(v)[:200]
+    _hds_head = _hds_r.iloc[:20, :50]
+    _hds_sample = {
+        "columns": [str(c) for c in _hds_head.columns],
+        "rows": [[_hds_cell(v) for v in row] for row in _hds_head.itertuples(index=False, name=None)],
+    }
+    while _hds_sample["rows"] and len(_hds_json.dumps(_hds_sample)) > 40000:
+        _hds_sample["rows"].pop()
+elif hasattr(_hds_r, "__index__"):
+    _hds_failed = int(_hds_r)
+    _hds_sample = None
+else:
+    raise TypeError(_hds_why)
+if _hds_failed < 0:
+    raise ValueError("check(df) returned a negative count")
+_hds_sdk.output(hds_quality={"checked": len(_hds_quality_df), "failed": _hds_failed, "sample": _hds_sample})
+"#;
+
+/// Runs an approved Python data-quality rule (ADR-0048) against a warehouse
+/// table in a fresh kernel, with the app's kernel limits and network
+/// block. `code` defines `check(df)`.
+pub fn run_python_rule(
+    setup: &NotebookSetup,
+    warehouses: Arc<dyn Warehouses>,
+    warehouse: &str,
+    table: &str,
+    code: &str,
+    ctx: &ActivityContext,
+) -> Result<hds_governance::quality::PythonFound, String> {
+    let anchor = setup.data_dir.join("kernels").join("quality-rule.py");
+    let spec = setup.kernel_spec(&anchor, None)?;
+    let name = serde_json::to_string(table).map_err(|e| e.to_string())?;
+    let load = format!("_HDS_TABLE = {name}\n{QUALITY_LOAD}");
+    let (_, outputs) = run_cells(
+        setup,
+        spec,
+        ctx,
+        Headless::new(warehouses, Some(warehouse.to_string()), json!({})),
+        &[(0, load.as_str()), (1, code), (2, QUALITY_EVALUATE)],
+        |i| match i {
+            0 => "reading the table".to_string(),
+            1 => "the rule's code".to_string(),
+            _ => "check(df)".to_string(),
+        },
+    )?;
+    let found = outputs
+        .get("hds_quality")
+        .ok_or("check(df) reported nothing")?;
+    let count = |k: &str| {
+        found
+            .get(k)
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("check(df) reported no {k} count"))
+    };
+    let sample = match found.get("sample") {
+        Some(Value::Object(s)) => {
+            let text = |v: &Value| v.as_str().map(str::to_string);
+            Some(hds_governance::quality::Sample {
+                columns: s
+                    .get("columns")
+                    .and_then(Value::as_array)
+                    .map(|c| c.iter().filter_map(text).collect())
+                    .unwrap_or_default(),
+                rows: s
+                    .get("rows")
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(Value::as_array)
+                            .map(|r| r.iter().map(text).collect())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                counted: false,
+            })
+        }
+        _ => None,
+    };
+    Ok(hds_governance::quality::PythonFound {
+        checked: count("checked")?,
+        failed: count("failed")?,
+        sample,
+    })
+}
+
 /// Run `cells` in order in a fresh kernel, stopped afterwards. `place`
 /// names a cell in messages. Returns the cells run and the `hds.output`
 /// values.

@@ -25,6 +25,7 @@ QualityRuleDto rule(
   String kind, {
   String column = '',
   String sql = '',
+  String code = '',
   String severity = 'failure',
 }) => QualityRuleDto(
   id: id,
@@ -44,6 +45,7 @@ QualityRuleDto rule(
   allowExtra: false,
   tolerancePercent: 0,
   sql: sql,
+  code: code,
   severity: severity,
   enabled: true,
   updatedAt: '2026-12-20T09:00:00.000Z',
@@ -191,6 +193,58 @@ void main() {
     await tester.tap(find.byKey(key('q-run')));
     await settle(tester);
     expect(inRule('no-negatives', find.text('Passed')), findsOneWidget);
+  });
+
+  testWidgets('a Python rule is written, saved as approved, and re-approved after a change elsewhere', (WidgetTester tester) async {
+    final engine = withCatalog();
+    await pumpQuality(tester, engine);
+    await tester.tap(find.byKey(key('q-add-empty')));
+    await settle(tester);
+    await tester.tap(find.byKey(key('q-pick-$ordersKey')));
+    await tester.pump();
+    await tester.tap(find.byKey(key('q-pick-confirm')));
+    await settle(tester);
+    await tester.enterText(find.byKey(key('q-rule-name')), 'No negative amounts');
+    await tester.tap(find.byKey(key('q-rule-kind')));
+    await settle(tester);
+    expect(find.text('Custom Python (planned)'), findsNothing);
+    await tester.tap(find.text('Custom Python').last);
+    await settle(tester);
+    // It starts from a template that defines check(df), and a share threshold applies.
+    expect(find.textContaining('def check(df):'), findsOneWidget);
+    expect(find.byKey(key('q-rule-max-percent')), findsOneWidget);
+    await tester.enterText(find.byKey(key('q-rule-code')), 'print(1)');
+    await tester.tap(find.byKey(key('q-rule-save')));
+    await settle(tester);
+    expect(find.textContaining('must define check(df)'), findsOneWidget);
+    await tester.enterText(find.byKey(key('q-rule-code')), 'def check(df):\n    return df[df.amount < 0]\n');
+    await tester.tap(find.byKey(key('q-rule-save')));
+    await settle(tester);
+    final saved = engine.qualityRuleMap['no-negative-amounts']!;
+    expect((saved.kind, saved.code), ('custom_python', 'def check(df):\n    return df[df.amount < 0]\n'));
+    expect(find.byKey(key('q-approve-no-negative-amounts')), findsNothing, reason: 'saving it here approves it');
+
+    // Changed elsewhere (a pull): skipped until the new code is read and approved.
+    engine.qualityRuleMap['no-negative-amounts'] = rule(
+      'no-negative-amounts',
+      ordersKey,
+      'No negative amounts',
+      'custom_python',
+      code: 'def check(df):\n    import os\n    return 0\n',
+    );
+    await tester.tap(find.byKey(key('q-run')));
+    await settle(tester);
+    expect(inRule('no-negative-amounts', find.text('Skipped')), findsOneWidget);
+    await tester.tap(find.byKey(key('q-approve-no-negative-amounts')));
+    await settle(tester);
+    expect(find.text('Approve the Python of "No negative amounts"?'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(key('q-approve-sql')), matching: find.textContaining('import os')), findsOneWidget);
+    await tester.tap(find.byKey(key('q-approve-confirm')));
+    await settle(tester);
+    expect(engine.calls, contains('qualityApprove:no-negative-amounts'));
+    await tester.tap(find.byKey(key('q-run')));
+    await settle(tester);
+    expect(inRule('no-negative-amounts', find.text('Passed')), findsOneWidget);
   });
 
   testWidgets('a running check can be stopped, and the Assets view opens a table\'s rules', (WidgetTester tester) async {

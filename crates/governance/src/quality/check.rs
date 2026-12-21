@@ -34,6 +34,24 @@ pub trait QualitySource {
 /// Finds the source of a table, as the caller has them open.
 pub trait Sources {
     fn source(&mut self, loc: &Location) -> Result<&mut dyn QualitySource, String>;
+
+    /// Runs an approved Python rule's `code` against a warehouse table in a
+    /// Python kernel (ADR-0048). Callers without Python say why.
+    fn python(&mut self, loc: &Location, code: &str) -> Result<PythonFound, String> {
+        let _ = (loc, code);
+        Err("Python rules cannot run here".into())
+    }
+}
+
+/// What a Python rule's `check(df)` found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PythonFound {
+    /// Rows in the table.
+    pub checked: u64,
+    /// Rows that break the rule.
+    pub failed: u64,
+    /// Some of them, when the check returned rows.
+    pub sample: Option<Sample>,
 }
 
 /// A local warehouse.
@@ -167,8 +185,8 @@ pub enum Status {
     Failed,
     /// It could not be checked (a missing table, a query error).
     Error,
-    /// It was not run (custom SQL not approved here, or a check this
-    /// version cannot read).
+    /// It was not run (custom SQL or Python not approved here, or a check
+    /// this version cannot read).
     Skipped,
 }
 
@@ -422,6 +440,7 @@ fn describe(check: &Check, checked: Option<u64>, failed: u64) -> String {
                 if failed == 1 { "row" } else { "rows" }
             )
         }
+        Check::CustomPython { .. } => format!("check(df) found {n} rows that break the rule"),
         _ => String::new(),
     }
 }
@@ -440,6 +459,32 @@ fn find(
     sources: &mut dyn Sources,
     now: DateTime<Utc>,
 ) -> Result<Found, String> {
+    if let Check::CustomPython { code } = check {
+        if !matches!(loc, Location::Warehouse { .. }) {
+            return Err("Python rules check warehouse tables only".into());
+        }
+        let f = sources.python(loc, code)?;
+        let sample = f.sample.map(|s| Sample {
+            rows: s
+                .rows
+                .into_iter()
+                .take(SAMPLE_ROWS)
+                .map(|r| {
+                    r.into_iter()
+                        .map(|v| v.map(|t| shorten(t, SAMPLE_VALUE_CHARS)))
+                        .collect()
+                })
+                .collect(),
+            ..s
+        });
+        return Ok(Found {
+            checked: Some(f.checked),
+            failed: Some(f.failed),
+            broken: f.failed > 0,
+            observed: describe(check, Some(f.checked), f.failed),
+            sample: sample.filter(|_| f.failed > 0),
+        });
+    }
     let src = sources.source(loc)?;
     let d = src.dialect();
     if let Check::CustomSql { sql } = check {
@@ -775,6 +820,10 @@ pub fn check_rules(
             Ok(Check::CustomSql { sql }) if !approved(&rule.id, sql) => Outcome::not_run(
                 Status::Skipped,
                 "this rule's SQL has not been approved on this computer; review and approve it to run it",
+            ),
+            Ok(Check::CustomPython { code }) if !approved(&rule.id, code) => Outcome::not_run(
+                Status::Skipped,
+                "this rule's Python has not been approved on this computer; review and approve it to run it",
             ),
             _ => evaluate(rule, sources, Utc::now()),
         };

@@ -81,6 +81,7 @@ The newest 500 runs are kept. Deleting a rule removes this computer's results an
 | `row_count` | `min`, `max` (at least one) | rows | "5000 rows (expected at least 1000)" |
 | `reconcile` | `asset` (any warehouse or open connection), `tolerance_percent` (0–100) | rows here, the difference | "5000 rows here, 4990 in orders (a difference of 0.20%, tolerance 0.5%)" |
 | `custom_sql` | `sql`: one query that returns the rows breaking the rule | rows returned | "the query returned 2 rows" |
+| `custom_python` | `code`: Python that defines `check(df)` (warehouse tables only, ADR-0048) | rows of the table / rows found | "check(df) found 1 of 3 rows that break the rule" |
 
 - **Row checks** take a `threshold`, which can have `max_failed`, `max_failed_percent` or both. Both must hold. With neither, no failing row is allowed.
 - Custom SQL takes only `max_failed`. Its rows are not counted against a total, so a share cannot be computed.
@@ -121,6 +122,22 @@ The newest 500 runs are kept. Deleting a rule removes this computer's results an
 - The approval is kept by rule id as an HMAC-SHA256 over the project database's path, the rule id and the query, under a random key kept in this computer's data folder (`approval.key`, owner-only). A project database copied from elsewhere cannot carry approvals that count here (HDS-084).
 - Approvals made by versions before this one were plain SHA-256 and are no longer valid: each custom SQL rule is approved once more.
 
+## Custom Python
+
+Decision record: [ADR-0048](../adr/0048-python-quality-rules.md).
+
+`check(df)` receives the whole warehouse table as a pandas DataFrame. It returns the breaking rows, a True/False Series (True where a row breaks the rule), or a count.
+
+How it runs:
+- In a fresh kernel of the Python set up in Notebooks > Python, with its limits and network block.
+- As three cells: reading the table, the rule's code, then `check(df)`. An error names the cell it came from.
+
+Approval and samples:
+- Approval works exactly as for custom SQL, over the code.
+- The sample is up to 20 rows; every value is hidden when the table has anything flagged as sensitive.
+
+Both thresholds apply.
+
 ## Where checks read
 
 - **Warehouse tables:** through the app's warehouse handle, locked per query. A busy warehouse is waited on for up to 30 seconds.
@@ -155,7 +172,7 @@ A hidden value shows `••••••`, NULL stays NULL, and the app marks hi
   - picks columns from the table's catalogue entry, or takes them typed;
   - for `schema`, can fill the expected columns from the catalogue;
   - for `references` and `reconcile`, picks the other table;
-  - lists custom Python as planned (disabled).
+  - for `custom_python`, starts from a `check(df)` template and offers a share-of-rows threshold.
 - Delete asks first.
 - An asset's details in the Assets tab have a **Quality** button for warehouse and connection tables.
 
@@ -172,5 +189,4 @@ Decision record: [ADR-0032](../adr/0032-data-quality-activity-and-trigger.md).
 (Remediation notebooks are built: a data-quality trigger starts a pipeline whose Notebook activity fixes the data, ADR-0035.)
 
 
-- Custom Python rules.
 - Checks of connection tables in the background runtime when the password is not in the OS vault (ADR-0028).

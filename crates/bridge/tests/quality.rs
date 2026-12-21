@@ -41,6 +41,7 @@ fn rule(asset: &str, name: &str, kind: &str) -> QualityRuleDto {
         allow_extra: false,
         tolerance_percent: 0.0,
         sql: String::new(),
+        code: String::new(),
         severity: "failure".into(),
         max_failed: None,
         max_failed_percent: None,

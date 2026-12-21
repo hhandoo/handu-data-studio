@@ -22,8 +22,9 @@ pub mod sql;
 pub mod store;
 
 pub use check::{
-    Checked, ConnectionSource, MASKED, Outcome, QualitySource, RuleRun, RunReport, Sample, Sources,
-    Status, WarehouseSource, check_rules, dialect_of, evaluate, mask_sample, record, run_rules,
+    Checked, ConnectionSource, MASKED, Outcome, PythonFound, QualitySource, RuleRun, RunReport,
+    Sample, Sources, Status, WarehouseSource, check_rules, dialect_of, evaluate, mask_sample,
+    record, run_rules,
 };
 pub use pipeline::{Counts, NotPassed, PipelineChecks, ProjectQualityRuns, run_for_pipeline};
 pub use rules::{Check, ExpectedColumn, KINDS, QualityFiles, Rule, Severity, Threshold, ValueType};

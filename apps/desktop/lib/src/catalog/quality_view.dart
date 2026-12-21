@@ -99,16 +99,19 @@ Future<void> _approveFlow(BuildContext context, QualityController q, QualityRule
   final ok = await showDialog<bool>(
     context: context,
     builder: (BuildContext ctx) => AlertDialog(
-      title: Text('Approve the query of "${rule.name}"?'),
+      title: Text('Approve the ${rule.kind == 'custom_python' ? 'Python' : 'query'} of "${rule.name}"?'),
       content: SizedBox(
         width: 560,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const Text(
-              'This query was written or changed somewhere else, such as in a pull. It runs against the table\'s database '
-              'on this computer only once you approve it here. Read it first; only a single query that reads is accepted.',
+            Text(
+              rule.kind == 'custom_python'
+                  ? 'This Python was written or changed somewhere else, such as in a pull. It runs in a Python kernel on this '
+                        'computer, with your permissions, only once you approve it here. Read all of it first.'
+                  : 'This query was written or changed somewhere else, such as in a pull. It runs against the table\'s database '
+                        'on this computer only once you approve it here. Read it first; only a single query that reads is accepted.',
             ),
             const SizedBox(height: HdsSpace.md),
             Container(
@@ -121,7 +124,10 @@ Future<void> _approveFlow(BuildContext context, QualityController q, QualityRule
                 border: Border.all(color: c.border),
               ),
               child: SingleChildScrollView(
-                child: SelectableText(rule.sql, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+                child: SelectableText(
+                  rule.kind == 'custom_python' ? rule.code : rule.sql,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                ),
               ),
             ),
           ],
@@ -390,6 +396,7 @@ String qualityRuleSummary(QualityRuleDto r) {
     'row_count' => '${r.min ?? '0'} to ${r.max ?? 'any number of'} rows',
     'reconcile' => 'as many rows as ${qualityTableName(r.refAsset)} (±${r.tolerancePercent}%)',
     'custom_sql' => 'rows returned by a query',
+    'custom_python' => 'rows found by check(df) in Python',
     _ => r.unreadable ?? 'a check this version cannot read',
   };
   final limits = <String>[
@@ -498,7 +505,7 @@ class _RuleRow extends StatelessWidget {
     final run = q.lastResult(r.id);
     // The last run's examples, when its result is still the rule's latest.
     final sample = run != null && last != null && run.result.runId == last.runId ? run.sample : null;
-    final needsApproval = r.kind == 'custom_sql' && !r.approved;
+    final needsApproval = (r.kind == 'custom_sql' || r.kind == 'custom_python') && !r.approved;
     final idle = !q.running && !q.saving;
     return Padding(
       key: ValueKey<String>('q-rule-${r.id}'),
@@ -569,7 +576,7 @@ class _RuleRow extends StatelessWidget {
                             const SizedBox(width: HdsSpace.xs),
                             Flexible(
                               child: Text(
-                                'Its query has not been approved on this computer, so it is skipped.',
+                                'Its ${r.kind == 'custom_python' ? 'Python' : 'query'} has not been approved on this computer, so it is skipped.',
                                 style: TextStyle(color: c.textMuted, fontSize: HdsType.caption),
                               ),
                             ),
