@@ -793,6 +793,69 @@ impl Repository {
         Ok(diff_contents(path, old.as_deref(), new.as_deref()))
     }
 
+    /// Write the files that commit `rev` holds under `folders` (top-level
+    /// folder names such as `pipelines`) into `dest`, and return the commit's
+    /// full id. Only regular files are written: symbolic links and submodules
+    /// in the commit are skipped, and every path stays inside `dest`.
+    pub fn export_commit(&self, rev: &str, folders: &[&str], dest: &Path) -> GitResult<CommitInfo> {
+        let rev = rev.trim();
+        if rev.is_empty() || rev.starts_with('-') {
+            return Err(GitError::Invalid("name a commit".into()));
+        }
+        let commit = self
+            .commit_by_id(rev)
+            .map_err(|_| GitError::Invalid(format!("no commit {rev} in this project")))?;
+        let tree = commit.tree()?;
+        for folder in folders {
+            let Ok(entry) = tree.get_path(Path::new(folder)) else {
+                continue;
+            };
+            let Some(sub) = entry.to_object(&self.git)?.as_tree().cloned() else {
+                continue;
+            };
+            let mut failure: Option<GitError> = None;
+            sub.walk(git2::TreeWalkMode::PreOrder, |parent, e| {
+                if e.kind() != Some(git2::ObjectType::Blob) || e.filemode() == 0o120000 {
+                    return git2::TreeWalkResult::Ok;
+                }
+                let Some(name) = e.name() else {
+                    return git2::TreeWalkResult::Ok;
+                };
+                let rel = Path::new(folder).join(parent).join(name);
+                if !rel
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)))
+                {
+                    failure = Some(GitError::Invalid(format!(
+                        "unsafe path {} in the commit",
+                        rel.display()
+                    )));
+                    return git2::TreeWalkResult::Abort;
+                }
+                let out = dest.join(&rel);
+                let written = (|| -> GitResult<()> {
+                    let blob = self.git.find_blob(e.id())?;
+                    if let Some(dir) = out.parent() {
+                        std::fs::create_dir_all(dir).map_err(|err| GitError::io(dir, err))?;
+                    }
+                    std::fs::write(&out, blob.content()).map_err(|err| GitError::io(&out, err))
+                })();
+                match written {
+                    Ok(()) => git2::TreeWalkResult::Ok,
+                    Err(err) => {
+                        failure = Some(err);
+                        git2::TreeWalkResult::Abort
+                    }
+                }
+            })
+            .or_else(|e| if failure.is_some() { Ok(()) } else { Err(e) })?;
+            if let Some(err) = failure {
+                return Err(err);
+            }
+        }
+        Ok(info(&commit))
+    }
+
     // ---- branches ---------------------------------------------------------------------
 
     pub fn branches(&self) -> GitResult<Vec<BranchInfo>> {

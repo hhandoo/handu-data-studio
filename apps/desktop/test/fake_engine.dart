@@ -2261,6 +2261,9 @@ class FakeEngine implements Engine {
   bool schedulerRunning = false;
   String? schedulerStartError;
   final Map<String, Map<String, Object?>> triggerRows = <String, Map<String, Object?>>{};
+
+  /// Commits a schedule may be pinned to: what is typed → the full id.
+  final Map<String, String> gitCommitIds = <String, String>{};
   final Map<String, List<OccurrenceDto>> triggerHistory = <String, List<OccurrenceDto>>{};
   final List<SchedulerEventDto> schedulerEventRows = <SchedulerEventDto>[];
   String? schedulerRunFailure;
@@ -3219,6 +3222,7 @@ class FakeEngine implements Engine {
         createdAt: '2026-12-20T08:00:00.000Z',
         pipelineId: t['pipeline'] as String?,
         pipelineVersion: t['version'] as int?,
+        sourceCommit: (t['commit'] as String?) ?? '',
         projectPath: t['project'] as String?,
         maxConcurrent: t['max']! as int,
         nextRun: t['enabled']! as bool && !_isEventDefinition(t['definition']! as String) ? '2026-12-21T08:00:00.000Z' : null,
@@ -3236,9 +3240,14 @@ class FakeEngine implements Engine {
     required bool enabled,
     required String pipelineId,
     int maxConcurrent = 1,
+    String sourceCommit = '',
   }) async {
     if (project == null) {
       throw Exception('open the project the pipeline belongs to');
+    }
+    String commit = '';
+    if (sourceCommit.isNotEmpty) {
+      commit = gitCommitIds[sourceCommit] ?? (throw Exception('no commit $sourceCommit in this project'));
     }
     if (!pipelineFiles.containsKey(pipelineId)) {
       throw Exception('pipeline $pipelineId could not be read');
@@ -3269,6 +3278,7 @@ class FakeEngine implements Engine {
       'version': version,
       'project': project!.path,
       'max': maxConcurrent,
+      'commit': commit,
     };
     return tid;
   }

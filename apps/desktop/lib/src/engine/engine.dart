@@ -381,6 +381,9 @@ abstract interface class Engine {
 
   /// Creates (no [id]) or updates a trigger for [pipelineId] of the open
   /// project; the pipeline is published as it is and that version pinned.
+  /// With [sourceCommit] (a commit, branch or tag of the project's Git
+  /// repository) the pipeline and its inputs are taken as that commit holds
+  /// them (ADR-0049).
   Future<String> schedulerSaveTrigger({
     String? id,
     required String name,
@@ -388,6 +391,7 @@ abstract interface class Engine {
     required bool enabled,
     required String pipelineId,
     int maxConcurrent = 1,
+    String sourceCommit = '',
   });
   Future<void> schedulerSetEnabled(String id, bool enabled);
 
@@ -1224,6 +1228,7 @@ class BridgeEngine implements Engine {
     required bool enabled,
     required String pipelineId,
     int maxConcurrent = 1,
+    String sourceCommit = '',
   }) => rust.schedulerSaveTrigger(
     id: id,
     name: name,
@@ -1231,6 +1236,7 @@ class BridgeEngine implements Engine {
     enabled: enabled,
     pipelineId: pipelineId,
     maxConcurrent: maxConcurrent,
+    sourceCommit: sourceCommit,
   );
   @override
   Future<void> schedulerSetEnabled(String id, bool enabled) => rust.schedulerSetEnabled(id: id, enabled: enabled);

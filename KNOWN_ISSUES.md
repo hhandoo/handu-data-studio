@@ -34,6 +34,7 @@ What does not work yet, or works with limits, in the current development version
 - **Large CSV files:** CSV is read again for each page, sort or search, so a search across 10 million rows takes about 1.6 s. Parquet is much faster (PERFORMANCE_REPORT.md).
 - **SQL-condition triggers** check at most once a minute, and only keep a hash of the value they saw.
 - **File-arrival triggers** scan the folder every 5 seconds; they do not use OS file notifications.
+- **Schedules pinned to a Git commit** read their recipes, notebooks and scripts from the project folder. They refuse to run while those files differ from the commit, so check the commit out (or discard the edits) before the run. A checkout that converts line endings (`core.autocrlf`) makes a recipe differ from the commit; save the schedule again after such a checkout.
 - **Accessibility:** contrast, labels and target sizes are checked automatically on every workspace in both themes. Screen readers (NVDA, VoiceOver, Orca) have not been tried with the app.
 - **The Messages panel** keeps notices for the current session only.
 

@@ -523,3 +523,47 @@ fn repository_hooks_never_run() {
         .expect("push");
     assert!(!marker.exists(), "a hook ran");
 }
+
+#[test]
+fn a_commit_exports_the_folders_it_holds() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let root = dir.path().join("p");
+    fs::create_dir_all(&root).expect("dir");
+    let repo = Repository::init(&root, "main").expect("init");
+    repo.set_identity("Ada", "ada@example.invalid")
+        .expect("who");
+    write(&root, "pipelines/a.json", "{\"v\":1}");
+    write(&root, "scripts/nested/s.py", "print(1)");
+    write(&root, "secret.txt", "not exported");
+    repo.stage_all().expect("stage");
+    let first = repo.commit("first", false).expect("commit");
+    write(&root, "pipelines/a.json", "{\"v\":2}");
+    repo.stage_all().expect("stage");
+    repo.commit("second", false).expect("commit");
+
+    let out = dir.path().join("out");
+    let got = repo
+        .export_commit(&first.short_id, &["pipelines", "scripts", "recipes"], &out)
+        .expect("export");
+    assert_eq!(got.id, first.id);
+    assert_eq!(
+        fs::read_to_string(out.join("pipelines/a.json")).expect("read"),
+        "{\"v\":1}"
+    );
+    assert_eq!(
+        fs::read_to_string(out.join("scripts/nested/s.py")).expect("read"),
+        "print(1)"
+    );
+    assert!(!out.join("secret.txt").exists(), "only the named folders");
+    assert!(
+        !out.join("recipes").exists(),
+        "a folder the commit lacks is skipped"
+    );
+
+    for bad in ["", "-x", "0000000000000000000000000000000000000000", "nope"] {
+        let e = repo
+            .export_commit(bad, &["pipelines"], &out)
+            .expect_err(bad);
+        assert!(matches!(e, GitError::Invalid(_)), "{bad}: {e}");
+    }
+}

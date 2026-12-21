@@ -254,6 +254,7 @@ class SchedulerController extends ChangeNotifier {
     required bool enabled,
     required String pipelineId,
     required int maxConcurrent,
+    String sourceCommit = '',
   }) async {
     String? saved;
     final ok = await _act('save', () async {
@@ -264,6 +265,7 @@ class SchedulerController extends ChangeNotifier {
         enabled: enabled,
         pipelineId: pipelineId,
         maxConcurrent: maxConcurrent,
+        sourceCommit: sourceCommit,
       );
     }, done: id == null ? 'Trigger "$name" created' : 'Trigger "$name" saved');
     if (ok && saved != null) {

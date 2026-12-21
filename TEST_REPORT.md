@@ -806,6 +806,21 @@ Environment: Linux x86_64, Rust stable, Flutter 3.50.3. Nothing was pushed and n
 
 Not verified: a scheduled run of a pipeline with a pinned child in the background runtime process (the shared executor and pinning are tested directly).
 
+## Schedules pinned to a Git commit (Phase 8, ADR-0049, unreleased, 2026-12-21)
+
+Run locally on Linux.
+
+| Check | Command | Result |
+|---|---|---|
+| A commit's named folders are exported (nested files, an older commit's content, other folders left out, an absent folder skipped); an empty, `-`-prefixed, all-zero or unknown name is refused | `cargo test -p hds-git --test scenario a_commit_exports_the_folders_it_holds` | passed |
+| Pinning without a repository is refused. Pinning to the first commit takes that commit's pipeline (1 activity) while HEAD has 2, and the content hashes differ. Unknown commits and pipelines are refused. The commit's recipe runs; an uncommitted edit is refused; discarding the edit lets it run again. | `cargo test -p hds-service --test runtime a_schedule_pinned_to_a_commit_runs_that_commit_or_refuses` | passed (runtime: 7 passed) |
+| Through the bridge, with real runs from the scheduler. No repository: refused. Unknown commit: refused. A schedule pinned to the commit writes "committed" while the working copy says "working copy", and an unpinned schedule writes the working copy. The listing gives the full commit id, and the two schedules are different versions. | `cargo test -p hds_bridge --test scheduler_commit` | 1 passed |
+| Existing schedule tests with the new argument | `cargo test -p hds_bridge --test scheduler --test background` | passed |
+| The editor's Git commit field: an unknown commit refused with the reason, the pinned commit shown on the page and when editing, cleared back to the working folder | `flutter test test/scheduler_test.dart` | 23 passed |
+| Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check`, `flutter analyze` | clean |
+
+Not run: Windows and macOS; a repository checked out with `core.autocrlf`.
+
 ## Custom Python data-quality rules (Phase 9, ADR-0048, unreleased, 2026-12-21)
 
 Run locally on Linux with a real Python 3, ipykernel, pandas and pyarrow (`HDS_TEST_PYTHON`).

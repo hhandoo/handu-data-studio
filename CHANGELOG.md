@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Schedules pinned to a Git commit** (ADR-0049). The schedule editor's **Git commit** field takes a commit, branch or tag. The schedule then runs the pipeline as that commit holds it, with its recipes, notebooks and scripts pinned to the commit's content. A run refuses inputs whose working copy differs, and the Schedules page shows which commit runs.
 - **Custom Python data-quality rules** (ADR-0048). Write `check(df)` for a warehouse table; it returns the rows that break the rule, a True/False Series, or a count.
   - It runs in a fresh kernel with the kernel limits and network block.
   - Like custom SQL, it runs only once approved on this computer.

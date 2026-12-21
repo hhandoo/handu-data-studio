@@ -188,11 +188,21 @@ fn the_app_defers_to_the_background_runtime_and_runs_go_there() {
                  "sql": "SELECT count(*) FROM range(100000000000) a WHERE a % 7 = 3" }]),
     );
     let t_loads =
-        sch::scheduler_save_trigger(None, "Loads".into(), daily(), true, loads, 1).expect("t");
-    let t_blocked =
-        sch::scheduler_save_trigger(None, "Blocked".into(), daily(), true, blocked, 1).expect("t");
+        sch::scheduler_save_trigger(None, "Loads".into(), daily(), true, loads, 1, String::new())
+            .expect("t");
+    let t_blocked = sch::scheduler_save_trigger(
+        None,
+        "Blocked".into(),
+        daily(),
+        true,
+        blocked,
+        1,
+        String::new(),
+    )
+    .expect("t");
     let t_slow =
-        sch::scheduler_save_trigger(None, "Slow".into(), daily(), true, slow, 1).expect("t");
+        sch::scheduler_save_trigger(None, "Slow".into(), daily(), true, slow, 1, String::new())
+            .expect("t");
 
     // The app runs the schedules until the runtime is set up.
     let s = sch::scheduler_start().expect("start");

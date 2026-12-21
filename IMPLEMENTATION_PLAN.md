@@ -110,7 +110,7 @@ Each phase ends with: CI green on all three OSes, new tests passing, docs update
 - Optional GitHub: OAuth device flow or a token in the vault; push and pull are always user-initiated; the transmission review lists files and scanner results.
 - Jobs pinned to commits.
 - **Exit:** Scenario E against a local bare repository in CI; GitHub against a test repository, run manually.
-  - **Progress (unreleased, 2026-12-19):** built (ADR-0023, `docs/architecture/source-control.md`). Scenario E passes against a local bare repository (`crates/git/tests/scenario.rs`, run locally, not yet in CI). The HTTPS transport passed against a local TLS `git-http-backend`; GitHub against a test repository has not been run. A token in the vault is built; the OAuth device flow is not. Jobs pinned to commits wait for Phase 6.
+  - **Progress (unreleased, 2026-12-19):** built (ADR-0023, `docs/architecture/source-control.md`). Scenario E passes against a local bare repository (`crates/git/tests/scenario.rs`, run locally, not yet in CI). The HTTPS transport passed against a local TLS `git-http-backend`; GitHub against a test repository has not been run. A token in the vault is built; the OAuth device flow is not. Schedules pinned to a Git commit are built (ADR-0049, 2026-12-21).
 
 ### Phase 9: Governance and security
 - Catalogue (built from the warehouse, connections and pipelines), lineage from declared activity inputs and outputs (verified vs inferred), quality rules and scorecards, audit log, and worker network enforcement (D14).

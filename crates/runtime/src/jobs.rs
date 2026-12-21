@@ -194,6 +194,9 @@ pub struct TriggerInfo {
     pub target: Option<TargetRow>,
     /// The published version number of the pinned snapshot.
     pub version: Option<i64>,
+    /// The Git commit the pinned snapshot was read from (empty when it was
+    /// read from the working folder).
+    pub source_commit: String,
     /// When it is next due (none when disabled, ended or never again).
     pub next_run: Option<DateTime<Utc>>,
     /// The most recent occurrence and its outcome.
@@ -1871,10 +1874,11 @@ impl JobService {
         let mut out = Vec::new();
         for t in s.ledger().triggers(false)? {
             let target = s.ledger().target(&t.id)?;
-            let version = match &target {
-                Some(tg) => self.store.snapshot(tg.snapshot_id).ok().map(|s| s.version),
-                None => None,
-            };
+            let snap = target
+                .as_ref()
+                .and_then(|tg| self.store.snapshot(tg.snapshot_id).ok());
+            let version = snap.as_ref().map(|s| s.version);
+            let source_commit = snap.map(|s| s.pipeline.source_commit).unwrap_or_default();
             let next_run = if t.enabled { next_due(&t, now) } else { None };
             let last = s.ledger().history(&t.id, 1)?.into_iter().next();
             let n = running.values().filter(|r| r.trigger_id == t.id).count();
@@ -1887,6 +1891,7 @@ impl JobService {
                 trigger: t,
                 target,
                 version,
+                source_commit,
                 next_run,
                 last,
                 running: n,

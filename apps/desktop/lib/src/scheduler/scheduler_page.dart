@@ -422,6 +422,13 @@ class _Detail extends StatelessWidget {
                         ? 'none: edit and save the trigger'
                         : '${pipeline?.name ?? t.pipelineId!} · version ${t.pipelineVersion ?? '?'}',
                   ),
+                  _Fact(
+                    'Runs',
+                    t.sourceCommit.isEmpty
+                        ? 'the project folder as it was when saved'
+                        : 'Git commit ${t.sourceCommit.substring(0, t.sourceCommit.length.clamp(0, 12))}',
+                    key: const ValueKey<String>('sch-fact-commit'),
+                  ),
                   if (!event) _Fact('Missed runs', missed),
                   _Fact('Runs at once', '${t.maxConcurrent}'),
                   if (draft.activeFrom != null || draft.activeUntil != null)
@@ -630,6 +637,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
   late final TextEditingController _from = TextEditingController(text: formatLocal(_d.activeFrom));
   late final TextEditingController _until = TextEditingController(text: formatLocal(_d.activeUntil));
   late final TextEditingController _concurrent = TextEditingController(text: '${widget.trigger?.maxConcurrent ?? 1}');
+  late final TextEditingController _commit = TextEditingController(text: widget.trigger?.sourceCommit ?? '');
   late final TextEditingController _folder = TextEditingController(text: _d.folder);
   late final TextEditingController _pattern = TextEditingController(text: _d.pattern);
   late final TextEditingController _settle = TextEditingController(text: '${_d.stableSecs}');
@@ -669,6 +677,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
     _from,
     _until,
     _concurrent,
+    _commit,
     _folder,
     _pattern,
     _settle,
@@ -828,6 +837,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
       enabled: _enabled,
       pipelineId: _pipeline!,
       maxConcurrent: int.parse(_concurrent.text.trim()),
+      sourceCommit: _commit.text.trim(),
     );
     if (!mounted) {
       return;
@@ -1391,6 +1401,13 @@ class _TriggerDialogState extends State<TriggerDialog> {
                     ),
                   if (!d.isEvent && d.missed == MissedPolicy.runAll) _field('sch-catch-up', 'At most', _catchUp, width: 100),
                   _field('sch-concurrent', 'Runs at once', _concurrent, width: 110),
+                  Tooltip(
+                    message:
+                        'Empty: the pipeline as the project folder holds it now. A commit, branch or tag: '
+                        'the pipeline as that commit holds it; a run refuses a recipe, notebook or script '
+                        'that no longer matches the commit.',
+                    child: _field('sch-commit', 'Git commit', _commit, hint: 'empty: working folder', width: 200, mono: true),
+                  ),
                   _field('sch-from', 'Active from', _from, hint: 'yyyy-mm-dd hh:mm', width: 170),
                   _field('sch-until', 'Active until', _until, hint: 'yyyy-mm-dd hh:mm', width: 170),
                 ],

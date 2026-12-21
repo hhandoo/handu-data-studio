@@ -543,6 +543,107 @@ fn a_scheduled_recipe_runs_only_as_it_was_when_the_schedule_was_saved() {
 }
 
 #[test]
+fn a_schedule_pinned_to_a_commit_runs_that_commit_or_refuses() {
+    use hds_runtime::files::save_pipeline;
+    let dir = tempfile::tempdir().expect("tmp");
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).expect("dir");
+    let csv = dir.path().join("orders.csv");
+    std::fs::write(&csv, "id,amount\n1,10\n2,20\n").expect("csv");
+    let recipes = project.join("recipes");
+    let mut recipe = hds_prep::Recipe::new(
+        "r1",
+        "Orders",
+        hds_prep::Source {
+            id: "in".into(),
+            name: "orders".into(),
+            path: csv.display().to_string(),
+            ..Default::default()
+        },
+    );
+    hds_prep::save_recipe(&recipes, &recipe).expect("save recipe");
+    let mut pipeline = Pipeline::new("p1", "Nightly");
+    pipeline.activities.push(Activity::new(
+        "r",
+        ActivityKind::RunRecipe {
+            recipe_id: "r1".into(),
+            dest: dir.path().join("out.csv").display().to_string(),
+            format: "csv".into(),
+            overwrite: true,
+            recipe_sha256: String::new(),
+        },
+    ));
+    let pdir = project.join("pipelines");
+    save_pipeline(&pdir, &pipeline).expect("save");
+
+    // Not yet under version control: there is no commit to pin to.
+    let e = hds_service::pin_inputs_at_commit(&project, "p1", "HEAD").expect_err("no repo");
+    assert!(e.contains("not under version control"), "{e}");
+
+    let repo = hds_git::Repository::init(&project, "main").expect("init");
+    repo.set_identity("Ada", "ada@example.invalid")
+        .expect("who");
+    repo.stage_all().expect("stage");
+    let first = repo.commit("first", false).expect("commit");
+
+    // Later work changes the pipeline and is committed; the recipe changes
+    // in the working folder only.
+    let mut later = pipeline.clone();
+    later
+        .activities
+        .push(Activity::new("w", ActivityKind::Wait { seconds: 1 }));
+    save_pipeline(&pdir, &later).expect("save");
+    repo.stage_all().expect("stage");
+    repo.commit("second", false).expect("commit");
+
+    let pinned = hds_service::pin_inputs_at_commit(&project, "p1", &first.short_id).expect("pin");
+    assert_eq!(pinned.source_commit, first.id);
+    assert_eq!(
+        pinned.activities.len(),
+        1,
+        "the commit's pipeline, not the working copy"
+    );
+    let at_head = hds_service::pin_inputs_at_commit(&project, "p1", "HEAD").expect("pin");
+    assert_eq!(at_head.activities.len(), 2);
+    assert_ne!(
+        hds_runtime::store::content_hash(&pinned).expect("hash").0,
+        hds_runtime::store::content_hash(&at_head).expect("hash").0
+    );
+    let e = hds_service::pin_inputs_at_commit(&project, "p1", "no-such-commit").expect_err("bad");
+    assert!(e.contains("no commit"), "{e}");
+    let e = hds_service::pin_inputs_at_commit(&project, "missing", "HEAD").expect_err("absent");
+    assert!(e.contains("missing"), "{e}");
+
+    let (store, _) =
+        AppStore::open(&dir.path().join("app.sqlite"), &dir.path().join("b")).expect("store");
+    let host = RunHost::new(
+        Arc::new(UnattendedConnections::new(
+            Arc::new(Mutex::new(store)),
+            Arc::new(SessionVault::default()),
+        )),
+        Arc::new(RunWarehouses::new(dir.path().join("warehouses"))),
+        Ok(project.clone()),
+    );
+    host.run(&pinned.activities[0], &ctx())
+        .expect("the working recipe matches the commit");
+
+    recipe.name = "Orders, uncommitted edit".into();
+    hds_prep::save_recipe(&recipes, &recipe).expect("change recipe");
+    let e = host
+        .run(&pinned.activities[0], &ctx())
+        .expect_err("a recipe that differs from the commit must not run");
+    assert!(e.contains("changed since this schedule was saved"), "{e}");
+
+    // Discarding the edit brings the commit's recipe back, and the run goes.
+    let rel = hds_prep::recipe_path(Path::new("recipes"), "r1").expect("path");
+    repo.discard(&[rel.to_string_lossy().replace('\\', "/")])
+        .expect("discard");
+    host.run(&pinned.activities[0], &ctx())
+        .expect("the committed recipe runs again");
+    host.close();
+}
+
+#[test]
 fn schedules_pin_called_pipelines_and_refuse_loops() {
     use hds_runtime::files::save_pipeline;
     let dir = tempfile::tempdir().expect("tmp");

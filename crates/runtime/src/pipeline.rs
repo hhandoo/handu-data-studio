@@ -30,6 +30,10 @@ pub struct Pipeline {
     /// new published version.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layout: BTreeMap<String, Position>,
+    /// The Git commit this copy was read from, when a schedule pins it to
+    /// one (ADR-0049). Empty for a pipeline read from the working folder.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_commit: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -53,6 +57,7 @@ impl Pipeline {
             max_parallel: default_parallelism(),
             activities: Vec::new(),
             layout: BTreeMap::new(),
+            source_commit: String::new(),
         }
     }
 

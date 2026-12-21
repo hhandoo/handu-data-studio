@@ -22,7 +22,10 @@ pub mod quality;
 pub mod systemd;
 pub mod unattended;
 
-pub use activities::{ConnWork, Connections, RunHost, pin_inputs, project_pipeline};
+pub use activities::{
+    ConnWork, Connections, PINNED_FOLDERS, RunHost, pin_inputs, pin_inputs_at_commit,
+    project_pipeline,
+};
 pub use conditions::SqlConditions;
 pub use ipc::{Client, IpcError, RuntimeDir};
 pub use notebook::NotebookSetup;

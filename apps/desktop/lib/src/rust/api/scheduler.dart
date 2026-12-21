@@ -35,6 +35,7 @@ Future<String> schedulerSaveTrigger({
   required bool enabled,
   required String pipelineId,
   required int maxConcurrent,
+  required String sourceCommit,
 }) => RustLib.instance.api.crateApiSchedulerSchedulerSaveTrigger(
   id: id,
   name: name,
@@ -42,6 +43,7 @@ Future<String> schedulerSaveTrigger({
   enabled: enabled,
   pipelineId: pipelineId,
   maxConcurrent: maxConcurrent,
+  sourceCommit: sourceCommit,
 );
 
 Future<void> schedulerSetEnabled({required String id, required bool enabled}) =>
@@ -337,6 +339,10 @@ class TriggerDto {
 
   /// The pinned (published) version of the pipeline.
   final PlatformInt64? pipelineVersion;
+
+  /// The Git commit the schedule runs (full id); empty when it runs the
+  /// pipeline as it was in the working folder when saved (ADR-0049).
+  final String sourceCommit;
   final String? projectPath;
   final int maxConcurrent;
   final String? nextRun;
@@ -354,6 +360,7 @@ class TriggerDto {
     required this.createdAt,
     this.pipelineId,
     this.pipelineVersion,
+    required this.sourceCommit,
     this.projectPath,
     required this.maxConcurrent,
     this.nextRun,
@@ -371,6 +378,7 @@ class TriggerDto {
       createdAt.hashCode ^
       pipelineId.hashCode ^
       pipelineVersion.hashCode ^
+      sourceCommit.hashCode ^
       projectPath.hashCode ^
       maxConcurrent.hashCode ^
       nextRun.hashCode ^
@@ -390,6 +398,7 @@ class TriggerDto {
           createdAt == other.createdAt &&
           pipelineId == other.pipelineId &&
           pipelineVersion == other.pipelineVersion &&
+          sourceCommit == other.sourceCommit &&
           projectPath == other.projectPath &&
           maxConcurrent == other.maxConcurrent &&
           nextRun == other.nextRun &&

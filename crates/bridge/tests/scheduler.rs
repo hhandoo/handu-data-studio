@@ -64,9 +64,16 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
     assert!(sch::scheduler_timezones()
         .iter()
         .any(|z| z == "Europe/Berlin"));
-    assert!(
-        sch::scheduler_save_trigger(None, "Bad".into(), "{}".into(), true, pid.clone(), 1).is_err()
-    );
+    assert!(sch::scheduler_save_trigger(
+        None,
+        "Bad".into(),
+        "{}".into(),
+        true,
+        pid.clone(),
+        1,
+        String::new()
+    )
+    .is_err());
     let hourly = json!({
         "schedule": { "type": "interval", "every_secs": 3600, "anchor": "2026-01-01T00:00:00Z" },
         "missed": { "policy": "skip" }
@@ -86,6 +93,7 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
         true,
         pid.clone(),
         1,
+        String::new(),
     )
     .expect("save trigger");
     let listed = sch::scheduler_triggers().expect("triggers");
@@ -145,12 +153,20 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
         on_finish.clone(),
         true,
         pid.clone(),
-        1
+        1,
+        String::new()
     )
     .is_err());
-    let after =
-        sch::scheduler_save_trigger(None, "After load".into(), on_finish, true, after_pid, 1)
-            .expect("save after");
+    let after = sch::scheduler_save_trigger(
+        None,
+        "After load".into(),
+        on_finish,
+        true,
+        after_pid,
+        1,
+        String::new(),
+    )
+    .expect("save after");
     // A debug run of the first pipeline counts (include_manual) and wakes the scheduler.
     pipelines::start_pipeline_run(p.to_string(), None).expect("debug run");
     let h = wait_for_runs(&after, 1);
@@ -176,8 +192,16 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
     let on_file = json!({ "schedule": { "type": "file_arrival",
         "folder": inbox.display().to_string(), "pattern": "*.csv", "stable_secs": 0 } })
     .to_string();
-    let watcher = sch::scheduler_save_trigger(None, "Inbox".into(), on_file, true, inbox_pid, 1)
-        .expect("save watcher");
+    let watcher = sch::scheduler_save_trigger(
+        None,
+        "Inbox".into(),
+        on_file,
+        true,
+        inbox_pid,
+        1,
+        String::new(),
+    )
+    .expect("save watcher");
     // The file already there is noted, not run.
     let start = Instant::now();
     while sch::scheduler_history(watcher.clone(), 10)

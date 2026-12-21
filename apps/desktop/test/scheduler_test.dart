@@ -780,6 +780,42 @@ void main() {
     await leave(tester, scope);
   });
 
+  testWidgets('a trigger pinned to a Git commit says which commit it runs', (WidgetTester tester) async {
+    final engine = withPipeline();
+    engine.gitCommitIds['v1.0'] = '0123456789abcdef0123456789abcdef01234567';
+    final scope = await pumpSchedules(tester, engine);
+    expect(find.byKey(key('sch-new')), findsWidgets);
+    await tester.tap(find.byKey(key('sch-new')).first);
+    await settle(tester);
+    await enter(tester, 'sch-name', 'Release load');
+    await choose<ScheduleKind>(tester, 'sch-kind', 'Weekdays');
+    await enter(tester, 'sch-time', '07:30');
+
+    // A commit the project does not have is refused, with the reason.
+    await enter(tester, 'sch-commit', 'v9');
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(tester.widget<Text>(find.byKey(key('sch-save-error'))).data, 'no commit v9 in this project');
+    expect(engine.triggerRows, isEmpty);
+
+    await enter(tester, 'sch-commit', 'v1.0');
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(engine.triggerRows['t1']!['commit'], '0123456789abcdef0123456789abcdef01234567');
+    expect(find.text('Git commit 0123456789ab'), findsOneWidget);
+
+    // Editing shows the pinned commit; clearing it runs the working folder.
+    await tester.tap(find.byKey(key('sch-edit')));
+    await settle(tester);
+    expect(tester.widget<TextField>(find.byKey(key('sch-commit'))).controller!.text, '0123456789abcdef0123456789abcdef01234567');
+    await enter(tester, 'sch-commit', '');
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    expect(engine.triggerRows['t1']!['commit'], '');
+    expect(find.text('the project folder as it was when saved'), findsOneWidget);
+    await leave(tester, scope);
+  });
+
   testWidgets('run now, its history, turning off and removing', (WidgetTester tester) async {
     final engine = withPipeline();
     final scope = await pumpSchedules(tester, engine);

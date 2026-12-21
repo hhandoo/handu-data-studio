@@ -894,6 +894,7 @@ abstract class RustLibApi extends BaseApi {
     required bool enabled,
     required String pipelineId,
     required int maxConcurrent,
+    required String sourceCommit,
   });
 
   Future<void> crateApiSchedulerSchedulerSetEnabled({
@@ -8028,6 +8029,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required bool enabled,
     required String pipelineId,
     required int maxConcurrent,
+    required String sourceCommit,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -8039,6 +8041,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_bool(enabled, serializer);
           sse_encode_String(pipelineId, serializer);
           sse_encode_u_32(maxConcurrent, serializer);
+          sse_encode_String(sourceCommit, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -8058,6 +8061,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           enabled,
           pipelineId,
           maxConcurrent,
+          sourceCommit,
         ],
         apiImpl: this,
       ),
@@ -8074,6 +8078,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "enabled",
           "pipelineId",
           "maxConcurrent",
+          "sourceCommit",
         ],
       );
 
@@ -12690,8 +12695,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TriggerDto dco_decode_trigger_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 13)
-      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return TriggerDto(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -12700,12 +12705,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       createdAt: dco_decode_String(arr[4]),
       pipelineId: dco_decode_opt_String(arr[5]),
       pipelineVersion: dco_decode_opt_box_autoadd_i_64(arr[6]),
-      projectPath: dco_decode_opt_String(arr[7]),
-      maxConcurrent: dco_decode_u_32(arr[8]),
-      nextRun: dco_decode_opt_String(arr[9]),
-      last: dco_decode_opt_box_autoadd_occurrence_dto(arr[10]),
-      runsInProgress: dco_decode_u_32(arr[11]),
-      problem: dco_decode_opt_String(arr[12]),
+      sourceCommit: dco_decode_String(arr[7]),
+      projectPath: dco_decode_opt_String(arr[8]),
+      maxConcurrent: dco_decode_u_32(arr[9]),
+      nextRun: dco_decode_opt_String(arr[10]),
+      last: dco_decode_opt_box_autoadd_occurrence_dto(arr[11]),
+      runsInProgress: dco_decode_u_32(arr[12]),
+      problem: dco_decode_opt_String(arr[13]),
     );
   }
 
@@ -16939,6 +16945,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_createdAt = sse_decode_String(deserializer);
     var var_pipelineId = sse_decode_opt_String(deserializer);
     var var_pipelineVersion = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_sourceCommit = sse_decode_String(deserializer);
     var var_projectPath = sse_decode_opt_String(deserializer);
     var var_maxConcurrent = sse_decode_u_32(deserializer);
     var var_nextRun = sse_decode_opt_String(deserializer);
@@ -16953,6 +16960,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       createdAt: var_createdAt,
       pipelineId: var_pipelineId,
       pipelineVersion: var_pipelineVersion,
+      sourceCommit: var_sourceCommit,
       projectPath: var_projectPath,
       maxConcurrent: var_maxConcurrent,
       nextRun: var_nextRun,
@@ -20449,6 +20457,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.createdAt, serializer);
     sse_encode_opt_String(self.pipelineId, serializer);
     sse_encode_opt_box_autoadd_i_64(self.pipelineVersion, serializer);
+    sse_encode_String(self.sourceCommit, serializer);
     sse_encode_opt_String(self.projectPath, serializer);
     sse_encode_u_32(self.maxConcurrent, serializer);
     sse_encode_opt_String(self.nextRun, serializer);

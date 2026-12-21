@@ -48,6 +48,9 @@ pub struct TriggerDto {
     pub pipeline_id: Option<String>,
     /// The pinned (published) version of the pipeline.
     pub pipeline_version: Option<i64>,
+    /// The Git commit the schedule runs (full id); empty when it runs the
+    /// pipeline as it was in the working folder when saved (ADR-0049).
+    pub source_commit: String,
     pub project_path: Option<String>,
     pub max_concurrent: u32,
     pub next_run: Option<String>,
@@ -258,6 +261,7 @@ pub fn scheduler_triggers() -> Result<Vec<TriggerDto>> {
             created_at: time(t.trigger.created_at),
             pipeline_id: t.target.as_ref().map(|g| g.pipeline_id.clone()),
             pipeline_version: t.version,
+            source_commit: t.source_commit,
             project_path: t.target.as_ref().map(|g| g.project_path.clone()),
             max_concurrent: t.target.as_ref().map_or(1, |g| g.max_concurrent),
             next_run: t.next_run.map(time),
@@ -283,6 +287,7 @@ pub fn scheduler_save_trigger(
     enabled: bool,
     pipeline_id: String,
     max_concurrent: u32,
+    source_commit: String,
 ) -> Result<String> {
     let target = name.clone();
     let action = if id.is_none() {
@@ -291,7 +296,12 @@ pub fn scheduler_save_trigger(
         "changed a schedule"
     };
     let detail = format!(
-        "pipeline {pipeline_id}; {}",
+        "pipeline {pipeline_id}{}; {}",
+        if source_commit.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" at commit {}", source_commit.trim())
+        },
         if enabled { "on" } else { "off" }
     );
     crate::audit_log::record(
@@ -306,6 +316,7 @@ pub fn scheduler_save_trigger(
             enabled,
             pipeline_id,
             max_concurrent,
+            source_commit,
         ),
     )
 }
@@ -317,6 +328,7 @@ fn scheduler_save_trigger_unaudited(
     enabled: bool,
     pipeline_id: String,
     max_concurrent: u32,
+    source_commit: String,
 ) -> Result<String> {
     let def = parse_definition(&definition_json)?;
     if let hds_scheduler::Schedule::SqlCondition {
@@ -328,9 +340,6 @@ fn scheduler_save_trigger_unaudited(
             .check_query(connection_id, sql)
             .map_err(|e| anyhow!(e))?;
     }
-    let path = files::pipeline_path(&pipelines_dir()?, &pipeline_id)?;
-    let pipeline = files::load_pipeline(&path)
-        .with_context(|| format!("pipeline {pipeline_id} could not be read"))?;
     let project_root = {
         let st = state::get()?;
         let guard = st.project.lock();
@@ -345,9 +354,18 @@ fn scheduler_save_trigger_unaudited(
         let hex = uuid::Uuid::new_v4().simple().to_string();
         format!("t{}", &hex[..12])
     });
-    // What the unattended run reads from the project is pinned now.
-    let pipeline = hds_service::pin_inputs(&pipeline, std::path::Path::new(&project_root))
-        .map_err(|e| anyhow!(e))?;
+    // What the unattended run reads from the project is pinned now: as the
+    // working folder holds it, or as a Git commit holds it (ADR-0049).
+    let root = std::path::Path::new(&project_root);
+    let pipeline = if source_commit.trim().is_empty() {
+        let path = files::pipeline_path(&pipelines_dir()?, &pipeline_id)?;
+        let pipeline = files::load_pipeline(&path)
+            .with_context(|| format!("pipeline {pipeline_id} could not be read"))?;
+        hds_service::pin_inputs(&pipeline, root).map_err(|e| anyhow!(e))?
+    } else {
+        hds_service::pin_inputs_at_commit(root, &pipeline_id, source_commit.trim())
+            .map_err(|e| anyhow!(e))?
+    };
     let s = service()?;
     s.save_trigger(
         &id,

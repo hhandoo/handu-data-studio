@@ -66,7 +66,8 @@ Unreleased; developed and tested locally. See [docs/architecture/source-control.
 | HTTPS smart-HTTP transport over rustls, gated by `GitSync` in the network policy, token from the vault | ✅ against a local `git-http-backend` over TLS with a test CA (manual test, Linux, 2026-12-19); ❌ not verified against GitHub or another public host |
 | Hooks never run | ✅ test passes (Linux, 2026-12-19) |
 | Source Control workspace: changes with stage/unstage/discard, commit box, diff viewer (text and notebook cells), conflict view with resolution, history, branches, stashes, remotes with tokens, push review dialog, offline refusal | ✅ 8 widget tests and an end-to-end test pass (Linux, 2026-12-19; see TEST_REPORT.md) |
-| OAuth device flow, SSH remotes, LFS, submodules, rebase, jobs pinned to commits | ⏳ |
+| Schedules pinned to a Git commit (ADR-0049): the editor's Git commit field; the commit's pipeline, recipes, notebooks and scripts exported to pin the snapshot; `source_commit` in the content hash; runs refuse inputs that differ from the commit | ✅ Git export test, service test (runs, refusal, discard), bridge test with real runs of a pinned and an unpinned schedule, widget test (Linux, 2026-12-21) |
+| OAuth device flow, SSH remotes, LFS, submodules, rebase | ⏳ |
 
 ### Phase 4: Python and notebooks (IMPLEMENTATION_PLAN numbering)
 
@@ -165,7 +166,7 @@ The earlier table here used the original Phase 0 numbering and no longer matched
 | 5 | Pipelines and the execution engine | 🟡 runtime library and Pipelines workspace (unreleased); more activity kinds pending |
 | 6 | Background runtime and scheduler | 🟡 schedules hosted in the app, time-based and event triggers (app start, upstream completion, file arrival), the background runtime with a systemd user unit on Linux (unreleased, see above); Windows and macOS start-up adapters, installer packaging and the other event kinds not built |
 | 7 | Spark and warehouse | 🟡 warehouse built (unreleased, see above); Spark not built |
-| 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; jobs pinned to commits wait for Phase 6 |
+| 8 | Git | 🟡 source control built (unreleased, see below); GitHub against a real repository not verified; schedules can be pinned to a Git commit (ADR-0049) |
 | 9 | Governance and security | 🟡 data catalogue, lineage, data-quality checks, the Data quality pipeline activity and the data-quality trigger built (unreleased, see above); the audit log built (ADR-0034, unreleased); Python kernels cut off from the network on Linux (ADR-0047) and Scenario G passes with traffic capture (unreleased); custom Python rules built (ADR-0048, unreleased) |
 | 10 | Packaging | 🟡 SBOM, third-party notices and the licence check (ADR-0046); `hds-runtime` in the Linux packages; draining stops on upgrade and `SIGTERM`; packages that keep user data. Not built: bundled Python, JRE and Spark; `hds-runtime` in the Windows and macOS packages; repair. Not run: clean-VM install, upgrade and uninstall tests |
 | 11 | Hardening | 🟡 Built:<br>- accessibility audit on all 13 workspaces in both themes (HDS-097–099);<br>- a simulated 7-day soak of the job service;<br>- the Data Explorer benchmark (PERFORMANCE_REPORT.md);<br>- USER_GUIDE.md, INSTALLATION.md and KNOWN_ISSUES.md.<br>Not done: screen readers on real systems, a soak of a real process over real days, measurements on Windows and macOS |

@@ -237,8 +237,9 @@ fn the_app_works_offline_and_makes_no_outside_connection() {
             "missed": { "policy": "skip" }
         })
         .to_string();
-        let trigger = sch::scheduler_save_trigger(None, "Hourly".into(), hourly, true, pid, 1)
-            .expect("trigger");
+        let trigger =
+            sch::scheduler_save_trigger(None, "Hourly".into(), hourly, true, pid, 1, String::new())
+                .expect("trigger");
         sch::scheduler_start().expect("scheduler");
         sch::scheduler_run_now(trigger.clone()).expect("run now");
         let h = wait_for_runs(&trigger, 1);

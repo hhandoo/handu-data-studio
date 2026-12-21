@@ -8014,6 +8014,7 @@ fn wire__crate__api__scheduler__scheduler_save_trigger_impl(
             let api_enabled = <bool>::sse_decode(&mut deserializer);
             let api_pipeline_id = <String>::sse_decode(&mut deserializer);
             let api_max_concurrent = <u32>::sse_decode(&mut deserializer);
+            let api_source_commit = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -8025,6 +8026,7 @@ fn wire__crate__api__scheduler__scheduler_save_trigger_impl(
                             api_enabled,
                             api_pipeline_id,
                             api_max_concurrent,
+                            api_source_commit,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -13947,6 +13949,7 @@ impl SseDecode for crate::api::scheduler::TriggerDto {
         let mut var_createdAt = <String>::sse_decode(deserializer);
         let mut var_pipelineId = <Option<String>>::sse_decode(deserializer);
         let mut var_pipelineVersion = <Option<i64>>::sse_decode(deserializer);
+        let mut var_sourceCommit = <String>::sse_decode(deserializer);
         let mut var_projectPath = <Option<String>>::sse_decode(deserializer);
         let mut var_maxConcurrent = <u32>::sse_decode(deserializer);
         let mut var_nextRun = <Option<String>>::sse_decode(deserializer);
@@ -13961,6 +13964,7 @@ impl SseDecode for crate::api::scheduler::TriggerDto {
             created_at: var_createdAt,
             pipeline_id: var_pipelineId,
             pipeline_version: var_pipelineVersion,
+            source_commit: var_sourceCommit,
             project_path: var_projectPath,
             max_concurrent: var_maxConcurrent,
             next_run: var_nextRun,
@@ -18279,6 +18283,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::scheduler::TriggerDto {
             self.created_at.into_into_dart().into_dart(),
             self.pipeline_id.into_into_dart().into_dart(),
             self.pipeline_version.into_into_dart().into_dart(),
+            self.source_commit.into_into_dart().into_dart(),
             self.project_path.into_into_dart().into_dart(),
             self.max_concurrent.into_into_dart().into_dart(),
             self.next_run.into_into_dart().into_dart(),
@@ -21390,6 +21395,7 @@ impl SseEncode for crate::api::scheduler::TriggerDto {
         <String>::sse_encode(self.created_at, serializer);
         <Option<String>>::sse_encode(self.pipeline_id, serializer);
         <Option<i64>>::sse_encode(self.pipeline_version, serializer);
+        <String>::sse_encode(self.source_commit, serializer);
         <Option<String>>::sse_encode(self.project_path, serializer);
         <u32>::sse_encode(self.max_concurrent, serializer);
         <Option<String>>::sse_encode(self.next_run, serializer);

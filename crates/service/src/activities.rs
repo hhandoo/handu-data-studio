@@ -516,6 +516,31 @@ pub fn pin_inputs(pipeline: &Pipeline, project_root: &Path) -> Result<Pipeline, 
     pin_within(pipeline, project_root, &mut vec![pipeline.id.clone()])
 }
 
+/// The project folders a scheduled run reads from a pinned commit.
+pub const PINNED_FOLDERS: [&str; 4] = ["pipelines", "recipes", "notebooks", "scripts"];
+
+/// Read pipeline `pipeline_id` as Git commit `commit` of the project holds
+/// it, and pin its inputs (recipes, notebooks, scripts and called
+/// pipelines) to their content in that commit (ADR-0049). The result
+/// records the commit's full id in `source_commit`. A scheduled run then
+/// uses the commit's pipeline, and refuses an input whose working copy no
+/// longer matches the commit.
+pub fn pin_inputs_at_commit(
+    project_root: &Path,
+    pipeline_id: &str,
+    commit: &str,
+) -> Result<Pipeline, String> {
+    let repo = hds_git::Repository::open(project_root).map_err(|e| e.to_string())?;
+    let tmp = tempfile::tempdir().map_err(|e| format!("a temporary folder: {e}"))?;
+    let info = repo
+        .export_commit(commit, &PINNED_FOLDERS, tmp.path())
+        .map_err(|e| e.to_string())?;
+    let mut pipeline = project_pipeline(tmp.path(), pipeline_id)
+        .map_err(|e| format!("commit {}: {e}", info.short_id))?;
+    pipeline.source_commit = info.id;
+    pin_inputs(&pipeline, tmp.path()).map_err(|e| format!("commit {}: {e}", info.short_id))
+}
+
 /// Read pipeline `id` of the project at `project_root`.
 pub fn project_pipeline(project_root: &Path, id: &str) -> Result<Pipeline, String> {
     let dir = project_root.join("pipelines");

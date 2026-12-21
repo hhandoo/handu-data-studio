@@ -72,6 +72,8 @@ Flutter SchedulerController ──FRB──▶ bridge api/scheduler.rs ──▶
 
 `trigger_targets(trigger_id, kind='pipeline', pipeline_id, snapshot_id, project_path, max_concurrent)` is migration 3 of `runtime.sqlite` (backup first). Saving a trigger publishes the pipeline file as it is and pins that snapshot. Recipes are read from `project_path`.
 
+**Pinned to a Git commit** ([ADR-0049](../adr/0049-schedules-pinned-to-git-commits.md)). With a commit, branch or tag in the editor's **Git commit** field, saving resolves it to a full id. It then exports that commit's `pipelines/`, `recipes/`, `notebooks/` and `scripts/` to a temporary folder (regular files only), and reads and pins the pipeline from there. The snapshot records `source_commit`, which is part of its content hash. A run still reads inputs from the project folder, and refuses any whose content differs from the commit.
+
 ### Dispatch
 
 Queued requests are taken oldest first. They are subject to the global limit (2) and each trigger's `max_concurrent`; a request over a limit stays queued. Then:
