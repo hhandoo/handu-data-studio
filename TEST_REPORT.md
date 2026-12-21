@@ -888,6 +888,14 @@ With Rust 1.100.1, here:
 
 The Windows and macOS tests themselves run in CI; this release was preceded by one CI run on `dev`, started by hand.
 
+### CI run on `dev` before release (HDS-108)
+
+Started by hand on `dev` at `0c983d1`, agreed with the owner, before merging to `main`:
+- version, format & clippy, MSRV 1.89: passed;
+- Rust tests on ubuntu-24.04, windows-latest and macos-latest: passed. macOS's first attempt was never given a runner by GitHub ("not acquired by Runner … capacity constraints") and was re-run;
+- database connectors against real servers: passed;
+- Flutter analyze & test: failed before the tests ran, because GTK, X11 and Xi development packages were missing (HDS-108, fixed in the workflow).
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).

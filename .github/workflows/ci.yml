@@ -153,6 +153,10 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: Install Linux dependencies
+        # The app's native-assets packages (cnativeapi) compile against GTK,
+        # X11 and Xi when the app is analysed or tested (HDS-108).
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev
       - name: Analyze and test packages and app
         run: |
           set -e
@@ -175,6 +179,10 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: Install Linux dependencies
+        # The app's native-assets packages (cnativeapi) compile against GTK,
+        # X11 and Xi when the app is analysed or tested (HDS-108).
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev
       - name: Licence policy, notices and SBOM
         run: |
           cargo fetch --locked
