@@ -19,7 +19,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
-- The release build failed on a lint added in Rust 1.100 (HDS-103).
+- The release build failed on a lint added in Rust 1.100 (HDS-103), then on a test that assumed the older Cargo folder layout (HDS-104).
 - Two tests that the full local run caught: the SQL Studio integration test waited forever on the confirmation for data-changing statements (HDS-101), and the Spark kernel test sometimes failed on Spark's own log lines (HDS-102).
 
 ### Security
