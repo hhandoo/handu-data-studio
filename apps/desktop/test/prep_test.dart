@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/app.dart';
-import 'package:handu_data_studio/src/app/app_controller.dart';
-import 'package:handu_data_studio/src/app/layout_prefs.dart';
-import 'package:handu_data_studio/src/app/scope.dart';
-import 'package:handu_data_studio/src/platform/file_dialogs.dart';
-import 'package:handu_data_studio/src/prep/recipe_doc.dart';
-import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:handu_forge/src/app/app.dart';
+import 'package:handu_forge/src/app/app_controller.dart';
+import 'package:handu_forge/src/app/layout_prefs.dart';
+import 'package:handu_forge/src/app/scope.dart';
+import 'package:handu_forge/src/platform/file_dialogs.dart';
+import 'package:handu_forge/src/prep/recipe_doc.dart';
+import 'package:handu_forge/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'connections_test.dart' show request;

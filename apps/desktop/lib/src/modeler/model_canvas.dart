@@ -343,7 +343,7 @@ class EntityCard extends StatelessWidget {
           color: c.panel,
           borderRadius: BorderRadius.circular(HdsRadius.md),
           border: Border.all(color: borderColor, width: selected || highlighted ? 2 : 1),
-          boxShadow: const <BoxShadow>[BoxShadow(color: Color(0x22000000), blurRadius: 6, offset: Offset(0, 2))],
+          boxShadow: HdsElevation.raised(Theme.of(context).brightness),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(

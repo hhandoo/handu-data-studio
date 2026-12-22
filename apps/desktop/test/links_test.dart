@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/platform/links.dart';
+import 'package:handu_forge/src/platform/links.dart';
 
 void main() {
   test('only GitHub pages over HTTPS are opened', () {

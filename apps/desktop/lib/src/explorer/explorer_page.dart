@@ -247,7 +247,7 @@ class _DatasetViewState extends State<_DatasetView> {
               child: TextField(
                 controller: _search,
                 onChanged: t.setSearch,
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(fontSize: HdsType.body),
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: 'Search all columns',
@@ -359,7 +359,7 @@ class _FilterBar extends StatelessWidget {
           for (var i = 0; i < tab.filters.length; i++)
             InputChip(
               visualDensity: VisualDensity.compact,
-              label: Text(describeFilter(tab.filters[i]), style: const TextStyle(fontSize: 12)),
+              label: Text(describeFilter(tab.filters[i]), style: const TextStyle(fontSize: HdsType.small)),
               onDeleted: () => tab.removeFilterAt(i),
               deleteButtonTooltipMessage: 'Remove filter',
             ),
@@ -403,7 +403,7 @@ class _InfoLine extends StatelessWidget {
         parts.join('   ·   '),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 12, color: color ?? c.textMuted),
+        style: TextStyle(fontSize: HdsType.small, color: color ?? c.textMuted),
       ),
     );
   }
@@ -497,7 +497,9 @@ class _ProfilePanel extends StatelessWidget {
                 cells[i],
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: header ? const TextStyle(fontWeight: FontWeight.w600, fontSize: 12) : context.mono.copyWith(fontSize: 12),
+                style: header
+                    ? const TextStyle(fontWeight: FontWeight.w600, fontSize: HdsType.small)
+                    : context.mono.copyWith(fontSize: HdsType.small),
               ),
             ),
         ],
@@ -567,13 +569,16 @@ class _SheetView extends StatelessWidget {
         HdsToolbar(
           children: <Widget>[
             Checkbox(value: tab.firstRowIsHeader, onChanged: tab.loading ? null : (bool? v) => tab.setHeaderMode(v ?? true)),
-            const Text('First row is header', style: TextStyle(fontSize: 13)),
+            const Text('First row is header', style: TextStyle(fontSize: HdsType.body)),
             if (tab.loading) ...<Widget>[
               const SizedBox(width: HdsSpace.md),
               const HdsSpinner(size: 14, strokeWidth: 2, semanticsLabel: null),
             ],
             const Spacer(),
-            Text('Read-only view', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            Text(
+              'Read-only view',
+              style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+            ),
           ],
         ),
         Expanded(child: body),
@@ -600,7 +605,7 @@ class _SheetView extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
                   child: ChoiceChip(
-                    label: Text(s, style: const TextStyle(fontSize: 12)),
+                    label: Text(s, style: const TextStyle(fontSize: HdsType.small)),
                     visualDensity: VisualDensity.compact,
                     selected: s == tab.activeSheet,
                     onSelected: tab.loading ? null : (_) => tab.selectSheet(s),
@@ -771,7 +776,10 @@ class _DatabaseViewState extends State<_DatabaseView> {
             dense: true,
             leading: Icon(o.isView ? Icons.visibility_outlined : Icons.table_rows_outlined, size: HdsSize.iconSm),
             title: Text(showSchema ? '${o.schema}.${o.name}' : o.name),
-            subtitle: Text(o.isView ? 'View' : 'Table', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            subtitle: Text(
+              o.isView ? 'View' : 'Table',
+              style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+            ),
             trailing: const Icon(Icons.chevron_right, size: HdsSize.iconSm),
             onTap: () => explorer.openDatabaseObject(tab, o),
           );
@@ -791,7 +799,7 @@ class _DatabaseViewState extends State<_DatabaseView> {
                 key: const ValueKey<String>('database-filter'),
                 controller: _filter,
                 onChanged: tab.setFilter,
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(fontSize: HdsType.body),
                 decoration: const InputDecoration(
                   isDense: true,
                   hintText: 'Filter tables and views',
@@ -804,7 +812,10 @@ class _DatabaseViewState extends State<_DatabaseView> {
             ),
             ToolbarIconButton(icon: Icons.refresh, tooltip: 'Reload', onPressed: tab.loading ? null : tab.load),
             const Spacer(),
-            Text('${tab.kindLabel} · read-only', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            Text(
+              '${tab.kindLabel} · read-only',
+              style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+            ),
           ],
         ),
         Expanded(child: body),
@@ -932,7 +943,10 @@ class _SqlView extends StatelessWidget {
               onSelected: (ExportFormatDto f) => runExport(context, baseName: 'query-result', format: f, attempt: tab.export),
             ),
             const ToolbarSeparator(),
-            Text('Row limit', style: TextStyle(fontSize: 12, color: c.textMuted)),
+            Text(
+              'Row limit',
+              style: TextStyle(fontSize: HdsType.small, color: c.textMuted),
+            ),
             const SizedBox(width: HdsSpace.sm),
             DropdownButton<int>(
               value: tab.maxRows,
@@ -943,7 +957,10 @@ class _SqlView extends StatelessWidget {
               onChanged: (int? v) => tab.setMaxRows(v ?? 10000),
             ),
             const Spacer(),
-            Text('DuckDB · local files only', style: TextStyle(fontSize: 12, color: c.textMuted)),
+            Text(
+              'DuckDB · local files only',
+              style: TextStyle(fontSize: HdsType.small, color: c.textMuted),
+            ),
           ],
         ),
         Expanded(

@@ -25,26 +25,49 @@ pub struct AppPaths {
     pub cache_dir: PathBuf,
 }
 
-/// Name of the per-user data folder. It is not the display name and must not
-/// change: existing installs keep their data under it.
-pub const DATA_FOLDER_NAME: &str = "handu Data Studio";
+/// Name of the per-user data folder for new installs (ADR-0057).
+pub const DATA_FOLDER_NAME: &str = "handuFORGE";
+
+/// The data folder's name before the rename (ADR-0055). An install that has
+/// data there keeps using it: see [`AppPaths::resolve`].
+pub const LEGACY_DATA_FOLDER_NAME: &str = "handu Data Studio";
 
 impl AppPaths {
     /// Resolve platform-appropriate directories (or the `HDS_DATA_DIR` override).
+    ///
+    /// New installs use the `handuFORGE` folder. An install made before the
+    /// rename, whose data is under the old folder name, keeps using that
+    /// folder (settings, projects list, connections, the encrypted credential
+    /// file, logs and the background runtime's state), so nothing is moved or
+    /// copied and nothing can be lost. The app and the background runtime
+    /// resolve the same folder because they run this same rule.
     pub fn resolve() -> CoreResult<Self> {
         if let Some(root) = std::env::var_os("HDS_DATA_DIR") {
             return Ok(Self::rooted_at(PathBuf::from(root)));
         }
-        // The folder keeps the product's first name ("handu Data Studio") so
-        // an upgrade from earlier versions finds its settings, projects
-        // list, logs and credentials where they are (ADR-0055).
-        let dirs = directories::ProjectDirs::from("com", "Handu Corporation", DATA_FOLDER_NAME)
+        let current = Self::project(DATA_FOLDER_NAME)?;
+        let legacy = Self::project(LEGACY_DATA_FOLDER_NAME)?;
+        Ok(Self::pick(current, legacy))
+    }
+
+    fn project(folder: &str) -> CoreResult<Self> {
+        let dirs = directories::ProjectDirs::from("com", "Handu Corporation", folder)
             .ok_or(CoreError::NoDataDirectory)?;
         Ok(Self {
             data_dir: dirs.data_dir().to_path_buf(),
             log_dir: dirs.data_local_dir().join("logs"),
             cache_dir: dirs.cache_dir().to_path_buf(),
         })
+    }
+
+    /// The folders in use: `legacy` only when it holds data and `current`
+    /// does not exist yet.
+    pub fn pick(current: Self, legacy: Self) -> Self {
+        if !current.data_dir.exists() && legacy.data_dir.exists() {
+            legacy
+        } else {
+            current
+        }
     }
 
     /// All directories under a single root (portable mode, mobile sandboxes, tests).
@@ -160,6 +183,39 @@ pub fn create_private_dir(dir: &Path) -> CoreResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_installs_use_the_new_folder_and_upgrades_keep_the_old_one() {
+        let tmp = tempfile::tempdir().expect("test step");
+        let current = AppPaths::rooted_at(tmp.path().join("handuforge"));
+        let legacy = AppPaths::rooted_at(tmp.path().join("handudatastudio"));
+
+        // Nothing yet: a new install.
+        assert_eq!(
+            AppPaths::pick(current.clone(), legacy.clone()).data_dir,
+            current.data_dir
+        );
+
+        // Data from before the rename, and none under the new name: keep it.
+        std::fs::create_dir_all(&legacy.data_dir).expect("test step");
+        assert_eq!(
+            AppPaths::pick(current.clone(), legacy.clone()).data_dir,
+            legacy.data_dir
+        );
+
+        // Once the new folder exists it wins.
+        std::fs::create_dir_all(&current.data_dir).expect("test step");
+        assert_eq!(
+            AppPaths::pick(current.clone(), legacy.clone()).data_dir,
+            current.data_dir
+        );
+    }
+
+    #[test]
+    fn folder_names() {
+        assert_eq!(DATA_FOLDER_NAME, "handuFORGE");
+        assert_eq!(LEGACY_DATA_FOLDER_NAME, "handu Data Studio");
+    }
 
     #[test]
     fn the_computer_key_is_created_once_and_kept() {

@@ -577,7 +577,7 @@ class _ConnectionEditorDialogState extends State<ConnectionEditorDialog> {
                         tlsMode == TlsModeDto.disable
                             ? 'The password and data travel unencrypted, and the server\'s identity is not checked.'
                             : 'The server\'s identity is not checked: anyone on the network path can pose as it and receive the password.',
-                        style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
+                        style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: HdsType.small),
                       ),
                     ),
                   const SizedBox(height: HdsSpace.sm),

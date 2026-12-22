@@ -8,13 +8,13 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/app.dart';
-import 'package:handu_data_studio/src/app/app_controller.dart';
-import 'package:handu_data_studio/src/app/scope.dart';
-import 'package:handu_data_studio/src/engine/engine.dart';
-import 'package:handu_data_studio/src/platform/file_dialogs.dart';
-import 'package:handu_data_studio/src/rust/frb_generated.dart';
-import 'package:handu_data_studio/src/shell/shell.dart';
+import 'package:handu_forge/src/app/app.dart';
+import 'package:handu_forge/src/app/app_controller.dart';
+import 'package:handu_forge/src/app/scope.dart';
+import 'package:handu_forge/src/engine/engine.dart';
+import 'package:handu_forge/src/platform/file_dialogs.dart';
+import 'package:handu_forge/src/rust/frb_generated.dart';
+import 'package:handu_forge/src/shell/shell.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 

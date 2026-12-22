@@ -408,7 +408,7 @@ class _RuleDialogState extends State<_RuleDialog> {
       controller: t,
       maxLines: maxLines,
       minLines: maxLines > 1 ? (maxLines > 6 ? 6 : maxLines) : null,
-      style: mono ? const TextStyle(fontFamily: 'monospace', fontSize: 13) : null,
+      style: mono ? const TextStyle(fontFamily: 'monospace', fontSize: HdsType.body) : null,
       decoration: InputDecoration(
         isDense: true,
         labelText: label,

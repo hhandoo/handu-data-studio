@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=handuFORGE
-Comment=Model. Connect. Explore.
-Exec=handu-forge %F
-Icon=handu-forge
-Terminal=false
-Categories=Development;Database;
-StartupWMClass=handu_forge

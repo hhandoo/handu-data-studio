@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 /// The product's name as shown to people (ADR-0055).
 const String productName = 'handuFORGE';
 
-/// The brand's gold, used for "FORGE" and the splash's spinner.
-const Color brandGold = Color(0xFFE2B33C);
+/// The brand's blue, taken from the logo's server-room light, for "FORGE"
+/// and the splash's spinner on dark surfaces (ADR-0058).
+const Color brandBlue = Color(0xFF5AA7F0);
 
-/// A darker gold with enough contrast on light surfaces (about 5:1 on white).
-const Color brandGoldDeep = Color(0xFF8A5B00);
+/// The logo's deep blue, with enough contrast on light surfaces (about 6.5:1
+/// on white), for "FORGE" on a light title bar.
+const Color brandBlueDeep = Color(0xFF0F5A9E);
 
 /// The night blue behind the logo on the splash screen.
 const Color brandNight = Color(0xFF070D1A);
@@ -50,13 +52,13 @@ class BrandWordmark extends StatelessWidget {
   /// Colour of "handu"; defaults to the title-bar text colour.
   final Color? color;
 
-  /// Colour of "FORGE"; defaults to the brand gold that reads on the title bar.
+  /// Colour of "FORGE"; defaults to the brand blue that reads on the title bar.
   final Color? forgeColor;
 
   @override
   Widget build(BuildContext context) {
     final c = context.hds;
-    // The title bar is dark in both themes: pick the gold by what it sits on.
+    // Pick the blue by what the title bar is: light or dark with the theme.
     final dark = ThemeData.estimateBrightnessForColor(c.chrome) == Brightness.dark;
     return Text.rich(
       TextSpan(
@@ -68,7 +70,7 @@ class BrandWordmark extends StatelessWidget {
           TextSpan(
             text: 'FORGE',
             style: TextStyle(
-              color: forgeColor ?? (dark ? brandGold : brandGoldDeep),
+              color: forgeColor ?? (dark ? brandBlue : brandBlueDeep),
               fontWeight: FontWeight.w800,
               letterSpacing: fontSize * 0.04,
             ),
@@ -170,14 +172,14 @@ class _SplashViewState extends State<SplashView> with SingleTickerProviderStateM
                               scale: Tween<double>(begin: 0.85, end: 1).animate(logoIn),
                               child: FadeTransition(
                                 opacity: _enter.drive(CurveTween(curve: const Interval(0, 0.5))),
-                                // A soft gold halo behind the shield.
+                                // A soft blue halo behind the shield.
                                 child: Container(
                                   width: 220,
                                   height: 220,
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     gradient: RadialGradient(
-                                      colors: <Color>[brandGold.withValues(alpha: 0.22), brandGold.withValues(alpha: 0)],
+                                      colors: <Color>[brandBlue.withValues(alpha: 0.22), brandBlue.withValues(alpha: 0)],
                                     ),
                                   ),
                                   child: const BrandLogo(size: 148),
@@ -189,7 +191,7 @@ class _SplashViewState extends State<SplashView> with SingleTickerProviderStateM
                               opacity: textIn,
                               child: Column(
                                 children: <Widget>[
-                                  const BrandWordmark(fontSize: 34, color: Colors.white, forgeColor: brandGold),
+                                  const BrandWordmark(fontSize: 34, color: Colors.white, forgeColor: brandBlue),
                                   const SizedBox(height: HdsSpace.sm),
                                   Text(
                                     'Model. Connect. Explore.',
@@ -203,7 +205,7 @@ class _SplashViewState extends State<SplashView> with SingleTickerProviderStateM
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: <Widget>[
-                                      const HdsSpinner(size: 18, strokeWidth: 2, color: brandGold, semanticsLabel: null),
+                                      const HdsSpinner(size: 18, strokeWidth: 2, color: brandBlue, semanticsLabel: null),
                                       const SizedBox(width: HdsSpace.md),
                                       Text(
                                         widget.status,

@@ -4,17 +4,17 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/app.dart';
-import 'package:handu_data_studio/src/app/app_controller.dart';
-import 'package:handu_data_studio/src/app/scope.dart';
-import 'package:handu_data_studio/src/engine/engine.dart';
-import 'package:handu_data_studio/src/shell/shell.dart';
-import 'package:handu_data_studio/src/sql_studio/sql_code_editor.dart';
-import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
+import 'package:handu_forge/src/app/app.dart';
+import 'package:handu_forge/src/app/app_controller.dart';
+import 'package:handu_forge/src/app/scope.dart';
+import 'package:handu_forge/src/engine/engine.dart';
+import 'package:handu_forge/src/shell/shell.dart';
+import 'package:handu_forge/src/sql_studio/sql_code_editor.dart';
+import 'package:handu_forge/src/sql_studio/sql_studio_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:handu_data_studio/src/explorer/explorer_tabs.dart' show ExportCancelled;
-import 'package:handu_data_studio/src/platform/file_dialogs.dart';
+import 'package:handu_forge/src/explorer/explorer_tabs.dart' show ExportCancelled;
+import 'package:handu_forge/src/platform/file_dialogs.dart';
 
 import 'app_test.dart' show FakeDialogs;
 import 'connections_test.dart' show request;

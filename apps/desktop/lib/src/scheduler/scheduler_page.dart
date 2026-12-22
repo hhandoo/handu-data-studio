@@ -530,7 +530,10 @@ class _Fact extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(label, style: TextStyle(color: context.hds.textMuted, fontSize: 12)),
+        Text(
+          label,
+          style: TextStyle(color: context.hds.textMuted, fontSize: HdsType.small),
+        ),
         const SizedBox(height: HdsSpace.xxs),
         Text(value),
       ],
@@ -556,7 +559,7 @@ class _HistoryTable extends StatelessWidget {
     Widget head(String s, {int flex = 1}) => cell(
       Text(
         s,
-        style: TextStyle(color: c.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+        style: TextStyle(color: c.textMuted, fontSize: HdsType.small, fontWeight: FontWeight.w600),
       ),
       flex: flex,
     );
@@ -1043,19 +1046,19 @@ class _TriggerDialogState extends State<TriggerDialog> {
         Text(
           'The rules could not be listed ($_rulesError); a trigger for any table still works.',
           key: const ValueKey<String>('sch-quality-rules-error'),
-          style: TextStyle(color: context.hds.textMuted, fontSize: 12),
+          style: TextStyle(color: context.hds.textMuted, fontSize: HdsType.small),
         )
       else if (gone)
         Text(
           'The project has no rules about this table now; the trigger runs again once it has.',
           key: const ValueKey<String>('sch-quality-gone'),
-          style: TextStyle(color: context.hds.textMuted, fontSize: 12),
+          style: TextStyle(color: context.hds.textMuted, fontSize: HdsType.small),
         )
       else if (_rules != null && _rules!.isEmpty)
         Text(
           'This project has no data-quality rules yet; add them in the Catalogue, Quality.',
           key: const ValueKey<String>('sch-quality-none'),
-          style: TextStyle(color: context.hds.textMuted, fontSize: 12),
+          style: TextStyle(color: context.hds.textMuted, fontSize: HdsType.small),
         ),
     ];
   }
@@ -1093,7 +1096,10 @@ class _TriggerDialogState extends State<TriggerDialog> {
         ],
       ),
       if (d.maintenance.isEmpty)
-        Text('None: runs start whenever they are due.', style: TextStyle(color: c.textMuted, fontSize: 12))
+        Text(
+          'None: runs start whenever they are due.',
+          style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+        )
       else
         for (final (i, w) in d.maintenance.indexed)
           Row(
@@ -1163,7 +1169,7 @@ class _TriggerDialogState extends State<TriggerDialog> {
               const SizedBox(height: HdsSpace.xs),
               Text(
                 'Saving publishes the pipeline as it is now; the trigger runs that version until it is saved again.',
-                style: TextStyle(color: c.textMuted, fontSize: 12),
+                style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
               ),
               const SizedBox(height: HdsSpace.lg),
               Wrap(
@@ -1457,7 +1463,10 @@ class _TriggerDialogState extends State<TriggerDialog> {
               if (usesZone)
                 Padding(
                   padding: const EdgeInsets.only(top: HdsSpace.xs),
-                  child: Text('Shown in this computer\'s time.', style: TextStyle(color: c.textMuted, fontSize: 12)),
+                  child: Text(
+                    'Shown in this computer\'s time.',
+                    style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+                  ),
                 ),
               if (_saveError != null)
                 Padding(
@@ -1574,7 +1583,10 @@ class _WindowDialogState extends State<_WindowDialog> {
               ],
             ),
             const SizedBox(height: HdsSpace.md),
-            Text('Starts on (none ticked: every day)', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            Text(
+              'Starts on (none ticked: every day)',
+              style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+            ),
             const SizedBox(height: HdsSpace.xs),
             Wrap(
               spacing: HdsSpace.xs,
@@ -1611,7 +1623,10 @@ class _WindowDialogState extends State<_WindowDialog> {
                 ],
               ),
             ),
-            Text('A window that ends at or before its start ends the next day.', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            Text(
+              'A window that ends at or before its start ends the next day.',
+              style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+            ),
             if (_problem != null)
               Padding(
                 padding: const EdgeInsets.only(top: HdsSpace.sm),
@@ -1727,7 +1742,11 @@ class _CalendarDialogState extends State<_CalendarDialog> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: <Widget>[
                                   Text(e.triggerName, overflow: TextOverflow.ellipsis),
-                                  if (e.maintenance != null) Text(e.maintenance!, style: TextStyle(color: c.warning, fontSize: 12)),
+                                  if (e.maintenance != null)
+                                    Text(
+                                      e.maintenance!,
+                                      style: TextStyle(color: c.warning, fontSize: HdsType.small),
+                                    ),
                                 ],
                               ),
                             ),

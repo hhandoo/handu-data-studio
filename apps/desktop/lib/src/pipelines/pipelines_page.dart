@@ -859,7 +859,7 @@ class _ActivityNode extends StatelessWidget {
                   if (problems > 0) Icon(Icons.error_outline, size: 14, color: c.danger),
                 ],
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: HdsSpace.xxs),
               Text(
                 describeActivity(
                   activity,
@@ -872,7 +872,7 @@ class _ActivityNode extends StatelessWidget {
               ),
               if (look != null || !enabled)
                 Padding(
-                  padding: const EdgeInsets.only(top: 2),
+                  padding: const EdgeInsets.only(top: HdsSpace.xxs),
                   child: Text(
                     !enabled ? 'Disabled' : '${look!.$1}${attempt!.attempt > 1 ? ' · attempt ${attempt!.attempt}' : ''}',
                     key: ValueKey<String>('node-status-$id'),

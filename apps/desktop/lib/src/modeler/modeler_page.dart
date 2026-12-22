@@ -517,7 +517,7 @@ class _ModelEditorViewState extends State<_ModelEditorView> {
               hintText: matches.isEmpty || _search.text.isEmpty ? 'Find table or column' : '${matches.length} found',
               prefixIcon: const Icon(Icons.search, size: 16),
               prefixIconConstraints: const BoxConstraints(minWidth: 28),
-              contentPadding: const EdgeInsets.symmetric(vertical: 6),
+              contentPadding: const EdgeInsets.symmetric(vertical: HdsSpace.sm),
             ),
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _jumpToMatch(),

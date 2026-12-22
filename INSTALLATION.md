@@ -59,11 +59,11 @@ On Linux, the `.deb` asks running background runtimes to stop first. They let ru
 | Windows | Settings → Apps → handuFORGE → Uninstall |
 | macOS | Move the app to the Bin |
 
-The app's data folder is still named `handu Data Studio` (under `Handu Corporation`), as before the product was renamed handuFORGE: upgrades from earlier versions keep using it (ADR-0055).
+New installs keep their data in a folder named `handuFORGE` (under `Handu Corporation`; on Linux `~/.local/share/handuforge`). An install made before the rename keeps using its folder, `handu Data Studio` (`~/.local/share/handudatastudio` on Linux), so nothing is moved (ADR-0057). Settings shows the folder in use.
 
 Uninstalling removes the program only. Your projects, the app's data folder (settings, connections, run history, warehouses) and passwords in the credential vault stay. To remove those too:
 1. Delete your projects and the data folder yourself (the folder is shown in Settings).
-2. Remove the "handuFORGE" entries from the system's credential vault.
+2. Remove the "handuFORGE" entries from the system's credential vault: service `com.handu.handuforge`, and `com.handu.datastudio` for entries saved before the rename.
 
 If you registered the background runtime as a service on Linux, click **Remove** under Settings → Background runtime first, or run `systemctl --user disable --now hds-runtime.service`.
 

@@ -173,7 +173,7 @@ class ResourceTable extends StatelessWidget {
           padding: const EdgeInsets.only(top: HdsSpace.xs),
           child: Text(
             rows.length > shown.length ? '${rows.length} rows kept, first ${shown.length} shown' : '${rows.length} rows',
-            style: TextStyle(color: c.textMuted, fontSize: 12),
+            style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
           ),
         ),
       ],

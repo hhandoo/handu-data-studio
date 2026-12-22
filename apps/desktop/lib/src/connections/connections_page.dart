@@ -287,7 +287,7 @@ class _TreePanel extends StatelessWidget {
               height: 28,
               child: TextField(
                 onChanged: ctl.setFilter,
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(fontSize: HdsType.body),
                 decoration: const InputDecoration(
                   isDense: true,
                   hintText: 'Filter by name, host, tag',
@@ -356,7 +356,7 @@ class _CredentialFooter extends StatelessWidget {
               message: cred.osVaultProblem ?? cred.fileVaultPath,
               child: Text(
                 text,
-                style: TextStyle(fontSize: 12, color: c.textMuted),
+                style: TextStyle(fontSize: HdsType.small, color: c.textMuted),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -457,20 +457,20 @@ class _TreeRowView extends StatelessWidget {
                 const HdsSpinner(size: 14, strokeWidth: 1.5, semanticsLabel: null)
               else
                 Icon(_iconFor(row), size: 15, color: row.isError ? c.danger : (connected ? c.accent : c.textMuted)),
-              const SizedBox(width: 6),
+              const SizedBox(width: HdsSpace.sm),
               Flexible(
                 child: Text(
                   row.label,
-                  style: TextStyle(fontSize: 13, color: row.isError ? c.danger : null),
+                  style: TextStyle(fontSize: HdsType.body, color: row.isError ? c.danger : null),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (row.detail.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(left: 6),
+                  padding: const EdgeInsets.only(left: HdsSpace.sm),
                   child: Text(
                     row.detail,
-                    style: TextStyle(color: c.textMuted, fontSize: 11),
+                    style: TextStyle(color: c.textMuted, fontSize: HdsType.caption),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -485,11 +485,11 @@ class _TreeRowView extends StatelessWidget {
                 Tooltip(
                   message: unhealthy ? 'Connection problem: ${ctl.health[p.id]?.lastError ?? ''}' : 'Connected',
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: HdsSpace.xs),
                     child: Icon(Icons.circle, size: 8, color: unhealthy ? c.danger : c.accent),
                   ),
                 ),
-              const SizedBox(width: 4),
+              const SizedBox(width: HdsSpace.xs),
             ],
           ),
         ),
@@ -827,7 +827,7 @@ class _OverviewRow extends StatelessWidget {
               Text(
                 connectionTarget(p, ctl),
                 overflow: TextOverflow.ellipsis,
-                style: context.mono.copyWith(fontSize: 12, color: c.textMuted),
+                style: context.mono.copyWith(fontSize: HdsType.small, color: c.textMuted),
               ),
             ),
             cell(
@@ -937,7 +937,7 @@ class _ConnectionView extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(profile.name, style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: HdsSpace.xxs),
                         Text(
                           '${profile.driverLabel} · ${connectionTarget(profile, ctl)}',
                           overflow: TextOverflow.ellipsis,
@@ -1138,7 +1138,7 @@ class _PreviewViewState extends State<_PreviewView> {
             src.rowCount >= ConnectionsController.previewLimit
                 ? 'First ${ConnectionsController.previewLimit} rows'
                 : '${src.rowCount} row(s)',
-            style: TextStyle(fontSize: 12, color: context.hds.textMuted),
+            style: TextStyle(fontSize: HdsType.small, color: context.hds.textMuted),
           ),
         ),
       ],

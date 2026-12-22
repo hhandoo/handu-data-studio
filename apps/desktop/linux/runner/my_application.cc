@@ -24,14 +24,15 @@ static void my_application_activate(GApplication* application) {
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   gtk_window_set_default_size(window, 1280, 720);
 
-  // If you want to use a header bar, uncomment the following lines.
-  // Header bars are commonly used in GNOME based desktop environments and
-  // allow additional widgets to be added to the title bar.
-  // See https://docs.gtk.org/gtk3/class.HeaderBar.html
-  // GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-  // gtk_widget_show(GTK_WIDGET(header_bar));
-  // gtk_header_bar_set_show_close_button(header_bar, TRUE);
-  // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+  // The window keeps the desktop's own title bar and buttons (ADR-0057):
+  // no header bar, and the app draws no window buttons of its own, so KDE
+  // Plasma, GNOME and other window managers show exactly one title bar on
+  // Wayland and X11 alike. Below this size the workbench's panels no longer
+  // fit, so the window manager is asked not to go smaller.
+  GdkGeometry hints = {};
+  hints.min_width = 800;
+  hints.min_height = 560;
+  gtk_window_set_geometry_hints(window, nullptr, &hints, GDK_HINT_MIN_SIZE);
 
   gtk_window_set_title(window, "handuFORGE");
 

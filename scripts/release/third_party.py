@@ -42,6 +42,11 @@ ALLOWED = {
     "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC", "Zlib", "Unicode-3.0",
     "Unicode-DFS-2016", "Unlicense", "CC0-1.0", "BSL-1.0", "CDLA-Permissive-2.0",
     "MPL-2.0", "OFL-1.1",
+    # libgit2 (vendored by libgit2-sys and linked statically): GPL-2.0 with its
+    # linking exception, which permits linking into a program under any terms,
+    # and LibXDiff under LGPL-2.1+. This product's whole source is public, so it
+    # can be relinked. Recorded in licence-overrides.json; see ADR-0023.
+    "GPL-2.0-only WITH AdditionRef-libgit2-linking-exception", "LGPL-2.1-or-later",
 }
 
 RUST_ROOTS = ("hds_bridge", "hds-service")

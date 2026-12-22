@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:handu_data_studio/src/engine/engine.dart';
+import 'package:handu_forge/src/engine/engine.dart';
 
 /// In-memory [Engine] for widget tests. It models a single CSV-like dataset
 /// with [rowCount] rows so paging, sorting and search requests can be

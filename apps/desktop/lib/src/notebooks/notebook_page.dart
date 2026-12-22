@@ -232,24 +232,35 @@ class _PythonPanel extends StatelessWidget {
                   ),
                   const SizedBox(width: HdsSpace.sm),
                   Flexible(
-                    child: Text(source, style: TextStyle(color: c.textMuted, fontSize: 12)),
+                    child: Text(
+                      source,
+                      style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+                    ),
                   ),
                 ],
               ),
               if (py?.executable != null)
                 Padding(
                   padding: const EdgeInsets.only(top: HdsSpace.xs),
-                  child: Text(py!.executable!, style: context.mono.copyWith(fontSize: 11), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    py!.executable!,
+                    style: context.mono.copyWith(fontSize: HdsType.caption),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               if (py?.executable != null)
                 Text(
                   '${pkg('ipykernel', py!.ipykernel)} · ${pkg('pyarrow', py.pyarrow)} · ${pkg('pandas', py.pandas)}',
-                  style: TextStyle(color: c.textMuted, fontSize: 12),
+                  style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
                 ),
               if (py?.problem != null)
                 Padding(
                   padding: const EdgeInsets.only(top: HdsSpace.xs),
-                  child: Text(py!.problem!, style: TextStyle(color: c.warning, fontSize: 12)),
+                  child: Text(
+                    py!.problem!,
+                    style: TextStyle(color: c.warning, fontSize: HdsType.small),
+                  ),
                 ),
               if (py != null)
                 Padding(
@@ -257,14 +268,17 @@ class _PythonPanel extends StatelessWidget {
                   child: Text(
                     limitsLabel(py),
                     key: const ValueKey<String>('nb-python-limits-label'),
-                    style: TextStyle(color: py.limitsEnforced ? c.textMuted : c.warning, fontSize: 12),
+                    style: TextStyle(color: py.limitsEnforced ? c.textMuted : c.warning, fontSize: HdsType.small),
                   ),
                 ),
               if (py != null)
                 Text(
                   networkLabel(py),
                   key: const ValueKey<String>('nb-python-network-label'),
-                  style: TextStyle(color: py.networkBlocked && !py.networkBlockAvailable ? c.warning : c.textMuted, fontSize: 12),
+                  style: TextStyle(
+                    color: py.networkBlocked && !py.networkBlockAvailable ? c.warning : c.textMuted,
+                    fontSize: HdsType.small,
+                  ),
                 ),
             ],
           ),
@@ -285,7 +299,7 @@ class _PythonPanel extends StatelessWidget {
             padding: const EdgeInsets.all(HdsSpace.md),
             child: Text(
               'Notebooks use the Python above. An environment adds packages from wheel files, offline.',
-              style: TextStyle(color: c.textMuted, fontSize: 12),
+              style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
             ),
           ),
         for (final e in ctl.envs)
@@ -489,7 +503,7 @@ class _PackagesDialogState extends State<_PackagesDialog> {
           children: <Widget>[
             Text(
               'Packages are installed offline, from wheel files or a requirements file with a folder of wheels. Nothing is downloaded.',
-              style: TextStyle(color: c.textMuted, fontSize: 12),
+              style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
             ),
             const SizedBox(height: HdsSpace.md),
             Expanded(
@@ -683,13 +697,16 @@ class _Editor extends StatelessWidget {
                   ? 'Unsaved'
                   : 'Saved',
               key: const ValueKey<String>('nb-save-state'),
-              style: TextStyle(color: ctl.saveError != null ? c.danger : c.textMuted, fontSize: 12),
+              style: TextStyle(color: ctl.saveError != null ? c.danger : c.textMuted, fontSize: HdsType.small),
             ),
           ],
         ),
         HdsToolbar(
           children: <Widget>[
-            Text('Add', style: TextStyle(color: c.textMuted, fontSize: 12)),
+            Text(
+              'Add',
+              style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+            ),
             const SizedBox(width: HdsSpace.xs),
             TextButton.icon(
               key: const ValueKey<String>('nb-add-code'),
@@ -968,7 +985,7 @@ class _CellViewState extends State<_CellView> {
                     value: cell.type,
                     isDense: true,
                     underline: const SizedBox.shrink(),
-                    style: TextStyle(color: c.textMuted, fontSize: 12),
+                    style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
                     items: <DropdownMenuItem<String>>[
                       for (final e in _typeLabels.entries) DropdownMenuItem<String>(value: e.key, child: Text(e.value)),
                     ],
@@ -979,7 +996,7 @@ class _CellViewState extends State<_CellView> {
                     Text(
                       '${cell.elapsedMs} ms',
                       key: ValueKey<String>('nb-elapsed-$id'),
-                      style: TextStyle(color: c.textMuted, fontSize: 12),
+                      style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
                     ),
                   ToolbarIconButton(
                     key: ValueKey<String>('nb-up-$id'),

@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **KDE Plasma showed two title bars and two close buttons** (HDS-113). On Linux the app now keeps the desktop's own title bar and draws no window buttons of its own, on Wayland and X11 (ADR-0057). Windows and macOS keep the app-drawn frame.
+- **KDE showed a generic "W" icon** for the window (HDS-114): the window's application id and the desktop entry now match (`com.handu.handuforge`).
+- **Small windows clipped the title bar and Home page.** At the minimum size (800×560) the title bar was 195 px too wide and the Home welcome header 413 px too tall. The title bar now drops its labels and collapses the search box as the window narrows, and the welcome buttons move under the text.
+- In dark theme, the info icon of a notification was white on a light background.
+
+### Changed
+
+- **New app icon** from the owner's icon package, on Linux (every hicolor size from 16 to 512 px), Windows, macOS, iOS and Android (with an adaptive icon). `scripts/brand/make_icons.py` regenerates them.
+- **The last old identifiers are renamed** (ADR-0057), and data saved under the old ones is still found:
+  - Passwords in the system's credential vault are saved under `com.handu.handuforge`. Ones saved earlier are still read, and copied to the new name.
+  - New installs keep their data in a `handuFORGE` folder. Installs from before keep their folder.
+  - New projects, catalogue, glossary and quality files carry `handuforge-…` format tags. Existing files keep theirs. **Projects created by this version do not open in 0.2.0-alpha.1 or older.**
+  - Log files are named `handuforge.<date>.log`.
+  - The bundle ids (macOS, iOS) and the Android application id are `com.handu.handuforge`.
+- **Design** (ADR-0058): in light theme the title bar and sidebar are light too. The decorative tiles use one accent colour, and colour is kept for state. Settings has a section index. "FORGE" in the wordmark and the splash use the blue of the new logo. Every workspace uses the shared type, colour and spacing tokens.
+
 ## [0.2.0-alpha.1] - 2026-12-21
 
 This release is published for Linux only (AppImage and `.deb`); Windows and macOS builds are paused (ADR-0056). CI now runs once, on the pull request to `main`, compiles the engine once and runs the end-to-end tests against the release-built engine; the release packages the bundle CI built and tested, smoke tests the AppImage and the `.deb`, attests build provenance for every file, and publishes from a checked draft.

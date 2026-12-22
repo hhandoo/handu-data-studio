@@ -236,7 +236,7 @@ class _PushReviewDialogState extends State<PushReviewDialog> {
                   Text('${p.commits.length} commit(s)', style: context.text.labelLarge),
                   for (final cm in p.commits)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      padding: const EdgeInsets.symmetric(vertical: HdsSpace.xxs),
                       child: Text('${cm.shortId}  ${cm.summary}  — ${cm.author}', style: context.mono),
                     ),
                   const SizedBox(height: HdsSpace.md),
@@ -506,7 +506,11 @@ class _GithubSignInDialogState extends State<_GithubSignInDialog> {
               const SizedBox(height: HdsSpace.sm),
               Row(
                 children: <Widget>[
-                  SelectableText(code.userCode, key: const ValueKey<String>('scm-gh-code'), style: context.mono.copyWith(fontSize: 22)),
+                  SelectableText(
+                    code.userCode,
+                    key: const ValueKey<String>('scm-gh-code'),
+                    style: context.mono.copyWith(fontSize: HdsType.display),
+                  ),
                   const SizedBox(width: HdsSpace.sm),
                   IconButton(
                     tooltip: 'Copy the code',

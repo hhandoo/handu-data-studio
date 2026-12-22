@@ -126,7 +126,7 @@ Future<void> _approveFlow(BuildContext context, QualityController q, QualityRule
               child: SingleChildScrollView(
                 child: SelectableText(
                   rule.kind == 'custom_python' ? rule.code : rule.sql,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: HdsType.body),
                 ),
               ),
             ),
@@ -365,7 +365,7 @@ class _CardRow extends StatelessWidget {
                 message: score == null ? 'No rule checked yet' : 'Share of checked rules that passed',
                 child: Text(
                   _score(score),
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: scoreColor),
+                  style: TextStyle(fontSize: HdsType.headline, fontWeight: FontWeight.w600, color: scoreColor),
                 ),
               ),
             ],
@@ -669,7 +669,7 @@ class QualitySampleTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.hds;
     final masked = sample.masked.toSet();
-    const cellPad = EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: 4);
+    const cellPad = EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: HdsSpace.xs);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -701,9 +701,12 @@ class QualitySampleTable extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
-                            Text(col, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                            Text(
+                              col,
+                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: HdsType.small),
+                            ),
                             if (masked.contains(col)) ...<Widget>[
-                              const SizedBox(width: 4),
+                              const SizedBox(width: HdsSpace.xs),
                               Tooltip(
                                 message: 'Hidden: the catalogue flags this as sensitive',
                                 child: Icon(Icons.lock_outline, size: 12, color: c.textMuted),
@@ -725,9 +728,14 @@ class QualitySampleTable extends StatelessWidget {
                             child: v == null
                                 ? Text(
                                     'NULL',
-                                    style: TextStyle(color: c.nullValue, fontStyle: FontStyle.italic, fontSize: 12),
+                                    style: TextStyle(color: c.nullValue, fontStyle: FontStyle.italic, fontSize: HdsType.small),
                                   )
-                                : Text(v, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                                : Text(
+                                    v,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: HdsType.small),
+                                  ),
                           ),
                         ),
                     ],
@@ -872,7 +880,7 @@ class _QualityTrendChartState extends State<QualityTrendChart> {
               Text(rate == null ? 'Nothing checked' : '${rate.round()}% passed', style: const TextStyle(fontWeight: FontWeight.w600)),
               Text(
                 '${p.passed} passed · ${p.warnings} warning(s) · ${p.failed} failed · ${p.errors} error(s)',
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: HdsType.small),
               ),
             ],
           ),
@@ -921,7 +929,7 @@ class _TrendPainter extends CustomPainter {
     final tp = TextPainter(
       text: TextSpan(
         text: s,
-        style: TextStyle(color: label, fontSize: 11),
+        style: TextStyle(color: label, fontSize: HdsType.caption),
       ),
       textDirection: TextDirection.ltr,
       textAlign: align,

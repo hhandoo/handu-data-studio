@@ -181,7 +181,12 @@ fn run(p: &AppPaths) -> ExitCode {
             eprintln!("could not watch for signal SIGTERM: {e}");
         }
     }
-    match hds_service::daemon::run_with(p, Arc::new(hds_credentials::OsVault), stop, drain) {
+    match hds_service::daemon::run_with(
+        p,
+        Arc::new(hds_credentials::OsVault::default()),
+        stop,
+        drain,
+    ) {
         // Stopped by SIGTERM: a distinct status, so systemd can tell a stop
         // it asked for from one a package upgrade asked for (see the unit).
         Ok(()) if terminated.load(Ordering::SeqCst) => {

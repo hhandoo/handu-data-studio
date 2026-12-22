@@ -140,29 +140,28 @@ class _WelcomeHeader extends StatelessWidget {
         color: c.panel,
         border: Border(bottom: BorderSide(color: c.border)),
       ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text('Welcome to ${info.name}', style: context.text.headlineSmall),
-                const SizedBox(height: HdsSpace.xs),
-                Text(
-                  info.tagline,
-                  style: context.text.bodyLarge?.copyWith(color: c.accent, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: HdsSpace.sm),
-                Text(
-                  'A local-first workbench for files and databases: explore data, write SQL, prepare datasets and design models. '
-                  'Projects keep your datasets, queries, models and recipes together in one folder.',
-                  style: context.text.bodyMedium?.copyWith(color: c.textMuted, height: 1.5),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: HdsSpace.xxl),
-          Wrap(
+      // Narrow workspaces put the buttons under the text; beside it the text
+      // would be squeezed into a tall column.
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          final text = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('Welcome to ${info.name}', style: context.text.headlineSmall),
+              const SizedBox(height: HdsSpace.xs),
+              Text(
+                info.tagline,
+                style: context.text.bodyLarge?.copyWith(color: c.accent, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: HdsSpace.sm),
+              Text(
+                'A local-first workbench for files and databases: explore data, write SQL, prepare datasets and design models. '
+                'Projects keep your datasets, queries, models and recipes together in one folder.',
+                style: context.text.bodyMedium?.copyWith(color: c.textMuted, height: 1.5),
+              ),
+            ],
+          );
+          final buttons = Wrap(
             spacing: HdsSpace.md,
             runSpacing: HdsSpace.md,
             children: <Widget>[
@@ -177,14 +176,30 @@ class _WelcomeHeader extends StatelessWidget {
                 label: const Text('Open Project'),
               ),
             ],
-          ),
-        ],
+          );
+          if (box.maxWidth < 760) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                text,
+                const SizedBox(height: HdsSpace.lg),
+                buttons,
+              ],
+            );
+          }
+          return Row(
+            children: <Widget>[
+              Expanded(child: text),
+              const SizedBox(width: HdsSpace.xxl),
+              buttons,
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-/// Header for the open project, with its actions.
 class _ProjectHeader extends StatelessWidget {
   const _ProjectHeader({required this.project});
 
@@ -267,7 +282,6 @@ class _ProjectStats extends StatelessWidget {
         label: 'Preparation recipes',
         value: count(scope.prep.recipes.length, scope.prep.listLoaded),
         icon: Icons.auto_fix_high_outlined,
-        tone: HdsTone.info,
         caption: 'Data Preparation',
         onTap: () => app.setWorkspace(Workspace.prep),
       ),
@@ -275,7 +289,6 @@ class _ProjectStats extends StatelessWidget {
         label: 'Saved connections',
         value: count(conns.connections.length, conns.loaded),
         icon: Icons.storage_outlined,
-        tone: HdsTone.success,
         caption: conns.sessions.isEmpty ? 'None open' : '${conns.sessions.length} open now',
         onTap: () => app.setWorkspace(Workspace.connections),
       ),
@@ -283,7 +296,6 @@ class _ProjectStats extends StatelessWidget {
         label: 'SQL Studio tabs',
         value: '${scope.sqlStudio.tabs.length}',
         icon: Icons.code,
-        tone: HdsTone.warning,
         caption: 'Open in this session',
         onTap: () => app.setWorkspace(Workspace.sqlStudio),
       ),
@@ -303,13 +315,12 @@ class _ProjectStats extends StatelessWidget {
 }
 
 class _QuickAction {
-  const _QuickAction(this.icon, this.title, this.description, this.onTap, {this.tone = HdsTone.accent, this.disabledReason});
+  const _QuickAction(this.icon, this.title, this.description, this.onTap, {this.disabledReason});
 
   final IconData icon;
   final String title;
   final String description;
   final VoidCallback? onTap;
-  final HdsTone tone;
   final String? disabledReason;
 }
 
@@ -329,18 +340,12 @@ class _QuickActions extends StatelessWidget {
       _QuickAction(Icons.code, 'New SQL Query', 'Query local files or a connected database in SQL Studio', () {
         app.setWorkspace(Workspace.sqlStudio);
         scope.sqlStudio.newTab();
-      }, tone: HdsTone.warning),
-      _QuickAction(
-        Icons.terminal,
-        'New SQL Console',
-        'A DuckDB console next to your files in the Data Explorer',
-        a.newSqlConsole,
-        tone: HdsTone.neutral,
-      ),
+      }),
+      _QuickAction(Icons.terminal, 'New SQL Console', 'A DuckDB console next to your files in the Data Explorer', a.newSqlConsole),
       _QuickAction(Icons.add_link, 'New Connection', 'PostgreSQL, MySQL, MariaDB, SQLite or DuckDB', () {
         app.setWorkspace(Workspace.connections);
         unawaited(newConnection(context, scope.connections));
-      }, tone: HdsTone.success),
+      }),
       _QuickAction(
         Icons.auto_fix_high_outlined,
         'New Recipe',
@@ -351,7 +356,6 @@ class _QuickActions extends StatelessWidget {
                 unawaited(newRecipeFlow(context, scope.prep));
               }
             : null,
-        tone: HdsTone.info,
         disabledReason: needsProject,
       ),
       _QuickAction(
@@ -421,10 +425,10 @@ class _ActionCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                IconTile(icon: action.icon, size: 30, tone: action.tone),
+                IconTile(icon: action.icon, size: 30),
                 const SizedBox(height: HdsSpace.md),
                 Text(action.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.titleSmall),
-                const SizedBox(height: 2),
+                const SizedBox(height: HdsSpace.xxs),
                 Expanded(
                   child: Text(
                     enabled ? action.description : (action.disabledReason ?? action.description),

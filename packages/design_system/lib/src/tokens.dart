@@ -213,7 +213,9 @@ class HdsColors extends ThemeExtension<HdsColors> {
   /// Grid and table column headers.
   final Color gridHeader;
 
-  /// Title bar and navigation background (dark in both themes).
+  /// Title bar (the app's menu and command bar) and navigation background.
+  /// It follows the theme, so it sits naturally under the desktop's own
+  /// window title bar (ADR-0058).
   final Color chrome;
 
   /// Borders on the chrome.
@@ -243,8 +245,8 @@ class HdsColors extends ThemeExtension<HdsColors> {
     panelAlt: Color(0xFF181A1F),
     border: Color(0xFF2C3038),
     borderStrong: Color(0xFF3A3F49),
-    textMuted: Color(0xFF8E96A3),
-    textSubtle: Color(0xFF6B7380),
+    textMuted: Color(0xFF969EAA),
+    textSubtle: Color(0xFF89909A),
     accent: Color(0xFF6AA1FF),
     accentSoft: Color(0xFF1E2D4A),
     selection: Color(0xFF233556),
@@ -265,7 +267,7 @@ class HdsColors extends ThemeExtension<HdsColors> {
     sqlKeyword: Color(0xFFCF8E6D),
     sqlString: Color(0xFF6AAB73),
     sqlNumber: Color(0xFF2AACB8),
-    sqlComment: Color(0xFF7A7E85),
+    sqlComment: Color(0xFF878B90),
     sqlFunction: Color(0xFF56A8F5),
   );
 
@@ -275,29 +277,29 @@ class HdsColors extends ThemeExtension<HdsColors> {
     panelAlt: Color(0xFFF8F9FA),
     border: Color(0xFFE3E6EA),
     borderStrong: Color(0xFFCDD2D9),
-    textMuted: Color(0xFF5F6B7A),
-    textSubtle: Color(0xFF8A94A3),
-    accent: Color(0xFF2563EB),
+    textMuted: Color(0xFF5D6977),
+    textSubtle: Color(0xFF686F7B),
+    accent: Color(0xFF2562E9),
     accentSoft: Color(0xFFE8F0FE),
     selection: Color(0xFFDCE7FD),
     hover: Color(0xFFEEF0F3),
     success: Color(0xFF137333),
     warning: Color(0xFFB45309),
-    danger: Color(0xFFDC2626),
+    danger: Color(0xFFD62626),
     info: Color(0xFF0369A1),
-    nullValue: Color(0xFF6B7380),
+    nullValue: Color(0xFF676F7C),
     gridStripe: Color(0xFFF9FAFB),
     gridHeader: Color(0xFFF3F4F6),
-    chrome: Color(0xFF111827),
-    chromeBorder: Color(0xFF1F2937),
-    chromeText: Color(0xFFE5E7EB),
-    chromeMuted: Color(0xFF9CA3AF),
-    chromeHover: Color(0xFF1F2937),
-    chromeSelection: Color(0xFF1E293B),
+    chrome: Color(0xFFEDEFF2),
+    chromeBorder: Color(0xFFD9DDE3),
+    chromeText: Color(0xFF1B2230),
+    chromeMuted: Color(0xFF566173),
+    chromeHover: Color(0xFFE2E5EA),
+    chromeSelection: Color(0xFFD6E2F8),
     sqlKeyword: Color(0xFF0033B3),
     sqlString: Color(0xFF067D17),
     sqlNumber: Color(0xFF1750EB),
-    sqlComment: Color(0xFF8C8C8C),
+    sqlComment: Color(0xFF6F6F6F),
     sqlFunction: Color(0xFF00627A),
   );
 

@@ -12,8 +12,83 @@ import '../shell/actions.dart';
 import '../updates/update_dialog.dart';
 import 'audit_log.dart';
 
-class SettingsPage extends StatelessWidget {
+/// One entry of the settings index (ADR-0058).
+class _SettingsSection {
+  const _SettingsSection(this.id, this.label, this.icon, this.body);
+
+  final String id;
+  final String label;
+  final IconData icon;
+  final Widget body;
+}
+
+const List<_SettingsSection> _sections = <_SettingsSection>[
+  _SettingsSection('appearance', 'Appearance', Icons.palette_outlined, _Appearance()),
+  _SettingsSection('network', 'Privacy & network', Icons.shield_outlined, _Network()),
+  _SettingsSection('runtime', 'Background runtime', Icons.dns_outlined, _BackgroundRuntime()),
+  _SettingsSection('updates', 'Updates', Icons.system_update_alt, _Updates()),
+  _SettingsSection('audit', 'Audit log', Icons.receipt_long_outlined, _AuditLogCard()),
+  _SettingsSection('about', 'About & data locations', Icons.info_outline, _About()),
+];
+
+/// Settings: an index of sections at the left, as in desktop IDEs, and the
+/// sections in one scrolling column. A narrow window shows the column alone.
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final ScrollController _scroll = ScrollController();
+  final Map<String, GlobalKey> _keys = <String, GlobalKey>{for (final s in _sections) s.id: GlobalKey(debugLabel: s.id)};
+  String _current = _sections.first.id;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_track);
+  }
+
+  @override
+  void dispose() {
+    _scroll
+      ..removeListener(_track)
+      ..dispose();
+    super.dispose();
+  }
+
+  /// The section whose top is nearest above the top of the view is current.
+  void _track() {
+    final view = context.findRenderObject();
+    if (view is! RenderBox || !view.attached) {
+      return;
+    }
+    final top = view.localToGlobal(Offset.zero).dy + 120;
+    var current = _sections.first.id;
+    for (final s in _sections) {
+      final box = _keys[s.id]?.currentContext?.findRenderObject();
+      if (box is RenderBox && box.attached && box.localToGlobal(Offset.zero).dy <= top) {
+        current = s.id;
+      }
+    }
+    if (_scroll.hasClients && _scroll.position.pixels >= _scroll.position.maxScrollExtent - 1) {
+      current = _sections.last.id;
+    }
+    if (current != _current) {
+      setState(() => _current = current);
+    }
+  }
+
+  Future<void> _jump(String id) async {
+    final target = _keys[id]?.currentContext;
+    setState(() => _current = id);
+    if (target == null) {
+      return;
+    }
+    await Scrollable.ensureVisible(target, duration: HdsMotion.of(context, HdsMotion.medium), curve: HdsMotion.standard);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,23 +104,97 @@ class SettingsPage extends StatelessWidget {
             subtitle: 'Stored on this computer only. Nothing here is sent anywhere.',
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(HdsSpace.xl),
-              children: const <Widget>[
-                _Appearance(),
-                SizedBox(height: HdsSpace.xl),
-                _Network(),
-                SizedBox(height: HdsSpace.xl),
-                _BackgroundRuntime(),
-                SizedBox(height: HdsSpace.xl),
-                _Updates(),
-                SizedBox(height: HdsSpace.xl),
-                _AuditLogCard(),
-                SizedBox(height: HdsSpace.xl),
-                _About(),
-              ],
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints box) {
+                // Every section is built (there are six), so the index can
+                // jump to one that is not on screen yet.
+                final list = SingleChildScrollView(
+                  key: const ValueKey<String>('settings-sections'),
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(HdsSpace.xl),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      for (final (i, s) in _sections.indexed) ...<Widget>[
+                        if (i > 0) const SizedBox(height: HdsSpace.xl),
+                        KeyedSubtree(key: _keys[s.id], child: s.body),
+                      ],
+                    ],
+                  ),
+                );
+                if (box.maxWidth < 880) {
+                  return list;
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    _SettingsIndex(current: _current, onSelect: (String id) => unawaited(_jump(id))),
+                    Expanded(child: list),
+                  ],
+                );
+              },
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsIndex extends StatelessWidget {
+  const _SettingsIndex({required this.current, required this.onSelect});
+
+  final String current;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    return Container(
+      key: const ValueKey<String>('settings-index'),
+      width: 216,
+      decoration: BoxDecoration(
+        color: c.panelAlt,
+        border: Border(right: BorderSide(color: c.border)),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: HdsSpace.lg),
+        children: <Widget>[
+          for (final s in _sections)
+            Padding(
+              padding: const EdgeInsets.only(bottom: HdsSpace.xxs),
+              child: Semantics(
+                selected: s.id == current,
+                button: true,
+                child: Material(
+                  color: s.id == current ? c.selection : Colors.transparent,
+                  borderRadius: BorderRadius.circular(HdsRadius.sm),
+                  child: InkWell(
+                    key: ValueKey<String>('settings-index-${s.id}'),
+                    borderRadius: BorderRadius.circular(HdsRadius.sm),
+                    hoverColor: c.hover,
+                    onTap: () => onSelect(s.id),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: HdsSpace.sm),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(s.icon, size: HdsSize.iconSm, color: s.id == current ? c.accent : c.textMuted),
+                          const SizedBox(width: HdsSpace.md),
+                          Expanded(
+                            child: Text(
+                              s.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.bodyMedium?.copyWith(fontWeight: s.id == current ? FontWeight.w600 : FontWeight.w400),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -104,7 +253,7 @@ class _Appearance extends StatelessWidget {
       children: <Widget>[
         SettingRow(
           title: 'Theme',
-          description: 'The window frame stays dark; work surfaces follow this choice.',
+          description: 'Applies to the whole workbench. System follows your desktop setting.',
           divider: false,
           control: SegmentedButton<ThemeMode>(
             showSelectedIcon: false,

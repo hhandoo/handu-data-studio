@@ -30,8 +30,15 @@ use crate::error::{GovernanceError, GovernanceResult};
 pub const CATALOG_DIR: &str = "catalog";
 const ASSETS_FILE: &str = "assets.json";
 const GLOSSARY_FILE: &str = "glossary.json";
-const ASSETS_FORMAT: &str = "handu-data-studio-catalog";
-const GLOSSARY_FORMAT: &str = "handu-data-studio-glossary";
+const ASSETS_FORMAT: &str = "handuforge-catalog";
+const GLOSSARY_FORMAT: &str = "handuforge-glossary";
+
+/// The format tags written before the rename to handuFORGE (ADR-0057). Such
+/// files are read as before, and keep their tag when saved (a file is written
+/// back with the tag it was read with), so the versions released before the
+/// rename can still read a project shared with them. New files get the new tag.
+const LEGACY_PREFIX: &str = "handu-data-studio-";
+const PREFIX: &str = "handuforge-";
 pub const FILE_VERSION: u32 = 1;
 
 const MAX_DESCRIPTION: usize = 4000;
@@ -735,7 +742,7 @@ pub(crate) fn check_header(
     want: &str,
     version: u32,
 ) -> GovernanceResult<()> {
-    if format != want {
+    if format != want && format != want.replacen(PREFIX, LEGACY_PREFIX, 1) {
         return Err(GovernanceError::Format {
             file: display_name(path),
             message: format!("expected format {want:?}, found {format:?}"),

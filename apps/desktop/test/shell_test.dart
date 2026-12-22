@@ -1,16 +1,16 @@
 import 'package:design_system/design_system.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/app.dart';
-import 'package:handu_data_studio/src/app/app_controller.dart';
-import 'package:handu_data_studio/src/app/layout_prefs.dart';
-import 'package:handu_data_studio/src/app/notifications.dart';
-import 'package:handu_data_studio/src/app/scope.dart';
-import 'package:handu_data_studio/src/app/shutdown.dart';
-import 'package:handu_data_studio/src/shell/shell.dart';
-import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
+import 'package:handu_forge/src/app/app.dart';
+import 'package:handu_forge/src/app/app_controller.dart';
+import 'package:handu_forge/src/app/layout_prefs.dart';
+import 'package:handu_forge/src/app/notifications.dart';
+import 'package:handu_forge/src/app/scope.dart';
+import 'package:handu_forge/src/app/shutdown.dart';
+import 'package:handu_forge/src/shell/shell.dart';
+import 'package:handu_forge/src/sql_studio/sql_studio_controller.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:handu_data_studio/src/sql_studio/sql_code_editor.dart';
+import 'package:handu_forge/src/sql_studio/sql_code_editor.dart';
 
 import 'fake_engine.dart';
 

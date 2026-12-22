@@ -1,0 +1,6 @@
+{
+  "cargo:libgit2-sys": {
+    "licence": "(MIT OR Apache-2.0) AND GPL-2.0-only WITH AdditionRef-libgit2-linking-exception AND LGPL-2.1-or-later",
+    "reason": "The crate's own code is MIT OR Apache-2.0. It vendors libgit2 (COPYING: GPL-2.0 with the linking exception) and libgit2's deps/xdiff (LGPL-2.1-or-later), both linked statically into libhds_bridge.so. Licence review 2026-12-22."
+  }
+}

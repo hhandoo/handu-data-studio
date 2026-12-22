@@ -9,7 +9,8 @@ What does not work yet, or works with limits, in the current development version
 
 - **Windows and macOS are untested for most features.** Development and testing happen on Linux; the release workflow builds Windows and macOS packages, but the features added since 0.1.0-alpha.4 (in 0.2.0-alpha.1) have not been run there.
 - **Background runtime: Linux only.** On Windows and macOS schedules run only while the app is open (no service, named-pipe or launchd adapter yet), and the packages do not include `hds-runtime`.
-- **Window frame:** the app-drawn title bar and buttons have been tested on Linux under X11 only. Moving and resizing have not been tried with every window manager, or on Wayland.
+- **Window frame:** on Linux the desktop draws the window's title bar and buttons (ADR-0057). That was checked in tests and under Xvfb, not yet on a KDE Plasma or GNOME desktop. The app-drawn frame on Windows and macOS (ADR-0033) has not been run on those systems.
+- **AppImage icon:** an AppImage started straight from a download has no installed desktop entry, so some desktops show a generic window icon. Integrate it with the desktop (for example with AppImageLauncher or Gear Lever), or use the `.deb`.
 - **Login triggers** read systemd-logind, so they work only on Linux with systemd.
 - **Kernel memory and processor limits** apply on Linux only.
 - **Releases are not code-signed.** Windows SmartScreen and macOS Gatekeeper warn on first start (see INSTALLATION.md). The update itself is verified by its Ed25519 signature.
@@ -17,8 +18,9 @@ What does not work yet, or works with limits, in the current development version
 ## Renamed to handuFORGE (ADR-0055)
 
 - **0.1.0-alpha.4 and older do not offer 0.2.0-alpha.1 as an update**: release files are now named `handu-forge-…`. Download 0.2.0-alpha.1 once from the Releases page; it upgrades in place and keeps your data.
-- **The data folder keeps its old name**, `handu Data Studio`, so upgrades keep their settings, connections and passwords.
-- **The new icons were not seen on Windows, macOS or phones** before release. The `.ico` and icon sets are generated from the 512 px logo; the 1024 px macOS and iOS icons are upscaled from it.
+- **Installs from before the rename keep their data folder's old name**, `handu Data Studio`, so upgrades keep their settings, connections and passwords. New installs use `handuFORGE` (ADR-0057).
+- **Projects created by this version do not open in 0.2.0-alpha.1 or older**: their format tag is now `handuforge-project`. Projects created earlier keep their tag and open in both.
+- **The new icons were not seen on Windows, macOS or phones.** They are generated from the owner's icon package (largest image 512 px) by `scripts/brand/make_icons.py`; the 1024 px macOS and iOS icons are upscaled from it.
 
 ## Not built yet
 

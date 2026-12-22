@@ -112,7 +112,11 @@ class _ShellState extends State<Shell> {
       SnackBar(
         content: Row(
           children: <Widget>[
-            Icon(n.isError ? Icons.error_outline : Icons.info_outline, size: 16, color: n.isError ? c.danger : Colors.white70),
+            Icon(
+              n.isError ? Icons.error_outline : Icons.info_outline,
+              size: 16,
+              color: n.isError ? c.danger : Theme.of(context).colorScheme.onInverseSurface.withValues(alpha: 0.75),
+            ),
             const SizedBox(width: HdsSpace.md),
             Expanded(child: Text(n.message)),
           ],
@@ -527,80 +531,92 @@ class _TitleBar extends StatelessWidget {
         color: c.chrome,
         border: Border(bottom: BorderSide(color: c.chromeBorder)),
       ),
-      child: Stack(
-        children: <Widget>[
-          Positioned.fill(
-            child: WindowDragArea(window: window, child: const SizedBox.expand()),
-          ),
-          Row(
+      child: LayoutBuilder(
+        // Narrow windows (the minimum is 800 px): the chips show their icon
+        // only and the search box becomes a button, so nothing overflows.
+        builder: (BuildContext context, BoxConstraints box) {
+          final compact = box.maxWidth < 1100;
+          final narrow = box.maxWidth < 940;
+          return Stack(
             children: <Widget>[
-              if (window.buttons == WindowButtons.leading)
-                WindowControls(window: window, height: HdsSize.titleBarHeight - 1)
-              else
-                const SizedBox(width: HdsSpace.md),
-              const IgnorePointer(child: _ProductMark()),
-              const SizedBox(width: HdsSpace.lg),
-              if (showMenus)
-                MenuBar(
-                  style: const MenuStyle(
-                    elevation: WidgetStatePropertyAll(0),
-                    backgroundColor: WidgetStatePropertyAll(Colors.transparent),
-                    padding: WidgetStatePropertyAll(EdgeInsets.zero),
-                  ),
-                  children: <Widget>[
-                    menu('File', 'File'),
-                    menu('Project', 'Project'),
-                    menu('View', 'View'),
-                    menu('Network', 'Network'),
-                    menu('Help', 'Help'),
-                  ],
-                ),
-              Expanded(
-                // With the app's own window frame, room on both sides of the
-                // search box is kept free to move the window by.
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: window.buttons == WindowButtons.none ? 0 : HdsSpace.xxxl),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 460),
-                      child: _CommandSearch(onTap: () => showCommandPalette(context, commands), shortcut: '${mod}K'),
-                    ),
-                  ),
-                ),
+              Positioned.fill(
+                child: WindowDragArea(window: window, child: const SizedBox.expand()),
               ),
-              ListenableBuilder(
-                listenable: app,
-                builder: (BuildContext context, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    _ChromeChip(
-                      key: const ValueKey<String>('title-project'),
-                      icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_open_outlined,
-                      label: app.project?.name ?? 'No project',
-                      tooltip: app.project?.path ?? 'Open or create a project to keep your work together',
-                      onTap: () => app.setWorkspace(Workspace.home),
+              Row(
+                children: <Widget>[
+                  if (window.buttons == WindowButtons.leading)
+                    WindowControls(window: window, height: HdsSize.titleBarHeight - 1)
+                  else
+                    const SizedBox(width: HdsSpace.md),
+                  const IgnorePointer(child: _ProductMark()),
+                  const SizedBox(width: HdsSpace.lg),
+                  if (showMenus)
+                    MenuBar(
+                      style: const MenuStyle(
+                        elevation: WidgetStatePropertyAll(0),
+                        backgroundColor: WidgetStatePropertyAll(Colors.transparent),
+                        padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                      ),
+                      children: <Widget>[
+                        menu('File', 'File'),
+                        menu('Project', 'Project'),
+                        menu('View', 'View'),
+                        menu('Network', 'Network'),
+                        menu('Help', 'Help'),
+                      ],
                     ),
-                    const SizedBox(width: HdsSpace.xs),
-                    _ChromeChip(
-                      icon: app.network.offlineMode ? Icons.cloud_off_outlined : Icons.shield_outlined,
-                      label: app.network.offlineMode ? 'Offline' : 'Local-first',
-                      color: app.network.offlineMode ? c.warning : null,
-                      tooltip: app.network.offlineMode
-                          ? 'Offline mode: no application-initiated network traffic.'
-                          : 'No accounts, no telemetry. Network is used only for your database connections and update checks.',
-                      onTap: () => app.setWorkspace(Workspace.settings),
+                  Expanded(
+                    // With the app's own window frame, room on both sides of the
+                    // search box is kept free to move the window by.
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: window.buttons == WindowButtons.none || compact ? HdsSpace.md : HdsSpace.xxxl,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 460),
+                          child: _CommandSearch(onTap: () => showCommandPalette(context, commands), shortcut: '${mod}K', compact: narrow),
+                        ),
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                  ListenableBuilder(
+                    listenable: app,
+                    builder: (BuildContext context, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        _ChromeChip(
+                          key: const ValueKey<String>('title-project'),
+                          icon: app.project == null ? Icons.folder_off_outlined : Icons.folder_open_outlined,
+                          label: app.project?.name ?? 'No project',
+                          tooltip: app.project?.path ?? 'Open or create a project to keep your work together',
+                          onTap: () => app.setWorkspace(Workspace.home),
+                          compact: compact,
+                        ),
+                        const SizedBox(width: HdsSpace.xs),
+                        _ChromeChip(
+                          icon: app.network.offlineMode ? Icons.cloud_off_outlined : Icons.shield_outlined,
+                          label: app.network.offlineMode ? 'Offline' : 'Local-first',
+                          color: app.network.offlineMode ? c.warning : null,
+                          tooltip: app.network.offlineMode
+                              ? 'Offline mode: no application-initiated network traffic.'
+                              : 'No accounts, no telemetry. Network is used only for your database connections and update checks.',
+                          onTap: () => app.setWorkspace(Workspace.settings),
+                          compact: compact,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (window.buttons == WindowButtons.trailing) ...<Widget>[
+                    const SizedBox(width: HdsSpace.sm),
+                    WindowControls(window: window, height: HdsSize.titleBarHeight - 1),
+                  ] else
+                    const SizedBox(width: HdsSpace.md),
+                ],
               ),
-              if (window.buttons == WindowButtons.trailing) ...<Widget>[
-                const SizedBox(width: HdsSpace.sm),
-                WindowControls(window: window, height: HdsSize.titleBarHeight - 1),
-              ] else
-                const SizedBox(width: HdsSpace.md),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -629,10 +645,13 @@ class _ProductMark extends StatelessWidget {
 
 /// Looks like a search field; opens the command palette.
 class _CommandSearch extends StatelessWidget {
-  const _CommandSearch({required this.onTap, required this.shortcut});
+  const _CommandSearch({required this.onTap, required this.shortcut, this.compact = false});
 
   final VoidCallback onTap;
   final String shortcut;
+
+  /// Only the search icon, for narrow windows.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -651,36 +670,41 @@ class _CommandSearch extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(HdsRadius.md),
           hoverColor: c.chromeSelection,
-          child: SizedBox(
-            height: 28,
-            child: Row(
-              children: <Widget>[
-                const SizedBox(width: HdsSpace.md),
-                Icon(Icons.search, size: 16, color: c.chromeMuted),
-                const SizedBox(width: HdsSpace.sm),
-                Expanded(
-                  child: Text(
-                    'Search commands, workspaces and actions',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: HdsType.body, color: c.chromeMuted),
+          child: compact
+              ? Tooltip(
+                  message: 'Search commands ($shortcut)',
+                  child: SizedBox.square(dimension: 28, child: Icon(Icons.search, size: 16, color: c.chromeMuted)),
+                )
+              : SizedBox(
+                  height: 28,
+                  child: Row(
+                    children: <Widget>[
+                      const SizedBox(width: HdsSpace.md),
+                      Icon(Icons.search, size: 16, color: c.chromeMuted),
+                      const SizedBox(width: HdsSpace.sm),
+                      Expanded(
+                        child: Text(
+                          'Search commands, workspaces and actions',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: HdsType.body, color: c.chromeMuted),
+                        ),
+                      ),
+                      Container(
+                        margin: const EdgeInsets.only(right: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(HdsRadius.sm),
+                          border: Border.all(color: c.chromeBorder),
+                        ),
+                        child: Text(
+                          shortcut,
+                          style: TextStyle(fontSize: HdsType.caption, color: c.chromeMuted),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                Container(
-                  margin: const EdgeInsets.only(right: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(HdsRadius.sm),
-                    border: Border.all(color: c.chromeBorder),
-                  ),
-                  child: Text(
-                    shortcut,
-                    style: TextStyle(fontSize: HdsType.caption, color: c.chromeMuted),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -689,13 +713,24 @@ class _CommandSearch extends StatelessWidget {
 
 /// A compact clickable label on the chrome.
 class _ChromeChip extends StatelessWidget {
-  const _ChromeChip({super.key, required this.icon, required this.label, required this.onTap, this.tooltip, this.color});
+  const _ChromeChip({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.tooltip,
+    this.color,
+    this.compact = false,
+  });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final String? tooltip;
   final Color? color;
+
+  /// Only the icon; the label stays in the tooltip and for screen readers.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -709,23 +744,26 @@ class _ChromeChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(icon, size: 15, color: color ?? c.chromeMuted),
-            const SizedBox(width: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 220),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: HdsType.small, color: color ?? c.chromeText, fontWeight: FontWeight.w500),
+            Icon(icon, size: 15, color: color ?? c.chromeMuted, semanticLabel: compact ? label : null),
+            if (!compact) ...<Widget>[
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: HdsType.small, color: color ?? c.chromeText, fontWeight: FontWeight.w500),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
     );
-    if (tooltip != null) {
-      chip = Tooltip(message: tooltip!, child: chip);
+    final message = compact ? (tooltip == null ? label : '$label: $tooltip') : tooltip;
+    if (message != null) {
+      chip = Tooltip(message: message, child: chip);
     }
     return chip;
   }

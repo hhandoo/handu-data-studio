@@ -281,7 +281,7 @@ class _ResultsPanelState extends State<_ResultsPanel> {
             controller: _query,
             onChanged: ctl.setQuery,
             onSubmitted: (_) => unawaited(ctl.search()),
-            style: const TextStyle(fontSize: 13),
+            style: const TextStyle(fontSize: HdsType.body),
             decoration: const InputDecoration(
               isDense: true,
               hintText: 'Search names, columns, descriptions, tags, terms',
@@ -462,7 +462,10 @@ class _MultiMenu extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text(on ? '$label · ${selected.length}' : label, style: TextStyle(color: on ? c.accent : null, fontSize: 13)),
+            Text(
+              on ? '$label · ${selected.length}' : label,
+              style: TextStyle(color: on ? c.accent : null, fontSize: HdsType.body),
+            ),
             const SizedBox(width: HdsSpace.xxs),
             Icon(Icons.arrow_drop_down, size: 18, color: on ? c.accent : c.textMuted),
           ],
@@ -1023,7 +1026,7 @@ class _AnnotationEditorState extends State<_AnnotationEditor> {
                 key: const ValueKey<String>('cat-tag-input'),
                 controller: _tag,
                 onSubmitted: (_) => _addTag(),
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(fontSize: HdsType.body),
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: 'Add a tag',

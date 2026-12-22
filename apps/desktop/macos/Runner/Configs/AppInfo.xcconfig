@@ -8,7 +8,7 @@
 PRODUCT_NAME = handuFORGE
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.handu.datastudio
+PRODUCT_BUNDLE_IDENTIFIER = com.handu.handuforge
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 Handu Corporation. Licensed under Apache-2.0.

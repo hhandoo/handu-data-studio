@@ -29,7 +29,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use thiserror::Error;
 
-const SERVICE: &str = "com.handu.datastudio";
+/// The vault service name entries are written under: the application id.
+pub const SERVICE: &str = "com.handu.handuforge";
+
+/// The service name used before the product was renamed handuFORGE
+/// (ADR-0055). Entries found only there are copied forward when first read,
+/// so connections keep their passwords across the upgrade (ADR-0057).
+pub const LEGACY_SERVICE: &str = "com.handu.datastudio";
 
 #[derive(Debug, Error)]
 pub enum CredentialError {
@@ -104,21 +110,59 @@ pub trait SecretStore: Send + Sync {
     fn backend_name(&self) -> &'static str;
 }
 
-/// The native OS vault.
-#[derive(Debug, Default)]
-pub struct OsVault;
+/// The native OS vault, under [`SERVICE`], reading entries left under
+/// [`LEGACY_SERVICE`] by earlier versions.
+#[derive(Debug)]
+pub struct OsVault {
+    inner: RenamedStore<KeyringService, KeyringService>,
+}
+
+impl Default for OsVault {
+    fn default() -> Self {
+        Self {
+            inner: RenamedStore::new(KeyringService(SERVICE), KeyringService(LEGACY_SERVICE)),
+        }
+    }
+}
 
 impl OsVault {
-    fn entry(key: &CredentialRef) -> CredentialResult<keyring::Entry> {
-        keyring::Entry::new(SERVICE, key.as_str()).map_err(map_keyring)
-    }
-
     /// Whether a usable vault was found on this machine.
     pub fn availability() -> CredentialResult<()> {
         keyring::Entry::store_status()
             .as_ref()
             .map(|_| ())
             .map_err(|e| CredentialError::VaultUnavailable(e.to_string()))
+    }
+}
+
+impl SecretStore for OsVault {
+    fn put(&self, key: &CredentialRef, secret: &Secret) -> CredentialResult<()> {
+        self.inner.put(key, secret)
+    }
+    fn get(&self, key: &CredentialRef) -> CredentialResult<Secret> {
+        self.inner.get(key)
+    }
+    fn delete(&self, key: &CredentialRef) -> CredentialResult<()> {
+        self.inner.delete(key)
+    }
+    fn backend_name(&self) -> &'static str {
+        if cfg!(target_os = "windows") {
+            "Windows Credential Manager"
+        } else if cfg!(target_vendor = "apple") {
+            "Keychain"
+        } else {
+            "Secret Service"
+        }
+    }
+}
+
+/// One service name in the OS vault.
+#[derive(Debug)]
+struct KeyringService(&'static str);
+
+impl KeyringService {
+    fn entry(&self, key: &CredentialRef) -> CredentialResult<keyring::Entry> {
+        keyring::Entry::new(self.0, key.as_str()).map_err(map_keyring)
     }
 }
 
@@ -135,32 +179,76 @@ fn map_keyring(e: keyring::Error) -> CredentialError {
     }
 }
 
-impl SecretStore for OsVault {
+impl SecretStore for KeyringService {
     fn put(&self, key: &CredentialRef, secret: &Secret) -> CredentialResult<()> {
-        Self::entry(key)?
+        self.entry(key)?
             .set_password(secret.expose())
             .map_err(map_keyring)
     }
     fn get(&self, key: &CredentialRef) -> CredentialResult<Secret> {
-        Self::entry(key)?
+        self.entry(key)?
             .get_password()
             .map(Secret::new)
             .map_err(map_keyring)
     }
     fn delete(&self, key: &CredentialRef) -> CredentialResult<()> {
-        match Self::entry(key)?.delete_credential() {
+        match self.entry(key)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(map_keyring(e)),
         }
     }
     fn backend_name(&self) -> &'static str {
-        if cfg!(target_os = "windows") {
-            "Windows Credential Manager"
-        } else if cfg!(target_vendor = "apple") {
-            "Keychain"
-        } else {
-            "Secret Service"
+        "OS vault"
+    }
+}
+
+/// A store whose name changed: writes go to `current`; a secret found only
+/// in `legacy` is copied to `current` when read. The legacy entry is removed
+/// once it is superseded (written again or deleted), never while it is the
+/// only copy, so no secret is lost if copying fails.
+#[derive(Debug)]
+pub struct RenamedStore<C, L> {
+    current: C,
+    legacy: L,
+}
+
+impl<C: SecretStore, L: SecretStore> RenamedStore<C, L> {
+    pub fn new(current: C, legacy: L) -> Self {
+        Self { current, legacy }
+    }
+}
+
+impl<C: SecretStore, L: SecretStore> SecretStore for RenamedStore<C, L> {
+    fn put(&self, key: &CredentialRef, secret: &Secret) -> CredentialResult<()> {
+        self.current.put(key, secret)?;
+        // The new value supersedes any old copy; failing to remove it leaves
+        // only a stale duplicate, so it does not fail the write.
+        if let Err(e) = self.legacy.delete(key) {
+            tracing::warn!(error = %e, "an old vault entry could not be removed");
         }
+        Ok(())
+    }
+
+    fn get(&self, key: &CredentialRef) -> CredentialResult<Secret> {
+        match self.current.get(key) {
+            Err(CredentialError::NotFound) => {}
+            other => return other,
+        }
+        let secret = self.legacy.get(key)?;
+        // Copy forward; the legacy entry stays until it is superseded.
+        if let Err(e) = self.current.put(key, &secret) {
+            tracing::warn!(error = %e, "a vault entry could not be copied to the new service name");
+        }
+        Ok(secret)
+    }
+
+    fn delete(&self, key: &CredentialRef) -> CredentialResult<()> {
+        self.current.delete(key)?;
+        self.legacy.delete(key)
+    }
+
+    fn backend_name(&self) -> &'static str {
+        self.current.backend_name()
     }
 }
 
@@ -222,5 +310,98 @@ mod tests {
         let b = CredentialRef::generate();
         assert_ne!(a, b);
         assert!(a.as_str().starts_with("hds-"));
+    }
+
+    /// A store that fails every call, for checking that no secret is lost.
+    struct Failing;
+    impl SecretStore for Failing {
+        fn put(&self, _: &CredentialRef, _: &Secret) -> CredentialResult<()> {
+            Err(CredentialError::Vault("unavailable".into()))
+        }
+        fn get(&self, _: &CredentialRef) -> CredentialResult<Secret> {
+            Err(CredentialError::NotFound)
+        }
+        fn delete(&self, _: &CredentialRef) -> CredentialResult<()> {
+            Err(CredentialError::Vault("unavailable".into()))
+        }
+        fn backend_name(&self) -> &'static str {
+            "failing"
+        }
+    }
+
+    #[test]
+    fn renamed_store_reads_an_old_entry_and_copies_it_forward() {
+        let store = RenamedStore::new(SessionVault::default(), SessionVault::default());
+        let key = CredentialRef::generate();
+        store
+            .legacy
+            .put(&key, &Secret::new("old-password"))
+            .expect("test step");
+
+        assert_eq!(store.get(&key).expect("test step").expose(), "old-password");
+        assert_eq!(
+            store.current.get(&key).expect("test step").expose(),
+            "old-password"
+        );
+        // The old copy stays until it is superseded.
+        assert!(store.legacy.get(&key).is_ok());
+
+        store
+            .put(&key, &Secret::new("new-password"))
+            .expect("test step");
+        assert_eq!(store.get(&key).expect("test step").expose(), "new-password");
+        assert!(matches!(
+            store.legacy.get(&key),
+            Err(CredentialError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn renamed_store_prefers_the_new_entry_and_deletes_both() {
+        let store = RenamedStore::new(SessionVault::default(), SessionVault::default());
+        let key = CredentialRef::generate();
+        store
+            .legacy
+            .put(&key, &Secret::new("stale"))
+            .expect("test step");
+        store
+            .current
+            .put(&key, &Secret::new("current"))
+            .expect("test step");
+        assert_eq!(store.get(&key).expect("test step").expose(), "current");
+
+        store.delete(&key).expect("test step");
+        assert!(matches!(store.get(&key), Err(CredentialError::NotFound)));
+        assert!(matches!(
+            store.legacy.get(&key),
+            Err(CredentialError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn renamed_store_keeps_the_old_entry_when_copying_fails() {
+        let store = RenamedStore::new(Failing, SessionVault::default());
+        let key = CredentialRef::generate();
+        store
+            .legacy
+            .put(&key, &Secret::new("only-copy"))
+            .expect("test step");
+        assert_eq!(store.get(&key).expect("test step").expose(), "only-copy");
+        assert_eq!(
+            store.legacy.get(&key).expect("test step").expose(),
+            "only-copy"
+        );
+        // A failed write must not remove the only copy either.
+        assert!(store.put(&key, &Secret::new("x")).is_err());
+        assert_eq!(
+            store.legacy.get(&key).expect("test step").expose(),
+            "only-copy"
+        );
+    }
+
+    #[test]
+    fn service_names_are_the_application_ids() {
+        assert_eq!(SERVICE, "com.handu.handuforge");
+        assert_eq!(LEGACY_SERVICE, "com.handu.datastudio");
     }
 }

@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/app.dart';
-import 'package:handu_data_studio/src/app/app_controller.dart';
-import 'package:handu_data_studio/src/app/scope.dart';
-import 'package:handu_data_studio/src/engine/engine.dart';
-import 'package:handu_data_studio/src/shell/shell.dart';
-import 'package:handu_data_studio/src/source_control/source_control_controller.dart';
+import 'package:handu_forge/src/app/app.dart';
+import 'package:handu_forge/src/app/app_controller.dart';
+import 'package:handu_forge/src/app/scope.dart';
+import 'package:handu_forge/src/engine/engine.dart';
+import 'package:handu_forge/src/shell/shell.dart';
+import 'package:handu_forge/src/source_control/source_control_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_engine.dart';

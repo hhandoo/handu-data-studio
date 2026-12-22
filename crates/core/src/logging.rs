@@ -18,7 +18,7 @@ static GUARD: OnceLock<WorkerGuard> = OnceLock::new();
 
 /// Initialise file logging once per process. Later calls are no-ops.
 pub fn init_file_logging(log_dir: &Path) -> CoreResult<()> {
-    init_named_file_logging(log_dir, "handu-data-studio")
+    init_named_file_logging(log_dir, "handuforge")
 }
 
 /// [`init_file_logging`] into files named `<prefix>.<date>.log` (the
