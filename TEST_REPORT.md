@@ -942,6 +942,8 @@ Not checked here: the jobs themselves on a runner (service containers, the artif
 
 First run on GitHub, CI run 51015772061 on pull request 21: the Rust job failed in Scenario G, because the update-source variables had been made workflow-wide (HDS-111); the app job was skipped. Fixed by scoping them to the app job.
 
+Second run, CI run 51024587298: the Rust job passed format, clippy, every test and every connector test against PostgreSQL, MySQL 8 and MariaDB, then the MSRV check ran out of disk (HDS-112); the app job was skipped. Fixed by freeing disk space first.
+
 Not checked here: actions/cache and rust-cache behaviour, `actions/attest-build-provenance`, the draft upload and its check, and installing the `.deb` with apt on the runner.
 
 ### Not verified
