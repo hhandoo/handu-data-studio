@@ -7,7 +7,8 @@
 # python-build-standalone runtime from its GitHub release and refuses it
 # unless its SHA-256 matches python-runtime.lock. It then installs the
 # hash-pinned wheels of python-requirements-<platform>.txt (ipykernel, pandas,
-# pyarrow and their dependencies) from PyPI with --require-hashes. The result
+# pyarrow and their dependencies) from PyPI with --require-hashes.
+# HDS_DOWNLOAD_CACHE keeps the verified runtime between runs (fetch_pinned.sh). The result
 # is <bundle-dir>/python, where the app looks for it (python::bundled_candidate),
 # with THIRD_PARTY_PYTHON.txt listing the runtime and package licences.
 set -euo pipefail
@@ -18,14 +19,12 @@ lock="$here/python-runtime.lock"
 reqs="$here/python-requirements-$platform.txt"
 [[ -d "$bundle" ]] || { echo "no bundle folder $bundle" >&2; exit 1; }
 [[ -f "$reqs" ]] || { echo "no pinned packages for $platform" >&2; exit 1; }
-read -r _ release file sha < <(grep -E "^$platform[[:space:]]" "$lock") \
+read -r _ release file sha < <(grep -E "^${platform}[[:space:]]" "$lock") \
   || { echo "no pinned runtime for $platform" >&2; exit 1; }
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 url="https://github.com/astral-sh/python-build-standalone/releases/download/$release/${file//+/%2B}"
-curl --proto '=https' --tlsv1.2 -fsSL -o "$work/runtime.tar.gz" "$url"
-echo "$sha  $work/runtime.tar.gz" | sha256sum -c --quiet - \
-  || { echo "the downloaded Python runtime does not match its pinned SHA-256" >&2; exit 1; }
+"$here/fetch_pinned.sh" "$url" sha256 "$sha" "$work/runtime.tar.gz"
 
 rm -rf "$bundle/python"
 tar -xzf "$work/runtime.tar.gz" -C "$work"

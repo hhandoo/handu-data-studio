@@ -1,82 +1,61 @@
 name: CI
 
-# Branch model: work lands on `dev`, which runs no workflow (development is
-# tested locally); `dev` is merged into `main` by pull request; every push to
-# `main` runs release.yml, which calls this workflow first, so nothing is
-# released without the full suite passing. That is the only automatic run:
-# pushes to `dev` and pull requests do not start it, so the suite runs once
-# per release. It can also be started by hand (Actions -> CI -> Run workflow).
+# Linux only (ADR-0056). Windows and macOS are not built or released for now.
 #
-# Jobs run one at a time, in the order below (each `needs` the previous
-# one, and matrices use max-parallel: 1). A failure stops the jobs after it,
-# but a matrix finishes every platform (fail-fast: false), and the Rust tests
-# run with --no-fail-fast, so one run reports every failure on every platform
-# (HDS-106).
+# Branch model: work lands on `dev`, which runs no workflow. CI runs on the
+# pull request from `dev` to `main`, once per release; a newer push to that
+# pull request cancels the older run. Merge only when it has passed: the
+# release (release.yml) refuses a `main` commit whose pull request did not
+# pass CI, and packages the bundle that this run built and tested, so the
+# release neither runs the suite again nor rebuilds the app. CI can also be
+# started by hand (Actions -> CI -> Run workflow).
 #
-# Rust is pinned to an exact version, not `stable`, so a new Rust release
-# cannot change lints or Cargo's folder layout under a release (HDS-103,
-# HDS-104). Raise it on purpose, after running clippy and the tests locally
-# with `cargo +<version>`.
+# Two jobs, one after the other, so a single runner serves them:
+#   rust: version, format, clippy, tests, connectors against real database
+#         servers, MSRV; one build serves all of them.
+#   app:  Dart format, analyze and tests, licence policy, the release build
+#         of the app and the background runtime, the end-to-end test through
+#         the real engine; uploads the tested bundle for the release.
+#
+# Runner: the repository variable HDS_LINUX_RUNNER selects it, as JSON:
+# unset means GitHub's "ubuntu-24.04"; for a self-hosted runner set it to its
+# labels, e.g. ["self-hosted","linux","x64"]. A self-hosted runner needs
+# Docker (database service containers) and either the system packages of
+# scripts/ci/linux-deps.sh or passwordless sudo to install them. See
+# docs/release/self-hosted-runner.md.
+#
+# Rust is pinned to an exact version so a new Rust release cannot change
+# lints or Cargo's folder layout under a release (HDS-103, HDS-104).
 on:
-  workflow_call:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # One CI run at a time; a newer manual run waits for the running one to finish
-  # (GitHub keeps only the newest waiting run). When release.yml calls this
-  # workflow, the run already holds the release group, so it gets a group of
-  # its own here instead of waiting on itself.
-  group: ${{ github.workflow == 'CI' && 'ci' || format('ci-called-{0}', github.run_id) }}
-  cancel-in-progress: false
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   FLUTTER_VERSION: "3.50.3"
+  RUST_VERSION: "1.100.1"
   CARGO_TERM_COLOR: always
+  # Embedded at build time so the in-app updater checks this repository; the
+  # bundle built here is the one released.
+  HDS_GITHUB_OWNER: ${{ vars.HDS_GITHUB_OWNER || github.repository_owner }}
+  HDS_GITHUB_REPOSITORY: ${{ vars.HDS_GITHUB_REPOSITORY || github.event.repository.name }}
+  HDS_UPDATE_PUBLIC_KEY: ${{ vars.HDS_UPDATE_PUBLIC_KEY }}
 
 jobs:
-  rust-lint:
-    name: Rust format & clippy
-    needs: version
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
-        with:
-          toolchain: "1.100.1"
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Install Linux dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  rust-test:
-    name: Rust tests (${{ matrix.os }})
-    needs: rust-msrv
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
-        with:
-          toolchain: "1.100.1"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config
-      - run: cargo test --workspace --locked --no-fail-fast
-
-  connectors-servers:
-    name: Database connectors against real servers
-    needs: rust-test
-    runs-on: ubuntu-24.04
+  rust:
+    name: Rust
+    # Pull requests from forks never run here: a self-hosted runner must not
+    # execute code from outside the repository.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.HDS_LINUX_RUNNER || '"ubuntu-24.04"') }}
+    timeout-minutes: 90
     services:
       mysql:
         image: mysql:8.4
@@ -98,139 +77,115 @@ jobs:
         options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Version consistency
+        run: scripts/check_version.sh
+      - name: System packages
+        run: scripts/ci/linux-deps.sh
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
         with:
-          toolchain: "1.100.1"
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config openssl
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Start PostgreSQL 16 with TLS (self-signed certificate)
         run: |
-          mkdir -p /tmp/pgtls && cd /tmp/pgtls
-          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=hds-test" -keyout server.key -out server.crt
-          sudo chown 999:999 server.key server.crt && sudo chmod 600 server.key
-          docker run -d --name pg -p 5432:5432 -e POSTGRES_USER=hds -e POSTGRES_PASSWORD=hds-test-pw -e POSTGRES_DB=hds_test \
-            -v /tmp/pgtls:/tls:ro postgres:16 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
-          for i in $(seq 1 60); do docker exec pg pg_isready -U hds -d hds_test && break; sleep 1; done
+          tls="$RUNNER_TEMP/pgtls"; rm -rf "$tls"; mkdir -p "$tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=hds-test" -keyout "$tls/server.key" -out "$tls/server.crt"
+          docker rm -f hds-ci-pg >/dev/null 2>&1 || true
+          # The key must belong to the server's user (999) inside the container;
+          # that is set in a container, so the runner needs no root.
+          docker run --rm -v "$tls:/tls" postgres:16 sh -c 'chown 999:999 /tls/server.key /tls/server.crt && chmod 600 /tls/server.key'
+          docker run -d --name hds-ci-pg -p 5432:5432 -e POSTGRES_USER=hds -e POSTGRES_PASSWORD=hds-test-pw -e POSTGRES_DB=hds_test \
+            -v "$tls:/tls:ro" postgres:16 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
+          for _ in $(seq 1 60); do docker exec hds-ci-pg pg_isready -U hds -d hds_test && break; sleep 1; done
       - name: Allow KILL QUERY for the test user
         run: |
           docker exec ${{ job.services.mysql.id }} mysql -uroot -proot-test-pw -e "GRANT PROCESS ON *.* TO 'hds'@'%'"
           docker exec ${{ job.services.mariadb.id }} mariadb -uroot -proot-test-pw -e "GRANT PROCESS ON *.* TO 'hds'@'%'"
-      - name: PostgreSQL and MySQL 8
+      - name: Connectors against PostgreSQL and MySQL 8
         env:
           HDS_TEST_PG: host=127.0.0.1 port=5432 user=hds password=hds-test-pw dbname=hds_test
           HDS_TEST_MYSQL: host=127.0.0.1 port=3306 user=hds password=hds-test-pw dbname=hds_test
         run: |
           cargo test -p hds-connectors --locked -- --include-ignored
           cargo test -p hds-modeler --locked --test migrate
-      - name: MariaDB
+      - name: Connectors against MariaDB
         env:
           HDS_TEST_MYSQL: host=127.0.0.1 port=3307 user=hds password=hds-test-pw dbname=hds_test
         run: |
           cargo test -p hds-connectors --locked mysql -- --include-ignored
           cargo test -p hds-modeler --locked --test migrate mysql
-
-  rust-msrv:
-    name: Rust MSRV (1.89)
-    needs: rust-lint
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Stop PostgreSQL
+        if: always()
+        run: |
+          docker rm -f hds-ci-pg >/dev/null 2>&1 || true
+          # The key files belong to the container's user; remove them the same way.
+          docker run --rm -v "$RUNNER_TEMP:/t" postgres:16 rm -rf /t/pgtls || true
       - uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # 1.89
         with:
           toolchain: "1.89"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev libdbus-1-dev pkg-config
-      - run: cargo check --workspace --locked
+      - name: MSRV (1.89)
+        # Checked last, in its own target folder, so it never invalidates the
+        # build above.
+        env:
+          CARGO_TARGET_DIR: target/msrv
+        run: cargo +1.89 check --workspace --locked
 
-  flutter:
-    name: Flutter analyze & test
-    needs: connectors-servers
-    runs-on: ubuntu-24.04
+  app:
+    name: App (Flutter, build, end-to-end)
+    needs: rust
+    runs-on: ${{ fromJSON(vars.HDS_LINUX_RUNNER || '"ubuntu-24.04"') }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: System packages
+        run: scripts/ci/linux-deps.sh
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - name: Install Linux dependencies
-        # The app's native-assets packages (cnativeapi) compile against GTK,
-        # X11 and Xi when the app is analysed or tested (HDS-108).
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev
-      - name: Analyze and test packages and app
+      - name: Dart format, analyze and tests
         run: |
           set -e
           for p in packages/design_system packages/data_grid packages/sql_editor apps/desktop; do
             echo "::group::$p"
             (cd "$p" && flutter pub get)
-            (cd "$p" && find lib test -name '*.dart' -not -path 'lib/src/rust/*' 2>/dev/null | xargs dart format -l 140 --output=none --set-exit-if-changed)
+            (cd "$p" && find lib test -name '*.dart' -not -path 'lib/src/rust/*' -print0 2>/dev/null | xargs -0 dart format -l 140 --output=none --set-exit-if-changed)
             (cd "$p" && flutter analyze && if [ -d test ]; then flutter test; fi)
             echo "::endgroup::"
           done
-
-  licences:
-    name: Third-party licences and SBOM
-    needs: flutter
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - name: Install Linux dependencies
-        # The app's native-assets packages (cnativeapi) compile against GTK,
-        # X11 and Xi when the app is analysed or tested (HDS-108).
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev
       - name: Licence policy, notices and SBOM
+        # The tool reads every crate on every target, so all are fetched.
         run: |
           cargo fetch --locked
-          (cd apps/desktop && flutter pub get)
           python3 scripts/release/test_third_party.py
-
-  version:
-    name: Version consistency
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: scripts/check_version.sh
-
-  build:
-    name: Build desktop (${{ matrix.os }})
-    needs: licences
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: linux
-          - os: windows-latest
-            target: windows
-          - os: macos-latest
-            target: macos
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
-        with:
-          toolchain: "1.100.1"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: ". -> target"
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev liblzma-dev libstdc++-12-dev libsecret-1-dev xvfb
-      - name: Build
+      - name: Build the app (release)
         working-directory: apps/desktop
-        run: flutter build ${{ matrix.target }} --release
-      - name: End-to-end test through the real engine (Linux)
-        if: runner.os == 'Linux'
+        run: flutter build linux --release
+      - name: Build the background runtime (release)
+        run: |
+          cargo build --locked --release -p hds-service --bin hds-runtime
+          install -m 0755 target/release/hds-runtime apps/desktop/build/linux/x64/release/bundle/lib/hds-runtime
+      - name: End-to-end test through the real engine
         working-directory: apps/desktop
         run: xvfb-run -a flutter test integration_test -d linux
+      - name: Keep the tested bundle for the release
+        # The end-to-end test builds a debug app in its own folder, so the
+        # release bundle above is unchanged. A tar keeps file modes.
+        run: tar -C apps/desktop/build/linux/x64/release -czf "$RUNNER_TEMP/linux-bundle.tar.gz" bundle
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-bundle
+          path: ${{ runner.temp }}/linux-bundle.tar.gz
+          retention-days: 14
+          if-no-files-found: error

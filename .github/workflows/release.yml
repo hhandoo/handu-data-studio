@@ -1,13 +1,23 @@
 name: Release
 
 # Publishes a GitHub Release for every new version that reaches `main`.
+# Linux only (ADR-0056): an AppImage, a .deb and the SBOM.
 #
-# Branch model: fixes are pushed to `dev` (no workflow runs there), then `dev` is
-# merged into `main` by pull request. Each push to `main` runs the full CI
-# suite (ci.yml) and, when it passes and `v<version>` is not yet released,
-# builds all desktop packages, writes SHA256SUMS, signs it when the signing
-# key is configured, and publishes the release with tag `v<version>` on the
-# merged commit. Versions with a suffix (0.2.0-beta.1) are pre-releases.
+# Branch model: work is pushed to `dev` (no workflow runs there), then `dev`
+# is merged into `main` by pull request. CI (ci.yml) runs on that pull
+# request: it tests everything, builds the release bundle and tests it end
+# to end. A push to `main` then:
+#   prepare: checks the version, skips a version already released, and finds
+#            the passed CI run of the merged pull request; without one it
+#            stops, so nothing is released that CI did not pass;
+#   package: packages that CI run's tested bundle (no second test run and no
+#            rebuild), with the bundled Python and Spark, notices and SBOM;
+#   publish: writes SHA256SUMS, signs it when the signing key is configured,
+#            and publishes the release with tag `v<version>` on the merged
+#            commit. Versions with a suffix (0.2.0-beta.1) are pre-releases.
+#
+# Runner: the repository variable HDS_LINUX_RUNNER (see ci.yml); the publish
+# job, which holds the signing key, always runs on GitHub's runner.
 #
 # Bump the version on `dev` to cut a release: see
 # docs/release/release-checklist.md.
@@ -20,32 +30,30 @@ on:
 permissions:
   contents: read
 
-# One release at a time, never cancelled. Jobs run one after another:
-# prepare -> ci (the whole CI workflow, itself sequential) -> notices ->
-# build (one platform at a time) -> sign-and-publish.
+# One release at a time, never cancelled.
 concurrency:
   group: release
   cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: "3.50.3"
-  # Embedded at build time so the in-app updater checks this repository.
-  # Defaults to the repository the workflow runs in; the private key never
-  # leaves the signing job.
-  HDS_GITHUB_OWNER: ${{ vars.HDS_GITHUB_OWNER || github.repository_owner }}
-  HDS_GITHUB_REPOSITORY: ${{ vars.HDS_GITHUB_REPOSITORY || github.event.repository.name }}
-  HDS_UPDATE_PUBLIC_KEY: ${{ vars.HDS_UPDATE_PUBLIC_KEY }}
+  RUST_VERSION: "1.100.1"
 
 jobs:
   prepare:
     # Releases are made from `main` only, also when started by hand: a run
     # on another branch or tag would sign and publish unreviewed code.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.HDS_LINUX_RUNNER || '"ubuntu-24.04"') }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       release: ${{ steps.v.outputs.release }}
+      ci_run: ${{ steps.ci.outputs.run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: v
@@ -54,7 +62,6 @@ jobs:
         run: |
           scripts/check_version.sh
           version="$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version *=/{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)"
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then scripts/check_version.sh "$GITHUB_REF_NAME"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -63,134 +70,83 @@ jobs:
           else
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
+      - id: ci
+        # The pull request merged as this commit, and CI's passed run on its
+        # last commit. CI tests the pull request merged into `main`, which is
+        # this commit as long as `main` did not move in between.
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main" and .merge_commit_sha == env.GITHUB_SHA)][0] | "\(.number) \(.head.sha)"')"
+          read -r number head <<<"$pr"
+          if [[ -z "$number" || "$number" == null ]]; then
+            echo "::error::$GITHUB_SHA is not the merge of a pull request into main; release only by merging a pull request that passed CI."
+            exit 1
+          fi
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          if [[ -z "$run" ]]; then
+            echo "::error::CI has not passed on pull request #$number (commit $head). Wait for CI to pass before merging; then start this workflow again (Actions -> Release -> Run workflow)."
+            exit 1
+          fi
+          echo "Pull request #$number, CI run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
-  # The whole CI suite: Rust format, clippy, tests on three OSes, MSRV,
-  # connectors against real servers, Dart format, analyze and tests, desktop
-  # builds and the end-to-end test.
-  ci:
+  package:
     needs: prepare
     if: needs.prepare.outputs.release == 'true'
-    uses: ./.github/workflows/ci.yml
-
-  # Licence check and notices, made once on Linux, where the tool is tested
-  # in CI, and handed to every platform's package (HDS-110). The tool reads
-  # every crate on every target, so all crate sources are fetched first.
-  notices:
-    needs: [prepare, ci]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
-        with:
-          toolchain: "1.100.1"
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Licence policy and notices
-        run: |
-          cargo fetch --locked
-          (cd apps/desktop && flutter pub get)
-          mkdir -p third-party
-          python3 scripts/release/third_party.py check
-          python3 scripts/release/third_party.py notices third-party/THIRD_PARTY_NOTICES.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: third-party
-          path: third-party/THIRD_PARTY_NOTICES.txt
-          if-no-files-found: error
-
-  build:
-    needs: [prepare, ci, notices]
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: linux
-          - os: windows-latest
-            target: windows
-          - os: macos-latest   # arm64
-            target: macos
-          - os: macos-15-intel # x64
-            target: macos
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON(vars.HDS_LINUX_RUNNER || '"ubuntu-24.04"') }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      # Verified downloads (Python, JRE, Spark, AppImage tools) kept between
+      # runs on a self-hosted runner.
+      HDS_DOWNLOAD_CACHE: ${{ vars.HDS_DOWNLOAD_CACHE }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: System packages
+        run: scripts/ci/linux-deps.sh
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
         with:
-          toolchain: "1.100.1"
+          toolchain: ${{ env.RUST_VERSION }}
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev liblzma-dev libstdc++-12-dev libsecret-1-dev libfuse2 dpkg-dev
-          # A fixed release, checked against its SHA-256: a moving "continuous"
-          # build would put unreviewed code into every Linux package.
-          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
-          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" | sha256sum -c -
-          sudo install -m 0755 appimagetool /usr/local/bin/appimagetool
-          rm appimagetool
-          # The AppImage runtime has no versioned releases: the build pins the
-          # one that was reviewed and fails if upstream replaces it (update the
-          # hash after reviewing the new one).
-          curl -fsSL -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
-          echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  $RUNNER_TEMP/runtime-x86_64" | sha256sum -c -
-      - name: Build
-        working-directory: apps/desktop
-        run: flutter build ${{ matrix.target }} --release
-      - name: Package (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          # The notices and SBOM cover crates for every target, not only the
-          # ones this Linux build downloaded (HDS-110).
-          cargo fetch --locked
-          APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime-x86_64" scripts/package/linux.sh "$VERSION" dist
+          cache: true
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: runner.os != 'Linux'
         with:
-          name: third-party
-          path: third-party
-      - name: Third-party notices (Windows and macOS)
-        if: runner.os != 'Linux'
-        shell: bash
+          name: linux-bundle
+          path: ${{ runner.temp }}/ci-bundle
+          run-id: ${{ needs.prepare.outputs.ci_run }}
+          github-token: ${{ github.token }}
+      - name: Unpack the bundle CI built and tested
         run: |
-          # Linux packaging writes its own; here the notices made by the
-          # notices job go into the bundle.
-          if [ "$RUNNER_OS" = Windows ]; then
-            dest=apps/desktop/build/windows/x64/runner/Release
-          else
-            dest="$(find apps/desktop/build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)/Contents/Resources"
-          fi
-          [ -d "$dest" ] || { echo "::error::no bundle folder at $dest"; exit 1; }
-          cp third-party/THIRD_PARTY_NOTICES.txt LICENSE NOTICE "$dest/"
-      - name: Package (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+          dest=apps/desktop/build/linux/x64/release
+          rm -rf "$dest/bundle"; mkdir -p "$dest"
+          tar -xzf "$RUNNER_TEMP/ci-bundle/linux-bundle.tar.gz" -C "$dest"
+          test -x "$dest/bundle/handu_forge" && test -x "$dest/bundle/lib/hds-runtime"
+      - name: Package
         run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe")) { choco install innosetup -y --no-progress }
-          $bundle = Resolve-Path apps/desktop/build/windows/x64/runner/Release
-          New-Item -ItemType Directory -Force dist | Out-Null
-          $outDir = Resolve-Path dist
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" /DAppVersion=$env:VERSION /DSourceDir=$bundle /DOutputDir=$outDir /DOutputBase="handu-forge-$env:VERSION-windows-x64-setup" scripts/package/windows.iss
-      - name: Package (macOS)
-        if: runner.os == 'macOS'
-        run: scripts/package/macos.sh "$VERSION" dist
+          # Notices and SBOM read every crate and Dart package (HDS-110).
+          cargo fetch --locked
+          (cd apps/desktop && flutter pub get)
+          scripts/package/appimage_tools.sh "$RUNNER_TEMP/appimage"
+          PATH="$RUNNER_TEMP/appimage:$PATH" APPIMAGE_RUNTIME="$RUNNER_TEMP/appimage/runtime-x86_64" \
+            HDS_RUNTIME_PREBUILT=1 scripts/package/linux.sh "$VERSION" dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: dist-${{ matrix.os }}
+          name: dist-linux
           path: dist/*
           if-no-files-found: error
 
-  sign-and-publish:
-    needs: [prepare, build]
+  publish:
+    needs: [prepare, package]
+    # GitHub's runner, never a self-hosted one: this job holds the signing key.
     runs-on: ubuntu-24.04
     # Approval rules and the signing secret can be attached to this
     # environment in the repository settings (docs/release/release-checklist.md).
@@ -203,10 +159,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
         with:
-          toolchain: "1.100.1"
+          toolchain: ${{ env.RUST_VERSION }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          # The packages only: the notices artifact is already inside them.
           pattern: dist-*
           path: dist
           merge-multiple: true

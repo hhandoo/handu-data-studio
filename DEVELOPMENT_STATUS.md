@@ -215,9 +215,9 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 
 | Platform | Build | Run | Notes |
 | --- | --- | --- | --- |
-| Linux x64 | ✅ local | ✅ headless (Xvfb) smoke run | AppImage/deb packaging scripted, not yet produced by CI. App-drawn window frame (ADR-0033) verified: no system decorations, close exits cleanly; moving, maximizing and edge resizing need a window manager, which the test machine does not have |
-| Windows x64 | CI workflow | — | not yet verified on hardware; the app-drawn window frame is not built or run there yet |
-| macOS arm64/x64 | CI workflow | — | signing/notarization not configured; the app-drawn window frame is not built or run there yet |
+| Linux x64 | ✅ local and CI | ✅ headless (Xvfb) end-to-end test in CI | The only released platform (ADR-0056): AppImage and `.deb` packaged from the bundle CI tested. App-drawn window frame (ADR-0033) verified: no system decorations, close exits cleanly; moving, maximizing and edge resizing need a window manager, which the test machine does not have |
+| Windows x64 | paused | — | Not built or released for now (ADR-0056). Rust tests and the app build passed in CI on 2026-12-21; never run on hardware |
+| macOS arm64/x64 | paused | — | Not built or released for now (ADR-0056). Rust tests and the app build passed in CI on 2026-12-21; never run on hardware; signing/notarization not configured |
 | Android / iOS | ❌ | ❌ | Phase 8 |
 
 No platform beyond Linux is claimed as supported until built and tested.

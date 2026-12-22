@@ -917,6 +917,20 @@ Checked here before the next attempt:
 
 Not run here: the Windows installer (Inno Setup) and the macOS disk images; they run in the release.
 
+### Linux-only pipeline (ADR-0056), checked locally, 2026-12-22
+
+Not yet run on GitHub or on a self-hosted runner.
+
+| Check | Result |
+|---|---|
+| `actionlint` 1.7 with ShellCheck on `ci.yml` and `release.yml`; ShellCheck (`-S warning`) on `scripts/ci/*.sh` and `scripts/package/*.sh` | clean (after fixing a `grep -q` under `pipefail` race in `linux-deps.sh` and two style findings) |
+| `scripts/ci/linux-deps.sh` on Ubuntu 24.04 with every package installed | reports all 16 present, installs nothing. `libfuse2` was dropped: Ubuntu 24.04 renamed it, and appimagetool now runs without FUSE |
+| `fetch_pinned.sh` through `appimage_tools.sh` | cold cache downloads and caches; warm cache reuses; a corrupted cache entry is downloaded again and replaced; a wrong pinned checksum fails and caches nothing |
+| `linux.sh 0.2.0-alpha.1` with `HDS_RUNTIME_PREBUILT=1` and `HDS_DOWNLOAD_CACHE`, real Python, JRE and Spark, on a renamed copy of an earlier release bundle | cold: passed in 1194 s; warm (every download from the cache): passed in 232 s. AppImage 716,810,744 bytes, `.deb` 653,983,608 bytes, SBOM; no FUSE warning |
+| The release gate (`prepare` step `ci`) against the real repository, read-only | refuses the merge of PR #20, which had no CI run on the pull request; refuses a commit that is not a pull-request merge; finds a passed CI run by its head commit |
+
+Not checked here: the jobs themselves on a runner (service containers, the artifact hand-over between the CI and release runs, the publish job).
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
