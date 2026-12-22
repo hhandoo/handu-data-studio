@@ -966,6 +966,16 @@ fn branches_run_in_parallel_up_to_the_limit() {
             host(move |a, _| {
                 let c = n.fetch_add(1, Ordering::SeqCst) + 1;
                 pk.fetch_max(c, Ordering::SeqCst);
+                // The branches wait (up to a bound) until as many run at once
+                // as the limit allows, so a slow runner that starts a thread
+                // late cannot make them miss each other; then they stay a
+                // while, so going over the limit would show.
+                if ["b", "c", "d"].contains(&a.id.as_str()) {
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    while pk.load(Ordering::SeqCst) < expected && Instant::now() < deadline {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                }
                 std::thread::sleep(Duration::from_millis(60));
                 o.lock().push(a.id.clone());
                 n.fetch_sub(1, Ordering::SeqCst);

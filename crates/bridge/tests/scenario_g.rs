@@ -122,9 +122,18 @@ fn local_work_still_runs() {
 
 #[test]
 fn the_app_works_offline_and_makes_no_outside_connection() {
+    // In offline mode a kernel only starts cut off from the network, which
+    // only Linux (Landlock) can enforce; elsewhere none starts, by design
+    // (D14), so the Python parts run on Linux only.
     let python = std::env::var("HDS_TEST_PYTHON")
         .ok()
-        .filter(|p| !p.is_empty());
+        .filter(|p| !p.is_empty())
+        .filter(|_| {
+            if !hds_kernel::NETWORK_BLOCK_AVAILABLE {
+                eprintln!("Python parts skipped: this system cannot cut a kernel off the network");
+            }
+            hds_kernel::NETWORK_BLOCK_AVAILABLE
+        });
     let dir = tempfile::tempdir().expect("tmp");
 
     // Start-up, then offline mode.

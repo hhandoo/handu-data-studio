@@ -182,13 +182,17 @@ pub fn download_and_verify(
     let cleanup = || {
         let _ = std::fs::remove_file(&part_path);
     };
+    // The file is closed before it is removed: Windows does not remove an
+    // open file until its last handle is closed.
     let size = match (result, flush) {
         (Ok(n), Ok(())) => n,
         (Err(e), _) => {
+            drop(writer);
             cleanup();
             return Err(e);
         }
         (_, Err(e)) => {
+            drop(writer);
             cleanup();
             return Err(UpdaterError::io(&part_path, e));
         }

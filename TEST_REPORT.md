@@ -876,6 +876,36 @@ After the fix:
 
 The Windows and macOS tests themselves run only in the release workflow.
 
+### Release run 4 stopped at the Windows Rust tests (HDS-106, HDS-107)
+
+The fourth release run, on merge commit `5fbd9f7`, stopped at "Rust tests (windows-latest)": Git for Windows checks files out with CRLF, and `crates/git/tests/scenario.rs` compared text byte for byte. Nothing was published. Every test added since 0.1.0-alpha.4 was then audited for Windows and macOS assumptions (fixes listed in HDS-106).
+
+With Rust 1.100.1, here:
+- `cargo fmt --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean;
+- `cargo check --workspace --tests --locked` for `x86_64-pc-windows-gnu` and `aarch64-apple-darwin` (stand-in C compilers; Rust code only): clean;
+- `cargo test --workspace --locked --no-fail-fast`: 448 passed, 0 failed;
+- the same with a Git configuration of `core.autocrlf=true` (as on Git for Windows), which reproduced both Windows failures before the fix: 447 passed, 1 failed with "Text file busy", a race in a test unrelated to line endings (HDS-107, fixed; `ipc` then passed 5 runs in a row).
+
+The Windows and macOS tests themselves run in CI; this release was preceded by one CI run on `dev`, started by hand.
+
+### CI run on `dev` before release (HDS-108)
+
+Started by hand on `dev` at `0c983d1`, agreed with the owner, before merging to `main`:
+- version, format & clippy, MSRV 1.89: passed;
+- Rust tests on ubuntu-24.04, windows-latest and macos-latest: passed. macOS's first attempt was never given a runner by GitHub ("not acquired by Runner … capacity constraints") and was re-run;
+- database connectors against real servers: passed;
+- Flutter analyze & test: failed before the tests ran, because GTK, X11 and Xi development packages were missing (HDS-108, fixed in the workflow).
+
+Second run on `dev` at `6bf9f11` (run 50852015628):
+- version, format & clippy, MSRV 1.89, Rust tests on all three platforms, database connectors: passed;
+- Flutter analyze & test, third-party licences and SBOM: passed;
+- Build desktop on ubuntu-24.04 (with the end-to-end test through the real engine) and windows-latest: passed;
+- Build desktop on macos-latest: failed at the final link, zlib and iconv undefined from libgit2 (HDS-109, fixed in the podspec). Verified locally only that the link line now names every system library the Apple build scripts ask for; the link itself runs on macOS in CI.
+
+Third run on `dev` at `527de8d` (run 50890837833): every job passed, so `dev` was merged to `main`:
+- version, format & clippy, MSRV 1.89, Rust tests on ubuntu-24.04, windows-latest and macos-latest, database connectors, Flutter analyze & test, third-party licences and SBOM: passed;
+- Build desktop on ubuntu-24.04 (with the end-to-end test through the real engine), windows-latest and macos-latest: passed. The macOS build first went without a runner (GitHub capacity) and passed when re-run, confirming HDS-109.
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).

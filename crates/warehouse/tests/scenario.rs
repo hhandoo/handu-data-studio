@@ -327,7 +327,8 @@ fn external_tables_views_and_drops() {
         )
         .expect("copy");
     }
-    let glob = format!("{}/*/*.parquet", lake.display());
+    // Built with the platform's separator: no `C:\...\events/*/...` mix on Windows.
+    let glob = lake.join("*").join("*.parquet").display().to_string();
     let ext = w
         .register_external(&ExternalRequest {
             schema: "main".into(),

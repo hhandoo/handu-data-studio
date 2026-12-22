@@ -1295,6 +1295,13 @@ fn a_recipe_that_is_not_a_regular_file_is_refused() {
     let link = dir.path().join("zero.hdr.json");
     std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
     assert!(load_recipe(&link).is_err());
+}
+
+/// A recipe file larger than the limit is refused (on every platform; the
+/// device link above is Unix only).
+#[test]
+fn a_recipe_file_over_the_size_limit_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
     let big = dir.path().join("big.hdr.json");
     std::fs::write(
         &big,

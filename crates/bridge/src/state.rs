@@ -293,7 +293,18 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         assert!(!long.is_finished(), "cancelling A must not stop B");
 
-        sessions.interrupt(2);
+        // On a slow runner B's query may not have started yet, and an
+        // interrupt that lands before it starts need not stop it: interrupt
+        // until it stops.
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while !long.is_finished() {
+            sessions.interrupt(2);
+            assert!(
+                std::time::Instant::now() < deadline,
+                "interrupting B did not stop its query"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
         assert!(long.join().expect("join").is_err());
     }
 

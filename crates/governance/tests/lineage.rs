@@ -56,13 +56,15 @@ fn has_edge(g: &LineageGraph, from: &str, to: &str) -> bool {
     g.edges.iter().any(|e| e.from == from && e.to == to)
 }
 
+/// Fields drop in order: the databases close before the folder is removed
+/// (Windows cannot remove a file that is still open).
 struct Fixture {
-    _dir: tempfile::TempDir,
     project: Project,
     whs: WarehouseStore,
     runs: Arc<RunStore>,
     connections: HashMap<String, ConnInfo>,
     staging: std::path::PathBuf,
+    _dir: tempfile::TempDir,
 }
 
 impl Fixture {
@@ -371,12 +373,12 @@ fn fixture() -> Fixture {
         .expect("declare");
 
     Fixture {
-        _dir: dir,
         project,
         whs,
         runs,
         connections,
         staging,
+        _dir: dir,
     }
 }
 

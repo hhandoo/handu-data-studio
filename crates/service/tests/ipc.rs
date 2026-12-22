@@ -105,13 +105,34 @@ fn fake_tool(dir: &Path, name: &str) -> std::path::PathBuf {
     let path = dir.join(name);
     let log = dir.join(format!("{name}.log"));
     let script = format!(
-        "#!/bin/sh\necho \"$@\" >> '{log}'\ncase \"$2\" in\n  is-enabled) cat '{dir}/enabled' 2>/dev/null || echo disabled; exit 1;;\n  is-active) cat '{dir}/active' 2>/dev/null || echo inactive; exit 3;;\nesac\ncase \"$1\" in\n  show-user) cat '{dir}/linger' 2>/dev/null || echo no;;\nesac\nexit 0\n",
+        "#!/bin/sh\n[ -n \"$HDS_PROBE\" ] && exit 0\necho \"$@\" >> '{log}'\ncase \"$2\" in\n  is-enabled) cat '{dir}/enabled' 2>/dev/null || echo disabled; exit 1;;\n  is-active) cat '{dir}/active' 2>/dev/null || echo inactive; exit 3;;\nesac\ncase \"$1\" in\n  show-user) cat '{dir}/linger' 2>/dev/null || echo no;;\nesac\nexit 0\n",
         log = log.display(),
         dir = dir.display()
     );
     std::fs::write(&path, script).expect("write");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    wait_runnable(&path);
     path
+}
+
+/// Wait until a stand-in script just written can be run. Another test
+/// thread that starts a process while the script is open for writing
+/// carries that file into its child until the child runs its own program,
+/// and Linux refuses to run a file open for writing ("Text file busy").
+/// The scripts exit at once when `HDS_PROBE` is set.
+fn wait_runnable(path: &Path) {
+    for _ in 0..200 {
+        match std::process::Command::new(path)
+            .env("HDS_PROBE", "1")
+            .output()
+        {
+            Err(e) if e.raw_os_error() == Some(26) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
+    panic!("{} stayed busy", path.display());
 }
 
 #[test]
@@ -194,10 +215,11 @@ fn an_unreachable_user_session_is_reported_not_guessed() {
     let tool = dir.path().join("systemctl");
     std::fs::write(
         &tool,
-        "#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n",
+        "#!/bin/sh\n[ -n \"$HDS_PROBE\" ] && exit 0\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n",
     )
     .expect("w");
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    wait_runnable(&tool);
     let sd = SystemdUser {
         unit_dir: dir.path().join("units"),
         systemctl: tool,

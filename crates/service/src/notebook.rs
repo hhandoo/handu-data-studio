@@ -246,9 +246,15 @@ pub const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
 
 /// A script as the trust store sees it: one code cell. The same text
 /// always has the same fingerprint.
+///
+/// Line endings are made LF first: a Git checkout on Windows writes CRLF
+/// (Git for Windows sets `core.autocrlf=true`), while a script exported from
+/// a pinned commit keeps the committed LF. Python reads both the same, so
+/// the script's fingerprint must not depend on them (HDS-106).
 pub fn script_notebook(text: &str) -> Notebook {
     let mut nb = Notebook::new();
-    nb.cells = vec![hds_kernel::Cell::new(CellType::Code, text)];
+    let text = text.replace("\r\n", "\n");
+    nb.cells = vec![hds_kernel::Cell::new(CellType::Code, &text)];
     nb
 }
 
@@ -770,6 +776,16 @@ impl ExecuteHandler for Headless {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// HDS-106: the same script with CRLF line endings (a Git checkout on
+    /// Windows) has the same fingerprint; a change to its code does not.
+    #[test]
+    fn line_endings_do_not_change_a_script_fingerprint() {
+        let lf = script_notebook("x = 1\nprint(x)\n").code_fingerprint();
+        let crlf = script_notebook("x = 1\r\nprint(x)\r\n").code_fingerprint();
+        assert_eq!(lf, crlf);
+        assert_ne!(lf, script_notebook("x = 2\nprint(x)\n").code_fingerprint());
+    }
 
     #[test]
     fn kernel_limits_come_from_the_app_preferences() {

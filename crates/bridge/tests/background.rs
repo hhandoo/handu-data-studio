@@ -42,12 +42,33 @@ fn runtime_binary() -> PathBuf {
 fn fake_systemctl(dir: &Path) -> PathBuf {
     let path = dir.join("systemctl");
     let script = format!(
-        "#!/bin/sh\necho \"$@\" >> '{d}/systemctl.log'\ncase \"$2\" in\n  enable) echo enabled > '{d}/enabled';;\n  disable) rm -f '{d}/enabled';;\n  is-enabled) cat '{d}/enabled' 2>/dev/null || {{ echo disabled; exit 1; }};;\n  is-active) if [ -f '{d}/enabled' ]; then echo active; else echo inactive; exit 3; fi;;\nesac\nexit 0\n",
+        "#!/bin/sh\n[ -n \"$HDS_PROBE\" ] && exit 0\necho \"$@\" >> '{d}/systemctl.log'\ncase \"$2\" in\n  enable) echo enabled > '{d}/enabled';;\n  disable) rm -f '{d}/enabled';;\n  is-enabled) cat '{d}/enabled' 2>/dev/null || {{ echo disabled; exit 1; }};;\n  is-active) if [ -f '{d}/enabled' ]; then echo active; else echo inactive; exit 3; fi;;\nesac\nexit 0\n",
         d = dir.display()
     );
     std::fs::write(&path, script).expect("write");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    wait_runnable(&path);
     path
+}
+
+/// Wait until a stand-in script just written can be run. Another test
+/// thread that starts a process while the script is open for writing
+/// carries that file into its child until the child runs its own program,
+/// and Linux refuses to run a file open for writing ("Text file busy").
+/// The scripts exit at once when `HDS_PROBE` is set.
+fn wait_runnable(path: &Path) {
+    for _ in 0..200 {
+        match std::process::Command::new(path)
+            .env("HDS_PROBE", "1")
+            .output()
+        {
+            Err(e) if e.raw_os_error() == Some(26) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
+    panic!("{} stayed busy", path.display());
 }
 
 fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
