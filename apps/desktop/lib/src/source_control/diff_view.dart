@@ -95,7 +95,7 @@ class HunkView extends StatelessWidget {
       children: <Widget>[
         Container(
           color: c.panelAlt,
-          padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: HdsSpace.xxs),
           child: Text(hunk.header, style: mono.copyWith(color: c.info)),
         ),
         for (final l in hunk.lines)

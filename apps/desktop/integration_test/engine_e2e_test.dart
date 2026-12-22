@@ -6,19 +6,19 @@ import 'dart:io';
 import 'package:data_grid/data_grid.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/app.dart';
-import 'package:handu_data_studio/src/app/app_controller.dart';
-import 'package:handu_data_studio/src/app/scope.dart';
-import 'package:handu_data_studio/src/catalog/catalog_controller.dart';
-import 'package:handu_data_studio/src/engine/engine.dart';
-import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
-import 'package:handu_data_studio/src/modeler/model_doc.dart';
-import 'package:handu_data_studio/src/notebooks/notebook_controller.dart';
-import 'package:handu_data_studio/src/rust/frb_generated.dart';
-import 'package:handu_data_studio/src/scheduler/schedule_draft.dart';
-import 'package:handu_data_studio/src/shell/shell.dart';
-import 'package:handu_data_studio/src/source_control/source_control_controller.dart';
-import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
+import 'package:handu_forge/src/app/app.dart';
+import 'package:handu_forge/src/app/app_controller.dart';
+import 'package:handu_forge/src/app/scope.dart';
+import 'package:handu_forge/src/catalog/catalog_controller.dart';
+import 'package:handu_forge/src/engine/engine.dart';
+import 'package:handu_forge/src/explorer/explorer_tabs.dart';
+import 'package:handu_forge/src/modeler/model_doc.dart';
+import 'package:handu_forge/src/notebooks/notebook_controller.dart';
+import 'package:handu_forge/src/rust/frb_generated.dart';
+import 'package:handu_forge/src/scheduler/schedule_draft.dart';
+import 'package:handu_forge/src/shell/shell.dart';
+import 'package:handu_forge/src/source_control/source_control_controller.dart';
+import 'package:handu_forge/src/sql_studio/sql_studio_controller.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sql_editor/sql_editor.dart';
@@ -1459,7 +1459,7 @@ void main() {
 
     // It is kept in the project folder, as reviewable JSON.
     final assets = jsonDecode(File('$root/catalog/assets.json').readAsStringSync()) as Map<String, Object?>;
-    expect(assets['format'], 'handu-data-studio-catalog');
+    expect(assets['format'], 'handuforge-catalog');
     final ann = (assets['assets']! as Map<String, Object?>)[tableKey]! as Map<String, Object?>;
     expect(ann['description'], 'Everyone who has bought something.\nOne row each.');
     expect(ann['owner'], 'Sales');
@@ -1824,7 +1824,7 @@ void main() {
     // The rules are in the project; results, approvals and examples are not.
     final rulesFile = File('$root/catalog/quality.json').readAsStringSync();
     final stored = jsonDecode(rulesFile) as Map<String, Object?>;
-    expect(stored['format'], 'handu-data-studio-quality');
+    expect(stored['format'], 'handuforge-quality');
     expect((stored['rules']! as Map<String, Object?>).keys.toSet(), <String>{'emails-present', countries.id, custom.id});
     expect(rulesFile, isNot(contains('approved')));
     expect(rulesFile, isNot(contains('ada@example.com')));

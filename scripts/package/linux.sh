@@ -55,15 +55,28 @@ fi
 install -m 0644 "$root/LICENSE" "$root/NOTICE" "$bundle/"
 python3 "$root/scripts/release/third_party.py" sbom "$out/handu-forge-$version-sbom.cdx.json"
 
+# ---- Desktop integration ------------------------------------------------------
+# The desktop entry and icons are named after the application id, which is
+# also the window's Wayland app_id and X11 WM_CLASS, so desktops such as KDE
+# Plasma and GNOME match the window to its entry and show its icon (ADR-0057).
+app_id=com.handu.handuforge
+assets="$root/scripts/package/assets"
+install_desktop_files() {
+  local usr="$1" size
+  install -D -m 0644 "$assets/$app_id.desktop" "$usr/share/applications/$app_id.desktop"
+  for size in 16 32 48 64 128 256 512; do
+    install -D -m 0644 "$assets/icons/${size}x${size}/$app_id.png" "$usr/share/icons/hicolor/${size}x${size}/apps/$app_id.png"
+  done
+}
+
 # ---- AppImage ---------------------------------------------------------------
 app="$work/AppDir"
-mkdir -p "$app/usr/lib/handu-forge" "$app/usr/share/applications" "$app/usr/share/icons/hicolor/256x256/apps" "$app/usr/share/icons/hicolor/512x512/apps"
+mkdir -p "$app/usr/lib/handu-forge"
 cp -a "$bundle/." "$app/usr/lib/handu-forge/"
-install -m 0644 "$root/scripts/package/assets/handu-forge.desktop" "$app/usr/share/applications/"
-install -m 0644 "$root/scripts/package/assets/handu-forge.desktop" "$app/"
-install -m 0644 "$root/scripts/package/assets/handu-forge.png" "$app/usr/share/icons/hicolor/256x256/apps/"
-install -m 0644 "$root/scripts/package/assets/handu-forge-512.png" "$app/usr/share/icons/hicolor/512x512/apps/handu-forge.png"
-install -m 0644 "$root/scripts/package/assets/handu-forge.png" "$app/"
+install_desktop_files "$app/usr"
+# An AppImage carries its entry and icon at the top as well.
+install -m 0644 "$assets/$app_id.desktop" "$app/"
+install -m 0644 "$assets/icons/256x256/$app_id.png" "$app/"
 cat > "$app/AppRun" <<'RUN'
 #!/bin/sh
 here="$(dirname "$(readlink -f "$0")")"
@@ -80,12 +93,10 @@ fi
 
 # ---- .deb -------------------------------------------------------------------
 deb="$work/deb"
-mkdir -p "$deb/DEBIAN" "$deb/opt/handu-forge" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/icons/hicolor/256x256/apps" "$deb/usr/share/icons/hicolor/512x512/apps"
+mkdir -p "$deb/DEBIAN" "$deb/opt/handu-forge" "$deb/usr/bin"
 cp -a "$bundle/." "$deb/opt/handu-forge/"
 ln -s /opt/handu-forge/$bin "$deb/usr/bin/handu-forge"
-install -m 0644 "$root/scripts/package/assets/handu-forge.desktop" "$deb/usr/share/applications/"
-install -m 0644 "$root/scripts/package/assets/handu-forge.png" "$deb/usr/share/icons/hicolor/256x256/apps/"
-install -m 0644 "$root/scripts/package/assets/handu-forge-512.png" "$deb/usr/share/icons/hicolor/512x512/apps/handu-forge.png"
+install_desktop_files "$deb/usr"
 # Installed before the rename (ADR-0055), the app lived in
 # /opt/handu-data-studio; a background-runtime unit written then still names
 # that folder, so it stays as a link to the new one.

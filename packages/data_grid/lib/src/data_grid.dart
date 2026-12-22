@@ -265,7 +265,7 @@ class DataGridState extends State<DataGrid> {
             child: InkWell(
               onTap: widget.onSortRequested == null ? null : () => widget.onSortRequested!(col.name),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 10, 4),
+                padding: const EdgeInsets.fromLTRB(HdsSpace.md, HdsSpace.xs, 10, HdsSpace.xs),
                 child: Row(
                   children: <Widget>[
                     Expanded(
@@ -357,7 +357,7 @@ class DataGridState extends State<DataGrid> {
       },
       onSecondaryTapDown: (TapDownDetails d) => _showContextMenu(d.globalPosition, ref),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: HdsSpace.md),
         alignment: col.isNumeric ? Alignment.centerRight : Alignment.centerLeft,
         decoration: selected
             ? BoxDecoration(
@@ -430,8 +430,11 @@ class DataGridState extends State<DataGrid> {
                     child: Container(
                       color: c.gridHeader,
                       alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Text('${row + 1}', style: context.mono.copyWith(color: c.textMuted, fontSize: 11)),
+                      padding: const EdgeInsets.only(right: HdsSpace.sm),
+                      child: Text(
+                        '${row + 1}',
+                        style: context.mono.copyWith(color: c.textMuted, fontSize: HdsType.caption),
+                      ),
                     ),
                   );
                 }
@@ -474,7 +477,7 @@ class _LoadErrorBanner extends StatelessWidget {
               'Could not load rows: $error',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: c.danger, fontSize: 12),
+              style: TextStyle(color: c.danger, fontSize: HdsType.small),
             ),
           ),
           TextButton(onPressed: onRetry, child: const Text('Retry')),

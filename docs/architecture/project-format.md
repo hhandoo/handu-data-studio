@@ -40,7 +40,7 @@ Each migration takes a backup first (`history/backups/`) and has a test that upg
 
 ```json
 {
-  "format": "handu-data-studio-project",
+  "format": "handuforge-project",
   "format_version": 1,
   "id": "6f0c…",
   "name": "Sales Analytics",
@@ -52,6 +52,7 @@ Each migration takes a backup first (`history/backups/`) and has a test that upg
 
 - Written atomically (temp file + rename).
 - A project with a newer `format_version` than the app understands is refused with a clear message rather than opened and risked.
+- The format tag is `handuforge-project`. Projects created before the rename carry `handu-data-studio-project`; they are opened as before and keep that tag when saved, so versions released before the rename can still open them (ADR-0057). Any other tag is refused.
 - Unknown fields are preserved by future versions (forward-compatible additions only within a major format version).
 
 ## Credentials

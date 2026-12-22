@@ -1,6 +1,6 @@
 # ADR-0055: The product is renamed handuFORGE
 
-- Status: Accepted
+- Status: Accepted. The kept identifiers (data folder, vault id, format tags, log stem) are revised by [ADR-0057](0057-native-linux-frame-and-application-id.md).
 - Date: 2026-12-21
 
 ## Context

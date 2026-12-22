@@ -38,7 +38,7 @@ The search list joins both. An asset with notes that this computer has not found
 
 ```json
 {
-  "format": "handu-data-studio-catalog",
+  "format": "handuforge-catalog",
   "version": 1,
   "assets": {
     "warehouse:sales/main/orders": {

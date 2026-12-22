@@ -24,7 +24,7 @@ use crate::error::{GovernanceError, GovernanceResult};
 use crate::quality::sql::{Location, parse_moment};
 
 const QUALITY_FILE: &str = "quality.json";
-const QUALITY_FORMAT: &str = "handu-data-studio-quality";
+const QUALITY_FORMAT: &str = "handuforge-quality";
 const FILE_VERSION: u32 = 1;
 
 const MAX_NAME: usize = 200;

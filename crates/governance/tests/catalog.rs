@@ -435,7 +435,7 @@ fn annotations_and_the_glossary_live_in_the_project() {
     // The file is pretty JSON with sorted keys, so it diffs and merges.
     let path = project.root().join("catalog").join("assets.json");
     let text = std::fs::read_to_string(&path).expect("file");
-    assert!(text.starts_with("{\n  \"format\": \"handu-data-studio-catalog\""));
+    assert!(text.starts_with("{\n  \"format\": \"handuforge-catalog\""));
     assert!(text.contains("\"classification\": \"confidential\""));
 
     // Fields a newer version wrote are kept when this one saves.

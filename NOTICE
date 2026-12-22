@@ -3,10 +3,34 @@ Copyright 2026 Handu Corporation
 
 This product is licensed under the Apache License, Version 2.0.
 
-This product bundles DuckDB (MIT License, Copyright DuckDB Foundation),
-SQLite (public domain), libgit2 (GPL-2.0 with the linking exception, which
-permits static linking into this product; Copyright the libgit2 contributors),
-the Inter and JetBrains Mono fonts (SIL Open Font
-License 1.1; licence texts in packages/design_system/fonts), and other
-third-party components listed in docs/development/dependencies.md under
-their respective licenses.
+The handuFORGE name and logo are trademarks of Handu Corporation. The Apache
+License does not grant permission to use them (section 6 of the licence).
+
+This product bundles, in its engine library:
+- DuckDB (MIT License, Copyright DuckDB Foundation) and the third-party code
+  DuckDB includes under permissive licences;
+- SQLite (public domain);
+- libgit2 (GPL-2.0 with the linking exception, which permits linking it into
+  this product; Copyright the libgit2 contributors), including LibXDiff
+  (LGPL-2.1-or-later);
+- the Rust crates listed in THIRD_PARTY_NOTICES.txt.
+
+The user interface bundles the Flutter engine and framework (BSD-3-Clause),
+the Dart packages listed in THIRD_PARTY_NOTICES.txt, Material Icons
+(Apache-2.0), and the Inter and JetBrains Mono fonts (SIL Open Font
+License 1.1).
+
+Release packages also bundle these separate programs, each with its own
+licence files in its folder:
+- a Python runtime (python-build-standalone; CPython under PSF-2.0) and the
+  Python packages listed in python/THIRD_PARTY_PYTHON.txt;
+- Eclipse Temurin, a Java runtime (GPL-2.0 with the Classpath Exception),
+  in jre/, with its licences in jre/legal;
+- Apache Spark (Apache-2.0) and its libraries, in spark/, with its LICENSE,
+  NOTICE and licenses/ folder;
+- in the AppImage only, the AppImage runtime (MIT), which includes libfuse
+  (LGPL-2.1).
+
+THIRD_PARTY_NOTICES.txt, beside this file in release packages, holds the
+licence texts. docs/development/dependencies.md in the source repository
+explains how they are produced.

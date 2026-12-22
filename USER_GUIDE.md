@@ -11,10 +11,8 @@ This guide covers the version on the `dev` branch (0.2.0-alpha.1). Features mark
 
 ## The window
 
-- **Title bar:** the app draws its own, on every system, with menus (File, Project, View, Network, Help) and a command search in the middle (Ctrl+K, or ⌘K on macOS).
-  - Drag the bar to move the window, and double-click it to maximize.
-  - The window buttons are at the right on Windows and Linux, and at the left on macOS.
-  - To use the system's own frame instead, start the app with `HDS_SYSTEM_FRAME=1`.
+- **Title bar:** on Linux the desktop draws it (KDE Plasma, GNOME and others), with its own buttons. On Windows and macOS the app draws it: drag it to move the window and double-click to maximize; the buttons are at the right on Windows and at the left on macOS. To use the system's frame there too, start the app with `HDS_SYSTEM_FRAME=1`.
+- **Menu and command bar:** below the title bar on Linux, part of it on Windows and macOS: the product name and version, menus (File, Project, View, Network, Help), a command search in the middle (Ctrl+K, or ⌘K on macOS), and the project and network chips.
 - **Sidebar (left):** lists the workspaces. Collapse it with Ctrl+B.
 - **Messages panel (Ctrl+J):** keeps this session's notices.
 - **Status bar:** shows the open project, unread messages, network mode and versions.

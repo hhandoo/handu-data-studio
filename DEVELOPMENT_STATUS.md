@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-21 · version 0.2.0-alpha.1_
+_Last updated: 2026-12-22 · version 0.2.0-alpha.2_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
@@ -144,6 +144,8 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 
 ### Window frame (ADR-0033, unreleased, 2026-12-20)
 
+On Linux this is superseded by ADR-0057 (2026-12-22): the desktop draws the frame. The rows below now apply to Windows and macOS, where they have not been run.
+
 | Item | Status | Evidence |
 | --- | --- | --- |
 | No system title bar or buttons; the app draws minimize, maximize or restore, and close (macOS style on macOS) | ✅ Linux, ⏳ Windows and macOS not run | Real app under Xvfb: `_MOTIF_WM_HINTS` with no decorations; `test/window_frame_test.dart` |
@@ -161,6 +163,21 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Title bar shows the logo, "handuFORGE" and the version at the top left | ✅ | `test/window_frame_test.dart`; goldens `home_light.png`, `home_dark.png` |
 | Splash screen while the engine starts, fading into the workbench | ✅ | `test/window_frame_test.dart` (splash test); golden `splash.png` |
 | One spinner, activity bar and loading view for everything that loads or runs | ✅ | `packages/design_system/test/spinner_test.dart`; every page now uses them |
+
+### Linux window, identifiers, design v2 and legal review (0.2.0-alpha.2, 2026-12-22)
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Linux keeps the desktop's own title bar and buttons; the app draws none (HDS-113, ADR-0057) | ✅ tests; ⏳ not yet seen on KDE Plasma or GNOME | `test/window_frame_test.dart` (framePolicy for Wayland and X11, no buttons or drag area); real window under Xvfb, see TEST_REPORT.md |
+| One application id `com.handu.handuforge` for GTK, Wayland `app_id`, `WM_CLASS`, the desktop entry and icons (HDS-114) | ✅ Linux build; ⏳ icon in KDE's task manager not yet seen | real window under Xvfb; package contents |
+| Owner's icon package on every platform (hicolor 16–512, `.ico`, macOS, iOS, Android adaptive) | ✅ generated and checked from 16 px; ⏳ not seen on Windows, macOS or phones | `scripts/brand/make_icons.py` |
+| Old identifiers renamed with old data still read: vault service, data folder, format tags, log stem, bundle and Android ids | ✅ | unit tests in `hds_credentials`, `hds_core::paths`, `hds_project::manifest`, `hds-governance` |
+| Design v2 (ADR-0058): chrome follows the theme, one accent for decoration, brand blue, Settings section index, shared tokens in every workspace | ✅ | goldens regenerated and reviewed; `test/settings_page_test.dart`; `dart analyze` clean |
+| Contrast of every text token pair, both themes (WCAG AA) | ✅ | `packages/design_system/test/contrast_test.dart` (11 tests) |
+| Every workspace fits the minimum window, 800×560 (title bar and welcome header used to overflow) | ✅ | `test/minimum_window_test.dart` (13 tests) |
+| Licence review: inventory, risk register, AGPL Berkeley DB module no longer bundled, libgit2 licence recorded | ✅ engineering review; ⏳ counsel review | `docs/legal/licence-review-2026-12-22.md` |
+| Privacy notice and full threat model | ✅ | PRIVACY.md, `docs/architecture/threat-model.md` |
+| RustSec audit of Cargo.lock | ✅ no vulnerabilities; 3 unsound `git2` APIs not used; 6 unmaintained crates | `cargo audit`, TEST_REPORT.md |
 
 ### Security review (unreleased, 2026-12-20)
 
@@ -215,7 +232,7 @@ Earlier product areas by their original names: the Data Explorer (CSV/TSV/Parque
 
 | Platform | Build | Run | Notes |
 | --- | --- | --- | --- |
-| Linux x64 | ✅ local and CI | ✅ headless (Xvfb) end-to-end test in CI | The only released platform (ADR-0056): AppImage and `.deb` packaged from the bundle CI tested. App-drawn window frame (ADR-0033) verified: no system decorations, close exits cleanly; moving, maximizing and edge resizing need a window manager, which the test machine does not have |
+| Linux x64 | ✅ local and CI | ✅ headless (Xvfb) end-to-end test in CI | The only released platform (ADR-0056): AppImage and `.deb` packaged from the bundle CI tested. The desktop draws the window frame (ADR-0057); the app sets the application id `com.handu.handuforge` and a minimum size of 800×560 |
 | Windows x64 | paused | — | Not built or released for now (ADR-0056). Rust tests and the app build passed in CI on 2026-12-21; never run on hardware |
 | macOS arm64/x64 | paused | — | Not built or released for now (ADR-0056). Rust tests and the app build passed in CI on 2026-12-21; never run on hardware; signing/notarization not configured |
 | Android / iOS | ❌ | ❌ | Phase 8 |

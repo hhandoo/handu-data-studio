@@ -416,7 +416,7 @@ pub(crate) fn store_for(st: &AppState, kind: &str) -> Result<Arc<dyn SecretStore
     match kind {
         "os" => {
             OsVault::availability().map_err(|e| anyhow!("{e}"))?;
-            Ok(Arc::new(OsVault))
+            Ok(Arc::new(OsVault::default()))
         }
         "file" => {
             let v = file_vault(st)?.ok_or_else(|| {
@@ -441,7 +441,7 @@ pub fn credential_status() -> Result<CredentialStatusDto> {
     let path = st.credential_file_path();
     Ok(CredentialStatusDto {
         os_vault_available: os.is_ok(),
-        os_vault_name: OsVault.backend_name().into(),
+        os_vault_name: OsVault::default().backend_name().into(),
         os_vault_problem: os.err().map(|e| e.to_string()),
         file_vault_path: path.display().to_string(),
         file_vault_exists: fv.is_some(),
@@ -492,7 +492,7 @@ fn saved_password(st: &AppState, c: &StoredConnection) -> Result<Option<Secret>,
     };
     let key = CredentialRef::from_raw(r.clone());
     let res = match c.credential_store.as_str() {
-        "os" => OsVault.get(&key),
+        "os" => OsVault::default().get(&key),
         "file" => match file_vault(st).map_err(|e| CredentialError::Vault(e.to_string()))? {
             Some(v) => v.get(&key),
             None => Err(CredentialError::NotFound),
@@ -512,7 +512,7 @@ fn forget_password(st: &AppState, c: &StoredConnection) {
     };
     let key = CredentialRef::from_raw(r.clone());
     let res = match c.credential_store.as_str() {
-        "os" => OsVault.delete(&key),
+        "os" => OsVault::default().delete(&key),
         "file" => match file_vault(st) {
             Ok(Some(v)) => v.delete(&key),
             _ => Ok(()),

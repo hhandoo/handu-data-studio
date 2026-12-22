@@ -400,7 +400,11 @@ class _ObjectRow extends StatelessWidget {
               Icon(_kindIcon(o.kind), size: 16, color: o.kind == 'external' ? c.info : c.textMuted),
               const SizedBox(width: HdsSpace.sm),
               Expanded(child: Text(o.name, overflow: TextOverflow.ellipsis)),
-              if (o.estimatedRows != null) Text(_rowsLabel(o.estimatedRows), style: TextStyle(color: c.textSubtle, fontSize: 12)),
+              if (o.estimatedRows != null)
+                Text(
+                  _rowsLabel(o.estimatedRows),
+                  style: TextStyle(color: c.textSubtle, fontSize: HdsType.small),
+                ),
               ToolbarIconButton(
                 key: ValueKey<String>('wh-drop-${o.schema}.${o.name}'),
                 icon: Icons.delete_outline,
@@ -539,7 +543,10 @@ class _DataTab extends StatelessWidget {
               const SizedBox(width: HdsSpace.sm),
               // Object names keep their case: DuckDB matches them case-insensitively but stores them as written.
               Expanded(
-                child: Text('${o.schema}.${o.name}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                child: Text(
+                  '${o.schema}.${o.name}',
+                  style: const TextStyle(fontSize: HdsType.title, fontWeight: FontWeight.w600),
+                ),
               ),
               StatusBadge(
                 key: const ValueKey<String>('wh-kind'),
@@ -570,7 +577,10 @@ class _DataTab extends StatelessWidget {
             children: <Widget>[
               if (o.location != null) Text('Reads ${o.location}', style: TextStyle(color: c.textMuted)),
               for (final col in ctl.columns)
-                Text('${col.name} ${col.dataType.toLowerCase()}', style: context.mono.copyWith(color: c.textMuted, fontSize: 12)),
+                Text(
+                  '${col.name} ${col.dataType.toLowerCase()}',
+                  style: context.mono.copyWith(color: c.textMuted, fontSize: HdsType.small),
+                ),
             ],
           ),
         ),
@@ -724,12 +734,15 @@ class _LoadsTab extends StatelessWidget {
                     Text(
                       '${l.source} · +${l.rowsInserted} · ~${l.rowsUpdated} · −${l.rowsDeleted}'
                       '${l.watermark == null ? '' : ' · ${l.operation == 'scd2' ? 'as of' : 'watermark'} ${l.watermark}'}',
-                      style: TextStyle(color: c.textMuted, fontSize: 12),
+                      style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
                     ),
                   ],
                 ),
               ),
-              Text('${l.at.split('.').first} · ${l.elapsedMs} ms', style: TextStyle(color: c.textSubtle, fontSize: 12)),
+              Text(
+                '${l.at.split('.').first} · ${l.elapsedMs} ms',
+                style: TextStyle(color: c.textSubtle, fontSize: HdsType.small),
+              ),
             ],
           ),
         );
@@ -791,7 +804,7 @@ class _BackupsTab extends StatelessWidget {
                                 Text(b.createdAt),
                                 Text(
                                   '${b.id} · ${formatBytes(b.sizeBytes)}${b.beforeRestore ? ' · taken before a restore' : ''}',
-                                  style: TextStyle(color: c.textMuted, fontSize: 12),
+                                  style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
                                 ),
                               ],
                             ),
@@ -868,9 +881,15 @@ class _StorageTab extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(label, style: TextStyle(color: c.textMuted, fontSize: 12)),
+          Text(
+            label,
+            style: TextStyle(color: c.textMuted, fontSize: HdsType.small),
+          ),
           const SizedBox(height: HdsSpace.xs),
-          Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          Text(
+            value,
+            style: const TextStyle(fontSize: HdsType.headline, fontWeight: FontWeight.w600),
+          ),
         ],
       ),
     );
@@ -917,7 +936,7 @@ class _StorageTab extends StatelessWidget {
         Text(
           'Table sizes count the storage blocks each table uses and are approximate. Deleted rows leave free space in the file, '
           'which later loads reuse.',
-          style: TextStyle(color: c.textSubtle, fontSize: 12),
+          style: TextStyle(color: c.textSubtle, fontSize: HdsType.small),
         ),
       ],
     );

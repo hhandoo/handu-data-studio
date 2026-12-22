@@ -7,7 +7,8 @@ pub const FORMAT_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectManifest {
-    /// Always "handu-data-studio-project".
+    /// [`FORMAT_TAG`], or [`LEGACY_FORMAT_TAG`] in a project created before
+    /// the rename, which keeps it so earlier versions can still open it.
     pub format: String,
     pub format_version: u32,
     pub id: String,
@@ -20,7 +21,13 @@ pub struct ProjectManifest {
     pub last_saved_with: String,
 }
 
-pub const FORMAT_TAG: &str = "handu-data-studio-project";
+/// The format tag of projects created by handuFORGE (ADR-0057).
+pub const FORMAT_TAG: &str = "handuforge-project";
+
+/// The format tag of projects created before the rename. Such projects are
+/// read as before and keep this tag when saved, so a project shared through
+/// Git still opens in the versions released before the rename.
+pub const LEGACY_FORMAT_TAG: &str = "handu-data-studio-project";
 
 impl ProjectManifest {
     pub fn new(name: &str) -> Self {
@@ -44,7 +51,7 @@ impl ProjectManifest {
             path: path.display().to_string(),
             reason: e.to_string(),
         })?;
-        if m.format != FORMAT_TAG {
+        if m.format != FORMAT_TAG && m.format != LEGACY_FORMAT_TAG {
             return Err(ProjectError::InvalidManifest {
                 path: path.display().to_string(),
                 reason: format!("unexpected format tag {:?}", m.format),
@@ -74,5 +81,52 @@ impl ProjectManifest {
         tmp.persist(path)
             .map_err(|e| ProjectError::io(path, e.error))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_projects_get_the_new_tag() {
+        let dir = tempfile::tempdir().expect("test step");
+        let path = dir.path().join("project.json");
+        ProjectManifest::new("Sales")
+            .write(&path)
+            .expect("test step");
+        let text = std::fs::read_to_string(&path).expect("test step");
+        assert!(
+            text.contains("\"format\": \"handuforge-project\""),
+            "{text}"
+        );
+        assert!(!text.contains("handu-data-studio"), "{text}");
+    }
+
+    #[test]
+    fn projects_from_before_the_rename_open_and_keep_their_tag() {
+        let dir = tempfile::tempdir().expect("test step");
+        let path = dir.path().join("project.json");
+        let mut old = ProjectManifest::new("Sales");
+        old.format = LEGACY_FORMAT_TAG.to_string();
+        old.write(&path).expect("test step");
+
+        let read = ProjectManifest::read(&path).expect("test step");
+        assert_eq!(read.format, LEGACY_FORMAT_TAG);
+        read.write(&path).expect("test step");
+        assert_eq!(
+            ProjectManifest::read(&path).expect("test step").format,
+            LEGACY_FORMAT_TAG
+        );
+    }
+
+    #[test]
+    fn other_tags_are_refused() {
+        let dir = tempfile::tempdir().expect("test step");
+        let path = dir.path().join("project.json");
+        let mut other = ProjectManifest::new("Sales");
+        other.format = "something-else".to_string();
+        other.write(&path).expect("test step");
+        assert!(ProjectManifest::read(&path).is_err());
     }
 }

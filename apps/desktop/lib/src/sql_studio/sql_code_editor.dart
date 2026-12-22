@@ -376,7 +376,7 @@ class SqlCodeEditorState extends State<SqlCodeEditor> {
                   stack: () => _stackKey.currentContext?.findRenderObject() as RenderBox?,
                   controller: widget.tab.editor,
                   repaint: Listenable.merge(<Listenable>[_editorScroll, widget.tab.editor]),
-                  style: style.copyWith(fontSize: 12, color: c.textSubtle),
+                  style: style.copyWith(fontSize: HdsType.small, color: c.textSubtle),
                   activeColor: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
@@ -501,7 +501,7 @@ class _CompletionRow extends StatelessWidget {
                   item.detail,
                   textAlign: TextAlign.end,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: c.textMuted),
+                  style: TextStyle(fontSize: HdsType.caption, color: c.textMuted),
                 ),
               ),
             ],
@@ -524,7 +524,7 @@ class _SignatureHint extends StatelessWidget {
     final c = context.hds;
     final sig = help.best;
     final active = help.activeParameter;
-    final base = context.mono.copyWith(fontSize: 12, color: Theme.of(context).colorScheme.onSurface);
+    final base = context.mono.copyWith(fontSize: HdsType.small, color: Theme.of(context).colorScheme.onSurface);
     final spans = <InlineSpan>[TextSpan(text: '${sig.name}(')];
     for (var i = 0; i < sig.parameters.length; i++) {
       if (i > 0) {

@@ -1,12 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/app.dart';
-import 'package:handu_data_studio/src/app/scope.dart';
-import 'package:handu_data_studio/src/app/shutdown.dart';
-import 'package:handu_data_studio/src/explorer/explorer_tabs.dart';
-import 'package:handu_data_studio/src/shell/shell.dart';
-import 'package:handu_data_studio/src/sql_studio/sql_studio_controller.dart';
+import 'package:handu_forge/src/app/app.dart';
+import 'package:handu_forge/src/app/scope.dart';
+import 'package:handu_forge/src/app/shutdown.dart';
+import 'package:handu_forge/src/explorer/explorer_tabs.dart';
+import 'package:handu_forge/src/shell/shell.dart';
+import 'package:handu_forge/src/sql_studio/sql_studio_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'connections_test.dart' show request;

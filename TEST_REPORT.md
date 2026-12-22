@@ -4,7 +4,7 @@ Only results that were actually observed are recorded here. A change is not "ver
 
 ## Baseline: commit `91e1387` (2026-12-15)
 
-Source: GitHub Actions CI run [49471361204](https://github.com/hhandoo/handu-data-studio/actions/runs/49471361204) on branch `claude/serene-mendel-u9h5ba` (the same commit also passed on `main`, run 49471364496, and the Release workflow passed, run 49471364531).
+Source: GitHub Actions CI run [49471361204](https://github.com/hhandoo/handu-forge/actions/runs/49471361204) on branch `claude/serene-mendel-u9h5ba` (the same commit also passed on `main`, run 49471364496, and the Release workflow passed, run 49471364531).
 
 | Job | Result | Duration |
 | --- | --- | --- |
@@ -943,6 +943,10 @@ Not checked here: the jobs themselves on a runner (service containers, the artif
 First run on GitHub, CI run 51015772061 on pull request 21: the Rust job failed in Scenario G, because the update-source variables had been made workflow-wide (HDS-111); the app job was skipped. Fixed by scoping them to the app job.
 
 Second run, CI run 51024587298: the Rust job passed format, clippy, every test and every connector test against PostgreSQL, MySQL 8 and MariaDB, then the MSRV check ran out of disk (HDS-112); the app job was skipped. Fixed by freeing disk space first.
+
+Third run, CI run 51033196357 on pull request 21, cold caches: passed. Rust job 56 min (format, clippy, every test, the connectors against PostgreSQL, MySQL 8 and MariaDB, MSRV). App job 43 min: Dart packages and app 295 tests passed; licence policy; end-to-end tests through the release-built engine 15 passed, 1 skipped (no Python kernel), 29.5 min; release app build 88 s; runtime 183 s; smoke test passed (release build, libraries resolved, runtime 0.2.0-alpha.1, app ran 15 s). Bundle artifact 85 MB.
+
+Release run 51053268518 for 0.2.0-alpha.1 (merge of pull request 21): passed in 21 min. prepare 7 s (found CI run 51033196357); package 16.5 min (packaging, AppImage extracted and smoke tested, `.deb` installed, smoke tested and removed); publish 4.5 min (checksums, provenance attestation, draft upload, upload check, publish). Published as a pre-release with the AppImage (716,982,776 bytes), the `.deb` (654,588,058 bytes), the SBOM and `SHA256SUMS`; not signed for the in-app updater, because no update signing key is configured (the release notes say so). Checked afterwards from here: the downloaded SBOM matches `SHA256SUMS`, and GitHub holds a provenance attestation for it.
 
 Not checked here: actions/cache and rust-cache behaviour, `actions/attest-build-provenance`, the draft upload and its check, and installing the `.deb` with apt on the runner.
 
@@ -2206,3 +2210,65 @@ After this run, the HDS-046 fix and its test were added to `crates/runtime`. The
 - Schedules with the app closed. This is not built: there is no runtime binary or OS service.
 - Waiting for a real daily occurrence. Due occurrences are covered with an injected clock.
 - Sleep and resume, or wall-clock jumps, on a real computer.
+
+## Linux window, identifiers, design v2 and legal review (0.2.0-alpha.2, 2026-12-22)
+
+Every run below was local, in the Ubuntu 24.04 container (4 CPUs, Rust 1.100.1, Flutter 3.50.3). Nothing ran on GitHub.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass (the first run failed on `unwrap()` in the new tests, now `expect`) |
+| `cargo test` of the changed crates: hds-core, hds-credentials, hds-project, hds-governance, hds-service, hds-updater | 138 passed, 0 failed |
+| `cargo audit` (RustSec database of 2026-12-22) | 0 vulnerabilities; warnings: 3 unsound `git2` 0.20.4 APIs (RUSTSEC-2026-0183, -0184, -0706; none called by `hds_git`), 6 unmaintained crates, 1 yanked (`saa` 5.6.7); see HDS-115 |
+| `flutter analyze`, design_system, data_grid, sql_editor and the app | no issues |
+| `flutter test` design_system (with the new contrast tests) | 38 passed |
+| `flutter test` data_grid | 10 passed |
+| `flutter test` sql_editor | 28 passed |
+| `flutter test` app (with the new settings and minimum-window tests, goldens regenerated and reviewed) | 249 passed |
+| `dart format -l 140 --set-exit-if-changed` on every package and the app (generated bindings excluded, as in CI) | pass |
+| `flutter_rust_bridge_codegen generate` after the package rename | pass; only the generated symbol prefix changed |
+| `flutter build linux --release` | pass |
+
+### The real Linux window
+
+The release bundle was started under Xvfb (an X server with no window manager), and its top-level window read with python-xlib:
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `WM_NAME` | `handuFORGE` | |
+| `WM_CLASS` | `com.handu.handuforge`, `Com.handu.handuforge` | matches the desktop entry `com.handu.handuforge.desktop` and its `StartupWMClass` (HDS-114) |
+| `_MOTIF_WM_HINTS` | not set | the app does not ask to drop decorations, so the window manager draws its one title bar (HDS-113) |
+| `_NET_WM_ICON` | 128×128 | the window carries the new icon |
+| minimum size | 800×560 | |
+| first size | 1280×720 | |
+
+`scripts/package/linux.sh`'s `install_desktop_files` was run into a temporary root: it installs the desktop entry and seven hicolor icons (16 to 512 px, RGBA, transparent corners) named `com.handu.handuforge.png`.
+
+### New tests
+
+- `packages/design_system/test/contrast_test.dart`: WCAG 2.1 contrast of every text token on every surface it is drawn on, both themes (4.5:1 for text, 3:1 for icons, selection and focus).
+- `apps/desktop/test/settings_page_test.dart`: the Settings section index shows at 1440 px, tapping About scrolls to it and marks it, scrolling back marks Appearance; the index is hidden at 800 px.
+- `apps/desktop/test/minimum_window_test.dart`: every workspace at 800×560 with no overflow. It first failed on the title bar (195 px too wide) and the Home welcome header (413 px too tall); both now adapt.
+- `apps/desktop/test/window_frame_test.dart`: the frame policy for Linux (X11 and Wayland), Windows and macOS, and `HDS_SYSTEM_FRAME`.
+- Rust: reading the old vault service, data folder, project and catalogue format tags, and keeping an old file's tag when it is saved again.
+
+### Not verified
+
+- KDE Plasma, GNOME and other real desktops: Xvfb has no window manager, so the title bar drawn by KWin and the icon in its task manager were not seen. The properties above are what KWin reads.
+- Wayland: the app id comes from the same GTK program name, but no Wayland compositor was run.
+- Windows, macOS, iOS and Android, including their new icons and bundle ids: not built or run.
+- An AppImage or `.deb` built from this tree: only the desktop-integration step was run.
+- The full Rust workspace tests: only the changed crates were run.
+
+### Security scan and fixes (2026-12-22)
+
+The Claude Security plugin scanned commit `83e4746` (whole repository, medium effort): 66 findings confirmed by both of their verifiers, 22 candidates not verified because the account reached its usage limit. The list is in `docs/security/scan-2026-12-22.md`; the three high findings were fixed or narrowed:
+
+| Check | Result |
+| --- | --- |
+| `cargo test -p hds-git` with the new unit tests and `a_query_or_fragment_before_an_at_sign_cannot_redirect_a_token` | pass; the new test **fails on the old code** (a local server standing in for the attacker received the request) |
+| `cargo test -p hds-kernel --test kernel` with `HDS_TEST_PYTHON` set to a Python with ipykernel, pyarrow and pandas | 9 passed, 1 ignored (needs a bundle); the updated `files_beside_the_notebook_do_not_run_at_kernel_start` **fails on the old code** (planted modules were importable) |
+| Release run selection (HDS-117) | the jq filter, run with sample data, picks the pull request's own run and ignores a newer fork run with the same commit; the workflow itself was not run |
+
+Without `HDS_TEST_PYTHON` the kernel tests skip and report "ok"; an earlier run of them in this change had skipped.

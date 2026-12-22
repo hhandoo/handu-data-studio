@@ -17,11 +17,43 @@ enum WindowButtons {
   /// The operating system's frame is shown, or there is no window (tests, mobile).
   none,
 
-  /// Minimize, maximize or restore, and close at the right (Windows, Linux).
+  /// Minimize, maximize or restore, and close at the right (Windows).
   trailing,
 
   /// Close, minimize and zoom at the left (macOS).
   leading,
+}
+
+/// Who draws the window's title bar and its buttons (ADR-0057).
+enum FramePolicy {
+  /// The operating system or window manager: the app draws no window buttons
+  /// and no drag or resize areas.
+  system,
+
+  /// The app, with the system title bar hidden (Windows and macOS).
+  app,
+}
+
+/// The one rule that decides who draws the window frame, so there is never
+/// more than one title bar or set of window buttons.
+///
+/// - **Linux: always the system.** Window managers decorate windows in
+///   different ways (KWin and Mutter server- or client-side, tiling managers
+///   not at all), and on Wayland an app cannot tell whether its request to
+///   drop the decorations was honoured: on KDE Plasma it was not, and the app
+///   drew a second title bar under KWin's. The native frame also keeps the
+///   desktop's own move, resize, snap, window menu and theme.
+/// - **Windows and macOS: the app**, as ADR-0033 decided, unless
+///   `HDS_SYSTEM_FRAME=1` asks for the system's.
+/// - **Anything else** (Android, iOS, Fuchsia): there is no window frame.
+FramePolicy framePolicy(String operatingSystem, Map<String, String> environment) {
+  switch (operatingSystem) {
+    case 'windows':
+    case 'macos':
+      return environment['HDS_SYSTEM_FRAME'] == '1' ? FramePolicy.system : FramePolicy.app;
+    default:
+      return FramePolicy.system;
+  }
 }
 
 /// The app's window, without the operating system's title bar or buttons:
@@ -68,7 +100,8 @@ class NoWindowFrame extends WindowFrame {
 }
 
 /// The desktop window, through `window_manager`: the system title bar is
-/// hidden on Windows, Linux and macOS, and its buttons too.
+/// hidden on Windows and macOS, and its buttons too (never on Linux: see
+/// [framePolicy]).
 class NativeWindowFrame extends WindowFrame with WindowListener {
   NativeWindowFrame._(this.buttons);
 
@@ -86,15 +119,14 @@ class NativeWindowFrame extends WindowFrame with WindowListener {
   bool get fullScreen => _fullScreen;
 
   /// Hides the system title bar and buttons before the first frame. Returns
-  /// a [NoWindowFrame], leaving the system frame and its buttons, where there
-  /// is no desktop window or it cannot be changed.
+  /// a [NoWindowFrame], leaving the system frame and its buttons, where the
+  /// [framePolicy] keeps the system frame, there is no desktop window, or it
+  /// cannot be changed.
   static Future<WindowFrame> start() async {
-    if (kIsWeb || !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+    if (kIsWeb) {
       return NoWindowFrame();
     }
-    // An escape hatch for window managers that cannot move or resize an
-    // undecorated window: HDS_SYSTEM_FRAME=1 keeps the system's title bar.
-    if (Platform.environment['HDS_SYSTEM_FRAME'] == '1') {
+    if (framePolicy(Platform.operatingSystem, Platform.environment) == FramePolicy.system) {
       return NoWindowFrame();
     }
     final f = NativeWindowFrame._(Platform.isMacOS ? WindowButtons.leading : WindowButtons.trailing);

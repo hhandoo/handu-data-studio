@@ -1,4 +1,4 @@
-package com.handu.handu_data_studio
+package com.handu.handuforge
 
 import io.flutter.embedding.android.FlutterActivity
 

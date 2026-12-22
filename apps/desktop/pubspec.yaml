@@ -1,10 +1,10 @@
-name: handu_data_studio
+name: handu_forge
 description: "handuFORGE - Model. Connect. Explore."
 publish_to: 'none'
 
 # Keep in sync with the Cargo workspace version; the release workflow
 # verifies that the tag, Cargo.toml and this file agree.
-version: 0.2.0-alpha.1+5
+version: 0.2.0-alpha.2+6
 
 environment:
   sdk: ^3.14.3

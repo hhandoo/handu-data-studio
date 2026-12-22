@@ -26,7 +26,7 @@ The newest 500 runs are kept. Deleting a rule removes this computer's results an
 
 ```json
 {
-  "format": "handu-data-studio-quality",
+  "format": "handuforge-quality",
   "version": 1,
   "rules": {
     "every-order-has-an-amount": {

@@ -344,7 +344,7 @@ class _TabViewState extends State<_TabView> {
                               child: Text(
                                 session != null ? '${session.currentDatabase} · ${session.driver}' : 'DuckDB · local files only',
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: c.textMuted),
+                                style: TextStyle(fontSize: HdsType.small, color: c.textMuted),
                               ),
                             ),
                           if (session?.readOnly ?? false) ...<Widget>[
@@ -366,7 +366,9 @@ class _TabViewState extends State<_TabView> {
                   children: <Widget>[
                     Icon(Icons.link_off, size: 16, color: c.warning),
                     const SizedBox(width: HdsSpace.sm),
-                    Expanded(child: Text(unavailable, style: const TextStyle(fontSize: 12.5))),
+                    Expanded(
+                      child: Text(unavailable, style: const TextStyle(fontSize: HdsType.small)),
+                    ),
                     TextButton(onPressed: () => widget.ctl.app.setWorkspace(Workspace.connections), child: const Text('Open Connections')),
                   ],
                 ),
@@ -457,9 +459,12 @@ class _Badge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    padding: const EdgeInsets.symmetric(horizontal: HdsSpace.sm, vertical: 1),
     decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(HdsRadius.sm)),
-    child: Text(label, style: TextStyle(fontSize: 11, color: color)),
+    child: Text(
+      label,
+      style: TextStyle(fontSize: HdsType.caption, color: color),
+    ),
   );
 }
 
@@ -556,11 +561,18 @@ class _RunChip extends StatelessWidget {
             children: <Widget>[
               Icon(_statusIcon(run.status), size: 14, color: color),
               const SizedBox(width: HdsSpace.xs),
-              Text('${index + 1}', style: TextStyle(fontSize: 12, color: c.textMuted)),
+              Text(
+                '${index + 1}',
+                style: TextStyle(fontSize: HdsType.small, color: c.textMuted),
+              ),
               const SizedBox(width: HdsSpace.xs),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 200),
-                child: Text(run.title, overflow: TextOverflow.ellipsis, style: context.mono.copyWith(fontSize: 12)),
+                child: Text(
+                  run.title,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.mono.copyWith(fontSize: HdsType.small),
+                ),
               ),
             ],
           ),
@@ -690,7 +702,7 @@ class _RunInfo extends StatelessWidget {
         parts.join('   ·   '),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 12, color: run.truncated ? c.warning : c.textMuted),
+        style: TextStyle(fontSize: HdsType.small, color: run.truncated ? c.warning : c.textMuted),
       ),
     );
   }
@@ -872,7 +884,7 @@ class _LibraryState extends State<_Library> {
                 isDense: true,
                 prefixIcon: Icon(Icons.search, size: 16),
                 prefixIconConstraints: BoxConstraints(minWidth: 30, minHeight: 28),
-                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                contentPadding: EdgeInsets.symmetric(horizontal: HdsSpace.md, vertical: 7),
                 hintText: 'Filter saved queries and history',
               ),
             ),
@@ -907,12 +919,17 @@ class _HistoryTile extends StatelessWidget {
       child: ListTile(
         dense: true,
         leading: Icon(icon, size: 16, color: color),
-        title: Text(firstLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.mono.copyWith(fontSize: 12)),
+        title: Text(
+          firstLine,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.mono.copyWith(fontSize: HdsType.small),
+        ),
         subtitle: Text(
           '${ctl.targetName(entry.target)} · $when UTC · ${entry.durationMs} ms$rows',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 11),
+          style: const TextStyle(fontSize: HdsType.caption),
         ),
         onTap: () => ctl.openHistory(entry),
       ),

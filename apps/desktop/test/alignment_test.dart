@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/modeler/alignment.dart';
+import 'package:handu_forge/src/modeler/alignment.dart';
 
 void main() {
   const other = Rect.fromLTWH(100, 100, 200, 120);

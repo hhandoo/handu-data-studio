@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/platform/safe_image.dart';
+import 'package:handu_forge/src/platform/safe_image.dart';
 
 /// A valid PNG of [w] × [h] one-bit pixels, all zero: a few kilobytes on
 /// disk that would take w × h × 4 bytes once decoded.

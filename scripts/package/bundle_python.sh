@@ -30,6 +30,10 @@ rm -rf "$bundle/python"
 tar -xzf "$work/runtime.tar.gz" -C "$work"
 mv "$work/python" "$bundle/python"
 py="$bundle/python/bin/python3"
+# The runtime's dbm.bsddb module links Berkeley DB 6, which is AGPL-3.0. The
+# app never uses it, and Python's dbm falls back to its pure-Python store
+# without it, so it is not shipped (licence review, 2026-12-22).
+rm -f "$bundle"/python/lib/python3.*/lib-dynload/_dbm.*.so
 "$py" -I -m pip install --quiet --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
   --require-hashes --only-binary :all: --no-deps -r "$reqs"
 # Bytecode is compiled now, checked by hash, not timestamp: the AppImage is
@@ -47,8 +51,11 @@ lines = [
     "Python runtime and packages bundled with handuFORGE",
     "",
     f"CPython {sys.version.split()[0]} built by python-build-standalone release {release}",
-    "https://github.com/astral-sh/python-build-standalone (licences of CPython and the",
-    "libraries it links are in lib/python3.*/LICENSE.txt and share/ in this folder)",
+    "https://github.com/astral-sh/python-build-standalone. CPython's own licence (PSF-2.0)",
+    "is in lib/python3.*/LICENSE.txt. The libraries the runtime links (OpenSSL, libffi,",
+    "ncurses, libedit, Tcl/Tk, xz, bzip2, zlib, SQLite, mpdecimal, expat, libuuid, X11/xcb)",
+    "are under permissive licences; their texts are listed in python-build-standalone's",
+    "release for the version above. The Berkeley DB module (_dbm) is not shipped.",
     "",
 ]
 for d in sorted(metadata.distributions(), key=lambda d: d.metadata["Name"].lower()):

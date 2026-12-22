@@ -745,7 +745,7 @@ fn rules_are_checked_before_they_are_saved_and_kept_as_written() {
         50
     );
     assert_eq!(file["rules"]["future"]["check"]["kind"], "python");
-    assert_eq!(file["format"], "handu-data-studio-quality");
+    assert_eq!(file["format"], "handuforge-quality");
     // It cannot be saved by this version, and a run skips it with the reason.
     let e = files
         .save_rule(future, SqlDialect::Duckdb, now)

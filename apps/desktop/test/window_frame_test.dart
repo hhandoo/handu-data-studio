@@ -4,11 +4,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/app.dart';
-import 'package:handu_data_studio/src/engine/engine.dart';
-import 'package:handu_data_studio/src/shell/brand.dart';
-import 'package:handu_data_studio/src/shell/shell.dart';
-import 'package:handu_data_studio/src/shell/window_frame.dart';
+import 'package:handu_forge/src/app/app.dart';
+import 'package:handu_forge/src/engine/engine.dart';
+import 'package:handu_forge/src/shell/brand.dart';
+import 'package:handu_forge/src/shell/shell.dart';
+import 'package:handu_forge/src/shell/window_frame.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_engine.dart';
@@ -279,6 +279,43 @@ void main() {
     await window.close();
     await window.toggleMaximize();
     expect(window.maximized, isFalse);
+  });
+
+  group('framePolicy (ADR-0057)', () {
+    test('Linux always keeps the system frame, so KDE and GNOME show one title bar', () {
+      expect(framePolicy('linux', const <String, String>{}), FramePolicy.system);
+      expect(framePolicy('linux', const <String, String>{'HDS_SYSTEM_FRAME': '0'}), FramePolicy.system);
+      expect(framePolicy('linux', const <String, String>{'XDG_SESSION_TYPE': 'wayland'}), FramePolicy.system);
+      expect(framePolicy('linux', const <String, String>{'XDG_SESSION_TYPE': 'x11'}), FramePolicy.system);
+    });
+
+    test('Windows and macOS use the app frame unless HDS_SYSTEM_FRAME=1', () {
+      for (final os in <String>['windows', 'macos']) {
+        expect(framePolicy(os, const <String, String>{}), FramePolicy.app, reason: os);
+        expect(framePolicy(os, const <String, String>{'HDS_SYSTEM_FRAME': '1'}), FramePolicy.system, reason: os);
+      }
+    });
+
+    test('mobile and other systems have no window frame to draw', () {
+      for (final os in <String>['android', 'ios', 'fuchsia']) {
+        expect(framePolicy(os, const <String, String>{}), FramePolicy.system, reason: os);
+      }
+    });
+  });
+
+  testWidgets('with the system frame the workbench draws no window buttons and no drag area', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final window = NoWindowFrame();
+    addTearDown(window.dispose);
+    await tester.binding.setSurfaceSize(const Size(1400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, window: window));
+    await tester.pumpAndSettle();
+    for (final key in <String>['window-minimize', 'window-maximize', 'window-close', 'window-drag']) {
+      expect(find.byKey(ValueKey<String>(key)), findsNothing, reason: key);
+    }
+    // The app's own menu and command bar stays: it is a toolbar, not a title bar.
+    expect(find.byKey(const ValueKey<String>('product-mark')), findsOneWidget);
   });
 }
 

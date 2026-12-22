@@ -294,8 +294,12 @@ pub fn create_private_dir(dir: &Path) -> KernelResult<()> {
 /// so nothing in the notebook's folder (a planted `ipykernel_launcher.py`,
 /// `json.py` or `pandas.py` in a shared project) is imported while Python
 /// and IPython start, before the notebook is trusted. Afterwards the folder
-/// is the working folder, for relative paths, and is searched for imports
-/// last, after the standard library and installed packages. It also
+/// is the working folder, for relative paths, but it is not searched for
+/// imports: trust covers a notebook's cells, not the other files beside it,
+/// so a module planted or changed there by a collaborator must not run
+/// inside a trusted notebook or a scheduled run (HDS-116). A notebook that
+/// imports its project's own modules adds the folder to `sys.path` in a
+/// cell, where that choice is reviewed with the rest of its code. It also
 /// registers the `%%spark_sql` cell magic (ADR-0053).
 const STARTUP_SCRIPT: &str = r#"# Written by handuFORGE at every kernel start.
 import os as _hds_os, sys as _hds_sys
@@ -304,7 +308,6 @@ _hds_here = _hds_os.getcwd()
 _hds_sys.path[:] = [p for p in _hds_sys.path if p not in ("", ".", _hds_here)]
 if _hds_dir:
     _hds_os.chdir(_hds_dir)
-    _hds_sys.path.append(_hds_dir)
 del _hds_os, _hds_sys, _hds_dir, _hds_here
 
 def _hds_spark_sql(line, cell):

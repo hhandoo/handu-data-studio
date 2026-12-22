@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_data_studio/src/app/scope.dart';
-import 'package:handu_data_studio/src/catalog/catalog_controller.dart';
-import 'package:handu_data_studio/src/catalog/lineage_controller.dart';
-import 'package:handu_data_studio/src/catalog/lineage_view.dart';
-import 'package:handu_data_studio/src/engine/engine.dart';
+import 'package:handu_forge/src/app/scope.dart';
+import 'package:handu_forge/src/catalog/catalog_controller.dart';
+import 'package:handu_forge/src/catalog/lineage_controller.dart';
+import 'package:handu_forge/src/catalog/lineage_view.dart';
+import 'package:handu_forge/src/engine/engine.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'catalog_test.dart' show customersKey, key, noticed, ordersKey, pumpCatalog, select, withCatalog;

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=handuFORGE
+GenericName=Data Workbench
+Comment=Model. Connect. Explore.
+Exec=handu-forge %F
+Icon=com.handu.handuforge
+Terminal=false
+Categories=Development;Database;
+Keywords=database;sql;data;csv;parquet;duckdb;postgresql;mysql;
+StartupNotify=true
+StartupWMClass=com.handu.handuforge
