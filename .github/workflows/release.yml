@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 # One release at a time, never cancelled. Jobs run one after another:
-# prepare -> ci (the whole CI workflow, itself sequential) -> build (one
-# platform at a time) -> sign-and-publish.
+# prepare -> ci (the whole CI workflow, itself sequential) -> notices ->
+# build (one platform at a time) -> sign-and-publish.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -72,8 +72,36 @@ jobs:
     if: needs.prepare.outputs.release == 'true'
     uses: ./.github/workflows/ci.yml
 
-  build:
+  # Licence check and notices, made once on Linux, where the tool is tested
+  # in CI, and handed to every platform's package (HDS-110). The tool reads
+  # every crate on every target, so all crate sources are fetched first.
+  notices:
     needs: [prepare, ci]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
+        with:
+          toolchain: "1.100.1"
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Licence policy and notices
+        run: |
+          cargo fetch --locked
+          (cd apps/desktop && flutter pub get)
+          mkdir -p third-party
+          python3 scripts/release/third_party.py check
+          python3 scripts/release/third_party.py notices third-party/THIRD_PARTY_NOTICES.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: third-party
+          path: third-party/THIRD_PARTY_NOTICES.txt
+          if-no-files-found: error
+
+  build:
+    needs: [prepare, ci, notices]
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -120,22 +148,29 @@ jobs:
         run: flutter build ${{ matrix.target }} --release
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime-x86_64" scripts/package/linux.sh "$VERSION" dist
+        run: |
+          # The notices and SBOM cover crates for every target, not only the
+          # ones this Linux build downloaded (HDS-110).
+          cargo fetch --locked
+          APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime-x86_64" scripts/package/linux.sh "$VERSION" dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: runner.os != 'Linux'
+        with:
+          name: third-party
+          path: third-party
       - name: Third-party notices (Windows and macOS)
         if: runner.os != 'Linux'
         shell: bash
         run: |
-          # Linux packaging writes its own; here the notices go into the bundle.
+          # Linux packaging writes its own; here the notices made by the
+          # notices job go into the bundle.
           if [ "$RUNNER_OS" = Windows ]; then
             dest=apps/desktop/build/windows/x64/runner/Release
-            py=python
           else
             dest="$(find apps/desktop/build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)/Contents/Resources"
-            py=python3
           fi
-          $py scripts/release/third_party.py check
-          $py scripts/release/third_party.py notices "$dest/THIRD_PARTY_NOTICES.txt"
-          cp LICENSE NOTICE "$dest/"
+          [ -d "$dest" ] || { echo "::error::no bundle folder at $dest"; exit 1; }
+          cp third-party/THIRD_PARTY_NOTICES.txt LICENSE NOTICE "$dest/"
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -171,13 +206,15 @@ jobs:
           toolchain: "1.100.1"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          # The packages only: the notices artifact is already inside them.
+          pattern: dist-*
           path: dist
           merge-multiple: true
       - name: Checksums
         working-directory: dist
         run: |
           for f in handu-forge-"$VERSION"-*; do
-            case "$f" in handu-forge-"$VERSION"-*-*) ;; *) echo "::error::unexpected file $f"; exit 1;; esac
+            case "$f" in handu-forge-"$VERSION"-*-*|handu-forge-"$VERSION"-sbom.cdx.json) ;; *) echo "::error::unexpected file $f"; exit 1;; esac
           done
           sha256sum handu-forge-"$VERSION"-* > SHA256SUMS
           cat SHA256SUMS

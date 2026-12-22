@@ -12,4 +12,9 @@ mkdir -p "$out"
 stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "handuFORGE" -srcfolder "$stage" -ov -format UDZO "$out/handu-forge-$version-macos-$arch.dmg"
+# hdiutil fails now and then on CI machines ("Resource busy"): try again.
+for attempt in 1 2 3; do
+  hdiutil create -volname "handuFORGE" -srcfolder "$stage" -ov -format UDZO "$out/handu-forge-$version-macos-$arch.dmg" && exit 0
+  echo "hdiutil failed (attempt $attempt), retrying" >&2; sleep 10
+done
+exit 1

@@ -19,7 +19,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
-- The release build failed on a lint added in Rust 1.100 (HDS-103), then on a test that assumed the older Cargo folder layout (HDS-104), then on a test that did not compile on Windows (HDS-105).
+- The release build failed on a lint added in Rust 1.100 (HDS-103), then on a test that assumed the older Cargo folder layout (HDS-104), then on a test that did not compile on Windows (HDS-105), and its packaging steps stopped at the licence notices (HDS-110).
 - On Windows, a schedule pinned to a Git commit no longer refuses an unchanged recipe or script because Git converted its line endings (HDS-106).
 - Deleting a trusted notebook now also removes its trust record on macOS and Windows (HDS-106).
 - A failed update download is closed before it is deleted, so Windows removes it (HDS-106).
