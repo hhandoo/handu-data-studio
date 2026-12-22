@@ -906,6 +906,17 @@ Third run on `dev` at `527de8d` (run 50890837833): every job passed, so `dev` wa
 - version, format & clippy, MSRV 1.89, Rust tests on ubuntu-24.04, windows-latest and macos-latest, database connectors, Flutter analyze & test, third-party licences and SBOM: passed;
 - Build desktop on ubuntu-24.04 (with the end-to-end test through the real engine), windows-latest and macos-latest: passed. The macOS build first went without a runner (GitHub capacity) and passed when re-run, confirming HDS-109.
 
+### First release run of 0.2.0-alpha.1 stopped at the Linux packaging (HDS-110)
+
+Release run 50943616118: prepare and the whole CI suite passed again, including the desktop builds on all three platforms. The Linux package job then stopped at the licence notices (`cargo metadata --offline`), and the run was cancelled before the other package jobs reached the same step.
+
+Checked here before the next attempt:
+- `scripts/package/linux.sh 0.2.0-alpha.1` on a renamed copy of a release bundle, with the real bundled Python and Spark downloads: produced the AppImage (717 MB), the `.deb` (654 MB, package `handu-forge`, replacing `handu-data-studio`) and the SBOM; the downloads matched their pinned checksums;
+- `third_party.py check` with a fresh Cargo folder holding only the Linux crates: fails as in the release; after `cargo fetch --locked`: 550 components, 0 outside the licence policy;
+- the release workflow's checksum and publish shell steps, run with stand-in package files and a stand-in `gh`: SHA256SUMS lists all six files including the SBOM, the release notes come from the 0.2.0-alpha.1 CHANGELOG section, and an unexpected file is still refused.
+
+Not run here: the Windows installer (Inno Setup) and the macOS disk images; they run in the release.
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
