@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-22 · version 0.2.0-alpha.1 (with unreleased changes)_
+_Last updated: 2026-12-22 · version 0.2.0-alpha.2_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
@@ -164,7 +164,7 @@ On Linux this is superseded by ADR-0057 (2026-12-22): the desktop draws the fram
 | Splash screen while the engine starts, fading into the workbench | ✅ | `test/window_frame_test.dart` (splash test); golden `splash.png` |
 | One spinner, activity bar and loading view for everything that loads or runs | ✅ | `packages/design_system/test/spinner_test.dart`; every page now uses them |
 
-### Linux window, identifiers, design v2 and legal review (unreleased, 2026-12-22)
+### Linux window, identifiers, design v2 and legal review (0.2.0-alpha.2, 2026-12-22)
 
 | Item | Status | Evidence |
 | --- | --- | --- |

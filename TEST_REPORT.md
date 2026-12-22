@@ -2211,7 +2211,7 @@ After this run, the HDS-046 fix and its test were added to `crates/runtime`. The
 - Waiting for a real daily occurrence. Due occurrences are covered with an injected clock.
 - Sleep and resume, or wall-clock jumps, on a real computer.
 
-## Linux window, identifiers, design v2 and legal review (unreleased, 2026-12-22)
+## Linux window, identifiers, design v2 and legal review (0.2.0-alpha.2, 2026-12-22)
 
 Every run below was local, in the Ubuntu 24.04 container (4 CPUs, Rust 1.100.1, Flutter 3.50.3). Nothing ran on GitHub.
 

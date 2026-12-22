@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0-alpha.2] - 2026-12-22
+
 ### Fixed
 
 - **KDE Plasma showed two title bars and two close buttons** (HDS-113). On Linux the app now keeps the desktop's own title bar and draws no window buttons of its own, on Wayland and X11 (ADR-0057). Windows and macOS keep the app-drawn frame.
