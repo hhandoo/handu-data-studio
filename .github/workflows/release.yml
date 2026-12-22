@@ -99,12 +99,13 @@ jobs:
             echo "::error::Pull request #$number comes from $repo, not from a branch of $GITHUB_REPOSITORY; releases are built only from this repository's own branches."
             exit 1
           fi
-          # Only a run of this pull request, from this repository's own branch,
-          # counts. Matching the commit alone would also accept a fork's pull
-          # request whose branch was pushed to the same commit, built with that
-          # fork's caches (HDS-117).
+          # Only a run from this repository's own branch, the pull request's
+          # head, counts. Matching the commit alone would also accept a fork's
+          # pull request whose branch was pushed to the same commit, built with
+          # that fork's caches (HDS-117). A run's own list of pull requests
+          # cannot be used: GitHub empties it once the pull request is merged.
           run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&status=success&per_page=100" \
-            --jq "[.workflow_runs[] | select(.head_repository.full_name == \"$GITHUB_REPOSITORY\" and .head_branch == \"$ref\" and ([.pull_requests[].number] | index($number)))][0].id // empty")"
+            --jq "[.workflow_runs[] | select(.head_repository.full_name == \"$GITHUB_REPOSITORY\" and .head_branch == \"$ref\")][0].id // empty")"
           if [[ -z "$run" ]]; then
             echo "::error::CI has not passed on pull request #$number (commit $head). Wait for CI to pass before merging; then start this workflow again (Actions -> Release -> Run workflow)."
             exit 1
