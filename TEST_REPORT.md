@@ -902,6 +902,10 @@ Second run on `dev` at `6bf9f11` (run 50852015628):
 - Build desktop on ubuntu-24.04 (with the end-to-end test through the real engine) and windows-latest: passed;
 - Build desktop on macos-latest: failed at the final link, zlib and iconv undefined from libgit2 (HDS-109, fixed in the podspec). Verified locally only that the link line now names every system library the Apple build scripts ask for; the link itself runs on macOS in CI.
 
+Third run on `dev` at `527de8d` (run 50890837833): every job passed, so `dev` was merged to `main`:
+- version, format & clippy, MSRV 1.89, Rust tests on ubuntu-24.04, windows-latest and macos-latest, database connectors, Flutter analyze & test, third-party licences and SBOM: passed;
+- Build desktop on ubuntu-24.04 (with the end-to-end test through the real engine), windows-latest and macos-latest: passed. The macOS build first went without a runner (GitHub capacity) and passed when re-run, confirming HDS-109.
+
 ### Not verified
 
 - The Windows `.ico`, the macOS and iOS icon sets, and the Inno Setup `[InstallDelete]` upgrade path (no Windows or macOS here).
