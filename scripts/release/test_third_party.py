@@ -28,6 +28,14 @@ class Expressions(unittest.TestCase):
         # A WITH exception is its own licence: only the listed ones pass.
         self.assertFalse(tp.allowed("GPL-2.0-only WITH Classpath-exception-2.0"))
 
+    def test_a_reviewed_licence_is_accepted_only_for_its_component(self):
+        libgit2 = tp.overrides()["cargo:libgit2-sys"]
+        accept = tp.ALLOWED | frozenset(libgit2["accept"])
+        self.assertTrue(tp.allowed(libgit2["licence"], accept))
+        # Not for any other component.
+        self.assertFalse(tp.allowed(libgit2["licence"]))
+        self.assertFalse(tp.allowed("LGPL-2.1-or-later"))
+
     def test_malformed_expressions_are_refused(self):
         for bad in ("(MIT OR Apache-2.0", "MIT OR", "MIT Apache-2.0"):
             with self.assertRaises(ValueError, msg=bad):

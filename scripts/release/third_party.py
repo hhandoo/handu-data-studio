@@ -42,12 +42,11 @@ ALLOWED = {
     "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC", "Zlib", "Unicode-3.0",
     "Unicode-DFS-2016", "Unlicense", "CC0-1.0", "BSL-1.0", "CDLA-Permissive-2.0",
     "MPL-2.0", "OFL-1.1",
-    # libgit2 (vendored by libgit2-sys and linked statically): GPL-2.0 with its
-    # linking exception, which permits linking into a program under any terms,
-    # and LibXDiff under LGPL-2.1+. This product's whole source is public, so it
-    # can be relinked. Recorded in licence-overrides.json; see ADR-0023.
-    "GPL-2.0-only WITH AdditionRef-libgit2-linking-exception", "LGPL-2.1-or-later",
 }
+# A licence outside ALLOWED can be accepted for one reviewed component only, in
+# that component's `accept` list in licence-overrides.json, never for all: a new
+# dependency under it is refused until it is reviewed too. libgit2 is the case
+# (GPL-2.0 with its linking exception, and LibXDiff under LGPL-2.1+).
 
 RUST_ROOTS = ("hds_bridge", "hds-service")
 
@@ -60,6 +59,7 @@ class Component:
     licence: str | None  # SPDX expression, or None when unknown
     licence_files: list[Path] = field(default_factory=list)
     source: str = ""
+    accept: frozenset[str] = frozenset()  # extra licences reviewed for this component
 
     @property
     def purl(self) -> str:
@@ -256,6 +256,7 @@ def gather() -> list[Component]:
         key = f"{c.ecosystem}:{c.name}"
         if key in reviewed:
             c.licence = reviewed[key]["licence"]
+            c.accept = frozenset(reviewed[key].get("accept", ()))
     return comps
 
 
@@ -355,7 +356,7 @@ def check(comps: list[Component]) -> list[str]:
             bad.append(f"{c.ecosystem}:{c.name} {c.version}: no known licence (review it and add it to {OVERRIDES.name})")
             continue
         try:
-            ok = allowed(c.licence)
+            ok = allowed(c.licence, ALLOWED | c.accept)
         except ValueError as e:
             bad.append(f"{c.ecosystem}:{c.name} {c.version}: {e}")
             continue
