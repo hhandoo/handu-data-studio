@@ -940,6 +940,8 @@ Not checked here: the jobs themselves on a runner (service containers, the artif
 | `smoke-bundle.sh` refusals | a debug bundle (missing runtime), an app that exits at once (exit 3), and a bundle with `kernel_blob.bin` are each refused |
 | Publish-job file checks, simulated with stand-in files | the right three files pass; an extra file, a missing file and a corrupted download are each refused |
 
+First run on GitHub, CI run 51015772061 on pull request 21: the Rust job failed in Scenario G, because the update-source variables had been made workflow-wide (HDS-111); the app job was skipped. Fixed by scoping them to the app job.
+
 Not checked here: actions/cache and rust-cache behaviour, `actions/attest-build-provenance`, the draft upload and its check, and installing the `.deb` with apt on the runner.
 
 ### Not verified

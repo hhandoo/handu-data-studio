@@ -47,11 +47,6 @@ env:
   CARGOKIT_TOOLCHAIN: "1.100.1"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  # Embedded at build time so the in-app updater checks this repository; the
-  # bundle built here is the one released.
-  HDS_GITHUB_OWNER: ${{ vars.HDS_GITHUB_OWNER || github.repository_owner }}
-  HDS_GITHUB_REPOSITORY: ${{ vars.HDS_GITHUB_REPOSITORY || github.event.repository.name }}
-  HDS_UPDATE_PUBLIC_KEY: ${{ vars.HDS_UPDATE_PUBLIC_KEY }}
 
 jobs:
   rust:
@@ -144,6 +139,13 @@ jobs:
     timeout-minutes: 75
     env:
       CARGOKIT_RUST_RELEASE: "1"
+      # Embedded at build time so the in-app updater of the released bundle
+      # checks this repository. Only in this job: the Rust tests are built
+      # without an update source, so none of them reaches GitHub (Scenario G
+      # checks that the app makes no outside connection).
+      HDS_GITHUB_OWNER: ${{ vars.HDS_GITHUB_OWNER || github.repository_owner }}
+      HDS_GITHUB_REPOSITORY: ${{ vars.HDS_GITHUB_REPOSITORY || github.event.repository.name }}
+      HDS_UPDATE_PUBLIC_KEY: ${{ vars.HDS_UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
