@@ -919,7 +919,7 @@ Not run here: the Windows installer (Inno Setup) and the macOS disk images; they
 
 ### Linux-only pipeline (ADR-0056), checked locally, 2026-12-22
 
-Not yet run on GitHub or on a self-hosted runner.
+Not yet run on GitHub. Updated the same day for GitHub's hosted runner (the self-hosted runner option was dropped); the added checks are in the second table.
 
 | Check | Result |
 |---|---|
@@ -930,6 +930,17 @@ Not yet run on GitHub or on a self-hosted runner.
 | The release gate (`prepare` step `ci`) against the real repository, read-only | refuses the merge of PR #20, which had no CI run on the pull request; refuses a commit that is not a pull-request merge; finds a passed CI run by its head commit |
 
 Not checked here: the jobs themselves on a runner (service containers, the artifact hand-over between the CI and release runs, the publish job).
+
+| Check (hosted-runner revision) | Result |
+|---|---|
+| `actionlint` with ShellCheck on both workflows; ShellCheck on `scripts/ci/*.sh`, `scripts/package/*.sh`; `dart analyze` of the patched cargokit `builder.dart` | clean |
+| End-to-end tests on a profile (AOT) app with `flutter drive` | 6 of 13 engine tests failed: every test that types text. Cause found in Flutter: `TextInput` accepts the test client id `-1` only inside an `assert`, so on profile and release apps `enterText` types nothing. The profile approach was dropped |
+| The CI app-job sequence, run locally with `CARGOKIT_RUST_RELEASE=1` and `CARGOKIT_TOOLCHAIN=1.100.1`: `flutter test integration_test -d linux` (debug app, release engine), `flutter build linux --release`, the runtime into the shared folder, `smoke-bundle.sh` | all integration tests passed (15 passed, 1 skipped: no Python kernel here), 725 s; the release build then compiled nothing (5 s), nor did the runtime (1 s); smoke test passed. The engine library in the tested debug bundle and in the release bundle is byte-identical (SHA-256 `9e8956b0…`) |
+| Engine compile, cold, release, into the shared folder (4 cores) | about 17 minutes, once; before this change CI compiled it twice (debug for the tests, release for the bundle) |
+| `smoke-bundle.sh` refusals | a debug bundle (missing runtime), an app that exits at once (exit 3), and a bundle with `kernel_blob.bin` are each refused |
+| Publish-job file checks, simulated with stand-in files | the right three files pass; an extra file, a missing file and a corrupted download are each refused |
+
+Not checked here: actions/cache and rust-cache behaviour, `actions/attest-build-provenance`, the draft upload and its check, and installing the `.deb` with apt on the runner.
 
 ### Not verified
 

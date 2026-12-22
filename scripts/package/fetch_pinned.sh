@@ -2,7 +2,7 @@
 # Download a pinned file and check it, reusing a cached copy when there is one.
 #   scripts/package/fetch_pinned.sh <url> <algo: sha256|sha512> <checksum> <dest>
 # HDS_DOWNLOAD_CACHE names a folder that keeps verified downloads between runs
-# (on a self-hosted runner). A cached file is used only if it still matches
+# (the release workflow restores it with actions/cache). A cached file is used only if it still matches
 # its pinned checksum, and a download is cached only after it matches.
 set -euo pipefail
 url="$1"; algo="$2"; sum="$3"; dest="$4"

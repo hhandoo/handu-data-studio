@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Make sure the system packages that CI and the release need are installed.
 #   scripts/ci/linux-deps.sh
-# On a GitHub-hosted runner this installs them. On a self-hosted runner that
-# already has them it does nothing, so it needs no root; if any is missing it
-# installs them when passwordless sudo is available, and otherwise names the
-# missing packages and fails.
+# Installs only the missing ones (GitHub's runner image has most), so it is
+# quick, and on a machine that has them all (a developer's) it needs no root.
+# Without root or passwordless sudo it names the missing packages and fails.
 set -euo pipefail
 packages=(
   # Rust crates: credential vault (libsecret, D-Bus), TLS test certificates.

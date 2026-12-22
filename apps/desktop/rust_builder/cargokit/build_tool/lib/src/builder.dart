@@ -90,8 +90,16 @@ class BuildEnvironment {
   static BuildEnvironment fromEnvironment({
     required bool isAndroid,
   }) {
-    final buildConfiguration =
+    var buildConfiguration =
         parseBuildConfiguration(Environment.configuration);
+    // handuFORGE: CARGOKIT_RUST_RELEASE=1 builds the Rust library as release
+    // in every Flutter build mode. CI runs the end-to-end tests on a debug
+    // app (Flutter's test text input works in debug builds only) with the
+    // release engine, the library that ships, and the release app build then
+    // reuses that compilation (ADR-0056).
+    if (Platform.environment['CARGOKIT_RUST_RELEASE'] == '1') {
+      buildConfiguration = BuildConfiguration.release;
+    }
     final manifestDir = Environment.manifestDir;
     final crateOptions = CargokitCrateOptions.load(
       manifestDir: manifestDir,
@@ -147,7 +155,13 @@ class RustBuilder {
   CargoBuildOptions? get _buildOptions =>
       environment.crateOptions.cargo[environment.configuration];
 
-  String get _toolchain => _buildOptions?.toolchain.name ?? 'stable';
+  // handuFORGE: CARGOKIT_TOOLCHAIN names an exact toolchain (for example
+  // 1.100.1), so CI and releases build the engine with the pinned Rust instead
+  // of whatever "stable" the machine has (ADR-0056).
+  String get _toolchain =>
+      Platform.environment['CARGOKIT_TOOLCHAIN'] ??
+      _buildOptions?.toolchain.name ??
+      'stable';
   String get _effectiveToolchain => _resolvedToolchain ?? _toolchain;
 
   /// Returns the path of directory containing build artifacts.
