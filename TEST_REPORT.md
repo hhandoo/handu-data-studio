@@ -2272,3 +2272,10 @@ The Claude Security plugin scanned commit `83e4746` (whole repository, medium ef
 | Release run selection (HDS-117) | the jq filter, run with sample data, picks the pull request's own run and ignores a newer fork run with the same commit; the workflow itself was not run |
 
 Without `HDS_TEST_PYTHON` the kernel tests skip and report "ok"; an earlier run of them in this change had skipped.
+
+## Release 0.2.0-alpha.2 (2026-12-22)
+
+- Pull request #22 (dev → main): CI run 51132399432 passed (Rust, App). Its first CI run failed in the licence step (`test_third_party.py`: LGPL-2.1-or-later had been allowed for every component); fixed by accepting libgit2's licences for `libgit2-sys` only. The end-to-end tests then failed locally on two old format tags and were fixed; the full app job (licence tests, end-to-end tests under Xvfb, release build, runtime build, bundle smoke test) was run locally and passed before the push.
+- Release run 51149620639 after merging #22 failed at `prepare`: the HDS-117 filter required the CI run to list the pull request, a list GitHub empties on merge. Nothing was published.
+- Pull request #23 (the filter fix): CI run 51149896032 passed. Release run 51169045266: `prepare`, `package` and `publish` passed.
+- Published v0.2.0-alpha.2 (pre-release): AppImage, .deb, CycloneDX SBOM, SHA256SUMS. Checked in this container after downloading: all three files match SHA256SUMS; the AppImage extracts, its `hds-runtime --version` prints `hds-runtime 0.2.0-alpha.2`, its desktop entry names `com.handu.handuforge`, and the app ran 15 s under Xvfb with an empty home folder; the .deb is `handu-forge` `0.2.0~alpha.2` `amd64`. The build-provenance attestation was not verified here.
