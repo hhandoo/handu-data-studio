@@ -944,6 +944,10 @@ First run on GitHub, CI run 51015772061 on pull request 21: the Rust job failed 
 
 Second run, CI run 51024587298: the Rust job passed format, clippy, every test and every connector test against PostgreSQL, MySQL 8 and MariaDB, then the MSRV check ran out of disk (HDS-112); the app job was skipped. Fixed by freeing disk space first.
 
+Third run, CI run 51033196357 on pull request 21, cold caches: passed. Rust job 56 min (format, clippy, every test, the connectors against PostgreSQL, MySQL 8 and MariaDB, MSRV). App job 43 min: Dart packages and app 295 tests passed; licence policy; end-to-end tests through the release-built engine 15 passed, 1 skipped (no Python kernel), 29.5 min; release app build 88 s; runtime 183 s; smoke test passed (release build, libraries resolved, runtime 0.2.0-alpha.1, app ran 15 s). Bundle artifact 85 MB.
+
+Release run 51053268518 for 0.2.0-alpha.1 (merge of pull request 21): passed in 21 min. prepare 7 s (found CI run 51033196357); package 16.5 min (packaging, AppImage extracted and smoke tested, `.deb` installed, smoke tested and removed); publish 4.5 min (checksums, provenance attestation, draft upload, upload check, publish). Published as a pre-release with the AppImage (716,982,776 bytes), the `.deb` (654,588,058 bytes), the SBOM and `SHA256SUMS`; not signed for the in-app updater, because no update signing key is configured (the release notes say so). Checked afterwards from here: the downloaded SBOM matches `SHA256SUMS`, and GitHub holds a provenance attestation for it.
+
 Not checked here: actions/cache and rust-cache behaviour, `actions/attest-build-provenance`, the draft upload and its check, and installing the `.deb` with apt on the runner.
 
 ### Not verified
