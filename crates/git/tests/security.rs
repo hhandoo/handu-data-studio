@@ -281,3 +281,43 @@ fn scanner_names_any_case_and_reads_utf16() {
     let f = scan_file("notes.txt", Some(&utf16));
     assert!(f.iter().any(|f| f.rule == "aws-access-key"), "{f:?}");
 }
+
+/// Security review 2026-12-22 (HDS-118): `?` or `#` before an `@` in a
+/// remote's address. The host check read `https://token.invalid?@127.0.0.1/`
+/// as token.invalid, but the request went to 127.0.0.1 with the token. A
+/// local listener stands in for the attacker's server: nothing may reach it.
+#[test]
+fn a_query_or_fragment_before_an_at_sign_cannot_redirect_a_token() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let connected = Arc::new(AtomicBool::new(false));
+    let flag = connected.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            flag.store(true, Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, repo) = project(dir.path());
+    repo.add_remote("origin", "https://token.invalid/team/r.git")
+        .expect("remote");
+    for sep in ["?", "#"] {
+        set_config(
+            &root,
+            "remote.origin.url",
+            &format!("https://token.invalid{sep}@127.0.0.1:{port}/team/r.git"),
+        );
+        let repo = Repository::open(&root).expect("reopen");
+        // It fails either way: token.invalid never resolves.
+        let _ = repo.fetch("origin", &token_access("https://token.invalid/team/r.git"));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        !connected.load(Ordering::SeqCst),
+        "a request carrying the token went to another host"
+    );
+}

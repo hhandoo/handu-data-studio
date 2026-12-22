@@ -58,4 +58,10 @@ This is the full threat model. `security.md` describes each control in detail, a
 
 ## Findings of this review
 
-Recorded in ISSUE_REGISTER.md once the scan's verifiers have finished.
+The scan of commit `83e4746` confirmed 66 findings (3 high, 38 medium, 25 low); 22 further candidates were never verified because the account reached its usage limit. The full list is in [docs/security/scan-2026-12-22.md](../security/scan-2026-12-22.md).
+
+- Fixed: a Git token could be sent to another host (HDS-118); modules beside a notebook ran inside trusted notebooks and schedules (HDS-116, residual on Python 3.9 and 3.10).
+- Partly fixed: the release could pick a fork's CI run (HDS-117); building release bundles without caches is open.
+- Open: symbolic links and incomplete trust in shared projects (HDS-119), Windows network paths (HDS-120), SQL checks that read SQL differently from the database (HDS-121), and smaller issues (HDS-122).
+
+The main lesson for B4 (shared projects) is that a project folder from a collaborator must be treated as untrusted in every place that reads it, not only where code runs.

@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - **KDE Plasma showed two title bars and two close buttons** (HDS-113). On Linux the app now keeps the desktop's own title bar and draws no window buttons of its own, on Wayland and X11 (ADR-0057). Windows and macOS keep the app-drawn frame.
 - **KDE showed a generic "W" icon** for the window (HDS-114): the window's application id and the desktop entry now match (`com.handu.handuforge`).
 - **Small windows clipped the title bar and Home page.** At the minimum size (800×560) the title bar was 195 px too wide and the Home welcome header 413 px too tall. The title bar now drops its labels and collapses the search box as the window narrows, and the welcome buttons move under the text.
+- **Security: a saved Git token could be sent to another host** (HDS-118). A remote address such as `https://github.com?@other.example/r.git` passed the host check as github.com but was requested from other.example. Both now read the address the same way, and the final request is checked again before the token is attached.
+- **Security: files beside a notebook could run inside a trusted notebook** (HDS-116). The notebook's folder is no longer searched by `import`. **Changed behaviour:** a notebook that imports its project's own modules now adds the folder itself, in a cell: `import os, sys; sys.path.append(os.getcwd())`.
+- **Security: the release could pick a fork's CI run** (HDS-117). Only a run of the merged pull request, from this repository's own branch, is released.
 - In dark theme, the info icon of a notification was white on a light background.
 
 ### Changed

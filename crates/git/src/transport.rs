@@ -203,6 +203,17 @@ impl SmartSubtransport for HttpsSubtransport {
             }
         }
         let (url_no_user, user) = split_user(&format!("{base}{path}"));
+        // Check the address that is actually requested, read by the HTTP
+        // client's parser, not only the configured one (HDS-118).
+        if self.access.token.is_some() {
+            let host = request_host(&url_no_user);
+            if host.is_none() || host != self.access.token_host {
+                return Err(git2::Error::from_str(
+                    "this remote's address could not be read safely; the token was not sent. \
+                     Check the remote's address and push address",
+                ));
+            }
+        }
         let auth = self.access.token.as_ref().map(|t| {
             let user = user.unwrap_or_else(|| "x-access-token".into());
             format!(
@@ -228,15 +239,35 @@ impl SmartSubtransport for HttpsSubtransport {
 }
 
 /// Take a `user@` out of an https URL.
+///
+/// The authority ends at the first `/`, `?` or `#`, exactly as in
+/// [`url_host`]: an `@` after it is part of the path or query, not a user
+/// name. Splitting at an `@` anywhere would let `https://github.com?@evil/r`
+/// pass the host check as github.com and then be requested from `evil`.
 fn split_user(url: &str) -> (String, Option<String>) {
-    if let Some(rest) = url.strip_prefix("https://")
-        && let Some((user, host)) = rest.split_once('@')
-        && !user.contains('/')
-    {
-        let name = user.split(':').next().unwrap_or(user).to_string();
-        return (format!("https://{host}"), Some(name));
+    if let Some(rest) = url.strip_prefix("https://") {
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let (authority, tail) = rest.split_at(end);
+        if let Some((user, host)) = authority.rsplit_once('@') {
+            let name = user.split(':').next().unwrap_or(user).to_string();
+            return (format!("https://{host}{tail}"), Some(name));
+        }
     }
     (url.to_string(), None)
+}
+
+/// The host that the HTTP client will connect to for `url`, read with the
+/// client's own URI parser, lower-cased and without the default port.
+fn request_host(url: &str) -> Option<String> {
+    let uri: ureq::http::Uri = url.parse().ok()?;
+    if !uri.scheme_str()?.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let host = uri.host()?.to_ascii_lowercase();
+    match uri.port_u16() {
+        None | Some(443) => Some(host),
+        Some(port) => Some(format!("{host}:{port}")),
+    }
 }
 
 struct HttpStream {
@@ -348,6 +379,40 @@ mod tests {
             split_user("https://example.com/a@b/info/refs"),
             ("https://example.com/a@b/info/refs".into(), None)
         );
+    }
+
+    #[test]
+    fn an_at_sign_after_the_authority_is_not_a_user_name() {
+        for url in [
+            "https://github.com?@attacker.example/org/r.git/info/refs",
+            "https://github.com#@attacker.example/org/r.git/info/refs",
+            "https://github.com:443?@attacker.example/org/r.git/info/refs",
+        ] {
+            let (request, user) = split_user(url);
+            assert_eq!(user, None, "{url}");
+            assert_eq!(request, url);
+            assert_eq!(url_host(url).as_deref(), Some("github.com"), "{url}");
+            // The host that would be contacted is the host that was checked.
+            assert_eq!(
+                request_host(&request).as_deref(),
+                Some("github.com"),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_checked_host_and_the_requested_host_agree() {
+        for url in [
+            "https://bob@github.com/a/b.git/info/refs",
+            "https://bob:x@GitHub.com:443/a/b.git/info/refs",
+            "https://h.example?x=@evil/info/refs",
+            "https://h.example:8443/r/info/refs",
+        ] {
+            let (request, _) = split_user(url);
+            assert_eq!(request_host(&request), url_host(url), "{url}");
+        }
+        assert_eq!(request_host("http://github.com/r"), None);
     }
 }
 

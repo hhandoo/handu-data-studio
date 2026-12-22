@@ -2260,3 +2260,15 @@ The release bundle was started under Xvfb (an X server with no window manager), 
 - Windows, macOS, iOS and Android, including their new icons and bundle ids: not built or run.
 - An AppImage or `.deb` built from this tree: only the desktop-integration step was run.
 - The full Rust workspace tests: only the changed crates were run.
+
+### Security scan and fixes (2026-12-22)
+
+The Claude Security plugin scanned commit `83e4746` (whole repository, medium effort): 66 findings confirmed by both of their verifiers, 22 candidates not verified because the account reached its usage limit. The list is in `docs/security/scan-2026-12-22.md`; the three high findings were fixed or narrowed:
+
+| Check | Result |
+| --- | --- |
+| `cargo test -p hds-git` with the new unit tests and `a_query_or_fragment_before_an_at_sign_cannot_redirect_a_token` | pass; the new test **fails on the old code** (a local server standing in for the attacker received the request) |
+| `cargo test -p hds-kernel --test kernel` with `HDS_TEST_PYTHON` set to a Python with ipykernel, pyarrow and pandas | 9 passed, 1 ignored (needs a bundle); the updated `files_beside_the_notebook_do_not_run_at_kernel_start` **fails on the old code** (planted modules were importable) |
+| Release run selection (HDS-117) | the jq filter, run with sample data, picks the pull request's own run and ignores a newer fork run with the same commit; the workflow itself was not run |
+
+Without `HDS_TEST_PYTHON` the kernel tests skip and report "ok"; an earlier run of them in this change had skipped.

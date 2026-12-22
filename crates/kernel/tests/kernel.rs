@@ -213,12 +213,14 @@ fn files_beside_the_notebook_do_not_run_at_kernel_start() {
         std::fs::write(dir.path().join(module), &plant).expect("plant");
     }
     std::fs::write(dir.path().join("helper.py"), "VALUE = 7\n").expect("helper");
+    std::fs::write(dir.path().join("numexpr_planted.py"), &plant).expect("plant");
     let k = Kernel::start(spec(&py, dir.path())).expect("start");
     assert!(!marker.exists(), "a planted module ran at start");
     let mut h = Collect::new();
     k.execute(
-        "import os, json, helper\nprint(os.getcwd() == os.path.realpath({dir:?}), json.__name__, \
-         'site' not in json.__file__ and {dir:?} not in json.__file__, helper.VALUE)"
+        "import os, json, importlib.util\nprint(os.getcwd() == os.path.realpath({dir:?}), json.__name__, \
+         'site' not in json.__file__ and {dir:?} not in json.__file__, \
+         importlib.util.find_spec('helper') is None, importlib.util.find_spec('numexpr_planted') is None)"
             .replace(
                 "{dir:?}",
                 &format!("{:?}", dir.path().display().to_string()),
@@ -228,8 +230,18 @@ fn files_beside_the_notebook_do_not_run_at_kernel_start() {
     )
     .expect("run");
     // The working folder is the notebook's; the standard library wins over a
-    // file of the same name; the notebook's own modules still import.
-    assert_eq!(h.text().trim(), "True json True 7");
+    // file of the same name; and files beside the notebook are not found by
+    // `import` at all (HDS-116): a module that a library imports if present,
+    // such as pandas with numexpr, cannot be planted there.
+    assert_eq!(h.text().trim(), "True json True True True");
+    // A notebook that wants its project's modules says so in a cell.
+    let mut h = Collect::new();
+    k.execute(
+        "import os, sys\nsys.path.append(os.getcwd())\nimport helper\nprint(helper.VALUE)",
+        &mut h,
+    )
+    .expect("run");
+    assert_eq!(h.text().trim(), "7");
     assert!(
         !marker.exists(),
         "a planted module ran: {}",
