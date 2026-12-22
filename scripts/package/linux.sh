@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Package the Linux release bundle as an AppImage and a .deb.
 #   scripts/package/linux.sh <version> <outdir>
-# Requires: flutter build linux --release already run; cargo; python3 and
+# Requires: flutter build linux --release already run; cargo (all crates
+# fetched: cargo fetch --locked); python3 and
 # flutter (third-party notices, SBOM); appimagetool on PATH unless
 # SKIP_APPIMAGE=1; dpkg-deb. APPIMAGE_RUNTIME may name a checked AppImage
 # runtime file, so appimagetool does not download one itself.
@@ -27,8 +28,14 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 
 # ---- Background runtime, notices, SBOM (ADR-0046) --------------------------
 # hds-runtime goes into the bundle's lib folder, where the app looks for it.
-(cd "$root" && cargo build --locked --release -p hds-service --bin hds-runtime)
-install -m 0755 "$root/target/release/hds-runtime" "$bundle/lib/hds-runtime"
+# HDS_RUNTIME_PREBUILT=1 keeps the one already there: CI builds and tests the
+# bundle with it, and the release packages that tested bundle as it is.
+if [[ "${HDS_RUNTIME_PREBUILT:-}" == 1 ]]; then
+  [[ -x "$bundle/lib/hds-runtime" ]] || { echo "HDS_RUNTIME_PREBUILT=1 but $bundle/lib/hds-runtime is missing" >&2; exit 1; }
+else
+  (cd "$root" && cargo build --locked --release -p hds-service --bin hds-runtime)
+  install -m 0755 "$root/target/release/hds-runtime" "$bundle/lib/hds-runtime"
+fi
 python3 "$root/scripts/release/third_party.py" check
 python3 "$root/scripts/release/third_party.py" notices "$bundle/THIRD_PARTY_NOTICES.txt"
 # The app's own Python for notebooks and Python activities (ADR-0051).
@@ -66,7 +73,9 @@ chmod +x "$app/AppRun"
 runtime_args=()
 if [[ -n "${APPIMAGE_RUNTIME:-}" ]]; then runtime_args=(--runtime-file "$APPIMAGE_RUNTIME"); fi
 if [[ "${SKIP_APPIMAGE:-}" != 1 ]]; then
-  ARCH=x86_64 appimagetool --no-appstream "${runtime_args[@]}" "$app" "$out/$name.AppImage"
+  # appimagetool is itself an AppImage: it extracts and runs itself, so the
+  # build machine needs no FUSE.
+  ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 appimagetool --no-appstream "${runtime_args[@]}" "$app" "$out/$name.AppImage"
 fi
 
 # ---- .deb -------------------------------------------------------------------

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [0.2.0-alpha.1] - 2026-12-21
 
+This release is published for Linux only (AppImage and `.deb`); Windows and macOS builds are paused (ADR-0056). CI now runs once, on the pull request to `main`, compiles the engine once and runs the end-to-end tests against the release-built engine; the release packages the bundle CI built and tested, smoke tests the AppImage and the `.deb`, attests build provenance for every file, and publishes from a checked draft.
+
 ### Changed
 
 - **The product is now handuFORGE** (ADR-0055), with a new logo as the app icon on every platform.

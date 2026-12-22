@@ -24,10 +24,8 @@ pin() { # component platform -> url algo checksum
   read -r _ _ url algo sum <<<"$line"
   echo "$url $algo $sum"
 }
-fetch() { # url algo checksum dest
-  curl --proto '=https' --tlsv1.2 -fsSL -o "$4" "$1"
-  echo "$3  $4" | "${2}sum" -c --quiet - \
-    || { echo "$(basename "$1") does not match its pinned ${2^^}" >&2; exit 1; }
+fetch() { # url algo checksum dest; cached by HDS_DOWNLOAD_CACHE when set
+  "$here/fetch_pinned.sh" "$1" "$2" "$3" "$4"
 }
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
