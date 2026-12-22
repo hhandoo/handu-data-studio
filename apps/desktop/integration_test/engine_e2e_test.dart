@@ -1459,7 +1459,7 @@ void main() {
 
     // It is kept in the project folder, as reviewable JSON.
     final assets = jsonDecode(File('$root/catalog/assets.json').readAsStringSync()) as Map<String, Object?>;
-    expect(assets['format'], 'handu-data-studio-catalog');
+    expect(assets['format'], 'handuforge-catalog');
     final ann = (assets['assets']! as Map<String, Object?>)[tableKey]! as Map<String, Object?>;
     expect(ann['description'], 'Everyone who has bought something.\nOne row each.');
     expect(ann['owner'], 'Sales');
@@ -1824,7 +1824,7 @@ void main() {
     // The rules are in the project; results, approvals and examples are not.
     final rulesFile = File('$root/catalog/quality.json').readAsStringSync();
     final stored = jsonDecode(rulesFile) as Map<String, Object?>;
-    expect(stored['format'], 'handu-data-studio-quality');
+    expect(stored['format'], 'handuforge-quality');
     expect((stored['rules']! as Map<String, Object?>).keys.toSet(), <String>{'emails-present', countries.id, custom.id});
     expect(rulesFile, isNot(contains('approved')));
     expect(rulesFile, isNot(contains('ada@example.com')));
