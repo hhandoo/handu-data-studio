@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
+use hds_core::fs_guard;
 
 use crate::pipeline::{PIPELINE_FORMAT_VERSION, Pipeline};
 
@@ -64,26 +65,15 @@ pub fn pipeline_path(dir: &Path, id: &str) -> FileResult<PathBuf> {
     Ok(dir.join(format!("{id}{EXTENSION}")))
 }
 
-/// Read at most `max` bytes of a regular file (`None` when it is larger).
-/// A symlink to a device or a pipe (`/dev/zero`, a FIFO) in a shared project
-/// is refused instead of read without end.
-fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
-    use std::io::Read;
-    if !fs::metadata(path)?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(max.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= max).then_some(bytes))
+/// The folder a pipelines folder is checked against: its parent, the
+/// project root. `pipelines/`, `.history` and everything below must be real
+/// folders, never links out of the project (F49).
+fn base_of(dir: &Path) -> &Path {
+    dir.parent().unwrap_or(dir)
 }
 
 pub fn load_pipeline(path: &Path) -> FileResult<Pipeline> {
-    let bytes = read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(FileError::TooLarge)?;
+    let bytes = fs_guard::read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(FileError::TooLarge)?;
     let p: Pipeline =
         serde_json::from_slice(&bytes).map_err(|e| FileError::Format(e.to_string()))?;
     if p.format > PIPELINE_FORMAT_VERSION {
@@ -95,11 +85,19 @@ pub fn load_pipeline(path: &Path) -> FileResult<Pipeline> {
     Ok(p)
 }
 
-fn write_atomic(path: &Path, p: &Pipeline) -> FileResult<()> {
+/// With a `base`, the folders from it down to `path` are created and
+/// checked without following links.
+fn write_atomic(base: Option<&Path>, path: &Path, p: &Pipeline) -> FileResult<()> {
     let dir = path
         .parent()
         .ok_or_else(|| FileError::Format("no parent directory".into()))?;
-    fs::create_dir_all(dir)?;
+    match base {
+        Some(base) => {
+            fs_guard::create_dir_all_within(base, dir)?;
+            fs_guard::check_within(base, path)?;
+        }
+        None => fs::create_dir_all(dir)?,
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer_pretty(&mut tmp, p).map_err(|e| FileError::Format(e.to_string()))?;
     tmp.write_all(b"\n")?;
@@ -110,7 +108,7 @@ fn write_atomic(path: &Path, p: &Pipeline) -> FileResult<()> {
 
 pub fn save_pipeline(dir: &Path, p: &Pipeline) -> FileResult<PathBuf> {
     let path = pipeline_path(dir, &p.id)?;
-    write_atomic(&path, p)?;
+    write_atomic(Some(base_of(dir)), &path, p)?;
     Ok(path)
 }
 
@@ -172,12 +170,11 @@ pub fn delete_pipeline(dir: &Path, id: &str) -> FileResult<PathBuf> {
         return Err(FileError::NotFound(id.into()));
     }
     let hdir = dir.join(HISTORY).join(id);
-    fs::create_dir_all(&hdir)?;
     let dest = hdir.join(format!(
         "deleted-{}{EXTENSION}",
         Utc::now().format("%Y%m%dT%H%M%S%.3fZ")
     ));
-    fs::rename(&path, &dest)?;
+    fs_guard::rename_within(base_of(dir), &path, &dest)?;
     Ok(dest)
 }
 
@@ -200,7 +197,8 @@ pub fn export_pipeline(p: &Pipeline, dest: &Path) -> FileResult<()> {
     if dest.exists() {
         return Err(FileError::Exists);
     }
-    write_atomic(dest, p)
+    // An export goes where the user chose.
+    write_atomic(None, dest, p)
 }
 
 #[cfg(test)]

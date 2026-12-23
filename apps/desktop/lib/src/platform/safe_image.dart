@@ -45,6 +45,58 @@ Future<String?> imageProblem(Uint8List bytes) async {
   return null;
 }
 
+/// The bytes of the image file at [path], or why it is not read. Only a
+/// regular file is opened (a link is followed to what it names): a pipe or a
+/// device such as `/dev/zero`, for example a link committed to a shared
+/// project, reports no size and would be read without end. At most
+/// [maxBytes] + 1 bytes are ever read, whatever size the file claims.
+Future<({Uint8List? bytes, String? problem})> readImageFile(String path, {int maxBytes = maxImageBytes}) async {
+  String tooLarge() => 'The image is larger than ${maxBytes ~/ (1024 * 1024)} MB, so it is not shown.';
+  try {
+    final type = await FileSystemEntity.type(path);
+    if (type != FileSystemEntityType.file) {
+      // A device is reported as "not found" too; its size can still be read
+      // without opening it, which tells the two apart.
+      var missing = type == FileSystemEntityType.notFound;
+      if (missing) {
+        try {
+          await File(path).length();
+          missing = false;
+        } on FileSystemException {
+          // Not there at all.
+        }
+      }
+      return (
+        bytes: null,
+        problem: missing ? 'This image could not be read: the file was not found.' : 'This is not a regular file, so it is not shown.',
+      );
+    }
+    final file = await File(path).open();
+    try {
+      // Checked again on the opened file, which is what is read.
+      if (await file.length() > maxBytes) {
+        return (bytes: null, problem: tooLarge());
+      }
+      final out = BytesBuilder(copy: false);
+      while (out.length <= maxBytes) {
+        final chunk = await file.read(1024 * 1024);
+        if (chunk.isEmpty) {
+          break;
+        }
+        out.add(chunk);
+      }
+      if (out.length > maxBytes) {
+        return (bytes: null, problem: tooLarge());
+      }
+      return (bytes: out.takeBytes(), problem: null);
+    } finally {
+      await file.close();
+    }
+  } on FileSystemException catch (e) {
+    return (bytes: null, problem: 'This image could not be read: ${e.osError?.message ?? e.message}');
+  }
+}
+
 /// An image from a file or from bytes, decoded only after [imageProblem]
 /// found nothing wrong with it.
 class SafeImage extends StatefulWidget {
@@ -82,20 +134,13 @@ class _SafeImageState extends State<SafeImage> {
   Future<void> _check() async {
     Uint8List? bytes = widget.bytes;
     String? problem;
-    try {
-      if (bytes == null) {
-        final file = File(widget.path!);
-        if (await file.length() > maxImageBytes) {
-          problem = 'The image is larger than ${maxImageBytes ~/ (1024 * 1024)} MB, so it is not shown.';
-        } else {
-          bytes = await file.readAsBytes();
-        }
-      }
-      if (problem == null && bytes != null) {
-        problem = await imageProblem(bytes);
-      }
-    } on FileSystemException catch (e) {
-      problem = 'This image could not be read: ${e.osError?.message ?? e.message}';
+    if (bytes == null) {
+      final read = await readImageFile(widget.path!);
+      bytes = read.bytes;
+      problem = read.problem;
+    }
+    if (problem == null && bytes != null) {
+      problem = await imageProblem(bytes);
     }
     if (!mounted) {
       return;

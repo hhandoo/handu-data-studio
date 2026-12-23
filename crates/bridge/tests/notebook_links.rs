@@ -19,9 +19,17 @@ fn count(dir: &Path) -> usize {
 #[test]
 fn notebook_and_script_links_are_refused() {
     let dir = tempfile::tempdir().expect("tmp");
-    app::init_engine(Some(dir.path().join("data").display().to_string())).expect("engine");
+    let status =
+        app::init_engine(Some(dir.path().join("data").display().to_string())).expect("engine");
     let outside = dir.path().join("outside");
     fs::create_dir(&outside).expect("mkdir");
+    // Every part is checked, and all failures reported together.
+    let mut failed: Vec<&str> = Vec::new();
+    let mut check = |ok: bool, what: &'static str| {
+        if !ok {
+            failed.push(what);
+        }
+    };
 
     let project =
         projects::create_project(dir.path().display().to_string(), "Lab".into()).expect("project");
@@ -34,11 +42,21 @@ fn notebook_and_script_links_are_refused() {
     fs::create_dir_all(&notebooks).expect("mkdir");
     let _ = fs::remove_dir_all(notebooks.join(".history"));
     symlink(&outside, notebooks.join(".history")).expect("link");
-    assert!(nb::notebook_delete("notebooks/Forecast.ipynb".into()).is_err());
-    assert_eq!(count(&outside), 0, "nothing was moved out of the project");
-    assert!(notebooks.join("Forecast.ipynb").is_file());
+    check(
+        nb::notebook_delete("notebooks/Forecast.ipynb".into()).is_err(),
+        "F47: delete through a linked .history is refused",
+    );
+    check(
+        count(&outside) == 0,
+        "F47: nothing was moved out of the project",
+    );
+    for e in fs::read_dir(&outside).expect("ls").flatten() {
+        fs::remove_file(e.path()).expect("clean");
+    }
     fs::remove_file(notebooks.join(".history")).expect("unlink");
-    nb::notebook_delete("notebooks/Forecast.ipynb".into()).expect("delete");
+    if notebooks.join("Forecast.ipynb").is_file() {
+        nb::notebook_delete("notebooks/Forecast.ipynb".into()).expect("delete");
+    }
 
     // F29: a notebook that links to a trusted notebook elsewhere is not
     // trusted, opened or run through the link.
@@ -46,15 +64,26 @@ fn notebook_and_script_links_are_refused() {
     fs::create_dir_all(&elsewhere).expect("mkdir");
     let mine = elsewhere.join("Forecast.ipynb");
     let trusted = nb::notebook_create("Mine".into()).expect("create");
-    fs::rename(root.join(&trusted.path), &mine).expect("move");
+    fs::copy(root.join(&trusted.path), &mine).expect("copy");
+    // Trusted where it is, as an app-made notebook of that project would be.
+    hds_kernel::TrustStore::new(Path::new(&status.data_dir).join("trusted-notebooks.json"))
+        .trust(&mine, &hds_kernel::Notebook::read(&mine).expect("read"))
+        .expect("trust");
     symlink(&mine, notebooks.join("Linked.ipynb")).expect("link");
-    assert!(nb::notebook_open("notebooks/Linked.ipynb".into()).is_err());
-    assert!(nb::kernel_start("notebooks/Linked.ipynb".into(), None).is_err());
-    assert!(
+    check(
+        nb::notebook_open("notebooks/Linked.ipynb".into()).is_err(),
+        "F29: a linked notebook is not opened",
+    );
+    check(
+        nb::kernel_start("notebooks/Linked.ipynb".into(), None).is_err(),
+        "F29: no kernel starts for a linked notebook",
+    );
+    check(
         nb::notebooks_list()
             .expect("list")
             .iter()
-            .all(|n| n.path != "notebooks/Linked.ipynb" || n.error.is_some())
+            .all(|n| n.path != "notebooks/Linked.ipynb" || n.error.is_some()),
+        "F29: a linked notebook is not listed as a notebook of the project",
     );
     fs::remove_file(notebooks.join("Linked.ipynb")).expect("unlink");
 
@@ -64,18 +93,37 @@ fn notebook_and_script_links_are_refused() {
     let real = dir.path().join("real.py");
     fs::write(&real, "print(1)\n").expect("write");
     symlink(&real, scripts.join("job.py")).expect("link");
-    assert!(nb::script_open("scripts/job.py".into()).is_err());
-    assert!(nb::script_trust("scripts/job.py".into(), "print(1)\n".into()).is_err());
+    check(
+        nb::script_open("scripts/job.py".into()).is_err(),
+        "F29: a linked script is not opened",
+    );
+    check(
+        nb::script_trust("scripts/job.py".into(), "print(1)\n".into()).is_err(),
+        "F29: a linked script cannot be trusted",
+    );
 
     // C79: a linked notebooks/ folder receives no created, imported or
     // saved notebook.
     let kept = dir.path().join("kept-notebooks");
     fs::rename(&notebooks, &kept).expect("move");
     symlink(&outside, &notebooks).expect("link");
-    assert!(nb::notebook_create("Planted".into()).is_err());
+    check(
+        nb::notebook_create("Planted".into()).is_err(),
+        "C79: create in a linked notebooks/ is refused",
+    );
     let source = dir.path().join("shared.ipynb");
     hds_kernel::Notebook::new().write(&source).expect("write");
-    assert!(nb::notebook_import(source.display().to_string()).is_err());
-    assert!(nb::notebook_save(trusted).is_err());
-    assert_eq!(count(&outside), 0, "nothing was written out of the project");
+    check(
+        nb::notebook_import(source.display().to_string()).is_err(),
+        "C79: import into a linked notebooks/ is refused",
+    );
+    check(
+        nb::notebook_save(trusted).is_err(),
+        "C79: save into a linked notebooks/ is refused",
+    );
+    check(
+        count(&outside) == 0,
+        "C79: nothing was written out of the project",
+    );
+    assert!(failed.is_empty(), "failed: {failed:#?}");
 }

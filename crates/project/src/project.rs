@@ -190,6 +190,17 @@ fn backups_dir(root: &Path) -> PathBuf {
     root.join("history").join("backups")
 }
 
+/// The project database and its migration backups must be the project's
+/// own: a shared project whose `metadata.sqlite`, `history` or
+/// `history/backups` is a symbolic link would have the app migrate another
+/// database, or write the backup copy outside the project (F46).
+fn check_own_files(root: &Path) -> ProjectResult<()> {
+    for p in [root.join(METADATA), backups_dir(root)] {
+        hds_core::fs_guard::check_within(root, &p).map_err(|e| ProjectError::io(&p, e))?;
+    }
+    Ok(())
+}
+
 impl Project {
     /// Create a new project folder. Appends `.hdw` if the path lacks it.
     /// Refuses to overwrite anything that already exists.
@@ -239,6 +250,7 @@ impl Project {
             });
         }
         let manifest = ProjectManifest::read(&manifest_path)?;
+        check_own_files(path)?;
         for d in SUBDIRS {
             let p = path.join(d);
             if !p.exists() {
@@ -268,6 +280,7 @@ impl Project {
                 path: path.display().to_string(),
             });
         }
+        check_own_files(path)?;
         Ok(hds_metadata::open_current(
             &path.join(METADATA),
             &PROJECT_MIGRATIONS,

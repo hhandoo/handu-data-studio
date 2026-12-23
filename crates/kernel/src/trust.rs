@@ -23,6 +23,10 @@ fn key(path: &Path) -> String {
         .into_owned()
 }
 
+fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
 impl TrustStore {
     pub fn new(file: impl Into<PathBuf>) -> Self {
         Self { file: file.into() }
@@ -59,11 +63,26 @@ impl TrustStore {
             .map_err(|e| KernelError::io(&self.file, e.error))
     }
 
+    /// A notebook or script that is itself a symbolic link (or junction) is
+    /// never trusted: trust is keyed by the file the link points to, but a
+    /// kernel would start in the link's own folder, so a cloned project
+    /// could run a notebook the user trusted elsewhere among its own files
+    /// (F29).
     pub fn is_trusted(&self, path: &Path, nb: &Notebook) -> KernelResult<bool> {
+        if is_link(path) {
+            return Ok(false);
+        }
         Ok(self.load()?.get(&key(path)) == Some(&nb.code_fingerprint()))
     }
 
     pub fn trust(&self, path: &Path, nb: &Notebook) -> KernelResult<()> {
+        if is_link(path) {
+            return Err(KernelError::Invalid(format!(
+                "{} is a symbolic link; only a notebook or script file of the project itself \
+                 can be trusted",
+                path.display()
+            )));
+        }
         let mut map = self.load()?;
         map.insert(key(path), nb.code_fingerprint());
         self.save(&map)
@@ -103,7 +122,10 @@ mod tests {
         std::os::unix::fs::symlink(&mine, &link).expect("link");
         assert!(!store.is_trusted(&link, &nb).expect("check"));
         assert!(store.trust(&link, &nb).is_err(), "a link cannot be trusted");
-        assert!(store.is_trusted(&mine, &nb).expect("check"), "the real file still is");
+        assert!(
+            store.is_trusted(&mine, &nb).expect("check"),
+            "the real file still is"
+        );
     }
 
     #[test]

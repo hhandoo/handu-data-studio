@@ -9,6 +9,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+hds-core.workspace = true
 hds-metadata.workspace = true
 hds-scheduler.workspace = true
 chrono.workspace = true

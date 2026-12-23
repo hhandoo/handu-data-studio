@@ -246,8 +246,11 @@ pub fn detect(path: &Path) -> FileEngineResult<Detection> {
             path.display()
         )));
     }
+    // Opened without blocking and checked on the handle: a FIFO or a link
+    // to a device such as /dev/ptmx (from a shared project) would otherwise
+    // block this worker in open() or read() for ever (F62).
     let mut head = [0u8; 16];
-    let n = std::fs::File::open(path)
+    let n = hds_core::fs_guard::open_regular(path)
         .and_then(|mut f| f.read(&mut head))
         .map_err(|e| FileEngineError::io(path, e))?;
     let ext_kind = by_extension(path);
@@ -300,9 +303,14 @@ mod tests {
             let e = r.expect_err("not a regular file");
             assert!(e.to_string().contains("not a regular file"), "{e}");
             let q = p.clone();
-            assert!(returns_in_time(move || crate::text::read_lines(&q, 0, 10).is_err()));
+            assert!(returns_in_time(
+                move || crate::text::read_lines(&q, 0, 10).is_err()
+            ));
         }
-        assert!(returns_in_time(move || crate::spreadsheet::Workbook::open(&xlsx).is_err()));
+        assert!(returns_in_time(move || crate::spreadsheet::Workbook::open(
+            &xlsx
+        )
+        .is_err()));
     }
 
     #[test]

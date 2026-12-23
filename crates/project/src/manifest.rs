@@ -46,7 +46,19 @@ impl ProjectManifest {
     }
 
     pub fn read(path: &Path) -> ProjectResult<Self> {
-        let text = std::fs::read_to_string(path).map_err(|e| ProjectError::io(path, e))?;
+        // A regular file of at most 1 MiB: a manifest that is a link to a
+        // device or a pipe is refused instead of read without end.
+        const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+        let bytes = hds_core::fs_guard::read_regular_bounded(path, MAX_MANIFEST_BYTES)
+            .map_err(|e| ProjectError::io(path, e))?
+            .ok_or_else(|| ProjectError::InvalidManifest {
+                path: path.display().to_string(),
+                reason: "the file is larger than 1 MiB".into(),
+            })?;
+        let text = String::from_utf8(bytes).map_err(|_| ProjectError::InvalidManifest {
+            path: path.display().to_string(),
+            reason: "the file is not UTF-8 text".into(),
+        })?;
         let m: Self = serde_json::from_str(&text).map_err(|e| ProjectError::InvalidManifest {
             path: path.display().to_string(),
             reason: e.to_string(),

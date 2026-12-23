@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
+use hds_core::fs_guard;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{DataModel, MODEL_FORMAT_VERSION};
@@ -86,12 +87,19 @@ pub fn model_path(dir: &Path, id: &str) -> StoreResult<PathBuf> {
     Ok(dir.join(format!("{id}{EXTENSION}")))
 }
 
+/// Only a regular file is read, and at most [`MAX_FILE_BYTES`] of it: a
+/// link to a device or a pipe in a shared project is refused (F44).
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> StoreResult<T> {
-    if fs::metadata(path)?.len() > MAX_FILE_BYTES {
-        return Err(StoreError::TooLarge);
-    }
-    let bytes = fs::read(path)?;
+    let bytes =
+        fs_guard::read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(StoreError::TooLarge)?;
     serde_json::from_slice(&bytes).map_err(|e| StoreError::Format(e.to_string()))
+}
+
+/// The folder a models folder is checked against: its parent, the project
+/// root. The models folder, `.history` and everything below them must be
+/// real folders, never links out of the project (F34, F58, F65, F66).
+fn base_of(dir: &Path) -> &Path {
+    dir.parent().unwrap_or(dir)
 }
 
 fn check_version(model: &DataModel) -> StoreResult<()> {
@@ -110,12 +118,20 @@ pub fn load_model(path: &Path) -> StoreResult<DataModel> {
 }
 
 /// Write `value` to `path` via a temporary file in the same directory, so a
-/// crash leaves either the old or the new file, never a partial one.
-fn write_atomic<T: Serialize>(path: &Path, value: &T) -> StoreResult<()> {
+/// crash leaves either the old or the new file, never a partial one. With a
+/// `base`, the folders from it down to `path` are created and checked
+/// without following links.
+fn write_atomic<T: Serialize>(base: Option<&Path>, path: &Path, value: &T) -> StoreResult<()> {
     let dir = path
         .parent()
         .ok_or_else(|| StoreError::Format("no parent directory".into()))?;
-    fs::create_dir_all(dir)?;
+    match base {
+        Some(base) => {
+            fs_guard::create_dir_all_within(base, dir)?;
+            fs_guard::check_within(base, path)?;
+        }
+        None => fs::create_dir_all(dir)?,
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer_pretty(&mut tmp, value).map_err(|e| StoreError::Format(e.to_string()))?;
     tmp.write_all(b"\n")?;
@@ -128,7 +144,7 @@ pub fn save_model(dir: &Path, model: &DataModel) -> StoreResult<PathBuf> {
     let path = model_path(dir, &model.id)?;
     let mut model = model.clone();
     model.format_version = MODEL_FORMAT_VERSION;
-    write_atomic(&path, &model)?;
+    write_atomic(Some(base_of(dir)), &path, &model)?;
     Ok(path)
 }
 
@@ -201,7 +217,7 @@ pub fn save_version(dir: &Path, model: &DataModel, label: &str) -> StoreResult<P
         saved_at: Utc::now().to_rfc3339(),
         model: model.clone(),
     };
-    write_atomic(&path, &file)?;
+    write_atomic(Some(base_of(dir)), &path, &file)?;
     Ok(path)
 }
 
@@ -209,6 +225,7 @@ pub fn save_version(dir: &Path, model: &DataModel, label: &str) -> StoreResult<P
 pub fn list_versions(dir: &Path, id: &str) -> StoreResult<Vec<VersionSummary>> {
     let hdir = history_dir(dir, id)?;
     let mut out = Vec::new();
+    fs_guard::check_within(base_of(dir), &hdir)?;
     let entries = match fs::read_dir(&hdir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
@@ -234,6 +251,8 @@ pub fn list_versions(dir: &Path, id: &str) -> StoreResult<Vec<VersionSummary>> {
 /// The model stored in a history snapshot. Only paths inside `dir`'s
 /// history are accepted.
 pub fn load_version(dir: &Path, path: &Path) -> StoreResult<DataModel> {
+    // A linked models/ or .history would move the boundary along with it.
+    fs_guard::check_within(base_of(dir), &dir.join(HISTORY))?;
     let history = dir.join(HISTORY).canonicalize()?;
     let real = path.canonicalize()?;
     if !real.starts_with(&history) {
@@ -252,8 +271,10 @@ pub fn delete_model(dir: &Path, id: &str) -> StoreResult<PathBuf> {
     if !path.exists() {
         return Err(StoreError::NotFound(id.into()));
     }
+    let base = base_of(dir);
+    fs_guard::check_within(base, &path)?;
     let hdir = history_dir(dir, id)?;
-    fs::create_dir_all(&hdir)?;
+    fs_guard::create_dir_all_within(base, &hdir)?;
     let dest = hdir.join(format!("deleted-{}{EXTENSION}", stamp()));
     let model = load_model(&path).ok();
     match model {
@@ -263,11 +284,11 @@ pub fn delete_model(dir: &Path, id: &str) -> StoreResult<PathBuf> {
                 saved_at: Utc::now().to_rfc3339(),
                 model: m,
             };
-            write_atomic(&dest, &file)?;
+            write_atomic(Some(base), &dest, &file)?;
             fs::remove_file(&path)?;
         }
         // Unreadable files are moved as they are, never destroyed.
-        None => fs::rename(&path, &dest)?,
+        None => fs_guard::rename_within(base, &path, &dest)?,
     }
     Ok(dest)
 }
@@ -294,7 +315,8 @@ pub fn export_model(model: &DataModel, dest: &Path) -> StoreResult<()> {
             "the file already exists",
         )));
     }
-    write_atomic(dest, model)
+    // An export goes where the user chose.
+    write_atomic(None, dest, model)
 }
 
 #[cfg(test)]
@@ -486,7 +508,11 @@ mod tests {
         };
         fs::write(&planted, serde_json::to_vec(&file).expect("json")).expect("write");
         assert!(
-            load_version(&models, &models.join(".history").join("m1").join("v.hdm.json")).is_err()
+            load_version(
+                &models,
+                &models.join(".history").join("m1").join("v.hdm.json")
+            )
+            .is_err()
         );
         fs::remove_dir_all(outside.join("m1")).expect("clean");
 

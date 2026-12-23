@@ -12,6 +12,17 @@ Both the application store (`app.sqlite`) and each project store (`metadata.sqli
 
 The original file is never deleted or replaced. Rollback is SQLite's transaction rollback; the pre-migration backup is an additional safety net that the user can restore manually.
 
+## Links inside a project folder
+
+A project folder can come from someone else: a Git clone or pull recreates committed symbolic links on Linux and macOS, and a copied folder can hold Windows junctions. Every store that writes, moves or reads project files therefore goes through `hds_core::fs_guard`:
+
+- Writes and moves (models, recipes, pipelines, notebooks, catalogue and quality files, `.history` snapshots and deleted files, the catalogue lock) create their folders one level at a time below the project folder and refuse a symbolic link or junction at any level instead of following it. The project folder itself may be a link: that is the person's own choice.
+- A project whose `metadata.sqlite`, `history` or `history/backups` is a link is not opened, so a migration never changes another database or writes its backup outside the project.
+- Project files are read only when they are regular files, opened without blocking and checked on the open handle, and at most a fixed size is read: a link to `/dev/zero`, a terminal device or a FIFO is refused at once. The Data Explorer applies the same rule to files it detects, pages as text, opens as workbooks or shows as images.
+- A notebook or Python script that is itself a link, or lies in a linked folder of the project, is not opened, listed, trusted or run: trust is recorded for the file a link points to, but a kernel would start in the link's folder.
+
+Such a link is reported as an error naming the linked path; the project's files are left as they are.
+
 ## Rules for writing migrations
 
 - Append only. Never edit a released migration.

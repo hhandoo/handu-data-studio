@@ -101,6 +101,7 @@ When a project is open, each `hds.table`, `hds.sql` and `hds.write` call, and ea
 - A notebook made in the app is trusted.
 - An imported notebook is not trusted until the person reads it and chooses **Trust…**. Until then its cells cannot run and its outputs are shown inert.
 - Trust is a SHA-256 over the code and SQL cells and the parameters (`metadata.hds.parameters`, which run as code). A change made outside the app needs trusting again. Saving in the app keeps trust only when the replaced file was trusted.
+- A notebook or script that is a symbolic link, or lies in a linked folder of the project, is never trusted, opened or run (see [storage-and-migrations.md](storage-and-migrations.md#links-inside-a-project-folder)).
 - **Trust…** trusts the notebook as it was shown. If the file on disk changed since (a pull, another editor), trust is refused until the notebook is reopened and read again (HDS-085). Notebooks with parameters trusted by an earlier version need trusting once more.
 
 ## In pipelines

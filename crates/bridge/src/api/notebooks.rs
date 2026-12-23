@@ -482,6 +482,10 @@ fn trust_store() -> Result<TrustStore> {
 }
 
 /// A project-relative notebook path, checked to stay inside `notebooks/`.
+/// No component below the project folder may be a symbolic link (or
+/// junction): a linked `notebooks/` would have creates, saves and imports
+/// write outside the project (C79), and a linked notebook would run in the
+/// link's folder with the trust of its target (F29).
 fn resolve(rel: &str) -> Result<PathBuf> {
     let p = Path::new(rel);
     let ok = p.extension().is_some_and(|e| e == "ipynb")
@@ -489,7 +493,10 @@ fn resolve(rel: &str) -> Result<PathBuf> {
         && p.components().all(|c| matches!(c, Component::Normal(_)))
         && !p.components().any(|c| c.as_os_str() == HISTORY);
     ensure!(ok, "{rel:?} is not a notebook in this project");
-    Ok(project_root()?.join(p))
+    let root = project_root()?;
+    let path = root.join(p);
+    hds_core::fs_guard::check_within(&root, &path).map_err(|e| anyhow!("{rel}: {e}"))?;
+    Ok(path)
 }
 
 fn relative(root: &Path, p: &Path) -> String {
@@ -526,7 +533,9 @@ pub fn notebooks_list() -> Result<Vec<NotebookSummaryDto>> {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().is_none_or(|e| e != "ipynb") || !path.is_file() {
+        // Links are not followed: a notebook is a file of the project.
+        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
+        if path.extension().is_none_or(|e| e != "ipynb") || !is_file {
             continue;
         }
         let modified = entry
@@ -784,7 +793,8 @@ fn notebook_delete_unaudited(path: String) -> Result<String> {
     ensure!(p.is_file(), "{path} was not found");
     let root = project_root()?;
     let hist = root.join(NOTEBOOKS).join(HISTORY);
-    std::fs::create_dir_all(&hist)?;
+    // A linked notebooks/.history is refused, not followed (F47).
+    hds_core::fs_guard::create_dir_all_within(&root, &hist).map_err(|e| anyhow!(e))?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let stem = p
         .file_stem()
@@ -795,7 +805,7 @@ fn notebook_delete_unaudited(path: String) -> Result<String> {
     // by their canonical path, which a moved file no longer has (on macOS
     // and Windows it differs from the path as written).
     trust_store()?.forget(&p)?;
-    std::fs::rename(&p, &dest)?;
+    hds_core::fs_guard::rename_within(&root, &p, &dest)?;
     Ok(relative(&root, &dest))
 }
 

@@ -320,8 +320,15 @@ mod tests {
             Some(&b"0123456789"[..])
         );
         assert_eq!(read_regular_bounded(&f, 9).expect("read"), None);
-        assert!(read_regular_bounded_within(&base, &f, 10).expect("read").is_some());
-        assert!(open_regular(&deep).is_err(), "a folder is not a regular file");
+        assert!(
+            read_regular_bounded_within(&base, &f, 10)
+                .expect("read")
+                .is_some()
+        );
+        assert!(
+            open_regular(&deep).is_err(),
+            "a folder is not a regular file"
+        );
         // A file where a folder is expected.
         assert!(create_dir_all_within(&base, &f.join("sub")).is_err());
         assert!(check_within(&base, &f.join("sub")).is_err());

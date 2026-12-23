@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
+use hds_core::fs_guard;
 use serde::{Deserialize, Serialize};
 
 use crate::recipe::{RECIPE_FORMAT_VERSION, Recipe};
@@ -72,22 +73,11 @@ pub fn recipe_path(dir: &Path, id: &str) -> StoreResult<PathBuf> {
     Ok(dir.join(format!("{id}{EXTENSION}")))
 }
 
-/// Read at most `max` bytes of a regular file (`None` when it is larger).
-/// A symlink to a device or a pipe (`/dev/zero`, a FIFO) in a shared project
-/// is refused instead of read without end.
-fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
-    use std::io::Read;
-    if !fs::metadata(path)?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(max.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= max).then_some(bytes))
+/// The folder a recipes folder is checked against: its parent, the project
+/// root. `recipes/`, `.history` and everything below must be real folders,
+/// never links out of the project (F50).
+fn base_of(dir: &Path) -> &Path {
+    dir.parent().unwrap_or(dir)
 }
 
 pub fn load_recipe(path: &Path) -> StoreResult<Recipe> {
@@ -101,7 +91,8 @@ pub fn load_recipe(path: &Path) -> StoreResult<Recipe> {
 /// between values, so they must not make a recipe look changed (HDS-106).
 pub fn load_recipe_with_digest(path: &Path) -> StoreResult<(Recipe, String)> {
     use sha2::Digest;
-    let bytes = read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(StoreError::TooLarge)?;
+    let bytes =
+        fs_guard::read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(StoreError::TooLarge)?;
     let mut h = sha2::Sha256::new();
     let mut rest = bytes.as_slice();
     while let Some(at) = rest.windows(2).position(|w| w == b"\r\n") {
@@ -121,12 +112,20 @@ pub fn load_recipe_with_digest(path: &Path) -> StoreResult<(Recipe, String)> {
 }
 
 /// Write `value` via a temporary file in the same directory, so a crash
-/// leaves either the old or the new file, never a partial one.
-fn write_atomic(path: &Path, recipe: &Recipe) -> StoreResult<()> {
+/// leaves either the old or the new file, never a partial one. With a
+/// `base`, the folders from it down to `path` are created and checked
+/// without following links.
+fn write_atomic(base: Option<&Path>, path: &Path, recipe: &Recipe) -> StoreResult<()> {
     let dir = path
         .parent()
         .ok_or_else(|| StoreError::Format("no parent directory".into()))?;
-    fs::create_dir_all(dir)?;
+    match base {
+        Some(base) => {
+            fs_guard::create_dir_all_within(base, dir)?;
+            fs_guard::check_within(base, path)?;
+        }
+        None => fs::create_dir_all(dir)?,
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer_pretty(&mut tmp, recipe)
         .map_err(|e| StoreError::Format(e.to_string()))?;
@@ -140,7 +139,7 @@ pub fn save_recipe(dir: &Path, recipe: &Recipe) -> StoreResult<PathBuf> {
     let path = recipe_path(dir, &recipe.id)?;
     let mut recipe = recipe.clone();
     recipe.format = recipe.required_format();
-    write_atomic(&path, &recipe)?;
+    write_atomic(Some(base_of(dir)), &path, &recipe)?;
     Ok(path)
 }
 
@@ -208,9 +207,8 @@ pub fn delete_recipe(dir: &Path, id: &str) -> StoreResult<PathBuf> {
         return Err(StoreError::NotFound(id.into()));
     }
     let hdir = dir.join(HISTORY).join(id);
-    fs::create_dir_all(&hdir)?;
     let dest = hdir.join(format!("deleted-{}{EXTENSION}", stamp()));
-    fs::rename(&path, &dest)?;
+    fs_guard::rename_within(base_of(dir), &path, &dest)?;
     Ok(dest)
 }
 
@@ -236,7 +234,8 @@ pub fn export_recipe(recipe: &Recipe, dest: &Path) -> StoreResult<()> {
             "the file already exists",
         )));
     }
-    write_atomic(dest, recipe)
+    // An export goes where the user chose.
+    write_atomic(None, dest, recipe)
 }
 
 #[cfg(test)]
