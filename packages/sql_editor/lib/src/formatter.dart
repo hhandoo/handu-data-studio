@@ -113,8 +113,50 @@ class _Frame {
 /// upper-cased. Only whitespace and keyword case change: strings, quoted
 /// identifiers, comments, numbers and operators are kept exactly, so the
 /// statement means the same thing.
-String formatSql(String sql, {bool uppercaseKeywords = true, String indent = '  '}) {
-  final tokens = tokenizeSql(sql).where((SqlToken t) => t.kind != SqlTokenKind.whitespace).toList();
+///
+/// The text is read with [dialect]'s rules. The result is checked against
+/// the input: read with [dialect] (with every dialect when it is
+/// [SqlDialect.generic], as the database is then not known), both must hold
+/// the same tokens. When they do not (a line break that would end or start
+/// a comment differently, for example), [sql] is returned unchanged, so
+/// formatting never moves code into a comment or out of one.
+String formatSql(String sql, {bool uppercaseKeywords = true, String indent = '  ', SqlDialect dialect = SqlDialect.generic}) {
+  final formatted = _layout(sql, uppercaseKeywords: uppercaseKeywords, indent: indent, dialect: dialect);
+  final checks = dialect == SqlDialect.generic ? SqlDialect.values : <SqlDialect>[dialect];
+  for (final d in checks) {
+    if (!_sameTokens(sql, formatted, d)) {
+      return sql;
+    }
+  }
+  return formatted;
+}
+
+/// Whether [a] and [b] hold the same tokens when read with [dialect]:
+/// whitespace aside, and words compared without case.
+bool _sameTokens(String a, String b, SqlDialect dialect) {
+  List<(bool, String)> significant(String s) => <(bool, String)>[
+    for (final t in tokenizeSql(s, dialect: dialect))
+      if (t.kind != SqlTokenKind.whitespace)
+        switch (t.kind) {
+          SqlTokenKind.keyword || SqlTokenKind.identifier || SqlTokenKind.function => (true, s.substring(t.start, t.end).toLowerCase()),
+          _ => (false, s.substring(t.start, t.end)),
+        },
+  ];
+  final x = significant(a);
+  final y = significant(b);
+  if (x.length != y.length) {
+    return false;
+  }
+  for (var i = 0; i < x.length; i++) {
+    if (x[i] != y[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+String _layout(String sql, {required bool uppercaseKeywords, required String indent, required SqlDialect dialect}) {
+  final tokens = tokenizeSql(sql, dialect: dialect).where((SqlToken t) => t.kind != SqlTokenKind.whitespace).toList();
   if (tokens.isEmpty) {
     return sql.trim();
   }
@@ -266,7 +308,9 @@ String formatSql(String sql, {bool uppercaseKeywords = true, String indent = '  
     statementStart = false;
 
     // After the token.
-    if (t.kind == SqlTokenKind.comment && s.startsWith('--')) {
+    // A line comment (`--`, MySQL's `#`) runs to the end of its line: the
+    // next token must start a new one.
+    if (t.kind == SqlTokenKind.comment && !s.startsWith('/*') && s != '*/') {
       prevForcedBreak = true;
     } else if (isOp(t, ';')) {
       frames

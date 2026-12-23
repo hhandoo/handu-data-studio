@@ -25,10 +25,19 @@ class SqlStatement {
 
 /// Split a script into statements, with their positions.
 ///
-/// Uses the same rules as the engine's splitter (`hds_file_engine::sql_text`):
-/// `;` inside quotes, comments and dollar-quoted bodies does not end a
-/// statement, and statements holding only comments are dropped.
-List<SqlStatement> splitSqlStatements(String sql) {
+/// Follows [dialect]'s lexical rules, as the engine's splitter
+/// (`hds_file_engine::sql_text::split_statements_in`) does: `;` inside
+/// quotes, comments and dollar-quoted bodies does not end a statement, and
+/// statements holding only comments are dropped. In MySQL's executable
+/// comments (`/*!…*/`, `/*M!…*/`) the text is code, so a `;` there ends a
+/// statement. [backslashEscapes] and [versionedCommentsAsCode] are passed to
+/// [tokenizeSql].
+List<SqlStatement> splitSqlStatements(
+  String sql, {
+  SqlDialect dialect = SqlDialect.generic,
+  bool? backslashEscapes,
+  bool versionedCommentsAsCode = true,
+}) {
   final out = <SqlStatement>[];
   var start = -1;
   var end = -1;
@@ -43,7 +52,12 @@ List<SqlStatement> splitSqlStatements(String sql) {
     hasCode = false;
   }
 
-  for (final t in tokenizeSql(sql)) {
+  for (final t in tokenizeSql(
+    sql,
+    dialect: dialect,
+    backslashEscapes: backslashEscapes,
+    versionedCommentsAsCode: versionedCommentsAsCode,
+  )) {
     if (t.kind == SqlTokenKind.whitespace) {
       continue;
     }

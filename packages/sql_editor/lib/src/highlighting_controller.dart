@@ -7,7 +7,22 @@ import 'tokenizer.dart';
 /// active [HdsColors]. Works with a plain multi-line [TextField], so selection,
 /// IME, undo and accessibility come from the framework.
 class SqlEditingController extends TextEditingController {
-  SqlEditingController({super.text});
+  SqlEditingController({super.text, SqlDialect dialect = SqlDialect.generic})
+    // A private field cannot be a named initializing formal.
+    // ignore: prefer_initializing_formals
+    : _dialect = dialect;
+
+  SqlDialect _dialect;
+
+  /// The dialect whose rules the highlighting follows, so that text the
+  /// database runs is never painted as a comment or a string.
+  SqlDialect get dialect => _dialect;
+  set dialect(SqlDialect d) {
+    if (d != _dialect) {
+      _dialect = d;
+      notifyListeners();
+    }
+  }
 
   /// The selected text, or the whole text when nothing is selected.
   String get selectionOrAll {
@@ -31,7 +46,7 @@ class SqlEditingController extends TextEditingController {
       return TextSpan(style: base, text: t); // avoid highlighting cost on huge scripts
     }
     final spans = <TextSpan>[];
-    for (final tok in tokenizeSql(t)) {
+    for (final tok in tokenizeSql(t, dialect: _dialect)) {
       final TextStyle? s = switch (tok.kind) {
         SqlTokenKind.keyword => base.copyWith(color: c.sqlKeyword, fontWeight: FontWeight.w600),
         SqlTokenKind.string => base.copyWith(color: c.sqlString),

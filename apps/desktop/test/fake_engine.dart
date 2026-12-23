@@ -457,6 +457,9 @@ class FakeEngine implements Engine {
   // "users" (3 rows) and view "active_users". Passwords: [serverPassword].
 
   String serverPassword = 'secret';
+
+  /// The driver token sessions report when they connect.
+  String sessionDriver = 'postgres';
   final Map<String, ConnectionProfileDto> profiles = <String, ConnectionProfileDto>{};
   final Map<String, String> savedPasswords = <String, String>{};
   final List<ConnectionFolderDto> connFolders = <ConnectionFolderDto>[];
@@ -659,7 +662,7 @@ class FakeEngine implements Engine {
       status: ConnectStatus.connected,
       session: SessionInfoDto(
         profileId: id,
-        driver: 'postgres',
+        driver: sessionDriver,
         serverVersion: 'PostgreSQL 16 (fake)',
         currentDatabase: 'app',
         readOnly: false,
