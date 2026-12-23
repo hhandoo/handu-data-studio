@@ -150,6 +150,9 @@ impl TabularDataset {
             quote_ident(schema),
             quote_ident(table)
         );
+        // A view of the file is SQL from its author: checked before DuckDB
+        // binds it (see `crate::sql_guard`).
+        crate::sql_guard::check(&conn, &format!("SELECT * FROM {source_sql}"))?;
         Self::from_source(
             conn,
             Some(scratch),
@@ -373,6 +376,8 @@ impl TabularDataset {
     }
 
     /// Run SQL in this dataset's session; the file is available as `dataset`.
+    /// In a DuckDB file's session only queries run, after the check of
+    /// [`crate::sql_guard`].
     pub fn query(&self, sql: &str, max_rows: usize) -> FileEngineResult<(RowSet, bool)> {
         let stmts = crate::sql_text::split_statements(sql);
         let Some((last, rest)) = stmts.split_last() else {
@@ -380,6 +385,11 @@ impl TabularDataset {
         };
         for s in &stmts {
             crate::analytics::check_statement_allowed(s)?;
+            // A DuckDB file's session: its views and macros are SQL from
+            // the file's author, followed by `crate::sql_guard`.
+            if self.scratch.is_some() {
+                crate::sql_guard::check(&self.conn, s)?;
+            }
         }
         for s in rest {
             crate::analytics::execute_one(&self.conn, s)?;

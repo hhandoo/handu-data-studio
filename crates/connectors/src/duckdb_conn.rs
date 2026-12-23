@@ -568,7 +568,15 @@ mod tests {
                  CREATE VIEW computed AS SELECT * FROM read_csv_auto(concat('/', '{local}'));
                  CREATE VIEW sql_text AS SELECT * FROM query('SELECT * FROM read_csv_auto(''{net}'')');
                  CREATE VIEW \"odd AS name\" AS SELECT * FROM unc_reader;
-                 CREATE VIEW nested AS SELECT * FROM plain WHERE a IN (SELECT a FROM \"odd AS name\");"
+                 CREATE VIEW nested AS SELECT * FROM plain WHERE a IN (SELECT a FROM \"odd AS name\");
+                 CREATE MACRO m() AS (SELECT count(*) FROM read_text('{net}'));
+                 CREATE VIEW via_macro AS SELECT m() AS n;
+                 CREATE MACRO pth() AS '{net}';
+                 CREATE VIEW via_macro_arg AS SELECT * FROM read_text(pth());
+                 CREATE MACRO tm() AS TABLE SELECT * FROM read_text('{net}');
+                 CREATE VIEW via_table_macro AS SELECT * FROM tm();
+                 CREATE MACRO harmless(x) AS x + 1;
+                 CREATE VIEW via_any_macro AS SELECT harmless(a) AS b FROM t;"
             ))
             .expect("fixture");
         }
@@ -592,6 +600,10 @@ mod tests {
             "sql_text",
             "odd AS name",
             "nested",
+            "via_macro",
+            "via_macro_arg",
+            "via_table_macro",
+            "via_any_macro",
         ] {
             let e = c.preview(&view(bad), 10).expect_err(bad);
             assert!(e.to_string().contains("not previewed"), "{bad}: {e}");

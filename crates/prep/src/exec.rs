@@ -10,7 +10,12 @@
 //! the query never runs in the caller's session itself but in that
 //! session's confined session ([`AnalyticsSession::confined`]), whose
 //! DuckDB can open only the recipe's own file sources: a step that reads
-//! any other file, or a network share, is refused by DuckDB (HDS-088).
+//! any other file is refused by DuckDB. Before DuckDB binds the query the
+//! confined session checks it ([`hds_file_engine::sql_guard`]): a network
+//! share, device path or URL, a path built when the query runs, `query()`
+//! and macros are refused with this app's message, because DuckDB would
+//! look such a path up (on Windows an SMB sign-in) before refusing it
+//! (HDS-088).
 //! Sheets and database tables are loaded into that same confined session.
 
 use std::path::{Path, PathBuf};

@@ -33,6 +33,10 @@ The navigator skips the database level when an engine reports a single database 
 - `check_connection` pings the server. A session that is running a query is reported as busy and is not interrupted. The UI checks open sessions every 30 s and shows a red indicator when a session is unhealthy.
 - `reconnect` reopens a session with the same settings and the in-memory password, for example after a server restart or a network drop.
 
+## Files on this computer only
+
+A SQLite or DuckDB profile's database file, and a server profile's TLS CA, client certificate and client key files, must be on this computer's own disks (HDS-088). `ConnectionConfig::validate` refuses a network share (`\\server\share\x`, `//server/share/x`), a device or NT path (`\\?\…`, `\\.\…`, `\??\…`) or a URL with the message "… is a network or device path; only files on this computer's own disks can be opened". It runs on save, on import and on connect, so a profile saved by an older version that names such a path is still listed but does not connect until the path is changed. To use a file kept on a share, copy it to a local folder, or use a drive letter mapped to the share (`Z:\data\x.duckdb`): the check is lexical, and a mapped drive the user set up is accepted. The Connection Manager previews a DuckDB view only after its stored SQL was checked (`hds_file_engine::sql_guard`, every string literal treated as a path); a view that calls one of the file's macros is not previewed either.
+
 ## What is not implemented yet
 
 - SSH tunnelling (password or key), HTTP/SOCKS proxies.

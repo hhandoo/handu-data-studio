@@ -11,6 +11,9 @@
 //! * [`confined`] opens DuckDB sessions that can open only the files they
 //!   were given, for SQL that comes from someone else (stored views of a
 //!   DuckDB file, recipe steps).
+//! * [`sql_guard`] checks, before DuckDB binds it, that such SQL names no
+//!   network share, device or URL (DuckDB looks a path up before its
+//!   allowlist refuses it).
 //! * [`export`] writes results to CSV, Parquet or JSON Lines without ever
 //!   replacing an existing file unless the caller confirmed it.
 //! * [`spreadsheet`] reads XLSX / XLS / ODS workbooks with calamine.
@@ -30,6 +33,7 @@ pub mod error;
 pub mod export;
 pub mod format;
 pub mod spreadsheet;
+pub mod sql_guard;
 pub mod sql_refs;
 pub mod sql_text;
 pub mod stage;

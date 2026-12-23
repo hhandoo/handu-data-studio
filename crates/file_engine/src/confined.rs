@@ -14,8 +14,15 @@
 //! empty scratch folder (used for exports and for spilling to disk), any
 //! database to browse is attached first, and then
 //! `enable_external_access = false` and `lock_configuration = true` make
-//! the list final. DuckDB itself then refuses every other path, whatever the
+//! the list final. DuckDB then refuses to read any other path, whatever the
 //! SQL looks like.
+//!
+//! The allowlist does not stop DuckDB from *looking a path up*: it
+//! canonicalises the path first (on Windows `CreateFileW`, which for
+//! `\\host\share\x` is an SMB sign-in) and compares it afterwards. SQL from
+//! someone else is therefore also checked before DuckDB binds it
+//! ([`crate::sql_guard`]); the confined sessions do so for every statement
+//! they run.
 //!
 //! Exports write into the scratch folder and are then moved to the
 //! destination the user chose, with the same never-replace-unasked rule as

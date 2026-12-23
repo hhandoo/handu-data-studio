@@ -296,6 +296,9 @@ impl AnalyticsSession {
         };
         for s in &statements {
             check_statement_allowed(s)?;
+            if self.is_confined() {
+                crate::sql_guard::check(&self.conn, s)?;
+            }
         }
         for s in rest {
             execute_one(&self.conn, s)?;
@@ -332,6 +335,9 @@ impl AnalyticsSession {
         }
         let body = stmt.trim().trim_end_matches(';');
         check_single_statement(&self.conn, body)?;
+        if self.is_confined() {
+            crate::sql_guard::check(&self.conn, body)?;
+        }
         match &self.scratch {
             Some(scratch) => {
                 crate::confined::export(&self.conn, scratch.path(), body, dest, format, overwrite)
@@ -555,16 +561,27 @@ mod tests {
             assert!(c.is_confined());
             assert!(c.run(&read(&a), 1).is_ok());
             assert!(c.run(&read(&b), 1).is_err());
-            c.run("CREATE TEMP TABLE kept AS SELECT 1 AS k", 1)
-                .expect("create");
+            // Only queries run in a confined session (see `crate::sql_guard`);
+            // tables are loaded into it by staging.
+            assert!(c.run("CREATE TEMP TABLE x AS SELECT 1 AS k", 1).is_err());
+            let mut st = c.stage("kept");
+            st.columns(&[crate::cells::ColumnMeta {
+                name: "k".into(),
+                data_type: "INTEGER".into(),
+            }])
+            .expect("columns");
+            st.row(&[Some("1".into())]).expect("row");
+            st.finish("fp").expect("create");
         }
+        let kept = format!("SELECT * FROM {}", crate::stage::table_name("kept"));
         {
             let c = s.confined(&[a.clone(), a.clone()]).expect("same files");
-            assert!(c.run("SELECT * FROM kept", 1).is_ok(), "reused");
+            assert!(c.is_staged("kept", "fp").expect("staged"), "reused");
+            assert!(c.run(&kept, 1).is_ok(), "reused");
         }
         {
             let c = s.confined(std::slice::from_ref(&b)).expect("other files");
-            assert!(c.run("SELECT * FROM kept", 1).is_err(), "replaced");
+            assert!(c.run(&kept, 1).is_err(), "replaced");
             assert!(c.run(&read(&b), 1).is_ok());
             assert!(c.run(&read(&a), 1).is_err());
         }
