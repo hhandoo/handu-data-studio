@@ -229,7 +229,7 @@ fn target_label(connection_id: &str) -> String {
 }
 
 /// Whether the open session of `connection_id` is read-only (it refuses
-/// data changes itself).
+/// data changes itself). A run from the editor uses that session.
 fn open_read_only(connection_id: &str) -> bool {
     state::get()
         .ok()
@@ -242,15 +242,42 @@ fn open_read_only(connection_id: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// The items of `items` not approved yet, as DTOs.
-pub(crate) fn unapproved(items: Vec<ReviewItem>) -> Result<Vec<RunReviewItemDto>> {
+/// Whether every connection a scheduled run may use for `connection_id`
+/// refuses data changes: the saved profile (the background runtime opens
+/// it) and, when one is open, the app's session (runs the app leads use
+/// it). The saved profile can change later; the run then checks again
+/// ([`RunApproval::recorded`]).
+pub(crate) fn scheduled_read_only(connection_id: &str) -> bool {
+    let Ok(st) = state::get() else {
+        return false;
+    };
+    let saved = st
+        .store
+        .lock()
+        .get_connection(connection_id)
+        .ok()
+        .and_then(|p| hds_connectors::profiles::profile_config(&p).ok())
+        .is_some_and(|c| c.read_only);
+    let open = st
+        .sessions
+        .lock()
+        .get(connection_id)
+        .is_none_or(|s| s.config.read_only);
+    saved && open
+}
+
+/// The items of `items` not approved yet, as DTOs. `read_only` says whether
+/// the connection the run would use refuses data changes on its own.
+pub(crate) fn unapproved(
+    items: Vec<ReviewItem>,
+    read_only: &dyn Fn(&str) -> bool,
+) -> Result<Vec<RunReviewItemDto>> {
     let approved = approvals()?.load().map_err(anyhow::Error::msg)?;
     Ok(items
         .into_iter()
         .filter(|i| !approved.contains(&i.fingerprint))
         .filter_map(|mut i| {
-            // A read-only connection refuses data changes on its own.
-            if open_read_only(&i.connection_id) {
+            if read_only(&i.connection_id) {
                 i.needs
                     .retain(|n| !matches!(n, review::Need::ChangesData(_)));
             }
@@ -275,7 +302,10 @@ pub fn pipeline_run_review(pipeline_json: String) -> Result<Vec<RunReviewItemDto
         Some(r) => hds_service::project_pipeline(r, id),
         None => Err("no project".to_string()),
     };
-    unapproved(review::review(&pipeline, root.as_deref(), &load))
+    unapproved(
+        review::review(&pipeline, root.as_deref(), &load),
+        &open_read_only,
+    )
 }
 
 /// Record that the person approved these activities (fingerprints from
@@ -494,7 +524,13 @@ pub(crate) struct ScheduledHosts {
 
 impl JobHost for ScheduledHosts {
     fn host_for(&self, run_id: i64, target: &TargetRow) -> Arc<dyn ActivityHost> {
-        let host = Arc::new(app_host(Ok(PathBuf::from(&target.project_path))));
+        // Only what was approved when the schedule was saved.
+        let approval = match approvals() {
+            Ok(store) => RunApproval::recorded(&store),
+            Err(_) => RunApproval::Listed(Default::default()),
+        };
+        let host =
+            Arc::new(app_host(Ok(PathBuf::from(&target.project_path))).with_approval(approval));
         self.runs.lock().insert(run_id, host.clone());
         host
     }

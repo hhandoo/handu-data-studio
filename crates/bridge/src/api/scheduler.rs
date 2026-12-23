@@ -414,7 +414,10 @@ fn schedule_review_of(
     let load = |id: &str| -> Result<hds_runtime::Pipeline, String> {
         Err(format!("pipeline {id} is not pinned"))
     };
-    crate::api::pipelines::unapproved(hds_service::review::review(pipeline, Some(root), &load))
+    crate::api::pipelines::unapproved(
+        hds_service::review::review(pipeline, Some(root), &load),
+        &crate::api::pipelines::scheduled_read_only,
+    )
 }
 
 /// What the person must approve before a schedule of pipeline `pipeline_id`

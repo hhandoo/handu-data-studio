@@ -369,6 +369,18 @@ impl Connector for DuckDbConnector {
         Ok(count)
     }
 
+    /// DuckDB has no read-only transaction, and a file connection's access
+    /// mode is set when it opens: the statement checks of
+    /// [`Connector::stream_query`] are what applies.
+    fn stream_query_read_only(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        self.stream_query(database, sql, sink)
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }

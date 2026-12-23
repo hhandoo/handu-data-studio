@@ -90,9 +90,9 @@ impl RunHost {
     }
 
     /// Carry out only the activities `approval` allows of those that need
-    /// approval (see [`crate::review`]). Without this call the host is one
-    /// for scheduled runs, whose pinned pipeline was reviewed when the
-    /// schedule was saved.
+    /// approval (see [`crate::review`]). Without this call the host carries
+    /// out everything ([`RunApproval::Pinned`]); the app's and the runtime's
+    /// hosts always make it.
     pub fn with_approval(mut self, approval: RunApproval) -> Self {
         self.approval = approval;
         self
@@ -172,7 +172,8 @@ impl RunHost {
 
 fn not_approved(a: &Activity, needs: &[review::Need]) -> String {
     format!(
-        "activity {} {} and was not approved: run the pipeline from the editor and confirm it",
+        "activity {} {} and was not approved: run the pipeline from the editor and confirm it, \
+         or, for a schedule, open it and save it again to review it",
         if a.name.is_empty() { &a.id } else { &a.name },
         needs
             .iter()
@@ -379,7 +380,9 @@ impl ActivityHost for RunHost {
                         |c, _| {
                             review::check_copy_reads(sql, c.driver())
                                 .map_err(ConnectorError::ReadOnly)?;
-                            hds_connectors::export_query(
+                            // The database refuses changes too, where it
+                            // can (a function that writes passes the check).
+                            hds_connectors::export_query_read_only(
                                 c,
                                 db.as_deref(),
                                 sql,

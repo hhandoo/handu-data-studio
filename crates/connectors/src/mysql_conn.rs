@@ -652,6 +652,36 @@ impl Connector for MySqlConnector {
         out
     }
 
+    /// The session's next transactions read-only for the query, so with
+    /// autocommit the query runs in one. In a transaction the person has
+    /// open (a `START TRANSACTION` in SQL Studio) MySQL keeps that
+    /// transaction's mode, so there only the statement checks apply.
+    fn stream_query_read_only(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        if self.read_only {
+            return self.stream_query(database, sql, sink);
+        }
+        let statement = single_query(self.driver, sql)?;
+        self.use_db(database)?;
+        self.check_one_statement(&statement)?;
+        self.conn
+            .query_drop("SET SESSION TRANSACTION READ ONLY")
+            .map_err(map_err)?;
+        let out = self.stream_text(&statement, sink);
+        self.conn
+            .query_drop("SET SESSION TRANSACTION READ WRITE")
+            .map_err(|e| {
+                ConnectorError::Query(format!(
+                    "the connection could not be made writable again ({e}); reconnect it"
+                ))
+            })?;
+        out
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -681,6 +711,88 @@ mod tests {
         }
         c.tls.mode = TlsMode::Disable;
         Some((c, Password::new(pw)))
+    }
+
+    /// Review of scan C45: on a writable connection a read-only export
+    /// cannot change data through a function that deletes rows, and the
+    /// connection is writable afterwards.
+    #[test]
+    #[ignore = "needs a MySQL or MariaDB server (HDS_TEST_MYSQL)"]
+    fn read_only_export_on_a_writable_connection() {
+        let Some((cfg, pw)) = config() else {
+            eprintln!("HDS_TEST_MYSQL not set; MySQL tests need a server");
+            return;
+        };
+        let mut c = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        let t = format!("hds_ro_export_{}", std::process::id());
+        c.execute_script(
+            None,
+            &format!(
+                "DROP TABLE IF EXISTS {t}; DROP FUNCTION IF EXISTS {t}_f; \
+                 CREATE TABLE {t} (id INT); INSERT INTO {t} VALUES (1), (2)"
+            ),
+            1,
+        )
+        .expect("create");
+        // The app's splitter would cut the body at its `;`: create it with
+        // the client library directly.
+        let opts: Opts = OptsBuilder::new()
+            .ip_or_hostname(Some(cfg.host.clone()))
+            .tcp_port(cfg.port)
+            .user(Some(cfg.username.clone()))
+            .pass(Some(pw.expose().to_string()))
+            .db_name(Some(cfg.database.clone()))
+            .into();
+        Conn::new(opts)
+            .and_then(|mut admin| {
+                admin.query_drop(format!(
+                    "CREATE FUNCTION {t}_f() RETURNS INT MODIFIES SQL DATA \
+                     BEGIN DELETE FROM {t}; RETURN 1; END"
+                ))
+            })
+            .expect("function");
+        let dir = tempfile::tempdir().expect("tmp");
+        let out = dir.path().join("out.csv");
+        let count = |c: &mut Box<dyn Connector>| {
+            c.execute_script(None, &format!("SELECT count(*) FROM {t}"), 1)
+                .expect("count")
+                .result
+                .rows[0][0]
+                .clone()
+        };
+        let e = crate::export_query_read_only(
+            c.as_mut(),
+            None,
+            &format!("SELECT {t}_f()"),
+            &out,
+            crate::ExportFormat::Csv,
+            true,
+        )
+        .expect_err("writes");
+        assert!(
+            matches!(e, ConnectorError::ReadOnly(_) | ConnectorError::Query(_)),
+            "{e}"
+        );
+        assert_eq!(
+            count(&mut c).as_deref(),
+            Some("2"),
+            "the function deleted rows"
+        );
+        let ok = crate::export_query_read_only(
+            c.as_mut(),
+            None,
+            &format!("SELECT id FROM {t}"),
+            &out,
+            crate::ExportFormat::Csv,
+            true,
+        )
+        .expect("reads");
+        assert_eq!(ok.rows, 2);
+        c.execute_script(None, &format!("INSERT INTO {t} VALUES (3)"), 1)
+            .expect("writable again");
+        assert_eq!(count(&mut c).as_deref(), Some("3"));
+        c.execute_script(None, &format!("DROP FUNCTION {t}_f; DROP TABLE {t}"), 1)
+            .expect("drop");
     }
 
     #[test]

@@ -94,7 +94,8 @@ impl ConditionProbe for SqlConditions {
             // On their own lines, so a trailing comment cannot hide the
             // closing parenthesis; one row is all the database sends.
             let one = format!("SELECT * FROM (\n{sql}\n) hds_condition LIMIT 1");
-            conn.stream_query(db, &one, &mut first)?;
+            // The database refuses changes the query makes, where it can.
+            conn.stream_query_read_only(db, &one, &mut first)?;
             Ok(serde_json::Value::Null)
         });
         if let Some(r) = refused {

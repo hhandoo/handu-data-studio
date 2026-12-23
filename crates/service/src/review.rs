@@ -17,13 +17,16 @@
 //! An approval names one activity exactly as it was shown (a SHA-256 of its
 //! definition), so any change asks again. Approvals are kept in the app's
 //! data folder ([`ApprovalStore`]). Scheduled runs carry out the pipeline
-//! pinned when the schedule was saved, and saving a schedule asks the same
-//! questions first.
+//! pinned when the schedule was saved; saving a schedule asks the same
+//! questions first, and a scheduled run carries out only what was approved
+//! ([`RunApproval::recorded`]), so schedules saved by earlier versions are
+//! reviewed when they are saved again.
 //!
 //! Whatever was approved, a destination or source on a network share, a
 //! device path or a URL is refused ([`check_local_path`]), and a Copy
 //! activity on a connection runs only a query that reads
-//! ([`check_copy_reads`]).
+//! ([`check_copy_reads`]), with the database refusing changes too where it
+//! can (`hds_connectors::export_query_read_only`).
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -36,16 +39,34 @@ use sha2::{Digest, Sha256};
 /// Which activities a host carries out without asking.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum RunApproval {
-    /// A scheduled run of a pinned pipeline: what it does was approved when
-    /// the schedule was saved.
+    /// Everything: for a caller that checked what the pipeline does itself
+    /// (tests of the activities). The app's and the runtime's runs use
+    /// [`RunApproval::Listed`].
     #[default]
     Pinned,
-    /// A run from the editor: only the activities whose fingerprints are
-    /// listed, of those that need approval.
+    /// Only the activities whose fingerprints are listed, of those that need
+    /// approval: a run from the editor (what the person just approved), and
+    /// a scheduled run ([`RunApproval::recorded`]: what was approved when
+    /// the schedule was saved).
     Listed(HashSet<String>),
 }
 
 impl RunApproval {
+    /// The approvals recorded in `store`, for a scheduled run. Saving a
+    /// schedule records the approvals of its pinned pipeline, so a schedule
+    /// saved by an earlier version, which did not ask, is refused what needs
+    /// approval until it is saved again. A store that cannot be read
+    /// approves nothing.
+    pub fn recorded(store: &ApprovalStore) -> Self {
+        match store.load() {
+            Ok(set) => Self::Listed(set),
+            Err(e) => {
+                tracing::warn!("pipeline approvals could not be read: {e}");
+                Self::Listed(HashSet::new())
+            }
+        }
+    }
+
     pub fn allows(&self, fingerprint: &str) -> bool {
         match self {
             Self::Pinned => true,
