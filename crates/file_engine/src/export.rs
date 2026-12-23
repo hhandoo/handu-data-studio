@@ -890,6 +890,31 @@ mod tests {
     }
 
     #[test]
+    fn duckdb_csv_with_a_leading_carriage_return_or_tab_is_marked() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let conn = crate::analytics::open_engine().expect("engine");
+        let dest = dir.path().join("cr.csv");
+        copy_select(
+            &conn,
+            "SELECT chr(13) || '=cr' AS a, chr(9) || '=tab' AS b, '' AS c, 'x' AS d",
+            &dest,
+            ExportFormat::Csv,
+            false,
+            ExportOptions::default(),
+        )
+        .expect("export");
+        let text = std::fs::read_to_string(&dest).expect("read");
+        let row = text.split_once('\n').expect("header").1;
+        // However DuckDB quotes them, the value starts with `'`.
+        let fields: Vec<&str> = row.trim_end_matches('\n').split(',').collect();
+        assert_eq!(fields.len(), 4, "{text:?}");
+        for f in &fields[..2] {
+            assert!(f.trim_start_matches('"').starts_with('\''), "{text:?}");
+        }
+        assert_eq!(fields[3], "x", "{text:?}");
+    }
+
+    #[test]
     fn neutralised_csv_keeps_order_repeated_names_and_other_types() {
         let dir = tempfile::tempdir().expect("tempdir");
         let conn = crate::analytics::open_engine().expect("engine");
