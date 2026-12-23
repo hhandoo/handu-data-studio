@@ -322,6 +322,10 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
             "ATTACH '{d}/evil.duckdb' AS e5 (READ_ONLY); EXPLAIN ANALYZE (SELECT * FROM e5.v) ORDER BY 1"
         ),
         format!("EXPLAIN (SELECT * FROM read_text('/' || '{d}/x.txt')) ORDER BY 1"),
+        // An options group after ANALYZE is options too.
+        format!("EXPLAIN ANALYZE (FORMAT json) COPY (SELECT 1) TO ('/' || '{d}/e3.csv')"),
+        format!("EXPLAIN ANALYZE (FORMAT json) COPY k FROM ('/' || '{d}/x.csv')"),
+        format!("EXPLAIN ANALYZE (FORMAT json) PRAGMA import_database('{d}/exp')"),
     ];
     let mut not_refused = Vec::new();
     for sql in &cases {
@@ -347,6 +351,7 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         "viaexec.csv",
         "e1.csv",
         "e2.csv",
+        "e3.csv",
     ] {
         assert!(!dir.path().join(f).exists(), "{f}");
     }
@@ -363,10 +368,12 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         format!("EXPLAIN ANALYZE COPY (SELECT 1) TO '{d}/ok2.csv'"),
         "EXPLAIN SELECT * FROM k".to_string(),
         format!("EXPLAIN ANALYZE (SELECT * FROM read_text('{d}/x.txt')) ORDER BY 1"),
+        format!("EXPLAIN ANALYZE (FORMAT json) COPY (SELECT 1) TO '{d}/ok3.csv'"),
     ] {
         host.run(&local_sql(&ok), &ctx())
             .unwrap_or_else(|e| panic!("{ok}: {e}"));
     }
     assert!(dir.path().join("ok.csv").is_file());
+    assert!(dir.path().join("ok3.csv").is_file());
     host.close();
 }

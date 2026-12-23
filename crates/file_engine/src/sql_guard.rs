@@ -220,11 +220,14 @@ pub fn check_unconfined(conn: &Connection, sql: &str) -> crate::FileEngineResult
 /// tokens, which cannot be proved complete. Keywords are matched as bare
 /// words only: DuckDB never reads a quoted name as a keyword. `EXPLAIN …`
 /// is checked as the statement it explains (it binds it, and with `ANALYZE`
-/// runs it); a `(` after `EXPLAIN ANALYZE`/`VERBOSE`, or right after
-/// `EXPLAIN` when the text from it is a query, starts that statement
-/// (`EXPLAIN ANALYZE (SELECT …) ORDER BY 1`), and an options group is
-/// checked as a statement too. It is refused when:
+/// runs it); a `(` after `EXPLAIN [ANALYZE|VERBOSE]` starts that statement
+/// when the text from it is a query (`EXPLAIN ANALYZE (SELECT …) ORDER BY
+/// 1`), and is otherwise an options group, which is checked as a statement
+/// too, as is the statement after it (`EXPLAIN ANALYZE (FORMAT json) COPY
+/// …`). It is refused when:
 ///
+/// - it is not a query and does not start with a keyword (`(FORMAT json)
+///   COPY …`), so no check keyed on its keyword would see it;
 /// - it uses a prepared statement (`PREPARE`, `EXECUTE` as bare words
 ///   anywhere outside a query), whose parameters can be the file of a
 ///   `COPY` or a reader;
@@ -278,20 +281,19 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
     // Statements that hold another statement.
     // `EXPLAIN [ANALYZE] [(options)] stmt` binds the statement it explains,
     // and with ANALYZE runs it: it is checked as a statement of its own.
-    // `(` after `EXPLAIN ANALYZE` or `EXPLAIN VERBOSE` starts the statement
-    // (`EXPLAIN ANALYZE (SELECT …) ORDER BY 1`); right after `EXPLAIN` it is
-    // an options group only when the text from it is not a query, and the
-    // group is then also checked as a statement, so a query in it is checked
-    // whichever way DuckDB reads it.
+    // A `(` after `EXPLAIN` and its words (`ANALYZE`, `VERBOSE`) starts the
+    // statement when the text from it is a query (`EXPLAIN ANALYZE (SELECT
+    // …) ORDER BY 1`); otherwise it is an options group, which is skipped
+    // and also checked as a statement, so a query in it is checked whichever
+    // way DuckDB reads it. What follows the group is checked as a statement;
+    // one that still starts with `(` is refused below (it is not a query).
     if kw == "explain" {
         let mut i = 1;
         while matches!(word(i).as_str(), "analyze" | "analyse" | "verbose") {
             i += 1;
         }
         let from = |i: usize| toks.get(i).map(|t| &stmt[t.start..]).unwrap_or_default();
-        if i == 1
-            && toks.get(i).is_some_and(|t| t.kind == TokenKind::Open)
-            && parse(conn, from(i)).is_none()
+        if toks.get(i).is_some_and(|t| t.kind == TokenKind::Open) && parse(conn, from(i)).is_none()
         {
             let open = i;
             let mut depth = 0usize;
@@ -324,6 +326,14 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
     }
     if parse(conn, stmt).is_some() {
         return check_query(conn, stmt, Literals::PathsOnly);
+    }
+    // Every statement that is not a query starts with its keyword; one that
+    // does not (`(FORMAT json) COPY …`) would escape every check keyed on
+    // the keyword, so it is refused.
+    if toks.first().is_none_or(|t| t.kind != TokenKind::Word) {
+        return Err(Refusal(
+            "the statement does not start with a keyword and is not a query".into(),
+        ));
     }
     // A prepared statement's parameter (`PREPARE w AS COPY … TO $1`) is a
     // file operand that only `EXECUTE` fills in, out of sight of any check
@@ -1675,6 +1685,18 @@ mod tests {
             "EXPLAIN (SELECT * FROM read_text('/' || '/h/s')) ORDER BY 1",
             "EXPLAIN (SELECT * FROM leak) LIMIT 1",
             "EXPLAIN (FORMAT json) (SELECT * FROM leak) ORDER BY 1",
+            // An options group after ANALYZE or VERBOSE is options too.
+            "EXPLAIN ANALYZE (FORMAT json) COPY (SELECT 1) TO ('/' || '/h/s/e.csv')",
+            "EXPLAIN ANALYZE (FORMAT json) COPY t FROM ('/' || '/h/s/x.csv')",
+            "EXPLAIN ANALYZE (FORMAT json) PRAGMA import_database('exported')",
+            "EXPLAIN ANALYZE (FORMAT json) PRAGMA copy_database(memory, other)",
+            "EXPLAIN ANALYZE (FORMAT json) PRAGMA no_such_pragma",
+            "EXPLAIN VERBOSE (FORMAT json) COPY t TO '/'\n'/h/x.csv'",
+            "EXPLAIN ANALYZE (FORMAT json) (FORMAT json) COPY t TO 'x.csv'",
+            "EXPLAIN ANALYZE (FORMAT json) IMPORT DATABASE 'exp'",
+            // A statement that is not a query and does not start with a word.
+            "(FORMAT json) COPY t TO 'x.csv'",
+            "((COPY t TO 'x.csv'))",
             // A bare EXECUTE in a non-query statement is refused, even as a name.
             "CREATE TABLE x (execute INTEGER)",
             "INSERT INTO t (execute) VALUES (1)",
@@ -1695,6 +1717,10 @@ mod tests {
             "EXPLAIN ANALYZE (SELECT * FROM t) ORDER BY 1",
             "EXPLAIN (SELECT a FROM t) UNION ALL SELECT 2",
             "EXPLAIN (FORMAT json) (SELECT * FROM t) LIMIT 1",
+            "EXPLAIN ANALYZE (FORMAT json) COPY t TO 'x.csv' (HEADER)",
+            "EXPLAIN ANALYZE (FORMAT json) INSERT INTO t VALUES (1)",
+            "EXPLAIN ANALYZE (FORMAT json) (SELECT * FROM t) LIMIT 1",
+            "EXPLAIN ANALYZE (FORMAT json) PRAGMA show_tables",
             "CREATE TABLE x (\"execute\" INTEGER)",
         ] {
             check_unconfined(&c, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
