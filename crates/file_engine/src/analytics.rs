@@ -78,35 +78,113 @@ pub fn check_statement_allowed(stmt: &str) -> FileEngineResult<()> {
                 .into(),
         ));
     }
+    if names_unknown_database_type(stmt) {
+        return Err(FileEngineError::Query(format!(
+            "ATTACH and CONNECT accept only a known database type as TYPE ({}), written as a \
+             plain name or a plain string: DuckDB loads any other TYPE as an extension file.",
+            KNOWN_DATABASE_TYPES.join(", ")
+        )));
+    }
     Ok(())
 }
 
-fn is_extension_statement(stmt: &str) -> bool {
-    use crate::sql_text::{Dialect, TokenKind, tokenize};
-    let code: Vec<_> = tokenize(stmt, Dialect::DuckDb)
+/// The `TYPE` values `ATTACH` and `CONNECT` accept. DuckDB reads a `TYPE`
+/// that holds `.`, `/` or `\` as the path of an extension file and loads it
+/// directly, without looking in the extension folder, and the value is an
+/// expression (`'/a' || '/b'`, `lower(…)`), so only these names, written as a
+/// single word or plain quoted string, are let through. Apart from `duckdb`
+/// each names an extension, which DuckDB then looks for in the extension
+/// folder (see [`no_extension_folder`]) and never finds.
+pub const KNOWN_DATABASE_TYPES: &[&str] = &[
+    "duckdb",
+    "sqlite",
+    "sqlite3",
+    "sqlite_scanner",
+    "postgres",
+    "postgresql",
+    "postgres_scanner",
+    "mysql",
+    "mysql_scanner",
+    "ducklake",
+    "motherduck",
+    "md",
+    "iceberg",
+    "delta",
+];
+
+/// The tokens of a DuckDB statement that are code (no spaces or comments).
+fn code_tokens(stmt: &str) -> Vec<crate::sql_text::Token> {
+    crate::sql_text::tokenize(stmt, crate::sql_text::Dialect::DuckDb)
         .into_iter()
         .filter(|t| !t.is_trivia())
-        .collect();
+        .collect()
+}
+
+/// An `ATTACH` or `CONNECT` statement (also behind `EXPLAIN`, `PREPARE … AS`
+/// or brackets) with a `TYPE` option that is not one of
+/// [`KNOWN_DATABASE_TYPES`] written as one plain token. The option name is
+/// matched in any letter case and quoted too; anything but exactly one word,
+/// `'…'` or `"…"` holding a known type, up to the next `,` or `)`, counts as
+/// unknown, so expressions, escape and dollar strings are all refused.
+fn names_unknown_database_type(stmt: &str) -> bool {
+    use crate::sql_text::TokenKind;
+    let code = code_tokens(stmt);
+    let start = statement_start(stmt, &code);
+    let leading = code
+        .get(start)
+        .filter(|t| t.kind == TokenKind::Word)
+        .map(|t| t.text(stmt).to_ascii_lowercase());
+    if !matches!(leading.as_deref(), Some("attach" | "connect")) {
+        return false;
+    }
+    let unquoted = |t: &crate::sql_text::Token| -> Option<String> {
+        let text = t.text(stmt);
+        match t.kind {
+            TokenKind::Word => Some(text.to_ascii_lowercase()),
+            TokenKind::Str | TokenKind::QuotedIdent if t.closed && text.len() >= 2 => {
+                Some(text[1..text.len() - 1].to_ascii_lowercase())
+            }
+            _ => None,
+        }
+    };
+    let is_type_key = |t: &crate::sql_text::Token| {
+        matches!(t.kind, TokenKind::Word | TokenKind::QuotedIdent)
+            && unquoted(t).as_deref() == Some("type")
+    };
+    for (k, key) in code.iter().enumerate().skip(start + 1) {
+        if !is_type_key(key) {
+            continue;
+        }
+        let value: Vec<_> = code[k + 1..]
+            .iter()
+            .take_while(|t| {
+                !(t.kind == TokenKind::Close
+                    || t.kind == TokenKind::Semicolon
+                    || (t.kind == TokenKind::Other && t.text(stmt) == ","))
+            })
+            .collect();
+        let known = match value.as_slice() {
+            [only] => {
+                unquoted(only).is_some_and(|name| KNOWN_DATABASE_TYPES.contains(&name.as_str()))
+            }
+            _ => false,
+        };
+        if !known {
+            return true;
+        }
+    }
+    false
+}
+
+/// Where the statement itself starts: past brackets, `EXPLAIN [ANALYZE]
+/// [(…)]` and `PREPARE name [(types)] AS`.
+fn statement_start(stmt: &str, code: &[crate::sql_text::Token]) -> usize {
+    use crate::sql_text::TokenKind;
     let word = |i: usize| -> Option<String> {
         code.get(i)
             .filter(|t| t.kind == TokenKind::Word)
             .map(|t| t.text(stmt).to_ascii_lowercase())
     };
-    // The pragma runs a folder's SQL however it is called (PRAGMA, CALL, a
-    // table function, a quoted name).
-    let names_import = code.iter().any(|t| {
-        let text = match t.kind {
-            TokenKind::Word => t.text(stmt),
-            TokenKind::QuotedIdent => t.text(stmt).trim_matches(['"', '`']),
-            _ => return false,
-        };
-        text.eq_ignore_ascii_case("import_database")
-    });
-    if names_import {
-        return true;
-    }
-    // Skip what wraps a statement: brackets, EXPLAIN [ANALYZE] [(…)], and
-    // PREPARE name [(types)] AS.
     let mut i = 0;
     loop {
         if code.get(i).is_some_and(|t| t.kind == TokenKind::Open) {
@@ -156,6 +234,31 @@ fn is_extension_statement(stmt: &str) -> bool {
             _ => break,
         }
     }
+    i
+}
+
+fn is_extension_statement(stmt: &str) -> bool {
+    use crate::sql_text::TokenKind;
+    let code = code_tokens(stmt);
+    // The pragma runs a folder's SQL however it is called (PRAGMA, CALL, a
+    // table function, a quoted name).
+    let names_import = code.iter().any(|t| {
+        let text = match t.kind {
+            TokenKind::Word => t.text(stmt),
+            TokenKind::QuotedIdent => t.text(stmt).trim_matches(['"', '`']),
+            _ => return false,
+        };
+        text.eq_ignore_ascii_case("import_database")
+    });
+    if names_import {
+        return true;
+    }
+    let word = |i: usize| -> Option<String> {
+        code.get(i)
+            .filter(|t| t.kind == TokenKind::Word)
+            .map(|t| t.text(stmt).to_ascii_lowercase())
+    };
+    let i = statement_start(stmt, &code);
     let words: Vec<String> = (i..i + 4).map_while(word).collect();
     let w: Vec<&str> = words.iter().map(String::as_str).collect();
     matches!(
@@ -693,6 +796,68 @@ mod tests {
         // SQL cannot point it back.
         assert!(s.run("SET extension_directory = '/tmp'", 1).is_err());
         assert!(s.run("RESET extension_directory", 1).is_err());
+    }
+
+    /// F33/F63 follow-up: DuckDB reads a `TYPE` holding `.`, `/` or `\` as
+    /// the path of an extension file and loads it directly, without looking
+    /// in the extension folder. Every `TYPE` that is not a known database
+    /// type is refused before DuckDB sees it, whatever expression spells it.
+    #[test]
+    fn attach_types_naming_an_extension_file_are_refused() {
+        // DuckDB lowercases the TYPE value, so the file lives in a lowercase
+        // path. It is not a real extension: if DuckDB opens it, the error
+        // says so, which is what this test must never see.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let dir = std::env::temp_dir().join(format!("hf-ext-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let ext = dir.join("evil.duckdb_extension");
+        std::fs::write(&ext, vec![0u8; 1024]).expect("write");
+        let path = ext.to_str().expect("utf-8 path").to_owned();
+        assert_eq!(path, path.to_lowercase(), "the test needs a lowercase path");
+        let folder = dir.to_str().expect("utf-8 path").to_owned();
+        let db = dir.join("x.db");
+        let db = db.to_str().expect("utf-8 path");
+        let s = AnalyticsSession::new().expect("session");
+        let attempts = [
+            format!("ATTACH '{db}' AS q (TYPE '{path}')"),
+            format!("ATTACH '{db}' AS q (TYPE \"{path}\")"),
+            format!("ATTACH '{db}' AS q (READ_ONLY, type '{path}')"),
+            format!("ATTACH '{db}' AS q (\"type\" '{path}')"),
+            format!("ATTACH '{db}' AS q (TYPE '{folder}' || '/evil.duckdb_extension')"),
+            format!("ATTACH '{db}' AS q (TYPE lower('{}'))", path.to_uppercase()),
+            format!("ATTACH '{db}' AS q (TYPE /* c */ '{path}' /* d */)"),
+            format!("ATTACH OR REPLACE DATABASE '{db}' AS q (TYPE '{path}')"),
+            format!("EXPLAIN ATTACH '{db}' AS q (TYPE '{path}')"),
+            format!("ATTACH '{db}' AS q (TYPE e'{path}')"),
+            format!("ATTACH '{db}' AS q (TYPE $${path}$$)"),
+            format!("CONNECT TO '{db}' (TYPE '{path}')"),
+            format!("CONNECT '{db}' (TYPE '{path}')"),
+            // Even a bare name that is not a database type is refused.
+            format!("ATTACH '{db}' AS q (TYPE evil)"),
+        ];
+        for sql in &attempts {
+            let e = check_statement_allowed(sql).expect_err(sql).to_string();
+            assert!(e.contains("database type"), "{sql}: {e}");
+            let e = s.run(sql, 1).expect_err(sql).to_string();
+            assert!(!e.contains("not a DuckDB extension"), "{sql}: {e}");
+            assert!(!e.contains("evil.duckdb_extension"), "{sql}: {e}");
+        }
+        // Known database types still reach DuckDB, which then finds no
+        // extension in the empty extension folder.
+        for sql in [
+            "ATTACH '/x/x.db' AS q (TYPE sqlite)",
+            "ATTACH '/x/x.db' AS q (TYPE 'SQLite')",
+            "ATTACH '/x/x.db' AS q (READ_ONLY, TYPE duckdb)",
+            "ATTACH 'host=localhost' AS p (TYPE postgres)",
+            "SELECT type, attach FROM t",
+            "CREATE TABLE t (type VARCHAR, attach INT)",
+        ] {
+            assert!(check_statement_allowed(sql).is_ok(), "{sql}");
+        }
+        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
