@@ -81,7 +81,9 @@ fn shown_in(root: &Path, p: &Path) -> String {
 /// (nothing is read and no link is followed): a symbolic link (or, on
 /// Windows, a junction) anywhere is refused, because libgit2 reads and
 /// writes files all over a Git folder (`info/exclude`, packs, loose objects,
-/// reflogs, a submodule's repository in `modules`) and would follow it, and
+/// reflogs, a submodule's repository in `modules`) and would follow it
+/// (links to hook scripts in `hooks` are the exception, see
+/// [`is_hook_link`]), and
 /// so is anything that is neither a regular file nor a folder: a FIFO or
 /// device where Git expects a file blocks the reader for ever. The one
 /// exception is the socket of Git's file system monitor, which nothing
@@ -95,6 +97,9 @@ fn check_tree(root: &Path, git: &Path) -> GitResult<()> {
             let path = entry.path();
             let kind = entry.file_type().map_err(|e| GitError::io(&path, e))?;
             if kind.is_symlink() {
+                if is_hook_link(&dir) {
+                    continue;
+                }
                 return Err(refused(&format!(
                     "{} is a symbolic link",
                     shown_in(root, &path)
@@ -111,6 +116,19 @@ fn check_tree(root: &Path, git: &Path) -> GitResult<()> {
         }
     }
     Ok(())
+}
+
+/// Whether `dir` is the `hooks` folder of a Git folder (one with a regular
+/// `HEAD` file). People link hooks to scripts kept in the project; libgit2
+/// never reads, writes or runs anything there, and the app runs no hooks.
+/// The link is not followed, and a `.git` file, `core.worktree` or ignore
+/// file that points through it is refused by [`walk_inside`].
+fn is_hook_link(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|n| n == "hooks")
+        && dir
+            .parent()
+            .and_then(|g| std::fs::symlink_metadata(g.join("HEAD")).ok())
+            .is_some_and(|m| m.is_file())
 }
 
 /// `fsmonitor--daemon.ipc`, the socket `git fsmonitor--daemon` keeps in a

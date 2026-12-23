@@ -1242,7 +1242,7 @@ fn symbolic_links_anywhere_in_a_git_folder_are_refused() {
             loose.join("0123456789abcdef0123456789abcdef012345"),
             outside.join("obj"),
         ),
-        (root.join(".git/hooks/evil"), outside.clone()),
+        (root.join(".git/hooks/deeper/evil"), outside.clone()),
         (root.join(".git/info/deeper/x"), outside.clone()),
     ];
     for (link, target) in cases {
@@ -1271,6 +1271,18 @@ fn symbolic_links_anywhere_in_a_git_folder_are_refused() {
     }
     Repository::open(&root)
         .expect("opens without the links")
+        .status()
+        .expect("status");
+    // A hook linked to a script kept in the project, as people set up:
+    // libgit2 never reads hooks, so it still opens.
+    write(&root, "scripts/pre-commit", "#!/bin/sh\n");
+    symlink(
+        "../../scripts/pre-commit",
+        root.join(".git/hooks/pre-commit"),
+    )
+    .expect("link");
+    Repository::open(&root)
+        .expect("a linked hook still opens")
         .status()
         .expect("status");
 }
