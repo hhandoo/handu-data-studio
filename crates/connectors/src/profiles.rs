@@ -452,6 +452,82 @@ mod tests {
         assert_eq!(target.get(&r).expect("secret").expose(), "p@ssw0rd!");
     }
 
+    /// An export with passwords and its settings, for tampering tests.
+    fn sealed_export(s: &AppStore) -> String {
+        let vault = SessionVault::default();
+        let mut ids = Vec::new();
+        for (name, host, pw) in [("Prod", "db.prod", "prod-pw"), ("Test", "db.test", "test-pw")] {
+            let r = CredentialRef::generate();
+            vault.put(&r, &Secret::new(pw)).expect("put");
+            let mut c = pg(name);
+            let mut cfg = profile_config(&c).expect("cfg");
+            cfg.host = host.into();
+            set_profile_config(&mut c, &cfg).expect("cfg");
+            c.credential_store = "os".into();
+            c.credential_ref = Some(r.as_str().into());
+            s.save_connection(&c).expect("save");
+            ids.push(c.id.clone());
+        }
+        let lookup = |c: &StoredConnection| {
+            c.credential_ref
+                .as_ref()
+                .and_then(|r| vault.get(&CredentialRef::from_raw(r.clone())).ok())
+        };
+        export_connections(s, &[], Some(("export-pass", &lookup))).expect("export")
+    }
+
+    /// Imports `json` and returns the (host, password) pairs stored.
+    fn import_pairs(json: &str) -> ConnectorResult<Vec<(String, String)>> {
+        let (_d, s) = store();
+        let b = parse_bundle(json)?;
+        let mut got = Vec::new();
+        import_connections(&s, &b, Some("export-pass"), &mut |p, secret| {
+            let host = profile_config(p).expect("cfg").host;
+            got.push((host, secret.expose().to_string()));
+            Ok(())
+        })?;
+        Ok(got)
+    }
+
+    #[test]
+    fn sealed_passwords_only_go_to_the_settings_they_were_exported_with() {
+        let (_d, s) = store();
+        let json = sealed_export(&s);
+        let mut pairs = import_pairs(&json).expect("untouched file imports");
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            vec![
+                ("db.prod".to_string(), "prod-pw".to_string()),
+                ("db.test".to_string(), "test-pw".to_string())
+            ]
+        );
+
+        // The host of Prod changed in the file, without the passphrase.
+        let mut v: serde_json::Value = serde_json::from_str(&json).expect("json");
+        let prod = v["connections"]
+            .as_array_mut()
+            .expect("list")
+            .iter_mut()
+            .find(|c| c["name"] == "Prod")
+            .expect("prod");
+        prod["config"]["host"] = "db.attacker.example".into();
+        let err = import_pairs(&v.to_string()).expect_err("a changed host is refused");
+        assert!(err.to_string().contains("changed"), "{err}");
+
+        // TLS turned off.
+        let mut v: serde_json::Value = serde_json::from_str(&json).expect("json");
+        v["connections"][0]["config"]["tls"]["mode"] = "disable".into();
+        assert!(import_pairs(&v.to_string()).is_err());
+
+        // The ids of two entries swapped.
+        let mut v: serde_json::Value = serde_json::from_str(&json).expect("json");
+        let a = v["connections"][0]["id"].clone();
+        v["connections"][0]["id"] = v["connections"][1]["id"].clone();
+        v["connections"][1]["id"] = a;
+        assert!(import_pairs(&v.to_string()).is_err());
+    }
+
     #[test]
     fn rejects_foreign_and_invalid_files() {
         assert!(parse_bundle("{}").is_err());

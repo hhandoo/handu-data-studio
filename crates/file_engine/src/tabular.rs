@@ -9,7 +9,7 @@
 use crate::analytics::{InterruptHandle, collect, open_engine};
 use crate::cells::{ColumnMeta, RowSet};
 use crate::error::{FileEngineError, FileEngineResult};
-use crate::export::{ExportFormat, ExportOutcome, copy_select};
+use crate::export::{ExportFormat, ExportOptions, ExportOutcome, copy_select};
 use crate::format::{FileKind, detect};
 use crate::sql_text::{quote_ident, quote_literal};
 use duckdb::Connection;
@@ -308,6 +308,7 @@ impl TabularDataset {
 
     /// Export the rows matching `req` (filters, search and sort; offset and
     /// limit are ignored) with the given `columns` (all when empty).
+    /// Formulas in CSV are neutralised (see [`TabularDataset::export_with`]).
     pub fn export(
         &self,
         req: &PageRequest,
@@ -315,6 +316,26 @@ impl TabularDataset {
         dest: &Path,
         format: ExportFormat,
         overwrite: bool,
+    ) -> FileEngineResult<ExportOutcome> {
+        self.export_with(
+            req,
+            columns,
+            dest,
+            format,
+            overwrite,
+            ExportOptions::default(),
+        )
+    }
+
+    /// [`TabularDataset::export`] with explicit [`ExportOptions`].
+    pub fn export_with(
+        &self,
+        req: &PageRequest,
+        columns: &[String],
+        dest: &Path,
+        format: ExportFormat,
+        overwrite: bool,
+        options: ExportOptions,
     ) -> FileEngineResult<ExportOutcome> {
         let select_list = if columns.is_empty() {
             "*".to_string()
@@ -330,7 +351,7 @@ impl TabularDataset {
             self.where_clause(req)?,
             self.order_clause(req)?
         );
-        copy_select(&self.conn, &sql, dest, format, overwrite)
+        copy_select(&self.conn, &sql, dest, format, overwrite, options)
     }
 
     /// Column statistics computed by DuckDB's `SUMMARIZE`.
