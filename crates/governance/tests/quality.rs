@@ -1757,7 +1757,10 @@ fn triggers_ignore_quality_runs_this_computer_did_not_record() {
     let one = ProjectQualityRuns
         .finished_since(p.root(), before, 1)
         .expect("read");
-    assert_eq!(one.iter().map(|r| r.id).collect::<Vec<_>>(), vec![real.run_id]);
+    assert_eq!(
+        one.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![real.run_id]
+    );
 
     // A recorded run whose origin is changed afterwards is not acted on.
     db.execute(
