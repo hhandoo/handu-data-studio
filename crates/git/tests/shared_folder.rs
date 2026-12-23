@@ -749,20 +749,16 @@ impl Tripwire {
 
     /// True when something other than this call opened the pipe.
     fn release(mut self) -> bool {
-        use std::io::Read;
         self.releasing
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        // Opening for reading pairs with a writer still waiting; when the
-        // writer is already done this would block, so open non-blocking.
-        use std::os::unix::fs::OpenOptionsExt;
-        if let Ok(mut f) = fs::OpenOptions::new()
+        // Opening a FIFO for reading and writing never blocks (Linux) and
+        // lets the writer's open return, whether the writer is already
+        // waiting or gets there later. The end stays open until it has.
+        let _held = fs::OpenOptions::new()
             .read(true)
-            .custom_flags(0o4000) // O_NONBLOCK
+            .write(true)
             .open(&self.path)
-        {
-            let mut buf = Vec::new();
-            let _ = f.read_to_end(&mut buf);
-        }
+            .expect("open fifo");
         self.thread.take().expect("thread").join().expect("join")
     }
 }

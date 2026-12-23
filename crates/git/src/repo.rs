@@ -720,14 +720,13 @@ impl Repository {
                     break;
                 }
             }
-            // A repository planted where the target has a submodule.
-            check_nested_repo(&self.root, rel)?;
         }
         Ok(())
     }
 
     /// Every path whose entry differs between two trees (either may be
-    /// missing), old and new names alike.
+    /// missing), old and new names alike. A `.gitmodules` or a submodule
+    /// that the change brings in is checked first.
     fn paths_between(
         &self,
         old: Option<&git2::Tree<'_>>,
@@ -744,6 +743,14 @@ impl Repository {
                 && let Ok(blob) = self.git.find_blob(n.id())
             {
                 check_gitmodules_text(blob.content())?;
+            }
+            // A submodule that the operation checks out: libgit2 opens the
+            // repository at that path (one planted there by someone else).
+            if n.exists()
+                && n.mode() == git2::FileMode::Commit
+                && let Some(p) = n.path()
+            {
+                check_nested_repo(&self.root, p)?;
             }
             for f in [d.old_file(), d.new_file()] {
                 if let Some(p) = f.path() {
