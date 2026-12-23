@@ -2355,6 +2355,7 @@ fn wire__crate__api__explorer__export_dataset_impl(
             let api_dest = <String>::sse_decode(&mut deserializer);
             let api_format = <crate::api::explorer::ExportFormatDto>::sse_decode(&mut deserializer);
             let api_overwrite = <bool>::sse_decode(&mut deserializer);
+            let api_neutralise_formulas = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -2368,6 +2369,7 @@ fn wire__crate__api__explorer__export_dataset_impl(
                             api_dest,
                             api_format,
                             api_overwrite,
+                            api_neutralise_formulas,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -2404,6 +2406,7 @@ fn wire__crate__api__connections__export_from_connection_impl(
             let api_dest = <String>::sse_decode(&mut deserializer);
             let api_format = <crate::api::explorer::ExportFormatDto>::sse_decode(&mut deserializer);
             let api_overwrite = <bool>::sse_decode(&mut deserializer);
+            let api_neutralise_formulas = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -2415,6 +2418,7 @@ fn wire__crate__api__connections__export_from_connection_impl(
                             api_dest,
                             api_format,
                             api_overwrite,
+                            api_neutralise_formulas,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -2563,6 +2567,7 @@ fn wire__crate__api__explorer__export_sql_impl(
             let api_dest = <String>::sse_decode(&mut deserializer);
             let api_format = <crate::api::explorer::ExportFormatDto>::sse_decode(&mut deserializer);
             let api_overwrite = <bool>::sse_decode(&mut deserializer);
+            let api_neutralise_formulas = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -2573,6 +2578,7 @@ fn wire__crate__api__explorer__export_sql_impl(
                             api_dest,
                             api_format,
                             api_overwrite,
+                            api_neutralise_formulas,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -4186,6 +4192,7 @@ fn wire__crate__api__connections__import_connections_file_impl(
             let api_path = <String>::sse_decode(&mut deserializer);
             let api_passphrase = <Option<String>>::sse_decode(&mut deserializer);
             let api_password_store = <String>::sse_decode(&mut deserializer);
+            let api_accept_unbound_passwords = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -4194,6 +4201,7 @@ fn wire__crate__api__connections__import_connections_file_impl(
                             api_path,
                             api_passphrase,
                             api_password_store,
+                            api_accept_unbound_passwords,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -6331,6 +6339,7 @@ fn wire__crate__api__prep__prep_run_to_file_impl(
             let api_dest = <String>::sse_decode(&mut deserializer);
             let api_format = <crate::api::explorer::ExportFormatDto>::sse_decode(&mut deserializer);
             let api_overwrite = <bool>::sse_decode(&mut deserializer);
+            let api_neutralise_formulas = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -6341,6 +6350,7 @@ fn wire__crate__api__prep__prep_run_to_file_impl(
                             api_dest,
                             api_format,
                             api_overwrite,
+                            api_neutralise_formulas,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })(),
@@ -11044,16 +11054,43 @@ impl SseDecode for crate::api::connections::ConnectionsExportResultDto {
     }
 }
 
+impl SseDecode for crate::api::connections::ConnectionsFileEntryDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_driver = <String>::sse_decode(deserializer);
+        let mut var_host = <String>::sse_decode(deserializer);
+        let mut var_port = <u16>::sse_decode(deserializer);
+        let mut var_filePath = <String>::sse_decode(deserializer);
+        let mut var_tlsMode = <crate::api::connections::TlsModeDto>::sse_decode(deserializer);
+        let mut var_readOnly = <bool>::sse_decode(deserializer);
+        return crate::api::connections::ConnectionsFileEntryDto {
+            name: var_name,
+            driver: var_driver,
+            host: var_host,
+            port: var_port,
+            file_path: var_filePath,
+            tls_mode: var_tlsMode,
+            read_only: var_readOnly,
+        };
+    }
+}
+
 impl SseDecode for crate::api::connections::ConnectionsFileSummaryDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_connections = <u32>::sse_decode(deserializer);
         let mut var_folders = <u32>::sse_decode(deserializer);
         let mut var_hasPasswords = <bool>::sse_decode(deserializer);
+        let mut var_passwordsBound = <bool>::sse_decode(deserializer);
+        let mut var_entries =
+            <Vec<crate::api::connections::ConnectionsFileEntryDto>>::sse_decode(deserializer);
         return crate::api::connections::ConnectionsFileSummaryDto {
             connections: var_connections,
             folders: var_folders,
             has_passwords: var_hasPasswords,
+            passwords_bound: var_passwordsBound,
+            entries: var_entries,
         };
     }
 }
@@ -12125,6 +12162,18 @@ impl SseDecode for Vec<crate::api::connections::ConnectionProfileDto> {
             ans_.push(<crate::api::connections::ConnectionProfileDto>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::connections::ConnectionsFileEntryDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::connections::ConnectionsFileEntryDto>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -16269,12 +16318,40 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::connections::ConnectionsExpor
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::connections::ConnectionsFileEntryDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.driver.into_into_dart().into_dart(),
+            self.host.into_into_dart().into_dart(),
+            self.port.into_into_dart().into_dart(),
+            self.file_path.into_into_dart().into_dart(),
+            self.tls_mode.into_into_dart().into_dart(),
+            self.read_only.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::connections::ConnectionsFileEntryDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::connections::ConnectionsFileEntryDto>
+    for crate::api::connections::ConnectionsFileEntryDto
+{
+    fn into_into_dart(self) -> crate::api::connections::ConnectionsFileEntryDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::connections::ConnectionsFileSummaryDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.connections.into_into_dart().into_dart(),
             self.folders.into_into_dart().into_dart(),
             self.has_passwords.into_into_dart().into_dart(),
+            self.passwords_bound.into_into_dart().into_dart(),
+            self.entries.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -19656,12 +19733,30 @@ impl SseEncode for crate::api::connections::ConnectionsExportResultDto {
     }
 }
 
+impl SseEncode for crate::api::connections::ConnectionsFileEntryDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.driver, serializer);
+        <String>::sse_encode(self.host, serializer);
+        <u16>::sse_encode(self.port, serializer);
+        <String>::sse_encode(self.file_path, serializer);
+        <crate::api::connections::TlsModeDto>::sse_encode(self.tls_mode, serializer);
+        <bool>::sse_encode(self.read_only, serializer);
+    }
+}
+
 impl SseEncode for crate::api::connections::ConnectionsFileSummaryDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.connections, serializer);
         <u32>::sse_encode(self.folders, serializer);
         <bool>::sse_encode(self.has_passwords, serializer);
+        <bool>::sse_encode(self.passwords_bound, serializer);
+        <Vec<crate::api::connections::ConnectionsFileEntryDto>>::sse_encode(
+            self.entries,
+            serializer,
+        );
     }
 }
 
@@ -20370,6 +20465,16 @@ impl SseEncode for Vec<crate::api::connections::ConnectionProfileDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::connections::ConnectionProfileDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::connections::ConnectionsFileEntryDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::connections::ConnectionsFileEntryDto>::sse_encode(item, serializer);
         }
     }
 }

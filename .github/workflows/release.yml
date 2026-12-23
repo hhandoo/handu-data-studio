@@ -15,6 +15,8 @@ name: Release
 #   package: packages that run's tested bundle (no second test run and no
 #            rebuild) with the bundled Python and Spark, notices and SBOM,
 #            then installs the .deb and runs the AppImage to check them;
+#   signing-tool: compiles the manifest signing tool with a read-only token
+#            (dependency build scripts never run next to the signing key);
 #   publish: writes SHA256SUMS, signs it when the signing key is configured,
 #            attests provenance, uploads to a draft release, checks the
 #            uploaded files against SHA256SUMS, and only then publishes the
@@ -187,8 +189,47 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  signing-tool:
+    # The signing tool is compiled here, not in `publish`: compiling runs the
+    # build scripts and procedural macros of its dependencies, third-party
+    # code that must not run next to the contents:write token, the OIDC token
+    # for attestations or the signing key (C96). This job has none of them,
+    # and `publish` uses the binary only when its digest is the one this job
+    # computed.
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # No build cache is restored: the binary signs releases.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - name: Build the signing tool
+        run: cargo build --locked --release -p hds-updater --bin hds-sign-manifest
+      - id: digest
+        name: Digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing-tool"
+          cp target/release/hds-sign-manifest "$RUNNER_TEMP/signing-tool/"
+          sha="$(sha256sum "$RUNNER_TEMP/signing-tool/hds-sign-manifest" | cut -d' ' -f1)"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "hds-sign-manifest sha256 $sha"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signing-tool
+          path: ${{ runner.temp }}/signing-tool/hds-sign-manifest
+          if-no-files-found: error
+
   publish:
-    needs: [prepare, package]
+    needs: [prepare, package, signing-tool]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Approval rules and the signing secret can be attached to this
@@ -198,22 +239,37 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    # Nothing in this job compiles or runs third-party code (no toolchain,
+    # no cache, no package manager): only the pinned actions below, the
+    # repository's own shell steps and the signing tool checked against the
+    # digest of the job that built it. The token is given only to the steps
+    # that use it.
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # No build cache is restored in this job: it holds the signing key.
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dist-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signing-tool
+          path: ${{ runner.temp }}/signing-tool
+      - name: Check the signing tool
+        env:
+          WANT: ${{ needs.signing-tool.outputs.sha256 }}
+        run: |
+          tool="$RUNNER_TEMP/signing-tool/hds-sign-manifest"
+          got="$(sha256sum "$tool" | cut -d' ' -f1)"
+          if [ -z "$WANT" ] || [ "$got" != "$WANT" ]; then
+            echo "::error::the signing tool is not the one the signing-tool job built ($got, expected $WANT)"
+            exit 1
+          fi
+          chmod 0755 "$tool"
       - name: Checksums
         working-directory: dist
         run: |
@@ -225,10 +281,6 @@ jobs:
           # shellcheck disable=SC2086 # the names have no spaces
           sha256sum $expected > SHA256SUMS
           cat SHA256SUMS
-      # Built before the key is in the environment: build scripts of
-      # dependencies run during compilation and must never see it.
-      - name: Build the signing tool
-        run: cargo build --locked --release -p hds-updater --bin hds-sign-manifest
       - name: Sign manifest
         id: sign
         env:
@@ -240,9 +292,10 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          target/release/hds-sign-manifest sign dist/SHA256SUMS > dist/SHA256SUMS.sig
+          tool="$RUNNER_TEMP/signing-tool/hds-sign-manifest"
+          "$tool" sign dist/SHA256SUMS > dist/SHA256SUMS.sig
           # Verify with the public key that is embedded in the builds.
-          target/release/hds-sign-manifest verify dist/SHA256SUMS dist/SHA256SUMS.sig "$HDS_UPDATE_PUBLIC_KEY"
+          "$tool" verify dist/SHA256SUMS dist/SHA256SUMS.sig "$HDS_UPDATE_PUBLIC_KEY"
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -266,6 +319,8 @@ jobs:
           } > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$VERSION"
           # A draft left by an earlier failed run of this version is replaced;
@@ -277,12 +332,16 @@ jobs:
           if [ "${{ needs.prepare.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
           gh release create "$tag" "${flags[@]}" dist/*
       - name: Check the uploaded files
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           check="$RUNNER_TEMP/check"; mkdir -p "$check"
           gh release download "v$VERSION" --dir "$check"
           (cd "$check" && sha256sum -c SHA256SUMS)
           diff <(find dist -maxdepth 1 -type f -printf '%f\n' | sort) <(find "$check" -maxdepth 1 -type f -printf '%f\n' | sort)
       - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           flags=(--draft=false)
           if [ "${{ needs.prepare.outputs.prerelease }}" != "true" ]; then flags+=(--latest); fi

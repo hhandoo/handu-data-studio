@@ -20,9 +20,10 @@ parking_lot.workspace = true
 sqlparser.workspace = true
 # Already in the build through calamine; used to read workbook sizes first.
 zip = { version = "9.7", default-features = false }
+# Exports write through an exclusively created, randomly named file (F51).
+tempfile.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 rust_xlsxwriter = { version = "0.106", default-features = false }
 
 [lints]

@@ -39,7 +39,7 @@ This is the full threat model. `security.md` describes each control in detail, a
 | B7 | Notebook and Python code → the computer | Elevation, information disclosure | Runs as the user after a trust prompt; in offline mode it cannot open network sockets (Linux 6.7+); kernel channels are private Unix sockets (loopback TCP on Windows) with HMAC-signed messages | `crates/kernel/tests/kernel.rs`, `crates/bridge/tests/notebooks.rs` |
 | B8 | Other local users → the data folder and the background runtime | Tampering, spoofing | Data folder and sensitive files owner-only; the IPC socket sits in an owner-only folder (0700), is itself owner-only (0600), and a client must present a per-start token from an owner-only file; the audit log is hash-chained | `crates/service/tests/ipc.rs`; audit log unit tests |
 | B9 | Secrets → logs, exports, projects, crash output | Information disclosure | `Secret` and `Password` types redact `Debug` and zero on drop; `Redacted<T>` in logs; exports with passwords need a passphrase (Argon2id); projects hold a `CredentialRef` only | `credentials`, `connectors` and `core::logging` unit tests |
-| B10 | Source → release | Tampering: a poisoned build or a leaked signing key | CI only on the pull request to `main`; actions pinned by commit SHA; the signing tool built before the key is in its environment; release only from `main` in a protected environment; provenance attestations; checksums | `.github/workflows`, checked by actionlint; release checklist |
+| B10 | Source → release | Tampering: a poisoned build or a leaked signing key | CI only on the pull request to `main`; actions pinned by commit SHA; the signing tool built in a separate read-only job and checked by digest before the publish job uses it (no third-party build code runs next to the release token, OIDC or the key); release only from `main` in a protected environment; provenance attestations; checksums | `.github/workflows`, checked by actionlint; release checklist |
 
 ## Security tests run for this review (2026-12-22)
 
@@ -52,7 +52,7 @@ This is the full threat model. `security.md` describes each control in detail, a
 - Code in notebooks and Python activities runs with the user's permissions. Outside offline mode, or on Windows and macOS, it can do anything the user can. The trust prompt says so.
 - Secrets typed into the UI pass through Dart strings, which are not zeroed.
 - The OS installers are not code-signed (Windows SmartScreen and macOS Gatekeeper warn). The update itself is signed.
-- Spreadsheets are read one sheet at a time into memory, and exports do not escape cell text that a spreadsheet program would read as a formula (HDS-091).
+- Spreadsheets are read one sheet at a time into memory (HDS-091). CSV exports neutralise formula text by default; a user who turns that off gets the cell text as it is.
 - Unix sockets stay reachable from a sandboxed kernel; one that leads to a proxy or container engine could reach elsewhere.
 - Anyone who can write to the data folder as the user can change the app's state. The audit log detects changes made without its hash chain; it cannot prevent them.
 

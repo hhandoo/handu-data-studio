@@ -509,7 +509,7 @@ class SqlStudioTab extends ChangeNotifier {
       ? const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines]
       : const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.jsonLines];
 
-  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
+  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite, bool neutraliseFormulas = true}) async {
     final sql = exportableSql;
     if (sql == null) {
       throw StateError('Run a query that returns rows before exporting.');
@@ -521,7 +521,14 @@ class SqlStudioTab extends ChangeNotifier {
     notifyListeners();
     try {
       return await switch (target) {
-        LocalTarget() => _engine.exportSql(localSession, sql, dest: dest, format: format, overwrite: overwrite),
+        LocalTarget() => _engine.exportSql(
+          localSession,
+          sql,
+          dest: dest,
+          format: format,
+          overwrite: overwrite,
+          neutraliseFormulas: neutraliseFormulas,
+        ),
         ConnectionTarget(:final profileId) => _engine.exportFromConnection(
           profileId,
           session?.currentDatabase,
@@ -529,6 +536,7 @@ class SqlStudioTab extends ChangeNotifier {
           dest: dest,
           format: format,
           overwrite: overwrite,
+          neutraliseFormulas: neutraliseFormulas,
         ),
       };
     } catch (_) {

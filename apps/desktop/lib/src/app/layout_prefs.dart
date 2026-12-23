@@ -4,8 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_controller.dart';
 
-/// Window layout remembered between launches (stored in app preferences via
-/// the engine). Unknown or malformed values fall back to the defaults.
+/// Window layout and export choices remembered between launches (stored in
+/// app preferences via the engine). Unknown or malformed values fall back to
+/// the defaults.
 @immutable
 class LayoutPrefs {
   const LayoutPrefs({
@@ -17,6 +18,7 @@ class LayoutPrefs {
     this.modelerInspectorWidth = defaultModelerInspectorWidth,
     this.prepStepsWidth = defaultPrepStepsWidth,
     this.workspace = Workspace.home,
+    this.neutraliseCsvFormulas = true,
   });
 
   static const double defaultMessagesHeight = 180;
@@ -56,6 +58,12 @@ class LayoutPrefs {
   final double prepStepsWidth;
   final Workspace workspace;
 
+  /// CSV exports put a `'` before text cells that start like a spreadsheet
+  /// formula (`=`, `+`, `-`, `@`, tab, carriage return), so Excel or
+  /// LibreOffice show them as text instead of running them. On unless the
+  /// user turned it off in an export menu.
+  final bool neutraliseCsvFormulas;
+
   factory LayoutPrefs.fromJson(String json) {
     final decoded = _decode(json);
     if (decoded is! Map<String, Object?>) {
@@ -72,6 +80,7 @@ class LayoutPrefs {
       modelerInspectorWidth: size(decoded['modelerInspectorWidth'], defaultModelerInspectorWidth, 160, 2000),
       prepStepsWidth: size(decoded['prepStepsWidth'], defaultPrepStepsWidth, 160, 2000),
       workspace: ws.isEmpty ? Workspace.home : ws.first,
+      neutraliseCsvFormulas: decoded['neutraliseCsvFormulas'] != false,
     );
   }
 
@@ -92,6 +101,7 @@ class LayoutPrefs {
     'modelerInspectorWidth': modelerInspectorWidth,
     'prepStepsWidth': prepStepsWidth,
     'workspace': workspace.name,
+    'neutraliseCsvFormulas': neutraliseCsvFormulas,
   });
 
   LayoutPrefs copyWith({
@@ -103,6 +113,7 @@ class LayoutPrefs {
     double? modelerInspectorWidth,
     double? prepStepsWidth,
     Workspace? workspace,
+    bool? neutraliseCsvFormulas,
   }) {
     return LayoutPrefs(
       navCollapsed: navCollapsed ?? this.navCollapsed,
@@ -113,6 +124,7 @@ class LayoutPrefs {
       modelerInspectorWidth: modelerInspectorWidth ?? this.modelerInspectorWidth,
       prepStepsWidth: prepStepsWidth ?? this.prepStepsWidth,
       workspace: workspace ?? this.workspace,
+      neutraliseCsvFormulas: neutraliseCsvFormulas ?? this.neutraliseCsvFormulas,
     );
   }
 
@@ -126,7 +138,8 @@ class LayoutPrefs {
       sqlLibraryWidth == other.sqlLibraryWidth &&
       modelerInspectorWidth == other.modelerInspectorWidth &&
       prepStepsWidth == other.prepStepsWidth &&
-      workspace == other.workspace;
+      workspace == other.workspace &&
+      neutraliseCsvFormulas == other.neutraliseCsvFormulas;
 
   @override
   int get hashCode => Object.hash(
@@ -138,5 +151,6 @@ class LayoutPrefs {
     modelerInspectorWidth,
     prepStepsWidth,
     workspace,
+    neutraliseCsvFormulas,
   );
 }

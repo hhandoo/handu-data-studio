@@ -419,25 +419,29 @@ pub fn prep_reload_sources(session_id: i64, recipe_json: String) -> Result<Vec<S
 }
 
 /// Run the whole recipe and write every row to `dest`. An existing file is
-/// replaced only with `overwrite` (after the user confirmed).
+/// replaced only with `overwrite` (after the user confirmed). With
+/// `neutralise_formulas`, CSV text cells that start like a spreadsheet
+/// formula get a leading `'`.
 pub fn prep_run_to_file(
     session_id: i64,
     recipe_json: String,
     dest: String,
     format: ExportFormatDto,
     overwrite: bool,
+    neutralise_formulas: bool,
 ) -> Result<ExportResultDto> {
     let recipe = parse(&recipe_json)?;
     let console = session(session_id)?;
     let out = {
         let analytics = console.analytics.lock();
         stage(&analytics, &recipe, false).and_then(|_| {
-            hds_prep::run_to_file(
+            hds_prep::run_to_file_with(
                 &analytics,
                 &recipe,
                 &PathBuf::from(dest),
                 crate::api::explorer::export_format(format),
                 overwrite,
+                crate::api::explorer::export_options(neutralise_formulas),
             )
         })
     };

@@ -13,7 +13,7 @@
 use crate::analytics::open_engine;
 use crate::cells::{ColumnMeta, MAX_CELL_CHARS, RowSet};
 use crate::error::{FileEngineError, FileEngineResult};
-use crate::export::{ExportOutcome, Target, csv_field, not_written};
+use crate::export::{ExportOptions, ExportOutcome, Target, csv_text_field, not_written};
 use crate::format::{FileKind, detect};
 use crate::sql_text::{quote_ident, quote_literal};
 use crate::tabular::{DatasetInfo, FilterOp, MAX_PAGE_SIZE, Page, PageRequest};
@@ -323,13 +323,28 @@ impl SqliteTable {
     }
 
     /// Stream matching rows to a CSV file (rows are written as they are
-    /// read; nothing is buffered beyond SQLite's own cursor).
+    /// read; nothing is buffered beyond SQLite's own cursor). Formulas are
+    /// neutralised (see [`SqliteTable::export_csv_with`]).
     pub fn export_csv(
         &self,
         req: &PageRequest,
         columns: &[String],
         dest: &Path,
         overwrite: bool,
+    ) -> FileEngineResult<ExportOutcome> {
+        self.export_csv_with(req, columns, dest, overwrite, ExportOptions::default())
+    }
+
+    /// [`SqliteTable::export_csv`] with explicit [`ExportOptions`]: text and
+    /// blob cells and column names are checked for formulas; integer and
+    /// real cells are written as they are.
+    pub fn export_csv_with(
+        &self,
+        req: &PageRequest,
+        columns: &[String],
+        dest: &Path,
+        overwrite: bool,
+        options: ExportOptions,
     ) -> FileEngineResult<ExportOutcome> {
         let Some(target) = Target::prepare(dest, overwrite)? else {
             return Ok(not_written(dest));
@@ -341,11 +356,12 @@ impl SqliteTable {
             self.where_clause(req)?,
             self.order_clause(req)?
         );
-        let file = std::fs::File::create(target.tmp())
-            .map_err(|e| FileEngineError::io(target.tmp(), e))?;
-        let mut w = std::io::BufWriter::new(file);
+        let mut w = target.writer()?;
         let io = |e| FileEngineError::io(dest, e);
-        let header: Vec<String> = metas.iter().map(|m| csv_field(&m.name)).collect();
+        let header: Vec<String> = metas
+            .iter()
+            .map(|m| csv_text_field(&m.name, options))
+            .collect();
         writeln!(w, "{}", header.join(",")).map_err(io)?;
         let mut stmt = self.conn.prepare(&sql).map_err(sqlite_err)?;
         let mut q = stmt.query([]).map_err(sqlite_err)?;
@@ -357,8 +373,8 @@ impl SqliteTable {
                     ValueRef::Null => String::new(),
                     ValueRef::Integer(v) => v.to_string(),
                     ValueRef::Real(v) => v.to_string(),
-                    ValueRef::Text(t) => csv_field(&String::from_utf8_lossy(t)),
-                    ValueRef::Blob(b) => csv_field(&hex_prefix(b, usize::MAX)),
+                    ValueRef::Text(t) => csv_text_field(&String::from_utf8_lossy(t), options),
+                    ValueRef::Blob(b) => csv_text_field(&hex_prefix(b, usize::MAX), options),
                 });
             }
             writeln!(w, "{}", fields.join(",")).map_err(io)?;
@@ -553,6 +569,35 @@ mod tests {
         );
         let again = t.export_csv(&req, &[], &dest, false).expect("export");
         assert!(again.already_exists && !again.written);
+    }
+
+    #[test]
+    fn sqlite_csv_export_neutralises_formulas_in_text_only() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join("f.sqlite");
+        let c = SqliteConnection::open(&p).expect("open");
+        c.execute_batch(
+            "CREATE TABLE t (\"@who\" TEXT, n INTEGER, r REAL, b BLOB);
+             INSERT INTO t VALUES ('=cmd|'' /C calc''!A0', -3, -1.5, X'3D41');
+             INSERT INTO t VALUES ('-', 4, 2.0, NULL);",
+        )
+        .expect("fixture");
+        drop(c);
+        let t = SqliteTable::open(&p, "t").expect("open");
+        let req = PageRequest::default();
+        let dest = d.path().join("out.csv");
+        t.export_csv(&req, &[], &dest, false).expect("export");
+        assert_eq!(
+            std::fs::read_to_string(&dest).expect("read"),
+            "'@who,n,r,b\n'=cmd|' /C calc'!A0,-3,-1.5,\\x3d41\n'-,4,2,\n"
+        );
+        let raw = d.path().join("raw.csv");
+        t.export_csv_with(&req, &[], &raw, false, ExportOptions::RAW)
+            .expect("export");
+        assert_eq!(
+            std::fs::read_to_string(&raw).expect("read"),
+            "@who,n,r,b\n=cmd|' /C calc'!A0,-3,-1.5,\\x3d41\n-,4,2,\n"
+        );
     }
 
     #[test]

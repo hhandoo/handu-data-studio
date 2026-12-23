@@ -13,6 +13,9 @@ class FakeEngine implements Engine {
   final int rowCount;
   final UpdateStatus? update;
   final List<String> calls = <String>[];
+
+  /// The `neutraliseFormulas` choice of each export call, in order.
+  final List<bool> exportNeutralise = <bool>[];
   NetworkSettingsDto network = const NetworkSettingsDto(offlineMode: false, blockDatabaseConnections: false, updateChecksEnabled: true);
   ProjectSummary? project;
 
@@ -269,7 +272,9 @@ class FakeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
+    exportNeutralise.add(neutraliseFormulas);
     calls.add(
       'exportDataset:$dest:${format.name}:$overwrite:${columns.join(',')}:'
       '${filters.map((FilterDto f) => '${f.column} ${f.op.name} ${f.value}').join(';')}',
@@ -284,7 +289,9 @@ class FakeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
+    exportNeutralise.add(neutraliseFormulas);
     calls.add('exportSql:$session:$sql:$dest:${format.name}:$overwrite');
     return _export(dest, overwrite, 1);
   }
@@ -297,7 +304,9 @@ class FakeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
+    exportNeutralise.add(neutraliseFormulas);
     calls.add('exportConnection:$id:${database ?? ''}:$sql:$dest:${format.name}:$overwrite');
     if (exportGate != null) {
       await exportGate!.future;
@@ -805,11 +814,38 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path) async =>
-      const ConnectionsFileSummaryDto(connections: 1, folders: 0, hasPasswords: false);
+  Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path) async => connectionsFileSummary;
+
+  /// What [inspectConnectionsFile] reports.
+  ConnectionsFileSummaryDto connectionsFileSummary = const ConnectionsFileSummaryDto(
+    connections: 1,
+    folders: 0,
+    hasPasswords: false,
+    passwordsBound: true,
+    entries: <ConnectionsFileEntryDto>[],
+  );
+
+  /// Each import: (passphrase, acceptUnboundPasswords).
+  final List<(String?, bool)> connectionImports = <(String?, bool)>[];
+
   @override
-  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) async =>
-      const ImportReportDto(connections: 1, folders: 0, passwords: 0);
+  Future<ImportReportDto> importConnectionsFile(
+    String path, {
+    String? passphrase,
+    required String passwordStore,
+    bool acceptUnboundPasswords = false,
+  }) async {
+    connectionImports.add((passphrase, acceptUnboundPasswords));
+    if (connectionsFileSummary.hasPasswords && !connectionsFileSummary.passwordsBound && passphrase != null && !acceptUnboundPasswords) {
+      throw Exception('this export was made by an older version');
+    }
+    final withPasswords = passphrase != null && connectionsFileSummary.hasPasswords;
+    return ImportReportDto(
+      connections: connectionsFileSummary.connections,
+      folders: connectionsFileSummary.folders,
+      passwords: withPasswords ? 1 : 0,
+    );
+  }
 
   // ---- Data Modeler -------------------------------------------------------------
   // Models are kept as JSON by id. Analysis results are configurable so tests
@@ -1504,7 +1540,9 @@ class FakeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
+    exportNeutralise.add(neutraliseFormulas);
     calls.add('prepRunToFile:$dest:${format.name}:$overwrite');
     return _export(dest, overwrite, 1234);
   }

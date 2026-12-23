@@ -154,7 +154,7 @@ class DatasetTab extends ExplorerTab {
   /// Export the rows matching the current sort, filters and search, with the
   /// visible columns in order. Returns the engine's outcome; when the file
   /// exists and [overwrite] is false nothing is written.
-  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
+  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite, bool neutraliseFormulas = true}) async {
     exporting = true;
     _exportCancelled = false;
     notifyListeners();
@@ -171,6 +171,7 @@ class DatasetTab extends ExplorerTab {
         dest: dest,
         format: format,
         overwrite: overwrite,
+        neutraliseFormulas: neutraliseFormulas,
       );
     } catch (_) {
       if (_exportCancelled) {
@@ -537,7 +538,7 @@ class SqlTab extends ExplorerTab {
     return lastSql;
   }
 
-  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
+  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite, bool neutraliseFormulas = true}) async {
     final sql = exportableSql;
     if (sql == null) {
       throw StateError('Run a single query that returns rows before exporting.');
@@ -546,7 +547,7 @@ class SqlTab extends ExplorerTab {
     _exportCancelled = false;
     notifyListeners();
     try {
-      return await engine.exportSql(session, sql, dest: dest, format: format, overwrite: overwrite);
+      return await engine.exportSql(session, sql, dest: dest, format: format, overwrite: overwrite, neutraliseFormulas: neutraliseFormulas);
     } catch (_) {
       if (_exportCancelled) {
         throw const ExportCancelled();

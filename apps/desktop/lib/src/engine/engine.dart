@@ -130,6 +130,7 @@ abstract interface class Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
   Future<ExportResultDto> exportSql(
     int session,
@@ -137,10 +138,13 @@ abstract interface class Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   /// Stream the full result of one query on a connection to a CSV or JSON
-  /// Lines file. Cancelled with [cancelConnectionWork].
+  /// Lines file. Cancelled with [cancelConnectionWork]. With
+  /// [neutraliseFormulas], CSV text cells that start like a spreadsheet
+  /// formula get a leading `'` (also for the other exports).
   Future<ExportResultDto> exportFromConnection(
     String id,
     String? database,
@@ -148,6 +152,7 @@ abstract interface class Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   // Connection Manager
@@ -187,7 +192,16 @@ abstract interface class Engine {
   Future<void> cancelConnectionWork(String id);
   Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite});
   Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path);
-  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore});
+
+  /// Passwords of an older export (not tied to their connection settings,
+  /// see `ConnectionsFileSummaryDto.passwordsBound`) are only imported with
+  /// [acceptUnboundPasswords].
+  Future<ImportReportDto> importConnectionsFile(
+    String path, {
+    String? passphrase,
+    required String passwordStore,
+    bool acceptUnboundPasswords = false,
+  });
 
   // Data Modeler: models cross the boundary as JSON documents.
   Future<List<ModelSummaryDto>> listModels();
@@ -589,6 +603,7 @@ abstract interface class Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   // Updates
@@ -717,6 +732,7 @@ class BridgeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) => rust.exportDataset(
     handle: handle,
     sort: sort,
@@ -726,6 +742,7 @@ class BridgeEngine implements Engine {
     dest: dest,
     format: format,
     overwrite: overwrite,
+    neutraliseFormulas: neutraliseFormulas,
   );
   @override
   Future<ExportResultDto> exportSql(
@@ -734,7 +751,9 @@ class BridgeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
-  }) => rust.exportSql(session: session, sql: sql, dest: dest, format: format, overwrite: overwrite);
+    required bool neutraliseFormulas,
+  }) =>
+      rust.exportSql(session: session, sql: sql, dest: dest, format: format, overwrite: overwrite, neutraliseFormulas: neutraliseFormulas);
   @override
   Future<ExportResultDto> exportFromConnection(
     String id,
@@ -743,7 +762,16 @@ class BridgeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
-  }) => rust.exportFromConnection(id: id, database: database, sql: sql, dest: dest, format: format, overwrite: overwrite);
+    required bool neutraliseFormulas,
+  }) => rust.exportFromConnection(
+    id: id,
+    database: database,
+    sql: sql,
+    dest: dest,
+    format: format,
+    overwrite: overwrite,
+    neutraliseFormulas: neutraliseFormulas,
+  );
 
   @override
   Future<List<DriverInfoDto>> listDrivers() => rust.listDrivers();
@@ -817,8 +845,17 @@ class BridgeEngine implements Engine {
   @override
   Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path) => rust.inspectConnectionsFile(path: path);
   @override
-  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) =>
-      rust.importConnectionsFile(path: path, passphrase: passphrase, passwordStore: passwordStore);
+  Future<ImportReportDto> importConnectionsFile(
+    String path, {
+    String? passphrase,
+    required String passwordStore,
+    bool acceptUnboundPasswords = false,
+  }) => rust.importConnectionsFile(
+    path: path,
+    passphrase: passphrase,
+    passwordStore: passwordStore,
+    acceptUnboundPasswords: acceptUnboundPasswords,
+  );
 
   @override
   Future<List<ModelSummaryDto>> listModels() => rust.listModels();
@@ -1106,7 +1143,15 @@ class BridgeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
-  }) => rust.prepRunToFile(sessionId: session, recipeJson: recipeJson, dest: dest, format: format, overwrite: overwrite);
+    required bool neutraliseFormulas,
+  }) => rust.prepRunToFile(
+    sessionId: session,
+    recipeJson: recipeJson,
+    dest: dest,
+    format: format,
+    overwrite: overwrite,
+    neutraliseFormulas: neutraliseFormulas,
+  );
 
   @override
   Future<PythonStatusDto> pythonStatus() => rust.pythonStatus();

@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use hds_file_engine::analytics::{AnalyticsSession, QueryOutcome};
-use hds_file_engine::export::{ExportFormat, ExportOutcome};
+use hds_file_engine::export::{ExportFormat, ExportOptions, ExportOutcome};
 use serde::{Deserialize, Serialize};
 
 use crate::compile::{
@@ -442,7 +442,8 @@ pub fn count_rows(session: &AnalyticsSession, recipe: &Recipe, at: At) -> Result
 }
 
 /// Run the whole recipe and write every row to `dest`. An existing file is
-/// only replaced when `overwrite` is true (see [`ExportOutcome`]).
+/// only replaced when `overwrite` is true (see [`ExportOutcome`]). Formulas
+/// in CSV text cells are neutralised (see [`run_to_file_with`]).
 pub fn run_to_file(
     session: &AnalyticsSession,
     recipe: &Recipe,
@@ -450,6 +451,25 @@ pub fn run_to_file(
     format: ExportFormat,
     overwrite: bool,
 ) -> Result<ExportOutcome, PrepError> {
+    run_to_file_with(
+        session,
+        recipe,
+        dest,
+        format,
+        overwrite,
+        ExportOptions::default(),
+    )
+}
+
+/// [`run_to_file`] with explicit [`ExportOptions`].
+pub fn run_to_file_with(
+    session: &AnalyticsSession,
+    recipe: &Recipe,
+    dest: &Path,
+    format: ExportFormat,
+    overwrite: bool,
+    options: ExportOptions,
+) -> Result<ExportOutcome, PrepError> {
     let p = plan(recipe, At::End)?;
-    Ok(session.export(&p.sql(), dest, format, overwrite)?)
+    Ok(session.export_with(&p.sql(), dest, format, overwrite, options)?)
 }

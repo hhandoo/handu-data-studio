@@ -27,7 +27,7 @@ Versions with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. If the
 
 If the release stops, `main` holds the merged commit but nothing is public (at most a draft, which the next run replaces). For a passing cause outside the code (a download or GitHub outage), use Re-run failed jobs on the release run. If the cause is in the code, fix it on `dev` and open a new pull request. If CI's bundle has expired (kept 30 days), re-run the pull request's CI run, then start the release by hand (Actions → Release → Run workflow; it runs only for `main`).
 
-All jobs run on GitHub's `ubuntu-24.04`, one after another. The publish job restores no cache and builds the signing tool before the key is in its environment.
+All jobs run on GitHub's `ubuntu-24.04`, one after another. The signing tool is compiled in its own `signing-tool` job, with a read-only token and no secrets, so the build scripts of its dependencies never run next to the release token, the OIDC token or the signing key. The publish job restores no cache, compiles nothing and uses the tool only when its SHA-256 matches the one the `signing-tool` job reported.
 
 Pinned downloads (bundled Python, JRE, Spark, appimagetool 1.9.1, the AppImage runtime) are checked against their SHA-256 or SHA-512 by `scripts/package/fetch_pinned.sh`. The AppImage runtime has no versioned releases: when upstream replaces it, packaging fails at the checksum. Review the new runtime, then update the hash in `scripts/package/appimage_tools.sh`.
 

@@ -555,12 +555,25 @@ impl AnalyticsSession {
 
     /// Export the full result of a single row-returning statement (no row
     /// limit: DuckDB streams it straight to the file).
+    /// Formulas in CSV are neutralised (see [`AnalyticsSession::export_with`]).
     pub fn export(
         &self,
         sql: &str,
         dest: &std::path::Path,
         format: crate::export::ExportFormat,
         overwrite: bool,
+    ) -> FileEngineResult<crate::export::ExportOutcome> {
+        self.export_with(sql, dest, format, overwrite, Default::default())
+    }
+
+    /// [`AnalyticsSession::export`] with explicit export options.
+    pub fn export_with(
+        &self,
+        sql: &str,
+        dest: &std::path::Path,
+        format: crate::export::ExportFormat,
+        overwrite: bool,
+        options: crate::export::ExportOptions,
     ) -> FileEngineResult<crate::export::ExportOutcome> {
         let statements = split_statements(sql);
         let [stmt] = statements.as_slice() else {
@@ -576,7 +589,7 @@ impl AnalyticsSession {
         }
         let body = stmt.trim().trim_end_matches(';');
         check_single_statement(&self.conn, body)?;
-        crate::export::copy_select(&self.conn, body, dest, format, overwrite)
+        crate::export::copy_select(&self.conn, body, dest, format, overwrite, options)
     }
 }
 
