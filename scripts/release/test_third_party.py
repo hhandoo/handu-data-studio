@@ -137,6 +137,75 @@ class VendoredCode(unittest.TestCase):
         for spdx in tp.STANDARD_TEXTS:
             self.assertIn(f"--- {spdx} ---", text)
 
+    def test_an_archive_that_cannot_be_read_is_reported_not_raised(self):
+        with tempfile.TemporaryDirectory() as d:
+            crate = self.crate(d)
+            (crate / "tests" / "fixtures").mkdir(parents=True)
+            (crate / "tests" / "fixtures" / "broken.tar.gz").write_bytes(b"not an archive at all")
+            (crate / "truncated.tgz").write_bytes((crate / "engine.tar.gz").read_bytes()[:40])
+            found = {v.path: v for v in tp.vendored_code("foo-sys", "1.0.0", crate)}
+            comp = tp.Component("cargo", "foo-sys", "1.0.0", "MIT", [], vendored=list(found.values()))
+            bad = tp.check([comp])
+            text = tp.notices([comp])
+        for path in ("tests/fixtures/broken.tar.gz", "truncated.tgz"):
+            self.assertIn(path, found)
+            self.assertIsNotNone(found[path].error)
+            self.assertTrue(any(path in b and "could not be read" in b for b in bad), bad)
+            self.assertIn(f"Bundled in foo-sys 1.0.0: {path}", text)
+        # The readable archive is still read.
+        self.assertIn("engine.tar.gz:engine", found)
+        self.assertNotIn("tests/fixtures/broken.tar.gz", tp.text_gaps([comp]), "an unreadable archive is an error, not a text gap")
+
+    def test_a_reviewed_upstream_text_closes_a_gap_and_reaches_the_notices(self):
+        with tempfile.TemporaryDirectory() as d:
+            crate = self.crate(d)
+            texts = Path(d) / "texts"
+            texts.mkdir()
+            (texts / "ref-LICENSE").write_text("Copyright 2009 The Ref Authors.\nRedistribution and use in source and binary forms\n")
+            digest = tp.sha256_of(texts / "ref-LICENSE")
+            added = {"foo-sys:engine.tar.gz:engine/third_party/ref": (tp.AddedText("ref-LICENSE", "https://example.invalid/ref/LICENSE", digest),)}
+            comp = tp.Component("cargo", "foo-sys", "1.0.0", "MIT", [], vendored=tp.vendored_code("foo-sys", "1.0.0", crate))
+            tp.apply_added_texts([comp], added, texts)
+            ref = {v.path: v for v in comp.vendored}["engine.tar.gz:engine/third_party/ref"]
+            self.assertTrue(ref.complete)
+            self.assertIsNone(ref.error)
+            text = tp.notices([comp])
+            self.assertIn("The Ref Authors.\nRedistribution and use", text)
+            self.assertIn("https://example.invalid/ref/LICENSE", text)
+            self.assertNotIn("foo-sys:engine.tar.gz:engine/third_party/ref", tp.text_gaps([comp]))
+            # A text that changed after its review is refused.
+            (texts / "ref-LICENSE").write_text("something else")
+            comp = tp.Component("cargo", "foo-sys", "1.0.0", "MIT", [], vendored=tp.vendored_code("foo-sys", "1.0.0", crate))
+            tp.apply_added_texts([comp], added, texts)
+            self.assertTrue(any("checksum" in b for b in tp.check([comp])))
+            # And so is a missing one.
+            (texts / "ref-LICENSE").unlink()
+            comp = tp.Component("cargo", "foo-sys", "1.0.0", "MIT", [], vendored=tp.vendored_code("foo-sys", "1.0.0", crate))
+            tp.apply_added_texts([comp], added, texts)
+            self.assertTrue(any("ref-LICENSE" in b for b in tp.check([comp])))
+
+    def test_the_added_upstream_texts_are_the_reviewed_files(self):
+        for key, entries in tp.ADDED_TEXTS.items():
+            for a in entries:
+                path = tp.TEXTS_DIR / a.file
+                self.assertTrue(path.is_file(), path)
+                self.assertEqual(tp.sha256_of(path), a.sha256, path)
+                self.assertTrue(a.source.startswith("https://"), a.source)
+        re2 = (tp.TEXTS_DIR / "re2-LICENSE").read_text()
+        zstd = (tp.TEXTS_DIR / "zstd-LICENSE").read_text()
+        for text, holder in ((re2, "The RE2 Authors"), (zstd, "Meta Platforms, Inc. and affiliates")):
+            self.assertIn(holder, text)
+            self.assertEqual(tp.classify(text), "BSD-3-Clause")
+            self.assertIn("Redistributions in binary form must reproduce", text)
+        self.assertIn("Apache License, Version 2.0", (tp.TEXTS_DIR / "parquet-thrift-licence-header.txt").read_text())
+        self.assertIn("The Apache Software Foundation", (tp.TEXTS_DIR / "parquet-format-NOTICE").read_text())
+
+    def test_the_summary_counts_covered_and_open_gaps_apart(self):
+        gaps = {"a": "Covered: full text elsewhere", "b": "Open: to be added"}
+        v = [tp.Vendored("x", "1", p, complete=False) for p in ("a", "b", "c")]
+        comp = tp.Component("cargo", "x", "1", "MIT", [], vendored=v)
+        self.assertEqual(tp.gap_counts([comp], {f"x:{k}": t for k, t in gaps.items()}), {"covered": 1, "open": 1, "not reviewed": 1})
+
     def test_comment_phrases_are_read_across_line_breaks(self):
         self.assertTrue(tp.comment_is_complete("/* Permission is hereby\n * granted, free of charge */"))
         self.assertTrue(tp.comment_is_complete("// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later"))
@@ -190,11 +259,31 @@ class Release(unittest.TestCase):
         for lib in ("zstd", "re2", "fmt", "lz4", "brotli", "snappy", "thrift", "utf8proc", "mbedtls"):
             self.assertIn(f"duckdb/third_party/{lib}\n", text, lib)
         self.assertIn("Bundled in webpki ", text)
+        # RE2 and Zstandard carry their BSD terms, Parquet's generated code its Apache credit (L5).
+        for lib, phrase in (
+            ("re2", "Copyright (c) 2009 The RE2 Authors. All rights reserved."),
+            ("zstd", "For Zstandard software"),
+            ("parquet", "Apache Parquet Format"),
+        ):
+            section = text.split(f"Bundled in libduckdb-sys {self._duckdb()}: duckdb.tar.gz:duckdb/third_party/{lib}\n", 1)[1]
+            section = section.split("-" * 78, 1)[0]
+            self.assertIn(phrase, section, lib)
+            self.assertNotIn("Open:", section, lib)
+        self.assertIn("generated by the Apache Thrift compiler", text)
+        self.assertIn("Redistributions in binary form must reproduce", text.split("duckdb/third_party/re2\n", 1)[1].split("-" * 78, 1)[0])
+
+    def _duckdb(self) -> str:
+        return next(c.version for c in self.comps if c.name == "libduckdb-sys")
 
     def test_every_licence_text_gap_is_reviewed_and_every_review_is_current(self):
         gaps = set(tp.text_gaps(self.comps))
         self.assertEqual(gaps, set(tp.REVIEWED_TEXT_GAPS), "a gap was found or closed: update REVIEWED_TEXT_GAPS")
         bundled = {v.key for c in self.comps for v in c.vendored}
+        self.assertLessEqual(set(tp.ADDED_TEXTS), bundled, "an added text names bundled code that no longer exists")
+        # Licence review L5: no gap is left open in what ships.
+        self.assertEqual(tp.gap_counts(self.comps)["open"], 0, {g: tp.REVIEWED_TEXT_GAPS[g] for g in gaps})
+        self.assertEqual(tp.gap_counts(self.comps)["not reviewed"], 0)
+        self.assertFalse(any(v.error for c in self.comps for v in c.vendored))
         for expected in ("libgit2-sys:libgit2", "libsqlite3-sys:sqlite3", "libduckdb-sys:duckdb.tar.gz:duckdb/third_party/zstd"):
             self.assertIn(expected, bundled)
 
