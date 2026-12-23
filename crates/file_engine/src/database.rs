@@ -701,10 +701,25 @@ mod tests {
                  CREATE VIEW via_macro AS SELECT m() AS n;
                  CREATE MACRO tm() AS TABLE SELECT * FROM read_text({net});
                  CREATE VIEW via_table_macro AS SELECT * FROM tm();
-                 CREATE VIEW nested AS SELECT * FROM orders WHERE id IN (SELECT 1 FROM unc_text);",
+                 CREATE VIEW nested AS SELECT * FROM orders WHERE id IN (SELECT 1 FROM unc_text);
+                 CREATE VIEW leak AS SELECT * FROM read_csv_auto({net});",
                 local = quote_literal(&csv.display().to_string()),
             ))
             .expect("seed");
+        }
+        {
+            // Views that name another view as text, written as the app
+            // attaches the file (`source_db`), so DuckDB can bind them.
+            let c = Connection::open_in_memory().expect("memory");
+            c.execute_batch(&format!(
+                "ATTACH {file} AS source_db;
+                 USE source_db;
+                 CREATE VIEW by_table_info AS SELECT * FROM pragma_table_info('source_db.main.leak');
+                 CREATE VIEW by_show AS SELECT * FROM pragma_show('leak');
+                 CREATE VIEW by_quoted AS SELECT * FROM pragma_table_info('\"main\".\"LEAK\"');",
+                file = quote_literal(&p.display().to_string()),
+            ))
+            .expect("seed name-taking views");
         }
         for view in [
             "unc_text",
@@ -715,6 +730,10 @@ mod tests {
             "via_macro",
             "via_table_macro",
             "nested",
+            "leak",
+            "by_table_info",
+            "by_show",
+            "by_quoted",
         ] {
             let e = TabularDataset::open_duckdb_table(&p, "main", view)
                 .err()
@@ -734,6 +753,8 @@ mod tests {
             "SELECT * FROM source_db.main.unc_text",
             "SELECT m()",
             "CREATE TEMP TABLE x AS SELECT * FROM source_db.main.unc_text",
+            "SELECT * FROM pragma_table_info('source_db.main.leak')",
+            "SELECT * FROM pragma_show('unc_text')",
         ] {
             let e = ds.query(sql, 1).expect_err(sql).to_string();
             assert!(!e.contains("disabled by configuration"), "{sql}: {e}");

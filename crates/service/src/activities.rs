@@ -233,6 +233,16 @@ pub fn stage_for_run(
         .map(|_| ())
 }
 
+/// The file an activity writes. A pipeline file can come from someone else,
+/// and creating `\\host\share\x` on Windows is an SMB sign-in that sends
+/// the user's hash to `host` (HDS-088), so it must be on this computer's own
+/// disks; it is checked before any filesystem call.
+fn local_dest(dest: &str) -> Result<PathBuf, String> {
+    let dest = PathBuf::from(dest);
+    hds_file_engine::check_local_path(&dest).map_err(|e| format!("not written: {e}"))?;
+    Ok(dest)
+}
+
 impl ActivityHost for RunHost {
     fn pipeline(&self, id: &str) -> Result<Pipeline, String> {
         project_pipeline(self.project()?, id)
@@ -275,7 +285,11 @@ impl ActivityHost for RunHost {
                 let out = watched(
                     ctx,
                     move || interrupt.interrupt(),
-                    || local.analytics.lock().run(sql, 1),
+                    || {
+                        let analytics = local.analytics.lock();
+                        analytics.check_unconfined(sql)?;
+                        analytics.run(sql, 1)
+                    },
                 )
                 .map_err(|e| e.to_string())?;
                 Ok(serde_json::json!({ "statements": out.statements_executed }))
@@ -289,7 +303,7 @@ impl ActivityHost for RunHost {
                 overwrite,
             } => {
                 let format = format_of(format)?;
-                let dest = PathBuf::from(dest);
+                let dest = local_dest(dest)?;
                 if connection_id.is_empty() {
                     let local = self.local()?;
                     let interrupt = local.interrupt.clone();
@@ -297,10 +311,9 @@ impl ActivityHost for RunHost {
                         ctx,
                         move || interrupt.interrupt(),
                         || {
-                            local
-                                .analytics
-                                .lock()
-                                .export(sql, &dest, format, *overwrite)
+                            let analytics = local.analytics.lock();
+                            analytics.check_unconfined(sql)?;
+                            analytics.export(sql, &dest, format, *overwrite)
                         },
                     )
                     .map_err(|e| match e {
@@ -356,7 +369,7 @@ impl ActivityHost for RunHost {
                 let local = self.local()?;
                 let interrupt = local.interrupt.clone();
                 let conns = self.connections.clone();
-                let dest = PathBuf::from(dest);
+                let dest = local_dest(dest)?;
                 let out = watched(
                     ctx,
                     move || interrupt.interrupt(),

@@ -282,6 +282,14 @@ impl AnalyticsSession {
         crate::stage::is_staged(&self.conn, key, fingerprint)
     }
 
+    /// Refuse `sql` when it names a network or device path, before DuckDB
+    /// binds any of it: for SQL that may come from someone else but runs
+    /// with this session's full file access, such as a pipeline's local SQL
+    /// and Copy activities. See [`crate::sql_guard::check_unconfined`].
+    pub fn check_unconfined(&self, sql: &str) -> FileEngineResult<()> {
+        crate::sql_guard::check_unconfined(&self.conn, sql)
+    }
+
     pub fn interrupt_handle(&self) -> Arc<InterruptHandle> {
         self.interrupt.clone()
     }

@@ -583,7 +583,11 @@ mod tests {
                  CREATE VIEW via_any_macro AS SELECT harmless(a) AS b FROM t;
                  CREATE VIEW qualified AS SELECT * FROM \"{stem}\".csv;
                  CREATE VIEW qualified_quoted AS SELECT * FROM \"{stem}\".\"csv\";
-                 CREATE VIEW three_part AS SELECT * FROM \"{stem}\".c.csv;"
+                 CREATE VIEW three_part AS SELECT * FROM \"{stem}\".c.csv;
+                 CREATE VIEW plain_info AS SELECT * FROM pragma_table_info('plain');
+                 CREATE VIEW by_table_info AS SELECT * FROM pragma_table_info('unc_reader');
+                 CREATE VIEW by_show AS SELECT * FROM pragma_show('shared.main.unc_scan');
+                 CREATE VIEW by_quoted_name AS SELECT * FROM pragma_table_info('\"shared\".\"main\".\"odd AS name\"');"
             ))
             .expect("fixture");
         }
@@ -595,7 +599,7 @@ mod tests {
             schema: Some("main".into()),
             name: name.into(),
         };
-        for ok in ["t", "plain", "local_file", "local_scan"] {
+        for ok in ["t", "plain", "local_file", "local_scan", "plain_info"] {
             c.preview(&view(ok), 10)
                 .unwrap_or_else(|e| panic!("{ok}: {e}"));
         }
@@ -614,6 +618,9 @@ mod tests {
             "qualified",
             "qualified_quoted",
             "three_part",
+            "by_table_info",
+            "by_show",
+            "by_quoted_name",
         ] {
             let e = c.preview(&view(bad), 10).expect_err(bad);
             assert!(e.to_string().contains("not previewed"), "{bad}: {e}");

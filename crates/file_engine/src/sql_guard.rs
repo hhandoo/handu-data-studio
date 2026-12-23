@@ -28,7 +28,10 @@
 //!   catalogue holds (a macro's body is SQL from the same author, not
 //!   checked here);
 //! - a view it reads fails the same check (views are followed to any
-//!   depth, by name in every attached database), or a query or definition
+//!   depth, by name in every attached database; a string given to a table
+//!   function is followed as a view name too, because `pragma_table_info`,
+//!   `pragma_show` and their kind bind the view a string names), or a
+//!   query or definition
 //!   cannot be read. Statements other than queries cannot be read and are
 //!   refused.
 //!
@@ -93,6 +96,167 @@ pub fn check(conn: &Connection, query: &str) -> crate::FileEngineResult<()> {
     })
 }
 
+/// SQL that runs with DuckDB's full file access but may come from someone
+/// else: a pipeline's local SQL and Copy activities (a pipeline file can
+/// arrive with a Git pull). Reading local files is what such SQL is for, so
+/// only network and device paths are refused, before DuckDB binds any of
+/// it:
+///
+/// - a query (and every statement of a script is checked before any runs)
+///   goes through [`check_query`] with [`Literals::PathsOnly`];
+/// - any other statement (`CREATE TABLE … AS`, `INSERT`, `COPY`, `ATTACH`,
+///   …) must not hold a string or a quoted name (alone or dot-joined with
+///   the parts next to it) that is not a local path, even as data, and every
+///   part of it that DuckDB's parser reads as a query (from a `SELECT`,
+///   `WITH`, `FROM` or `VALUES` to the end of its parentheses or of the
+///   statement) goes through [`check_query`] too.
+///
+/// A part of a non-query statement that DuckDB cannot read as a query on
+/// its own (for example after `RETURNING`) is checked only lexically, so a
+/// path computed there when it runs is not caught.
+pub fn check_unconfined(conn: &Connection, sql: &str) -> crate::FileEngineResult<()> {
+    let refuse = |r: Refusal| {
+        crate::FileEngineError::Query(format!(
+            "not run: {r}. A pipeline's SQL may come from someone else (a shared project) and may \
+             only read and write files on this computer, named as text"
+        ))
+    };
+    for stmt in crate::sql_text::split_statements(sql) {
+        if crate::sql_text::is_row_returning(&stmt) {
+            check_query(conn, &stmt, Literals::PathsOnly).map_err(refuse)?;
+            continue;
+        }
+        lexical_paths(&stmt).map_err(refuse)?;
+        for slice in query_slices(&stmt) {
+            if parse(conn, slice).is_some() {
+                check_query(conn, slice, Literals::PathsOnly).map_err(refuse)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every string and quoted name in `stmt` (with the bare or quoted names
+/// dot-joined to it) must be a local path.
+fn lexical_paths(stmt: &str) -> GuardResult<()> {
+    use crate::sql_text::{Dialect, TokenKind, tokenize};
+    let check = |text: &str| {
+        hds_core::local_path::check_str(text)
+            .map_err(|e| Refusal(format!("the statement names {e}")))
+    };
+    let tokens: Vec<_> = tokenize(stmt, Dialect::DuckDb)
+        .into_iter()
+        .filter(|t| !t.is_trivia())
+        .collect();
+    let mut chain: Vec<String> = Vec::new();
+    let mut after_dot = false;
+    let flush = |chain: &mut Vec<String>| -> GuardResult<()> {
+        for start in 0..chain.len() {
+            for end in start + 1..=chain.len() {
+                check(&chain[start..end].join("."))?;
+            }
+        }
+        chain.clear();
+        Ok(())
+    };
+    for t in &tokens {
+        let text = t.text(stmt);
+        match t.kind {
+            TokenKind::Str => {
+                let inner = text.strip_prefix('\'').unwrap_or(text);
+                let inner = inner.strip_suffix('\'').unwrap_or(inner);
+                check(&inner.replace("''", "'"))?;
+            }
+            TokenKind::EscapeStr => {
+                let inner = text.get(1..).unwrap_or_default();
+                let inner = inner.strip_prefix('\'').unwrap_or(inner);
+                let inner = inner.strip_suffix('\'').unwrap_or(inner);
+                check(inner)?;
+                check(
+                    &inner
+                        .replace("\\\\", "\\")
+                        .replace("\\'", "'")
+                        .replace("''", "'"),
+                )?;
+            }
+            TokenKind::DollarStr => {
+                let tag = text[1..].find('$').map_or(0, |i| i + 2);
+                let inner = text
+                    .get(tag..text.len().saturating_sub(tag))
+                    .unwrap_or(text);
+                check(inner)?;
+            }
+            _ => {}
+        }
+        let part = match t.kind {
+            TokenKind::QuotedIdent => {
+                let inner = text.strip_prefix('"').unwrap_or(text);
+                let inner = inner.strip_suffix('"').unwrap_or(inner);
+                check(&inner.replace("\"\"", "\""))?;
+                Some(inner.replace("\"\"", "\""))
+            }
+            TokenKind::Word => Some(text.to_string()),
+            _ => None,
+        };
+        match part {
+            Some(p) if after_dot || chain.is_empty() => {
+                chain.push(p);
+                after_dot = false;
+            }
+            Some(p) => {
+                flush(&mut chain)?;
+                chain.push(p);
+            }
+            None if t.kind == TokenKind::Other && text == "." && !chain.is_empty() => {
+                after_dot = true
+            }
+            None => {
+                flush(&mut chain)?;
+                after_dot = false;
+            }
+        }
+    }
+    flush(&mut chain)
+}
+
+/// The parts of `stmt` that may be queries: from each `SELECT`, `WITH`,
+/// `FROM` or `VALUES` to the end of the parentheses it is in (or of the
+/// statement).
+fn query_slices(stmt: &str) -> Vec<&str> {
+    use crate::sql_text::{Dialect, TokenKind, tokenize};
+    let tokens = tokenize(stmt, Dialect::DuckDb);
+    let mut out = Vec::new();
+    for (i, t) in tokens.iter().enumerate() {
+        let starts = t.kind == TokenKind::Word
+            && matches!(
+                t.text(stmt).to_ascii_lowercase().as_str(),
+                "select" | "with" | "from" | "values"
+            );
+        if !starts {
+            continue;
+        }
+        let mut depth = 0usize;
+        let mut end = stmt.len();
+        for u in &tokens[i..] {
+            match u.kind {
+                TokenKind::Open => depth += 1,
+                TokenKind::Close if depth == 0 => {
+                    end = u.start;
+                    break;
+                }
+                TokenKind::Close => depth -= 1,
+                TokenKind::Semicolon if depth == 0 => {
+                    end = u.start;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        out.push(stmt[t.start..end].trim_end());
+    }
+    out
+}
+
 fn duck(e: duckdb::Error) -> Refusal {
     Refusal(format!("it could not be checked ({e})"))
 }
@@ -110,7 +274,7 @@ pub fn check_query(conn: &Connection, query: &str, literals: Literals) -> GuardR
         return Err(Refusal(format!("the query {why}")));
     }
     let mut pending = Vec::new();
-    for table in walk.tables {
+    for table in walk.tables.into_iter().collect::<HashSet<_>>() {
         pending.extend(view_sql(conn, None, None, &table)?);
     }
     follow(conn, pending, &macros, literals)
@@ -160,7 +324,7 @@ fn follow(
         if let Some(why) = walk.problem {
             return Err(Refusal(format!("the view {view} {why}")));
         }
-        for table in walk.tables {
+        for table in walk.tables.into_iter().collect::<HashSet<_>>() {
             pending.extend(view_sql(conn, None, None, &table)?);
         }
     }
@@ -313,6 +477,40 @@ fn view_query(sql: &str) -> Option<&str> {
     (!query.is_empty()).then_some(query)
 }
 
+/// The parts of `text` read as a (possibly qualified, possibly quoted)
+/// table name: `db.main."odd.name"` gives `db`, `main` and `odd.name`.
+/// Over-approximates: every part is followed, so a part that names a view
+/// anywhere is checked.
+fn name_parts(text: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut part = String::new();
+    let mut quoted = false;
+    let mut chars = text.trim().chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quoted, c) {
+            (true, '"') if chars.peek() == Some(&'"') => {
+                chars.next();
+                part.push('"');
+            }
+            (_, '"') => quoted = !quoted,
+            (false, '.') => parts.push(std::mem::take(&mut part)),
+            _ => part.push(c),
+        }
+    }
+    parts.push(part);
+    let mut out: Vec<String> = parts
+        .into_iter()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect();
+    // The whole text too, in case a view's own name holds a dot.
+    let whole = text.trim();
+    if !whole.is_empty() && !out.iter().any(|p| p == whole) {
+        out.push(whole.to_string());
+    }
+    out
+}
+
 struct Walk<'a> {
     macros: &'a HashSet<String>,
     literals: Literals,
@@ -431,6 +629,14 @@ impl<'a> Walk<'a> {
                             && m["literal"]["kind"].as_str().is_none_or(|k| k == "STRING")
                         {
                             self.path(text);
+                            // `pragma_table_info('v')`, `pragma_show('db.s.v')`
+                            // and the like bind the view a string names, so
+                            // every string a table function is given (and,
+                            // with `Literals::All`, every string) is followed
+                            // as a possible table or view name.
+                            for part in name_parts(text) {
+                                self.tables.push(part);
+                            }
                         }
                     }
                     Some("FUNCTION") => {
@@ -637,6 +843,48 @@ mod tests {
         assert!(check_query(&c, "SELECT * FROM t WHERE s <> '//h/x'", Literals::All).is_err());
     }
 
+    /// Pipeline SQL keeps its file access but may not name a network path,
+    /// in any statement. Parsing and token reading only: nothing is looked up.
+    #[test]
+    fn unconfined_sql_may_not_name_network_paths() {
+        let c = Connection::open_in_memory().expect("duckdb");
+        c.execute_batch("CREATE TABLE t AS SELECT 1 AS a")
+            .expect("fixture");
+        for bad in [
+            r"SELECT * FROM read_text('\\h\s\x')",
+            r"CREATE TABLE x AS SELECT * FROM read_text('\\h\s\x')",
+            "CREATE TABLE x AS SELECT * FROM read_text('/' || '/h/s/x')",
+            "INSERT INTO t SELECT 1 FROM t WHERE a IN (SELECT 1 FROM read_text(concat('/', '/h/x')))",
+            "CREATE TABLE x AS SELECT * FROM \"//h/s/x\".csv",
+            "CREATE TABLE x AS SELECT * FROM \"//h/s/x\" . csv",
+            "COPY t TO '//h/s/x.csv'",
+            "COPY t FROM '\\\\?\\UNC\\h\\s\\x.csv'",
+            r"COPY t TO E'\\\\h\\s\\x.csv'",
+            "COPY t TO $$//h/s/x.csv$$",
+            "COPY t TO $p$//h/s/x.csv$p$",
+            "ATTACH '//h/s/x.duckdb' AS y",
+            "INSERT INTO t VALUES (1); COPY t TO '//h/x'",
+            "CREATE MACRO m() AS TABLE SELECT * FROM query('SELECT 1')",
+            "DELETE FROM t WHERE a IN (SELECT 1 FROM query_table('t'))",
+        ] {
+            let e = check_unconfined(&c, bad).expect_err(bad).to_string();
+            assert!(e.contains("not run"), "{bad}: {e}");
+        }
+        for ok in [
+            "SELECT * FROM t",
+            "CREATE TABLE x AS SELECT * FROM t",
+            "INSERT INTO t VALUES (2)",
+            "DELETE FROM t WHERE a = 3",
+            "UPDATE t SET a = 4 WHERE a = 2",
+            "COPY t TO 'out.csv'",
+            r"COPY t TO 'C:\data\out.csv' (HEADER)",
+            "CREATE TABLE y AS SELECT * FROM read_csv_auto('data/x.csv')",
+            r"SELECT '\\server\share' AS link",
+        ] {
+            check_unconfined(&c, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+    }
+
     #[test]
     fn views_are_followed_to_any_depth() {
         let d = tempfile::tempdir().expect("tmp");
@@ -661,5 +909,27 @@ mod tests {
         let e =
             check_query(&c, "SELECT * FROM plain, deep", Literals::PathsOnly).expect_err("query");
         assert!(e.0.contains("the view leak names"), "{e}");
+        // Table functions that take a table or view name as text bind that
+        // view: the name is followed like a table name.
+        c.execute_batch(
+            "CREATE VIEW by_info AS SELECT * FROM pragma_table_info('memory.main.leak');
+             CREATE VIEW by_show AS SELECT * FROM pragma_show('\"odd AS name\"');",
+        )
+        .expect("fixture");
+        for literals in [Literals::PathsOnly, Literals::All] {
+            for sql in [
+                "SELECT * FROM pragma_table_info('leak')",
+                "SELECT * FROM pragma_show('main.leak')",
+                r#"SELECT * FROM pragma_table_info('"memory"."main"."LEAK"')"#,
+                "SELECT * FROM pragma_table_info('deep')",
+                "SELECT * FROM by_info",
+                "SELECT * FROM by_show",
+            ] {
+                let e = check_query(&c, sql, literals).expect_err(sql);
+                assert!(e.0.contains("the view leak names"), "{sql}: {e}");
+            }
+            check_query(&c, "SELECT * FROM pragma_table_info('plain')", literals)
+                .expect("plain info");
+        }
     }
 }

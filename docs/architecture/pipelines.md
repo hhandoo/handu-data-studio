@@ -76,7 +76,7 @@ The **Pipelines** workspace (Ctrl+6) lists the project's pipelines (`pipelines/<
 - **Run** saves the pipeline and starts a debug run in the app. It is disabled while there are problems. **Stop run** cancels it; **Resume** reruns a failed, cancelled or interrupted run as described above.
 - **Run monitor:** the pipeline's runs; for the shown run, each attempt with its status, duration, message and a timeline bar.
 
-SQL and Copy activities on a connection need that connection open in the Connection Manager; the run does not connect on its own. Local DuckDB activities run in a session that belongs to the run. Output files are not replaced unless Replace is on.
+SQL and Copy activities on a connection need that connection open in the Connection Manager; the run does not connect on its own. Local DuckDB activities run in a session that belongs to the run. Their SQL may read local files but may not name a network share or device path (`\\host\share`, `//host/share`, `\\?\…`, URLs), and the file a Copy or Run recipe activity writes must be on this computer's disks; such an activity fails with "not run" or "not written" before anything is opened (see [security](security.md)). A mapped drive letter is a local path. Output files are not replaced unless Replace is on.
 
 ### Run pipeline activities
 
