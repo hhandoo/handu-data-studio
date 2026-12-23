@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::diff::{FileDiff, diff_contents};
 use crate::error::{GitError, GitResult};
 use crate::scan::{Finding, scan_file};
+use crate::shared::{check_git_dir, link_error};
 use crate::transport::{SyncAccess, with_sync};
 
 /// What a new repository ignores. Written only when the project has no
@@ -204,26 +205,48 @@ fn change_of(d: git2::Delta) -> Change {
 }
 
 /// Whether a remote URL is on this machine: `file:///…` or an absolute
-/// path. A network share (`\\server\share`, `//server/share`,
-/// `file://server/…`) is not local: reaching it is network access that the
-/// network policy does not see, so it is refused (see [`check_remote_url`]).
+/// path. A network share or Windows device path (see
+/// [`is_network_or_device_path`]) is not local: reaching it is network access
+/// that the network policy does not see, so it is refused (see
+/// [`check_remote_url`]).
 pub fn is_local_url(url: &str) -> bool {
     let url = url.trim();
-    if is_network_share(url) {
+    if is_network_or_device_path(url) {
         return false;
     }
     url.starts_with("file:///") || Path::new(url).is_absolute()
 }
 
-fn is_network_share(url: &str) -> bool {
-    url.starts_with("\\\\")
-        || url.starts_with("//")
-        || (url.starts_with("file://") && !url.starts_with("file:///"))
+/// Whether `path` (a path or a `file:` URL) names a Windows network share or
+/// device, in any of the forms Windows accepts: `\\host\share`,
+/// `//host/share`, mixed separators, `\\?\UNC\…`, `\\?\…`, `\\.\…`,
+/// `\??\…`, and `file://host/…`, `file:////host/…`. Opening one on Windows
+/// can send the person's sign-in hash to that host. Checked as text, so it
+/// behaves the same on every platform.
+pub fn is_network_or_device_path(path: &str) -> bool {
+    let p = path.trim();
+    let b = p.as_bytes();
+    let sep = |c: u8| c == b'/' || c == b'\\';
+    if b.len() >= 2 && sep(b[0]) && sep(b[1]) {
+        return true;
+    }
+    if b.len() >= 4 && sep(b[0]) && &b[1..3] == b"??" && sep(b[3]) {
+        return true;
+    }
+    if let Some(scheme) = p.get(..7)
+        && scheme.eq_ignore_ascii_case("file://")
+    {
+        let rest = &p[7..];
+        // `file://host/…` names a host; `file:///…` is a path, which may
+        // itself be a share (`file:////host/…`).
+        return !rest.starts_with('/') || is_network_or_device_path(rest);
+    }
+    false
 }
 
 fn check_remote_url(url: &str) -> GitResult<()> {
     let u = url.trim();
-    if is_network_share(u) {
+    if is_network_or_device_path(u) {
         return Err(GitError::Invalid(
             "network shares are not supported as remotes; use an https:// address or a folder on \
              this computer"
@@ -260,6 +283,60 @@ fn check_remote_url(url: &str) -> GitResult<()> {
     ))
 }
 
+/// A remote's address as text; one that is not UTF-8 is refused.
+fn utf8_url(remote: &str, bytes: &[u8]) -> GitResult<String> {
+    std::str::from_utf8(bytes).map(str::to_string).map_err(|_| {
+        GitError::Invalid(format!(
+            "the address of remote \"{remote}\" is not valid UTF-8; it is not used"
+        ))
+    })
+}
+
+/// Put `bytes` at `full` without following a symbolic link there: they are
+/// written to a new file next to it, which then replaces whatever is at
+/// `full` (a link is replaced, not followed). `here` is what is at `full`
+/// now; a regular file's permissions are kept.
+fn replace_file(full: &Path, here: Option<&std::fs::Metadata>, bytes: &[u8]) -> GitResult<()> {
+    use std::io::Write;
+    let (Some(dir), Some(name)) = (full.parent(), full.file_name()) else {
+        return Err(GitError::Invalid(format!(
+            "{} is not a file",
+            full.display()
+        )));
+    };
+    let mut n = 0u32;
+    let (tmp, mut file) = loop {
+        let tmp = dir.join(format!(
+            ".{}.hds-resolve-{}-{n}.tmp",
+            name.to_string_lossy(),
+            std::process::id()
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 100 => n += 1,
+            Err(e) => return Err(GitError::io(&tmp, e)),
+        }
+    };
+    let written = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        if let Some(m) = here.filter(|m| m.is_file()) {
+            std::fs::set_permissions(&tmp, m.permissions())?;
+        }
+        std::fs::rename(&tmp, full)
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(GitError::io(full, e));
+    }
+    Ok(())
+}
+
 pub struct Repository {
     git: Git2,
     root: PathBuf,
@@ -278,10 +355,13 @@ impl Repository {
     /// repository in a parent folder is not used.
     pub fn open(root: &Path) -> GitResult<Self> {
         // `.git` must be a folder in `root`: a `.git` file can point to a
-        // repository anywhere.
+        // repository anywhere. Its contents may come from someone else (a
+        // shared folder): links inside it, and configuration that names
+        // files elsewhere, are refused before libgit2 reads any of it.
         if !root.join(".git").is_dir() {
             return Err(GitError::NotARepository);
         }
+        check_git_dir(root)?;
         let git = Git2::open(root).map_err(|e| {
             if e.code() == git2::ErrorCode::NotFound {
                 GitError::NotARepository
@@ -544,13 +624,93 @@ impl Repository {
         Ok(p.to_path_buf())
     }
 
+    /// Refuse when a folder on the way to `rel` in the working folder is a
+    /// symbolic link (the last component may be one).
+    fn refuse_linked_folders(&self, rel: &Path, what: &str) -> GitResult<()> {
+        let mut cur = PathBuf::new();
+        let parts: Vec<_> = rel.components().collect();
+        for (i, c) in parts.iter().enumerate() {
+            cur.push(c);
+            if i + 1 == parts.len() {
+                break;
+            }
+            match std::fs::symlink_metadata(self.root.join(&cur)) {
+                Ok(m) if m.file_type().is_symlink() => return Err(link_error(&cur, what)),
+                Ok(m) if m.is_dir() => {}
+                _ => break,
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuse a checkout, merge, stash or reset that would write `paths`
+    /// when a folder on the way to one of them is a symbolic link, or the
+    /// path itself is a link that the index does not track as one (an
+    /// untracked or ignored link planted in a shared folder). libgit2 would
+    /// write through either, outside the project. Links that Git tracks are
+    /// replaced by libgit2, not followed.
+    fn refuse_links_on_write(&self, paths: &BTreeSet<PathBuf>, what: &str) -> GitResult<()> {
+        let index = self.git.index()?;
+        for rel in paths {
+            let mut cur = PathBuf::new();
+            let parts: Vec<_> = rel.components().collect();
+            for (i, c) in parts.iter().enumerate() {
+                let std::path::Component::Normal(name) = c else {
+                    return Err(GitError::Invalid(format!(
+                        "unsafe path {} in the commit",
+                        rel.display()
+                    )));
+                };
+                cur.push(name);
+                let Ok(meta) = std::fs::symlink_metadata(self.root.join(&cur)) else {
+                    break;
+                };
+                let last = i + 1 == parts.len();
+                if meta.file_type().is_symlink() {
+                    let tracked =
+                        last && index.get_path(&cur, 0).is_some_and(|e| e.mode == 0o120000);
+                    if !tracked {
+                        return Err(link_error(&cur, what));
+                    }
+                    break;
+                }
+                if !meta.is_dir() {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every path whose entry differs between two trees (either may be
+    /// missing), old and new names alike.
+    fn paths_between(
+        &self,
+        old: Option<&git2::Tree<'_>>,
+        new: Option<&git2::Tree<'_>>,
+    ) -> GitResult<BTreeSet<PathBuf>> {
+        let diff = self.git.diff_tree_to_tree(old, new, None)?;
+        let mut out = BTreeSet::new();
+        for d in diff.deltas() {
+            for f in [d.old_file(), d.new_file()] {
+                if let Some(p) = f.path() {
+                    out.insert(p.to_path_buf());
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Stage files (adds, changes and deletions). Staging a conflicted file
     /// marks it resolved.
     pub fn stage(&self, paths: &[String]) -> GitResult<()> {
         let mut index = self.git.index()?;
         for p in paths {
             let rel = self.rel(p)?;
-            if self.root.join(&rel).exists() {
+            // libgit2 reads `a/b` through a linked folder `a`: a file outside
+            // the project would be committed and pushed.
+            self.refuse_linked_folders(&rel, "staging")?;
+            if std::fs::symlink_metadata(self.root.join(&rel)).is_ok() {
                 index.add_path(&rel)?;
             } else {
                 index.remove_path(&rel)?;
@@ -595,8 +755,9 @@ impl Repository {
     pub fn discard(&self, paths: &[String]) -> GitResult<()> {
         let index = self.git.index()?;
         let mut co = CheckoutBuilder::new();
-        co.force();
+        co.force().overwrite_ignored(false);
         let mut any = false;
+        let mut targets = BTreeSet::new();
         for p in paths {
             let rel = self.rel(p)?;
             if index.get_path(&rel, 0).is_none() {
@@ -604,10 +765,12 @@ impl Repository {
                     "\"{p}\" is not tracked; delete it yourself if you do not want it"
                 )));
             }
+            targets.insert(rel.clone());
             co.path(rel);
             any = true;
         }
         if any {
+            self.refuse_links_on_write(&targets, "discarding changes")?;
             self.git.checkout_index(None, Some(&mut co))?;
         }
         Ok(())
@@ -947,14 +1110,18 @@ impl Repository {
             .ok_or_else(|| GitError::Invalid("branch name is not UTF-8".into()))?
             .to_string();
         let tree = local.get().peel_to_tree()?;
+        let writes = self.paths_between(self.head_tree().as_ref(), Some(&tree))?;
+        self.refuse_links_on_write(&writes, "switching branches")?;
         let mut co = CheckoutBuilder::new();
-        co.safe();
+        // An ignored file at a path the branch has is kept, not overwritten.
+        co.safe().overwrite_ignored(false);
         self.git
             .checkout_tree(tree.as_object(), Some(&mut co))
             .map_err(|e| {
                 if e.code() == git2::ErrorCode::Conflict {
                     GitError::Invalid(
-                        "your changes to some files would be overwritten; commit or stash them first"
+                        "your changes to some files (or ignored files) would be overwritten; commit, \
+                         stash or move them first"
                             .into(),
                     )
                 } else {
@@ -1023,8 +1190,10 @@ impl Repository {
             || analysis.contains(MergeAnalysis::ANALYSIS_UNBORN)
         {
             let target = self.git.find_commit(theirs.id())?;
+            let writes = self.paths_between(self.head_tree().as_ref(), Some(&target.tree()?))?;
+            self.refuse_links_on_write(&writes, "the merge")?;
             let mut co = CheckoutBuilder::new();
-            co.safe();
+            co.safe().overwrite_ignored(false);
             self.git.checkout_tree(target.as_object(), Some(&mut co))?;
             match self.git.head() {
                 Ok(mut head) => {
@@ -1045,8 +1214,16 @@ impl Repository {
                 commit: theirs.id().to_string(),
             });
         }
+        // A merge writes only where the merged branch differs from this one
+        // (conflicted files included).
+        let their_tree = self.git.find_commit(theirs.id())?.tree()?;
+        let writes = self.paths_between(self.head_tree().as_ref(), Some(&their_tree))?;
+        self.refuse_links_on_write(&writes, "the merge")?;
         let mut co = CheckoutBuilder::new();
-        co.safe().allow_conflicts(true).conflict_style_merge(true);
+        co.safe()
+            .allow_conflicts(true)
+            .conflict_style_merge(true)
+            .overwrite_ignored(false);
         self.git.merge(&[&theirs], None, Some(&mut co))?;
         let index = self.git.index()?;
         if index.has_conflicts() {
@@ -1100,13 +1277,18 @@ impl Repository {
         Err(GitError::Invalid(format!("\"{path}\" has no conflict")))
     }
 
-    /// Resolve a conflicted file and stage the result.
+    /// Resolve a conflicted file and stage the result. Nothing is written,
+    /// removed or read through a symbolic link: a link at the file's path is
+    /// replaced by the chosen version, a linked folder on the way is
+    /// refused, and so is a version that is itself a link.
     pub fn resolve(&self, path: &str, how: Resolution) -> GitResult<()> {
         let rel = self.rel(path)?;
+        self.refuse_linked_folders(&rel, "resolving the conflict")?;
         let full = self.root.join(&rel);
+        let here = std::fs::symlink_metadata(&full).ok();
         if how != Resolution::Working {
             let index = self.git.index()?;
-            let mut chosen: Option<Option<Oid>> = None;
+            let mut chosen: Option<Option<git2::IndexEntry>> = None;
             for c in index.conflicts()? {
                 let c = c?;
                 let p = [&c.our, &c.their, &c.ancestor]
@@ -1115,29 +1297,35 @@ impl Repository {
                     .map(|e| String::from_utf8_lossy(&e.path).replace('\\', "/"))
                     .next();
                 if p.as_deref() == Some(path) {
-                    let side = if how == Resolution::Ours {
+                    chosen = Some(if how == Resolution::Ours {
                         c.our
                     } else {
                         c.their
-                    };
-                    chosen = Some(side.map(|e| e.id));
+                    });
                 }
             }
             let Some(side) = chosen else {
                 return Err(GitError::Invalid(format!("\"{path}\" has no conflict")));
             };
             match side {
-                Some(id) => {
-                    let blob = self.git.find_blob(id)?;
-                    std::fs::write(&full, blob.content()).map_err(|e| GitError::io(&full, e))?;
+                Some(e) if e.mode == 0o120000 => {
+                    return Err(GitError::Invalid(format!(
+                        "that version of \"{path}\" is a symbolic link; resolve this conflict \
+                         with Git outside handuFORGE"
+                    )));
+                }
+                Some(e) => {
+                    let blob = self.git.find_blob(e.id)?;
+                    replace_file(&full, here.as_ref(), blob.content())?;
                 }
                 None => {
-                    if full.exists() {
+                    // Removing a link removes the link, not what it names.
+                    if here.as_ref().is_some_and(|m| !m.is_dir()) {
                         std::fs::remove_file(&full).map_err(|e| GitError::io(&full, e))?;
                     }
                 }
             }
-        } else if full.exists() {
+        } else if here.as_ref().is_some_and(|m| m.is_file()) {
             let text = std::fs::read(&full).map_err(|e| GitError::io(&full, e))?;
             if String::from_utf8_lossy(&text)
                 .lines()
@@ -1158,7 +1346,30 @@ impl Repository {
             return Err(GitError::Invalid("no merge is in progress".into()));
         }
         let head = self.git.head()?.peel(ObjectType::Commit)?;
-        self.git.reset(&head, git2::ResetType::Hard, None)?;
+        let head_tree = self.head_tree();
+        let index = self.git.index()?;
+        let diff = self
+            .git
+            .diff_tree_to_index(head_tree.as_ref(), Some(&index), None)?;
+        let mut writes = BTreeSet::new();
+        for d in diff.deltas() {
+            for f in [d.old_file(), d.new_file()] {
+                if let Some(p) = f.path() {
+                    writes.insert(p.to_path_buf());
+                }
+            }
+        }
+        for c in index.conflicts()? {
+            let c = c?;
+            for e in [c.our, c.their, c.ancestor].into_iter().flatten() {
+                writes.insert(PathBuf::from(String::from_utf8_lossy(&e.path).into_owned()));
+            }
+        }
+        self.refuse_links_on_write(&writes, "aborting the merge")?;
+        let mut co = CheckoutBuilder::new();
+        co.force().overwrite_ignored(false);
+        self.git
+            .reset(&head, git2::ResetType::Hard, Some(&mut co))?;
         self.git.cleanup_state()?;
         Ok(())
     }
@@ -1199,9 +1410,26 @@ impl Repository {
 
     /// Apply a stash; with `pop` it is dropped when it applied cleanly.
     pub fn stash_apply(&mut self, index: usize, pop: bool) -> GitResult<()> {
+        let mut ids = Vec::new();
+        self.git.stash_foreach(|i, _, id| {
+            if i == index {
+                ids.push(*id);
+            }
+            true
+        })?;
+        if let Some(id) = ids.first() {
+            let stash = self.git.find_commit(*id)?;
+            let head_tree = self.head_tree();
+            let mut writes = self.paths_between(head_tree.as_ref(), Some(&stash.tree()?))?;
+            // Untracked files saved with the stash are in its third parent.
+            if let Ok(untracked) = stash.parent(2) {
+                writes.extend(self.paths_between(None, Some(&untracked.tree()?))?);
+            }
+            self.refuse_links_on_write(&writes, "applying the stash")?;
+        }
         let mut opts = git2::StashApplyOptions::new();
         let mut co = CheckoutBuilder::new();
-        co.safe();
+        co.safe().overwrite_ignored(false);
         opts.checkout_options(co);
         let r = if pop {
             self.git.stash_pop(index, Some(&mut opts))
@@ -1264,7 +1492,7 @@ impl Repository {
             .git
             .find_remote(name)
             .map_err(|_| GitError::Invalid(format!("there is no remote named \"{name}\"")))?;
-        Ok(r.url().unwrap_or_default().to_string())
+        utf8_url(name, r.url_bytes())
     }
 
     /// The address a push to `name` goes to: its `pushurl` if it has one,
@@ -1275,15 +1503,18 @@ impl Repository {
             .git
             .find_remote(name)
             .map_err(|_| GitError::Invalid(format!("there is no remote named \"{name}\"")))?;
-        Ok(r.pushurl()
-            .or_else(|| r.url())
-            .unwrap_or_default()
-            .to_string())
+        // The bytes libgit2 pushes to, not git2's UTF-8 view of them: a
+        // `pushurl` that is not UTF-8 reads as absent there, which would show
+        // (and check) the fetch URL while the push goes elsewhere.
+        utf8_url(name, r.pushurl_bytes().unwrap_or(r.url_bytes()))
     }
 
     /// Run a remote operation: local remotes need no network; others go
     /// through the HTTPS transport with `access`. `push` picks the push
-    /// address, which is the one checked.
+    /// address, which is the one checked. A local remote must be one the
+    /// person added or confirmed ([`SyncAccess::local_remotes`]): one that a
+    /// shared project's own configuration names could be another of their
+    /// repositories, which a fetch would copy into the shared folder.
     fn remote_op<T>(
         &self,
         remote: &str,
@@ -1298,7 +1529,25 @@ impl Repository {
         };
         check_remote_url(&url)?;
         let mut r = self.git.find_remote(remote)?;
+        // libgit2 uses the remote it loaded now: it must name what was checked.
+        let used = if push {
+            r.pushurl_bytes().unwrap_or(r.url_bytes())
+        } else {
+            r.url_bytes()
+        };
+        if used != url.as_bytes() {
+            return Err(GitError::Invalid(format!(
+                "the address of remote \"{remote}\" changed while it was checked; try again"
+            )));
+        }
         if is_local_url(&url) {
+            if !access.local_remotes.iter().any(|u| u == url.trim()) {
+                return Err(GitError::Invalid(format!(
+                    "remote \"{remote}\" is a folder on this computer that you have not added \
+                     or confirmed here (it may come from a shared project's own Git settings); \
+                     check its address, then remove it and add it again in Source Control to use it"
+                )));
+            }
             f(&mut r)
         } else {
             with_sync(access.clone(), || f(&mut r)).map_err(|e| match e {
