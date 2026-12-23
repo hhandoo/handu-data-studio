@@ -4,6 +4,16 @@
 //! An export file is JSON and never contains a plain secret. Passwords are
 //! included only when the user supplies an export passphrase; they are then
 //! sealed together in one [`SealedBox`] (Argon2id + XChaCha20-Poly1305).
+//!
+//! From format version 2 each sealed password carries the settings of the
+//! connection it was exported with (driver, host, port, database, user, file,
+//! TLS, read-only, timeouts). The connection entries themselves are plain
+//! JSON, so on import every one that receives a password must still have
+//! exactly those settings; otherwise nothing is imported. Without this,
+//! anyone who could edit the file could point a connection, or swap the ids
+//! of two, at their own server, and the password would be sent there on the
+//! next connect (F6). Version 1 files did not bind their passwords: they are
+//! still read, but their passwords are imported only when the user confirms.
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,8 +25,25 @@ use serde::{Deserialize, Serialize};
 use crate::{ConnectionConfig, ConnectorError, ConnectorResult, Driver};
 
 pub const EXPORT_FORMAT: &str = "handu-connections";
-pub const EXPORT_VERSION: u32 = 1;
-const SECRETS_AAD: &[u8] = b"handu-connections/v1/secrets";
+pub const EXPORT_VERSION: u32 = 2;
+/// Associated data of the sealed passwords of a version 1 file.
+const SECRETS_AAD_V1: &[u8] = b"handu-connections/v1/secrets";
+/// Associated data of the sealed passwords from version 2.
+const SECRETS_AAD: &[u8] = b"handu-connections/v2/secrets";
+
+/// One sealed password and the settings of the connection it was exported
+/// with (version 2).
+#[derive(Serialize, Deserialize)]
+struct SealedSecret {
+    password: String,
+    config: serde_json::Value,
+}
+
+impl Drop for SealedSecret {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.password);
+    }
+}
 
 /// Typed configuration of a stored profile.
 pub fn profile_config(c: &StoredConnection) -> ConnectorResult<ConnectionConfig> {
@@ -85,6 +112,24 @@ pub struct BundleSummary {
     pub connections: usize,
     pub folders: usize,
     pub has_secrets: bool,
+    /// The sealed passwords are tied to their connection settings (format
+    /// version 2). False for a version 1 file with passwords: anyone who
+    /// could edit it could have redirected them.
+    pub secrets_bound: bool,
+    /// Where each connection would go, to show before importing.
+    pub entries: Vec<BundleEntry>,
+}
+
+/// One connection of an export file as it would be imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BundleEntry {
+    pub name: String,
+    pub driver: Driver,
+    pub host: String,
+    pub port: u16,
+    pub file_path: String,
+    pub tls_mode: crate::TlsMode,
+    pub read_only: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -145,23 +190,30 @@ pub fn export_connections(
     }
 
     let mut connections = Vec::with_capacity(chosen.len());
-    let mut sealed_map: HashMap<String, String> = HashMap::new();
+    let mut sealed_map: HashMap<String, SealedSecret> = HashMap::new();
     for c in &chosen {
+        let config = profile_config(c)?;
+        if let Some((_, lookup)) = &secrets
+            && let Some(s) = lookup(c)
+        {
+            sealed_map.insert(
+                c.id.clone(),
+                SealedSecret {
+                    password: s.expose().to_string(),
+                    config: serde_json::to_value(&config).map_err(|e| cfg_err(e.to_string()))?,
+                },
+            );
+        }
         connections.push(ExportedConnection {
             id: c.id.clone(),
             name: c.name.clone(),
             folder_id: c.folder_id.clone(),
-            config: profile_config(c)?,
+            config,
             color: c.color.clone(),
             favorite: c.favorite,
             tags: c.tags.clone(),
             description: c.description.clone(),
         });
-        if let Some((_, lookup)) = &secrets
-            && let Some(s) = lookup(c)
-        {
-            sealed_map.insert(c.id.clone(), s.expose().to_string());
-        }
     }
 
     let sealed_secrets = match secrets {
@@ -170,9 +222,7 @@ pub fn export_connections(
             let plain = zeroize::Zeroizing::new(
                 serde_json::to_vec(&sealed_map).map_err(|e| cfg_err(e.to_string()))?,
             );
-            for v in sealed_map.values_mut() {
-                zeroize::Zeroize::zeroize(v);
-            }
+            drop(sealed_map);
             Some(
                 sealed::seal_with(passphrase, &plain, SECRETS_AAD, sealed::KdfParams::EXPORT)
                     .map_err(|e| cfg_err(e.to_string()))?,
@@ -221,8 +271,71 @@ pub fn summarize(b: &ConnectionBundle) -> BundleSummary {
         connections: b.connections.len(),
         folders: b.folders.len(),
         has_secrets: b.secrets.is_some(),
+        secrets_bound: b.secrets.is_none() || b.version >= 2,
+        entries: b
+            .connections
+            .iter()
+            .map(|c| BundleEntry {
+                name: c.name.clone(),
+                driver: c.config.driver,
+                host: c.config.host.clone(),
+                port: c.config.port,
+                file_path: c.config.file_path.clone(),
+                tls_mode: c.config.tls.mode,
+                read_only: c.config.read_only,
+            })
+            .collect(),
     }
 }
+
+/// The passwords of `bundle`, each with the settings it was sealed with
+/// (`None` for a version 1 file, whose passwords carry none).
+fn open_secrets(
+    bundle: &ConnectionBundle,
+    sealed_box: &SealedBox,
+    passphrase: &str,
+    accept_unbound: bool,
+) -> ConnectorResult<HashMap<String, (Secret, Option<ConnectionConfig>)>> {
+    let damaged = || cfg_err("the sealed passwords are damaged");
+    if bundle.version < 2 {
+        if !accept_unbound {
+            return Err(ConnectorError::Config(UNBOUND_SECRETS.into()));
+        }
+        let plain = zeroize::Zeroizing::new(
+            sealed::open(passphrase, sealed_box, SECRETS_AAD_V1)
+                .map_err(|e| cfg_err(e.to_string()))?,
+        );
+        let mut map: HashMap<String, String> =
+            serde_json::from_slice(&plain).map_err(|_| damaged())?;
+        return Ok(map
+            .iter_mut()
+            .map(|(id, pw)| {
+                let secret = Secret::new(pw.clone());
+                zeroize::Zeroize::zeroize(pw);
+                (id.clone(), (secret, None))
+            })
+            .collect());
+    }
+    let plain = zeroize::Zeroizing::new(
+        sealed::open(passphrase, sealed_box, SECRETS_AAD).map_err(|e| cfg_err(e.to_string()))?,
+    );
+    let map: HashMap<String, SealedSecret> =
+        serde_json::from_slice(&plain).map_err(|_| damaged())?;
+    map.into_iter()
+        .map(|(id, s)| {
+            let config: ConnectionConfig =
+                serde_json::from_value(s.config.clone()).map_err(|_| damaged())?;
+            Ok((id, (Secret::new(s.password.clone()), Some(config))))
+        })
+        .collect()
+}
+
+/// The start of the error returned when a version 1 file's passwords are
+/// imported without `accept_unbound`.
+pub const UNBOUND_SECRETS: &str = "this export was made by an older version, which did not tie \
+     its passwords to their connection settings: anyone who could change the file could have \
+     pointed a connection at another server. Check every host and TLS setting, then confirm \
+     the import of its passwords, or import without them";
 
 /// Import an export file as new profiles (fresh ids; existing profiles are
 /// never modified).
@@ -232,32 +345,50 @@ pub fn summarize(b: &ConnectionBundle) -> BundleSummary {
 /// records the credential reference on the profile before it is saved.
 /// With no passphrase, passwords are skipped and the profiles ask for one on
 /// connect.
+///
+/// A password is only imported with the settings it was exported with: when
+/// a connection that receives one has other settings in the file (it was
+/// changed after the export), nothing is imported. The passwords of a
+/// version 1 file carry no settings; they are refused with
+/// [`UNBOUND_SECRETS`] unless `accept_unbound` says the user confirmed them.
 pub fn import_connections(
     store: &AppStore,
     bundle: &ConnectionBundle,
     passphrase: Option<&str>,
+    accept_unbound: bool,
     store_secret: &mut dyn FnMut(&mut StoredConnection, Secret) -> ConnectorResult<()>,
 ) -> ConnectorResult<ImportReport> {
     let meta = |e: hds_metadata::MetadataError| cfg_err(e.to_string());
-    let mut secrets: HashMap<String, String> = match (&bundle.secrets, passphrase) {
-        (Some(sealed_box), Some(p)) => {
-            let plain = zeroize::Zeroizing::new(
-                sealed::open(p, sealed_box, SECRETS_AAD).map_err(|e| cfg_err(e.to_string()))?,
-            );
-            serde_json::from_slice(&plain)
-                .map_err(|_| cfg_err("the sealed passwords are damaged"))?
-        }
+    let mut secrets = match (&bundle.secrets, passphrase) {
+        (Some(sealed_box), Some(p)) => open_secrets(bundle, sealed_box, p, accept_unbound)?,
         _ => HashMap::new(),
     };
 
     // Validate everything before writing anything.
+    let mut ids = HashSet::new();
     for c in &bundle.connections {
         if c.name.trim().is_empty() {
             return Err(cfg_err("the export contains a connection without a name"));
         }
+        if !ids.insert(c.id.as_str()) {
+            return Err(cfg_err(format!(
+                "the export lists the connection id of `{}` twice",
+                c.name
+            )));
+        }
         c.config
             .validate()
             .map_err(|e| cfg_err(format!("connection `{}`: {e}", c.name)))?;
+        if let Some((_, Some(sealed_with))) = secrets.get(&c.id)
+            && *sealed_with != c.config
+        {
+            return Err(cfg_err(format!(
+                "the settings of connection `{}` changed after the file was exported (its \
+                 password was sealed for {}), so nothing was imported; ask for a new export",
+                c.name,
+                endpoint(sealed_with)
+            )));
+        }
     }
 
     // Folders: create parents before children.
@@ -306,9 +437,8 @@ pub fn import_connections(
         p.favorite = c.favorite;
         p.tags = c.tags.clone();
         p.description = c.description.clone();
-        if let Some(mut pw) = secrets.remove(&c.id) {
-            store_secret(&mut p, Secret::new(pw.clone()))?;
-            zeroize::Zeroize::zeroize(&mut pw);
+        if let Some((secret, _)) = secrets.remove(&c.id) {
+            store_secret(&mut p, secret)?;
             report.secrets += 1;
         }
         let saved = store.save_connection(&p).map_err(meta)?;
@@ -316,6 +446,15 @@ pub fn import_connections(
         report.connections += 1;
     }
     Ok(report)
+}
+
+/// Where a configuration sends its password, for messages.
+fn endpoint(c: &ConnectionConfig) -> String {
+    if c.driver.is_file_based() {
+        c.file_path.clone()
+    } else {
+        format!("{}:{}", c.host, c.port)
+    }
 }
 
 /// Make a copy of a profile under a new name. The copy does not share the
@@ -379,18 +518,19 @@ mod tests {
             "credential refs are machine-local"
         );
         let b = parse_bundle(&json).expect("parse");
+        let sum = summarize(&b);
         assert_eq!(
-            summarize(&b),
-            BundleSummary {
-                connections: 1,
-                folders: 2,
-                has_secrets: false
-            }
+            (sum.connections, sum.folders, sum.has_secrets, sum.secrets_bound),
+            (1, 2, false, true)
         );
+        assert_eq!(sum.entries.len(), 1);
+        assert_eq!(sum.entries[0].host, "db.internal");
 
         let (_d2, s2) = store();
-        let report = import_connections(&s2, &b, None, &mut |_, _| panic!("no secrets expected"))
-            .expect("import");
+        let report = import_connections(&s2, &b, None, false, &mut |_, _| {
+            panic!("no secrets expected")
+        })
+        .expect("import");
         assert_eq!(report.connections, 1);
         assert_eq!(report.folders, 2);
         let got = s2.get_connection(&report.connection_ids[0]).expect("get");
@@ -428,7 +568,7 @@ mod tests {
         assert!(b.secrets.is_some());
 
         let (_d2, s2) = store();
-        let wrong = import_connections(&s2, &b, Some("nope"), &mut |_, _| Ok(()));
+        let wrong = import_connections(&s2, &b, Some("nope"), false, &mut |_, _| Ok(()));
         assert!(wrong.is_err());
         assert!(
             s2.list_connections().expect("list").is_empty(),
@@ -436,7 +576,7 @@ mod tests {
         );
 
         let target = SessionVault::default();
-        let report = import_connections(&s2, &b, Some("export-pass"), &mut |p, secret| {
+        let report = import_connections(&s2, &b, Some("export-pass"), false, &mut |p, secret| {
             let r = CredentialRef::generate();
             target
                 .put(&r, &secret)
@@ -456,7 +596,10 @@ mod tests {
     fn sealed_export(s: &AppStore) -> String {
         let vault = SessionVault::default();
         let mut ids = Vec::new();
-        for (name, host, pw) in [("Prod", "db.prod", "prod-pw"), ("Test", "db.test", "test-pw")] {
+        for (name, host, pw) in [
+            ("Prod", "db.prod", "prod-pw"),
+            ("Test", "db.test", "test-pw"),
+        ] {
             let r = CredentialRef::generate();
             vault.put(&r, &Secret::new(pw)).expect("put");
             let mut c = pg(name);
@@ -481,7 +624,7 @@ mod tests {
         let (_d, s) = store();
         let b = parse_bundle(json)?;
         let mut got = Vec::new();
-        import_connections(&s, &b, Some("export-pass"), &mut |p, secret| {
+        import_connections(&s, &b, Some("export-pass"), false, &mut |p, secret| {
             let host = profile_config(p).expect("cfg").host;
             got.push((host, secret.expose().to_string()));
             Ok(())
@@ -515,9 +658,15 @@ mod tests {
         let err = import_pairs(&v.to_string()).expect_err("a changed host is refused");
         assert!(err.to_string().contains("changed"), "{err}");
 
-        // TLS turned off.
+        // TLS turned off, or the connection made writable.
+        for (key, value) in [("mode", "disable"), ("mode", "require")] {
+            let mut v: serde_json::Value = serde_json::from_str(&json).expect("json");
+            v["connections"][0]["config"]["tls"][key] = value.into();
+            let err = import_pairs(&v.to_string()).expect_err(value);
+            assert!(err.to_string().contains("changed"), "{err}");
+        }
         let mut v: serde_json::Value = serde_json::from_str(&json).expect("json");
-        v["connections"][0]["config"]["tls"]["mode"] = "disable".into();
+        v["connections"][0]["config"]["read_only"] = true.into();
         assert!(import_pairs(&v.to_string()).is_err());
 
         // The ids of two entries swapped.
@@ -525,7 +674,81 @@ mod tests {
         let a = v["connections"][0]["id"].clone();
         v["connections"][0]["id"] = v["connections"][1]["id"].clone();
         v["connections"][1]["id"] = a;
+        let err = import_pairs(&v.to_string()).expect_err("swapped ids");
+        assert!(err.to_string().contains("changed"), "{err}");
+
+        // A second entry with the same id as Prod.
+        let mut v: serde_json::Value = serde_json::from_str(&json).expect("json");
+        let mut copy = v["connections"][0].clone();
+        copy["config"]["host"] = "db.attacker.example".into();
+        v["connections"].as_array_mut().expect("list").push(copy);
         assert!(import_pairs(&v.to_string()).is_err());
+
+        // Without a passphrase the settings import, the passwords do not.
+        let (_d, s2) = store();
+        let mut v: serde_json::Value = serde_json::from_str(&json).expect("json");
+        v["connections"][0]["config"]["host"] = "db.attacker.example".into();
+        let b = parse_bundle(&v.to_string()).expect("parse");
+        let r = import_connections(&s2, &b, None, false, &mut |_, _| panic!("no secrets"))
+            .expect("import");
+        assert_eq!((r.connections, r.secrets), (2, 0));
+
+        // The summary shows where each connection goes.
+        let sum = summarize(&parse_bundle(&json).expect("parse"));
+        assert!(sum.has_secrets && sum.secrets_bound);
+        let mut hosts: Vec<_> = sum.entries.iter().map(|e| e.host.as_str()).collect();
+        hosts.sort();
+        assert_eq!(hosts, ["db.prod", "db.test"]);
+        assert!(
+            sum.entries
+                .iter()
+                .all(|e| e.tls_mode == crate::TlsMode::VerifyFull)
+        );
+    }
+
+    #[test]
+    fn version_1_files_import_their_passwords_only_when_confirmed() {
+        let (_d, s) = store();
+        s.save_connection(&pg("Old")).expect("save");
+        let json = export_connections(&s, &[], None).expect("export");
+        let mut b = parse_bundle(&json).expect("parse");
+        // As version 1 wrote it: {id: password} under the v1 associated data.
+        b.version = 1;
+        let id = b.connections[0].id.clone();
+        let map = HashMap::from([(id, "old-pw".to_string())]);
+        let plain = serde_json::to_vec(&map).expect("json");
+        b.secrets = Some(
+            sealed::seal_with(
+                "export-pass",
+                &plain,
+                SECRETS_AAD_V1,
+                sealed::KdfParams::EXPORT,
+            )
+            .expect("seal"),
+        );
+        let b = parse_bundle(&serde_json::to_string(&b).expect("json")).expect("parse");
+        let sum = summarize(&b);
+        assert!(sum.has_secrets && !sum.secrets_bound);
+
+        let (_d2, s2) = store();
+        let err = import_connections(&s2, &b, Some("export-pass"), false, &mut |_, _| Ok(()))
+            .expect_err("needs confirmation");
+        assert!(err.to_string().contains("older version"), "{err}");
+        assert!(s2.list_connections().expect("list").is_empty());
+
+        let mut got = Vec::new();
+        let r = import_connections(&s2, &b, Some("export-pass"), true, &mut |_, secret| {
+            got.push(secret.expose().to_string());
+            Ok(())
+        })
+        .expect("confirmed");
+        assert_eq!((r.connections, r.secrets), (1, 1));
+        assert_eq!(got, ["old-pw"]);
+        // Without a passphrase it imports without asking.
+        let (_d3, s3) = store();
+        let r = import_connections(&s3, &b, None, false, &mut |_, _| panic!("no secrets"))
+            .expect("import");
+        assert_eq!(r.secrets, 0);
     }
 
     #[test]
@@ -562,7 +785,7 @@ mod tests {
             name: "F".into(),
             parent_id: None,
         });
-        assert!(import_connections(&s, &bad, None, &mut |_, _| Ok(())).is_err());
+        assert!(import_connections(&s, &bad, None, false, &mut |_, _| Ok(())).is_err());
         assert!(s.list_connection_folders().expect("folders").is_empty());
     }
 

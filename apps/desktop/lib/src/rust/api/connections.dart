@@ -8,7 +8,7 @@ import 'explorer.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `caps`, `close_if_changed`, `delete_connection_folder_unaudited`, `delete_connection_unaudited`, `error_kind`, `execute_on_connection_unaudited`, `export_connections_file_unaudited`, `failed`, `file_vault`, `forget_password`, `import_connections_file_unaudited`, `kind_token`, `now`, `path`, `profile_dto`, `put_password`, `read_bundle`, `same_endpoint`, `save_connection_unaudited`, `saved_password`, `session_info`, `session`, `settings_dto`, `settings_from_dto`, `status_of`, `store_for`, `with_conn`, `write_file_atomic`
+// These functions are ignored because they are not marked as `pub`: `caps`, `close_if_changed`, `delete_connection_folder_unaudited`, `delete_connection_unaudited`, `error_kind`, `execute_on_connection_unaudited`, `export_connections_file_unaudited`, `failed`, `file_vault`, `forget_password`, `import_connections_file_unaudited`, `kind_token`, `now`, `path`, `profile_dto`, `put_password`, `read_bundle`, `same_endpoint`, `save_connection_unaudited`, `saved_password`, `session_info`, `session`, `settings_dto`, `settings_from_dto`, `status_of`, `store_for`, `tls_mode_dto`, `with_conn`, `write_file_atomic`
 
 /// Database types this build can connect to.
 Future<List<DriverInfoDto>> listDrivers() =>
@@ -210,7 +210,8 @@ Future<QueryResultDto> executeOnConnection({
 /// held in memory). Only a single query that reads is accepted. Nothing is
 /// written when `dest` exists and `overwrite` is false, and a failed or
 /// cancelled export (`cancel_connection_work`) leaves any existing file as
-/// it was.
+/// it was. With `neutralise_formulas`, CSV text cells that start like a
+/// spreadsheet formula get a leading `'` (numbers are kept as they are).
 Future<ExportResultDto> exportFromConnection({
   required String id,
   String? database,
@@ -218,6 +219,7 @@ Future<ExportResultDto> exportFromConnection({
   required String dest,
   required ExportFormatDto format,
   required bool overwrite,
+  required bool neutraliseFormulas,
 }) => RustLib.instance.api.crateApiConnectionsExportFromConnection(
   id: id,
   database: database,
@@ -225,6 +227,7 @@ Future<ExportResultDto> exportFromConnection({
   dest: dest,
   format: format,
   overwrite: overwrite,
+  neutraliseFormulas: neutraliseFormulas,
 );
 
 /// The statement that shows the plan of `statement` on `driver` (a driver
@@ -260,15 +263,20 @@ Future<ConnectionsFileSummaryDto> inspectConnectionsFile({
     RustLib.instance.api.crateApiConnectionsInspectConnectionsFile(path: path);
 
 /// Import profiles as new entries. With `passphrase`, included passwords are
-/// decrypted and saved in `password_store`.
+/// decrypted and saved in `password_store`. A password is imported only with
+/// the connection settings it was exported with; the passwords of an older
+/// file (format version 1), which carries no such tie, only with
+/// `accept_unbound_passwords` (the user confirmed them).
 Future<ImportReportDto> importConnectionsFile({
   required String path,
   String? passphrase,
   required String passwordStore,
+  required bool acceptUnboundPasswords,
 }) => RustLib.instance.api.crateApiConnectionsImportConnectionsFile(
   path: path,
   passphrase: passphrase,
   passwordStore: passwordStore,
+  acceptUnboundPasswords: acceptUnboundPasswords,
 );
 
 class CapabilitiesDto {
@@ -638,20 +646,78 @@ class ConnectionsExportResultDto {
           includesPasswords == other.includesPasswords;
 }
 
+class ConnectionsFileEntryDto {
+  final String name;
+  final String driver;
+  final String host;
+  final int port;
+  final String filePath;
+  final TlsModeDto tlsMode;
+  final bool readOnly;
+
+  const ConnectionsFileEntryDto({
+    required this.name,
+    required this.driver,
+    required this.host,
+    required this.port,
+    required this.filePath,
+    required this.tlsMode,
+    required this.readOnly,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      driver.hashCode ^
+      host.hashCode ^
+      port.hashCode ^
+      filePath.hashCode ^
+      tlsMode.hashCode ^
+      readOnly.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConnectionsFileEntryDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          driver == other.driver &&
+          host == other.host &&
+          port == other.port &&
+          filePath == other.filePath &&
+          tlsMode == other.tlsMode &&
+          readOnly == other.readOnly;
+}
+
 class ConnectionsFileSummaryDto {
   final int connections;
   final int folders;
   final bool hasPasswords;
 
+  /// The passwords are tied to their connection settings (export format
+  /// version 2). False for an older file with passwords: the user
+  /// must confirm them (`accept_unbound_passwords`) after checking each
+  /// connection's host and TLS mode.
+  final bool passwordsBound;
+
+  /// Where each connection would send its password.
+  final List<ConnectionsFileEntryDto> entries;
+
   const ConnectionsFileSummaryDto({
     required this.connections,
     required this.folders,
     required this.hasPasswords,
+    required this.passwordsBound,
+    required this.entries,
   });
 
   @override
   int get hashCode =>
-      connections.hashCode ^ folders.hashCode ^ hasPasswords.hashCode;
+      connections.hashCode ^
+      folders.hashCode ^
+      hasPasswords.hashCode ^
+      passwordsBound.hashCode ^
+      entries.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -660,7 +726,9 @@ class ConnectionsFileSummaryDto {
           runtimeType == other.runtimeType &&
           connections == other.connections &&
           folders == other.folders &&
-          hasPasswords == other.hasPasswords;
+          hasPasswords == other.hasPasswords &&
+          passwordsBound == other.passwordsBound &&
+          entries == other.entries;
 }
 
 class ConstraintInfoDto {

@@ -203,8 +203,16 @@ Future<void> importConnections(BuildContext context, ConnectionsController ctl) 
   if (!context.mounted) {
     return;
   }
+  // Where each connection would send its password, before anything is asked.
+  final review = await showDialog<_ImportChoice>(
+    context: context,
+    builder: (BuildContext ctx) => _ImportReviewDialog(summary: summary),
+  );
+  if (review == null || !context.mounted) {
+    return;
+  }
   String? passphrase;
-  if (summary.hasPasswords) {
+  if (summary.hasPasswords && (summary.passwordsBound || review.acceptUnbound)) {
     passphrase = await askText(
       context,
       title: 'Encrypted passwords',
@@ -215,21 +223,127 @@ Future<void> importConnections(BuildContext context, ConnectionsController ctl) 
     if (passphrase == null) {
       return;
     }
-  } else {
-    final ok = await confirmAction(
-      context,
-      title: 'Import connections?',
-      message:
-          'Import ${summary.connections} connection(s) and ${summary.folders} folder(s) as new entries. Existing connections are not changed.',
-      confirm: 'Import',
-    );
-    if (!ok) {
-      return;
-    }
   }
-  final r = await ctl.importFile(path, passphrase: passphrase);
+  final r = await ctl.importFile(path, passphrase: passphrase, acceptUnboundPasswords: review.acceptUnbound);
   if (r != null) {
     scope.app.notify('Imported ${r.connections} connection(s), ${r.folders} folder(s) and ${r.passwords} password(s).');
+  }
+}
+
+/// What the user chose in [_ImportReviewDialog].
+class _ImportChoice {
+  const _ImportChoice({required this.acceptUnbound});
+
+  /// Import the passwords of an older file, which are not tied to their
+  /// connection settings.
+  final bool acceptUnbound;
+}
+
+/// A warning for a TLS mode weaker than "verify full", or null.
+String? tlsWarning(ConnectionsFileEntryDto e) {
+  if (e.host.isEmpty && e.filePath.isNotEmpty) {
+    return null;
+  }
+  return switch (e.tlsMode) {
+    TlsModeDto.verifyFull => null,
+    TlsModeDto.require => 'encrypted, but the server is not verified',
+    TlsModeDto.prefer => 'may fall back to no encryption, server not verified',
+    TlsModeDto.disable => 'not encrypted',
+  };
+}
+
+/// Lists the connections of an export file (host, port, TLS mode) before
+/// importing it, and for an older file with passwords asks whether to import
+/// them at all.
+class _ImportReviewDialog extends StatefulWidget {
+  const _ImportReviewDialog({required this.summary});
+
+  final ConnectionsFileSummaryDto summary;
+
+  @override
+  State<_ImportReviewDialog> createState() => _ImportReviewDialogState();
+}
+
+class _ImportReviewDialogState extends State<_ImportReviewDialog> {
+  bool _acceptUnbound = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.hds;
+    final s = widget.summary;
+    final unbound = s.hasPasswords && !s.passwordsBound;
+    return AlertDialog(
+      title: const Text('Import connections?'),
+      content: SizedBox(
+        width: 520,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Import ${s.connections} connection(s) and ${s.folders} folder(s) as new entries. Existing connections are not changed. '
+              'Check where each one connects:',
+            ),
+            const SizedBox(height: HdsSpace.sm),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final e in s.entries)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Text.rich(
+                        key: ValueKey<String>('import.entry.${e.name}'),
+                        TextSpan(
+                          children: <InlineSpan>[
+                            TextSpan(
+                              text: e.name,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            TextSpan(text: '  ${e.driver} · ${e.host.isEmpty ? e.filePath : '${e.host}:${e.port}'}${e.readOnly ? ' · read-only' : ''}'),
+                            if (tlsWarning(e) case final String w)
+                              TextSpan(
+                                text: '  · TLS ${e.tlsMode.name}: $w',
+                                style: TextStyle(color: c.danger),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (unbound) ...<Widget>[
+              const SizedBox(height: HdsSpace.md),
+              Text(
+                'This file was made by an older version, which did not tie its passwords to these settings: anyone who could '
+                'change the file could have pointed a connection at another server. Import its passwords only if every host '
+                'above is right.',
+                key: const Key('import.unboundWarning'),
+                style: TextStyle(color: c.danger),
+              ),
+              CheckboxListTile(
+                key: const Key('import.acceptUnbound'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _acceptUnbound,
+                onChanged: (bool? v) => setState(() => _acceptUnbound = v ?? false),
+                title: const Text('Import the passwords of this file'),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('import.confirm'),
+          onPressed: () => Navigator.of(context).pop(_ImportChoice(acceptUnbound: unbound && _acceptUnbound)),
+          child: Text(unbound && !_acceptUnbound ? 'Import without passwords' : 'Continue'),
+        ),
+      ],
+    );
   }
 }
 

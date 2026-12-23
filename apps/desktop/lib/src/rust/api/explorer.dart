@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dataset`, `export_format_dto`, `export_format`, `export_result`, `kind_token`, `page_request`, `register_dataset`, `rowset`
+// These functions are ignored because they are not marked as `pub`: `dataset`, `export_format_dto`, `export_format`, `export_options`, `export_result`, `kind_token`, `page_request`, `register_dataset`, `rowset`
 
 Future<FileDetection> detectFile({required String path}) =>
     RustLib.instance.api.crateApiExplorerDetectFile(path: path);
@@ -49,6 +49,8 @@ Future<PageDto> datasetPage({
 /// Export the rows matching the current sort, filters and search to `dest`.
 /// `columns` lists the visible columns in order (all when empty). When `dest`
 /// exists and `overwrite` is false nothing is written and `already_exists` is set.
+/// With `neutralise_formulas`, CSV text cells that start like a spreadsheet
+/// formula (`=`, `+`, `-`, `@`, tab, CR) get a leading `'`.
 Future<ExportResultDto> exportDataset({
   required PlatformInt64 handle,
   required List<SortDto> sort,
@@ -58,6 +60,7 @@ Future<ExportResultDto> exportDataset({
   required String dest,
   required ExportFormatDto format,
   required bool overwrite,
+  required bool neutraliseFormulas,
 }) => RustLib.instance.api.crateApiExplorerExportDataset(
   handle: handle,
   sort: sort,
@@ -67,6 +70,7 @@ Future<ExportResultDto> exportDataset({
   dest: dest,
   format: format,
   overwrite: overwrite,
+  neutraliseFormulas: neutraliseFormulas,
 );
 
 Future<List<ColumnProfileDto>> datasetProfile({
@@ -123,19 +127,22 @@ Future<SqlResultDto> runSql({
 );
 
 /// Export the full result of one query (not limited by the row limit), in
-/// the console's session so its tables and views are visible.
+/// the console's session so its tables and views are visible. See
+/// [`export_dataset`] for `neutralise_formulas`.
 Future<ExportResultDto> exportSql({
   required PlatformInt64 session,
   required String sql,
   required String dest,
   required ExportFormatDto format,
   required bool overwrite,
+  required bool neutraliseFormulas,
 }) => RustLib.instance.api.crateApiExplorerExportSql(
   session: session,
   sql: sql,
   dest: dest,
   format: format,
   overwrite: overwrite,
+  neutraliseFormulas: neutraliseFormulas,
 );
 
 /// Cancel the running `run_sql` or `export_sql` call of one console, if any.

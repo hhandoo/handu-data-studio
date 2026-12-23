@@ -837,9 +837,14 @@ class ConnectionsController extends ChangeNotifier {
     app.notify('The credential file passphrase was changed.');
   });
 
-  Future<ImportReportDto?> importFile(String path, {String? passphrase}) async {
+  Future<ImportReportDto?> importFile(String path, {String? passphrase, bool acceptUnboundPasswords = false}) async {
     try {
-      final r = await engine.importConnectionsFile(path, passphrase: passphrase, passwordStore: credentials?.recommendedStore ?? 'os');
+      final r = await engine.importConnectionsFile(
+        path,
+        passphrase: passphrase,
+        passwordStore: credentials?.recommendedStore ?? 'os',
+        acceptUnboundPasswords: acceptUnboundPasswords,
+      );
       await load();
       return r;
     } catch (e) {

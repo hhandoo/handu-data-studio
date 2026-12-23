@@ -34,7 +34,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 pub use hds_file_engine::cells::{ColumnMeta, RowSet};
-pub use hds_file_engine::export::{ExportFormat, ExportOutcome};
+pub use hds_file_engine::export::{ExportFormat, ExportOptions, ExportOutcome};
 use hds_file_engine::export::{RowFileWriter, not_written};
 use std::path::Path;
 
@@ -645,7 +645,8 @@ pub fn select_all_sql(driver: Driver, object: &ObjectPath) -> String {
 /// Write the full result of one query to `dest` as CSV or JSON Lines,
 /// streaming rows from the server to the file. Nothing is written when the
 /// destination exists and `overwrite` is false; a failed or cancelled export
-/// leaves any existing file untouched (see [`RowFileWriter`]).
+/// leaves any existing file untouched (see [`RowFileWriter`]). Formulas in
+/// CSV text cells are neutralised (see [`export_query_with`]).
 pub fn export_query(
     conn: &mut dyn Connector,
     database: Option<&str>,
@@ -654,8 +655,29 @@ pub fn export_query(
     format: ExportFormat,
     overwrite: bool,
 ) -> ConnectorResult<ExportOutcome> {
+    export_query_with(
+        conn,
+        database,
+        sql,
+        dest,
+        format,
+        overwrite,
+        ExportOptions::default(),
+    )
+}
+
+/// [`export_query`] with explicit [`ExportOptions`].
+pub fn export_query_with(
+    conn: &mut dyn Connector,
+    database: Option<&str>,
+    sql: &str,
+    dest: &Path,
+    format: ExportFormat,
+    overwrite: bool,
+    options: ExportOptions,
+) -> ConnectorResult<ExportOutcome> {
     single_query(conn.driver(), sql)?;
-    let Some(mut writer) = RowFileWriter::create(dest, format, overwrite)? else {
+    let Some(mut writer) = RowFileWriter::create_with(dest, format, overwrite, options)? else {
         return Ok(not_written(dest));
     };
     struct Sink<'a>(&'a mut RowFileWriter);
@@ -955,6 +977,37 @@ pub(crate) fn check_export(c: &mut dyn Connector, database: Option<&str>, table:
         std::fs::read_to_string(&long_csv)
             .expect("read")
             .contains(&"x".repeat(5000))
+    );
+
+    // Text a spreadsheet would run as a formula gets a leading `'` in CSV;
+    // the number in the integer column does not (HDS-091, F60).
+    c.execute_script(
+        database,
+        &format!("INSERT INTO {table} VALUES (-1, '=HYPERLINK(\"x\")', '-5')"),
+        1,
+    )
+    .expect("insert");
+    let q = format!("SELECT id, name, note FROM {table} WHERE id < 0");
+    let safe = dir.path().join("formula.csv");
+    export_query(c, database, &q, &safe, ExportFormat::Csv, false).expect("formula csv");
+    assert_eq!(
+        std::fs::read_to_string(&safe).expect("read"),
+        "id,name,note\n-1,\"'=HYPERLINK(\"\"x\"\")\",'-5\n"
+    );
+    let raw = dir.path().join("raw.csv");
+    export_query_with(
+        c,
+        database,
+        &q,
+        &raw,
+        ExportFormat::Csv,
+        false,
+        ExportOptions::RAW,
+    )
+    .expect("raw csv");
+    assert_eq!(
+        std::fs::read_to_string(&raw).expect("read"),
+        "id,name,note\n-1,\"=HYPERLINK(\"\"x\"\")\",-5\n"
     );
 }
 

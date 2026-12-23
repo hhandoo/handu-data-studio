@@ -249,6 +249,23 @@ pub struct ConnectionsFileSummaryDto {
     pub connections: u32,
     pub folders: u32,
     pub has_passwords: bool,
+    /// The passwords are tied to their connection settings (export format
+    /// version 2). False for an older file with passwords: the user
+    /// must confirm them (`accept_unbound_passwords`) after checking each
+    /// connection's host and TLS mode.
+    pub passwords_bound: bool,
+    /// Where each connection would send its password.
+    pub entries: Vec<ConnectionsFileEntryDto>,
+}
+
+pub struct ConnectionsFileEntryDto {
+    pub name: String,
+    pub driver: String,
+    pub host: String,
+    pub port: u16,
+    pub file_path: String,
+    pub tls_mode: TlsModeDto,
+    pub read_only: bool,
 }
 
 pub struct ImportReportDto {
@@ -279,6 +296,15 @@ fn caps(c: Capabilities) -> CapabilitiesDto {
     }
 }
 
+fn tls_mode_dto(m: TlsMode) -> TlsModeDto {
+    match m {
+        TlsMode::Disable => TlsModeDto::Disable,
+        TlsMode::Prefer => TlsModeDto::Prefer,
+        TlsMode::Require => TlsModeDto::Require,
+        TlsMode::VerifyFull => TlsModeDto::VerifyFull,
+    }
+}
+
 fn settings_dto(c: &ConnectionConfig) -> ConnectionSettingsDto {
     ConnectionSettingsDto {
         driver: c.driver.token().into(),
@@ -287,12 +313,7 @@ fn settings_dto(c: &ConnectionConfig) -> ConnectionSettingsDto {
         database: c.database.clone(),
         username: c.username.clone(),
         file_path: c.file_path.clone(),
-        tls_mode: match c.tls.mode {
-            TlsMode::Disable => TlsModeDto::Disable,
-            TlsMode::Prefer => TlsModeDto::Prefer,
-            TlsMode::Require => TlsModeDto::Require,
-            TlsMode::VerifyFull => TlsModeDto::VerifyFull,
-        },
+        tls_mode: tls_mode_dto(c.tls.mode),
         ca_cert_path: c.tls.ca_cert_path.clone(),
         client_cert_path: c.tls.client_cert_path.clone(),
         client_key_path: c.tls.client_key_path.clone(),
@@ -1255,7 +1276,8 @@ fn execute_on_connection_unaudited(
 /// held in memory). Only a single query that reads is accepted. Nothing is
 /// written when `dest` exists and `overwrite` is false, and a failed or
 /// cancelled export (`cancel_connection_work`) leaves any existing file as
-/// it was.
+/// it was. With `neutralise_formulas`, CSV text cells that start like a
+/// spreadsheet formula get a leading `'` (numbers are kept as they are).
 pub fn export_from_connection(
     id: String,
     database: Option<String>,
@@ -1263,16 +1285,18 @@ pub fn export_from_connection(
     dest: String,
     format: ExportFormatDto,
     overwrite: bool,
+    neutralise_formulas: bool,
 ) -> Result<ExportResultDto> {
     let dest = PathBuf::from(dest);
     let out = with_conn(&id, |c, _| {
-        hds_connectors::export_query(
+        hds_connectors::export_query_with(
             c,
             database.as_deref(),
             &sql,
             &dest,
             export_format(format),
             overwrite,
+            crate::api::explorer::export_options(neutralise_formulas),
         )
     })?;
     Ok(export_result(out))
@@ -1402,15 +1426,33 @@ pub fn inspect_connections_file(path: String) -> Result<ConnectionsFileSummaryDt
         connections: s.connections as u32,
         folders: s.folders as u32,
         has_passwords: s.has_secrets,
+        passwords_bound: s.secrets_bound,
+        entries: s
+            .entries
+            .into_iter()
+            .map(|e| ConnectionsFileEntryDto {
+                name: e.name,
+                driver: e.driver.token().into(),
+                host: e.host,
+                port: e.port,
+                file_path: e.file_path,
+                tls_mode: tls_mode_dto(e.tls_mode),
+                read_only: e.read_only,
+            })
+            .collect(),
     })
 }
 
 /// Import profiles as new entries. With `passphrase`, included passwords are
-/// decrypted and saved in `password_store`.
+/// decrypted and saved in `password_store`. A password is imported only with
+/// the connection settings it was exported with; the passwords of an older
+/// file (format version 1), which carries no such tie, only with
+/// `accept_unbound_passwords` (the user confirmed them).
 pub fn import_connections_file(
     path: String,
     passphrase: Option<String>,
     password_store: String,
+    accept_unbound_passwords: bool,
 ) -> Result<ImportReportDto> {
     let target = crate::audit_log::file_name(&path);
     crate::audit_log::record(
@@ -1418,7 +1460,12 @@ pub fn import_connections_file(
         "imported connections",
         &target,
         "",
-        import_connections_file_unaudited(path, passphrase, password_store),
+        import_connections_file_unaudited(
+            path,
+            passphrase,
+            password_store,
+            accept_unbound_passwords,
+        ),
     )
 }
 
@@ -1426,6 +1473,7 @@ fn import_connections_file_unaudited(
     path: String,
     passphrase: Option<String>,
     password_store: String,
+    accept_unbound_passwords: bool,
 ) -> Result<ImportReportDto> {
     let st = state::get()?;
     let bundle = read_bundle(&path)?;
@@ -1436,13 +1484,18 @@ fn import_connections_file_unaudited(
     }
     let mut stored: Vec<StoredConnection> = Vec::new();
     let store = st.store.lock();
-    let report =
-        profiles::import_connections(&store, &bundle, passphrase.as_deref(), &mut |p, secret| {
+    let report = profiles::import_connections(
+        &store,
+        &bundle,
+        passphrase.as_deref(),
+        accept_unbound_passwords,
+        &mut |p, secret| {
             put_password(st, p, &secret, &password_store)
                 .map_err(|e| ConnectorError::Config(e.to_string()))?;
             stored.push(p.clone());
             Ok(())
-        });
+        },
+    );
     drop(store);
     match report {
         Ok(r) => Ok(ImportReportDto {

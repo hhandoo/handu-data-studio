@@ -5,7 +5,7 @@ use crate::state::{self, DatasetBackend, OpenDataset};
 use anyhow::{Context, Result};
 use hds_file_engine::cells::RowSet;
 use hds_file_engine::database::{list_objects, DbObjectKind, SqliteTable};
-use hds_file_engine::export::{ExportFormat, ExportOutcome};
+use hds_file_engine::export::{ExportFormat, ExportOptions, ExportOutcome};
 use hds_file_engine::format::{FileKind, ViewerKind};
 use hds_file_engine::spreadsheet::Workbook;
 use hds_file_engine::tabular::{ColumnFilter, FilterOp, PageRequest, SortKey, TabularDataset};
@@ -219,6 +219,12 @@ fn export_format_dto(f: ExportFormat) -> ExportFormatDto {
     }
 }
 
+pub(crate) fn export_options(neutralise_formulas: bool) -> ExportOptions {
+    ExportOptions {
+        neutralise_formulas,
+    }
+}
+
 pub(crate) fn export_format(f: ExportFormatDto) -> ExportFormat {
     match f {
         ExportFormatDto::Csv => ExportFormat::Csv,
@@ -382,6 +388,8 @@ pub fn dataset_page(
 /// Export the rows matching the current sort, filters and search to `dest`.
 /// `columns` lists the visible columns in order (all when empty). When `dest`
 /// exists and `overwrite` is false nothing is written and `already_exists` is set.
+/// With `neutralise_formulas`, CSV text cells that start like a spreadsheet
+/// formula (`=`, `+`, `-`, `@`, tab, CR) get a leading `'`.
 #[allow(clippy::too_many_arguments)]
 pub fn export_dataset(
     handle: i64,
@@ -392,19 +400,23 @@ pub fn export_dataset(
     dest: String,
     format: ExportFormatDto,
     overwrite: bool,
+    neutralise_formulas: bool,
 ) -> Result<ExportResultDto> {
     let ds = dataset(handle)?;
     let req = page_request(0, 0, sort, filters, search);
     let dest = PathBuf::from(dest);
     let format = export_format(format);
+    let options = export_options(neutralise_formulas);
     let out = match &*ds.dataset.lock() {
-        DatasetBackend::Duck(d) => d.export(&req, &columns, &dest, format, overwrite)?,
+        DatasetBackend::Duck(d) => {
+            d.export_with(&req, &columns, &dest, format, overwrite, options)?
+        }
         DatasetBackend::Sqlite(t) => {
             anyhow::ensure!(
                 format == ExportFormat::Csv,
                 "SQLite tables can be exported as CSV"
             );
-            t.export_csv(&req, &columns, &dest, overwrite)?
+            t.export_csv_with(&req, &columns, &dest, overwrite, options)?
         }
     };
     Ok(export_result(out))
@@ -588,19 +600,27 @@ pub fn run_sql(session: i64, sql: String, max_rows: u32) -> Result<SqlResultDto>
 }
 
 /// Export the full result of one query (not limited by the row limit), in
-/// the console's session so its tables and views are visible.
+/// the console's session so its tables and views are visible. See
+/// [`export_dataset`] for `neutralise_formulas`.
 pub fn export_sql(
     session: i64,
     sql: String,
     dest: String,
     format: ExportFormatDto,
     overwrite: bool,
+    neutralise_formulas: bool,
 ) -> Result<ExportResultDto> {
     let console = state::get()?.sql_sessions.get_or_create(session)?;
     let out = console
         .analytics
         .lock()
-        .export(&sql, &PathBuf::from(dest), export_format(format), overwrite)
+        .export_with(
+            &sql,
+            &PathBuf::from(dest),
+            export_format(format),
+            overwrite,
+            export_options(neutralise_formulas),
+        )
         .map_err(|e| match e {
             FileEngineError::Cancelled => anyhow::anyhow!("the export was cancelled"),
             other => other.into(),

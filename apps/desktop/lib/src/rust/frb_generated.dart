@@ -321,6 +321,7 @@ abstract class RustLibApi extends BaseApi {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   Future<ExportResultDto> crateApiConnectionsExportFromConnection({
@@ -330,6 +331,7 @@ abstract class RustLibApi extends BaseApi {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   Future<void> crateApiModelerExportModelFile({
@@ -353,6 +355,7 @@ abstract class RustLibApi extends BaseApi {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   Future<void> crateApiProjectsForgetRecentProject({required String path});
@@ -504,6 +507,7 @@ abstract class RustLibApi extends BaseApi {
     required String path,
     String? passphrase,
     required String passwordStore,
+    required bool acceptUnboundPasswords,
   });
 
   Future<String> crateApiModelerImportModelFile({required String path});
@@ -711,6 +715,7 @@ abstract class RustLibApi extends BaseApi {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   Future<String> crateApiPrepPrepSql({
@@ -3087,6 +3092,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -3100,6 +3106,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dest, serializer);
           sse_encode_export_format_dto(format, serializer);
           sse_encode_bool(overwrite, serializer);
+          sse_encode_bool(neutraliseFormulas, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -3121,6 +3128,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           dest,
           format,
           overwrite,
+          neutraliseFormulas,
         ],
         apiImpl: this,
       ),
@@ -3139,6 +3147,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "dest",
           "format",
           "overwrite",
+          "neutraliseFormulas",
         ],
       );
 
@@ -3150,6 +3159,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -3161,6 +3171,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dest, serializer);
           sse_encode_export_format_dto(format, serializer);
           sse_encode_bool(overwrite, serializer);
+          sse_encode_bool(neutraliseFormulas, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -3173,7 +3184,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiConnectionsExportFromConnectionConstMeta,
-        argValues: [id, database, sql, dest, format, overwrite],
+        argValues: [
+          id,
+          database,
+          sql,
+          dest,
+          format,
+          overwrite,
+          neutraliseFormulas,
+        ],
         apiImpl: this,
       ),
     );
@@ -3182,7 +3201,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionsExportFromConnectionConstMeta =>
       const TaskConstMeta(
         debugName: "export_from_connection",
-        argNames: ["id", "database", "sql", "dest", "format", "overwrite"],
+        argNames: [
+          "id",
+          "database",
+          "sql",
+          "dest",
+          "format",
+          "overwrite",
+          "neutraliseFormulas",
+        ],
       );
 
   @override
@@ -3297,6 +3324,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -3307,6 +3335,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dest, serializer);
           sse_encode_export_format_dto(format, serializer);
           sse_encode_bool(overwrite, serializer);
+          sse_encode_bool(neutraliseFormulas, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -3319,7 +3348,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiExplorerExportSqlConstMeta,
-        argValues: [session, sql, dest, format, overwrite],
+        argValues: [session, sql, dest, format, overwrite, neutraliseFormulas],
         apiImpl: this,
       ),
     );
@@ -3327,7 +3356,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiExplorerExportSqlConstMeta => const TaskConstMeta(
     debugName: "export_sql",
-    argNames: ["session", "sql", "dest", "format", "overwrite"],
+    argNames: [
+      "session",
+      "sql",
+      "dest",
+      "format",
+      "overwrite",
+      "neutraliseFormulas",
+    ],
   );
 
   @override
@@ -4686,6 +4722,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String path,
     String? passphrase,
     required String passwordStore,
+    required bool acceptUnboundPasswords,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -4694,6 +4731,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(path, serializer);
           sse_encode_opt_String(passphrase, serializer);
           sse_encode_String(passwordStore, serializer);
+          sse_encode_bool(acceptUnboundPasswords, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -4706,7 +4744,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiConnectionsImportConnectionsFileConstMeta,
-        argValues: [path, passphrase, passwordStore],
+        argValues: [path, passphrase, passwordStore, acceptUnboundPasswords],
         apiImpl: this,
       ),
     );
@@ -4715,7 +4753,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionsImportConnectionsFileConstMeta =>
       const TaskConstMeta(
         debugName: "import_connections_file",
-        argNames: ["path", "passphrase", "passwordStore"],
+        argNames: [
+          "path",
+          "passphrase",
+          "passwordStore",
+          "acceptUnboundPasswords",
+        ],
       );
 
   @override
@@ -6500,6 +6543,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -6510,6 +6554,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dest, serializer);
           sse_encode_export_format_dto(format, serializer);
           sse_encode_bool(overwrite, serializer);
+          sse_encode_bool(neutraliseFormulas, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -6522,7 +6567,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPrepPrepRunToFileConstMeta,
-        argValues: [sessionId, recipeJson, dest, format, overwrite],
+        argValues: [
+          sessionId,
+          recipeJson,
+          dest,
+          format,
+          overwrite,
+          neutraliseFormulas,
+        ],
         apiImpl: this,
       ),
     );
@@ -6530,7 +6582,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiPrepPrepRunToFileConstMeta => const TaskConstMeta(
     debugName: "prep_run_to_file",
-    argNames: ["sessionId", "recipeJson", "dest", "format", "overwrite"],
+    argNames: [
+      "sessionId",
+      "recipeJson",
+      "dest",
+      "format",
+      "overwrite",
+      "neutraliseFormulas",
+    ],
   );
 
   @override
@@ -10703,17 +10762,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ConnectionsFileEntryDto dco_decode_connections_file_entry_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return ConnectionsFileEntryDto(
+      name: dco_decode_String(arr[0]),
+      driver: dco_decode_String(arr[1]),
+      host: dco_decode_String(arr[2]),
+      port: dco_decode_u_16(arr[3]),
+      filePath: dco_decode_String(arr[4]),
+      tlsMode: dco_decode_tls_mode_dto(arr[5]),
+      readOnly: dco_decode_bool(arr[6]),
+    );
+  }
+
+  @protected
   ConnectionsFileSummaryDto dco_decode_connections_file_summary_dto(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ConnectionsFileSummaryDto(
       connections: dco_decode_u_32(arr[0]),
       folders: dco_decode_u_32(arr[1]),
       hasPasswords: dco_decode_bool(arr[2]),
+      passwordsBound: dco_decode_bool(arr[3]),
+      entries: dco_decode_list_connections_file_entry_dto(arr[4]),
     );
   }
 
@@ -11508,6 +11586,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>)
         .map(dco_decode_connection_profile_dto)
+        .toList();
+  }
+
+  @protected
+  List<ConnectionsFileEntryDto> dco_decode_list_connections_file_entry_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_connections_file_entry_dto)
         .toList();
   }
 
@@ -14076,6 +14164,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ConnectionsFileEntryDto sse_decode_connections_file_entry_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_driver = sse_decode_String(deserializer);
+    var var_host = sse_decode_String(deserializer);
+    var var_port = sse_decode_u_16(deserializer);
+    var var_filePath = sse_decode_String(deserializer);
+    var var_tlsMode = sse_decode_tls_mode_dto(deserializer);
+    var var_readOnly = sse_decode_bool(deserializer);
+    return ConnectionsFileEntryDto(
+      name: var_name,
+      driver: var_driver,
+      host: var_host,
+      port: var_port,
+      filePath: var_filePath,
+      tlsMode: var_tlsMode,
+      readOnly: var_readOnly,
+    );
+  }
+
+  @protected
   ConnectionsFileSummaryDto sse_decode_connections_file_summary_dto(
     SseDeserializer deserializer,
   ) {
@@ -14083,10 +14194,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_connections = sse_decode_u_32(deserializer);
     var var_folders = sse_decode_u_32(deserializer);
     var var_hasPasswords = sse_decode_bool(deserializer);
+    var var_passwordsBound = sse_decode_bool(deserializer);
+    var var_entries = sse_decode_list_connections_file_entry_dto(deserializer);
     return ConnectionsFileSummaryDto(
       connections: var_connections,
       folders: var_folders,
       hasPasswords: var_hasPasswords,
+      passwordsBound: var_passwordsBound,
+      entries: var_entries,
     );
   }
 
@@ -15086,6 +15201,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <ConnectionProfileDto>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_connection_profile_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ConnectionsFileEntryDto> sse_decode_list_connections_file_entry_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ConnectionsFileEntryDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_connections_file_entry_dto(deserializer));
     }
     return ans_;
   }
@@ -18257,6 +18386,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_connections_file_entry_dto(
+    ConnectionsFileEntryDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.driver, serializer);
+    sse_encode_String(self.host, serializer);
+    sse_encode_u_16(self.port, serializer);
+    sse_encode_String(self.filePath, serializer);
+    sse_encode_tls_mode_dto(self.tlsMode, serializer);
+    sse_encode_bool(self.readOnly, serializer);
+  }
+
+  @protected
   void sse_encode_connections_file_summary_dto(
     ConnectionsFileSummaryDto self,
     SseSerializer serializer,
@@ -18265,6 +18409,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.connections, serializer);
     sse_encode_u_32(self.folders, serializer);
     sse_encode_bool(self.hasPasswords, serializer);
+    sse_encode_bool(self.passwordsBound, serializer);
+    sse_encode_list_connections_file_entry_dto(self.entries, serializer);
   }
 
   @protected
@@ -19013,6 +19159,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_connection_profile_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_connections_file_entry_dto(
+    List<ConnectionsFileEntryDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_connections_file_entry_dto(item, serializer);
     }
   }
 
