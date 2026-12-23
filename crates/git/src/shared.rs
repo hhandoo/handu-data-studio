@@ -35,7 +35,10 @@ pub(crate) fn check_git_dir(root: &Path) -> GitResult<()> {
     if !meta.is_dir() {
         return Err(GitError::NotARepository);
     }
-    check_repo_files(root, &git, &|v| worktree_is(&git, v, root, true))?;
+    // The whole folder, `.git/modules` included, before anything in it is
+    // read.
+    check_tree(root, &git)?;
+    check_repo_files(root, &git, &|v| worktree_is(root, &git, v, root, true))?;
     check_modules(root, &git.join("modules"))?;
     let gitmodules = root.join(".gitmodules");
     match std::fs::symlink_metadata(&gitmodules) {
@@ -46,7 +49,8 @@ pub(crate) fn check_git_dir(root: &Path) -> GitResult<()> {
             let text = std::fs::read(&gitmodules).map_err(|e| GitError::io(&gitmodules, e))?;
             check_gitmodules_text(&text)?;
         }
-        _ => {}
+        Ok(_) => return Err(refused(".gitmodules is not a regular file")),
+        Err(_) => {}
     }
     Ok(())
 }
@@ -65,41 +69,69 @@ pub(crate) fn check_gitmodules_text(text: &[u8]) -> GitResult<()> {
     )
 }
 
-/// The checks of [`check_git_dir`] on one repository folder `git` (the
-/// project's `.git`, a submodule's `.git` or a folder in `.git/modules`).
-/// `worktree_ok` says which `core.worktree` values are acceptable.
-fn check_repo_files(root: &Path, git: &Path, worktree_ok: &dyn Fn(&str) -> bool) -> GitResult<()> {
-    let shown = |p: &Path| {
-        p.strip_prefix(root)
-            .unwrap_or(p)
-            .display()
-            .to_string()
-            .replace('\\', "/")
-    };
-    // Every entry directly in the folder, everything under `refs` and
-    // `logs`, and the folders directly in `objects`.
-    let mut stack: Vec<(PathBuf, bool)> = vec![(git.to_path_buf(), false)];
-    while let Some((dir, recurse)) = stack.pop() {
+fn shown_in(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root)
+        .unwrap_or(p)
+        .display()
+        .to_string()
+        .replace('\\', "/")
+}
+
+/// Every entry under the Git folder `git`, looked at with `lstat` only
+/// (nothing is read and no link is followed): a symbolic link (or, on
+/// Windows, a junction) anywhere is refused, because libgit2 reads and
+/// writes files all over a Git folder (`info/exclude`, packs, loose objects,
+/// reflogs, a submodule's repository in `modules`) and would follow it, and
+/// so is anything that is neither a regular file nor a folder: a FIFO or
+/// device where Git expects a file blocks the reader for ever. The one
+/// exception is the socket of Git's file system monitor, which nothing
+/// reads as a file.
+fn check_tree(root: &Path, git: &Path) -> GitResult<()> {
+    let mut stack = vec![git.to_path_buf()];
+    while let Some(dir) = stack.pop() {
         let entries = std::fs::read_dir(&dir).map_err(|e| GitError::io(&dir, e))?;
         for entry in entries {
             let entry = entry.map_err(|e| GitError::io(&dir, e))?;
             let path = entry.path();
             let kind = entry.file_type().map_err(|e| GitError::io(&path, e))?;
             if kind.is_symlink() {
-                return Err(refused(&format!("{} is a symbolic link", shown(&path))));
+                return Err(refused(&format!(
+                    "{} is a symbolic link",
+                    shown_in(root, &path)
+                )));
             }
-            if !kind.is_dir() {
-                continue;
-            }
-            let top = dir == git;
-            let name = entry.file_name();
-            if recurse || (top && (name == "refs" || name == "logs")) {
-                stack.push((path, true));
-            } else if top && name == "objects" {
-                stack.push((path, false));
+            if kind.is_dir() {
+                stack.push(path);
+            } else if !kind.is_file() && !is_monitor_socket(&kind, &entry.file_name()) {
+                return Err(refused(&format!(
+                    "{} is not a regular file or folder",
+                    shown_in(root, &path)
+                )));
             }
         }
     }
+    Ok(())
+}
+
+/// `fsmonitor--daemon.ipc`, the socket `git fsmonitor--daemon` keeps in a
+/// Git folder on macOS and Linux.
+#[cfg(unix)]
+fn is_monitor_socket(kind: &std::fs::FileType, name: &std::ffi::OsStr) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    kind.is_socket() && name == "fsmonitor--daemon.ipc"
+}
+
+#[cfg(not(unix))]
+fn is_monitor_socket(_kind: &std::fs::FileType, _name: &std::ffi::OsStr) -> bool {
+    false
+}
+
+/// The checks of [`check_git_dir`] on one repository folder `git` (the
+/// project's `.git`, a submodule's `.git` or a folder in `.git/modules`),
+/// once [`check_tree`] has found only regular files and folders in it.
+/// `worktree_ok` says which `core.worktree` values are acceptable.
+fn check_repo_files(root: &Path, git: &Path, worktree_ok: &dyn Fn(&str) -> bool) -> GitResult<()> {
+    let shown = |p: &Path| shown_in(root, p);
     // libgit2 tries `<folder>/.git` before the folder itself when it opens
     // a submodule's repository: a repository hidden there would escape the
     // checks below. A real Git folder never holds a `.git`.
@@ -171,7 +203,7 @@ fn check_modules(root: &Path, dir: &Path) -> GitResult<()> {
             continue;
         }
         if std::fs::symlink_metadata(path.join("HEAD")).is_ok() {
-            check_repo_files(root, &path, &|v| worktree_is(&path, v, root, false))?;
+            check_repo_files(root, &path, &|v| worktree_is(root, &path, v, root, false))?;
             check_modules(root, &path.join("modules"))?;
         } else {
             check_modules(root, &path)?;
@@ -215,34 +247,126 @@ pub(crate) fn check_nested_repo(root: &Path, rel: &Path) -> GitResult<()> {
         return Err(refused(&format!("{shown}/.git is a symbolic link")));
     }
     if meta.is_dir() {
-        check_repo_files(root, &git, &|v| worktree_is(&git, v, &here, true))?;
+        check_tree(root, &git)?;
+        check_repo_files(root, &git, &|v| worktree_is(root, &git, v, &here, true))?;
         return check_modules(root, &git.join("modules"));
     }
     if !meta.is_file() {
-        return Ok(());
+        return Err(refused(&format!(
+            "{shown}/.git is not a regular file or folder"
+        )));
     }
     let text = std::fs::read(&git).map_err(|e| GitError::io(&git, e))?;
     let text = String::from_utf8_lossy(&text);
     let modules = root.join(".git").join("modules");
+    let outside = || {
+        refused(&format!(
+            "{shown}/.git points to a repository outside the project's .git/modules folder"
+        ))
+    };
     let target = text
         .trim()
         .strip_prefix("gitdir:")
         .map(str::trim)
-        .filter(|v| plain_relative(v))
-        .and_then(|v| lexical(&here.join(v)));
-    match (target, lexical(&modules)) {
-        (Some(t), Some(m)) if t.starts_with(&m) && t != m => {
-            // Checked with `.git/modules` by `check_git_dir`; checked here
-            // again with the stricter working-folder rule.
-            if t.is_dir() {
-                check_repo_files(root, &t, &|v| worktree_is(&t, v, &here, true))?;
-            }
-            Ok(())
+        .and_then(|v| resolve_relative(&here, root, v));
+    let (Some(t), Some(m)) = (target, lexical(&modules)) else {
+        return Err(outside());
+    };
+    if !t.starts_with(&m) || t == m {
+        return Err(outside());
+    }
+    // `.git/modules` was walked by `check_git_dir`, but this runs later
+    // (for status, diffs and checkouts): look again, with `lstat` only, at
+    // every folder on the way and at the whole target.
+    match walk_inside(root, &t) {
+        Walk::Link => Err(refused(&format!(
+            "{shown}/.git points through a symbolic link"
+        ))),
+        Walk::NotFolder => Err(refused(&format!(
+            "{shown}/.git points to something that is not a repository folder"
+        ))),
+        Walk::Missing => Ok(()),
+        Walk::Found(m) if m.is_dir() => {
+            check_tree(root, &t)?;
+            check_repo_files(root, &t, &|v| worktree_is(root, &t, v, &here, true))
         }
-        _ => Err(refused(&format!(
-            "{shown}/.git points to a repository outside the project's .git/modules folder"
+        Walk::Found(_) => Err(refused(&format!(
+            "{shown}/.git points to something that is not a repository folder"
         ))),
     }
+}
+
+/// What [`walk_inside`] found.
+enum Walk {
+    /// A symbolic link on the way or at the end.
+    Link,
+    /// Something on the way that is not a folder.
+    NotFolder,
+    /// Nothing at the end, or on the way.
+    Missing,
+    /// The entry at the end (not a link).
+    Found(std::fs::Metadata),
+}
+
+/// Look at every component from `root` down to `path` (which must be
+/// inside `root`, worked out as text) with `lstat` only, never following a
+/// link.
+fn walk_inside(root: &Path, path: &Path) -> Walk {
+    let (Some(root), Some(path)) = (lexical(root), lexical(path)) else {
+        return Walk::Link;
+    };
+    let Ok(rel) = path.strip_prefix(&root) else {
+        return Walk::Link;
+    };
+    let mut cur = root.clone();
+    let mut last = None;
+    let count = rel.components().count();
+    for (i, c) in rel.components().enumerate() {
+        cur.push(c);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => return Walk::Link,
+            Ok(m) if i + 1 < count && !m.is_dir() => return Walk::NotFolder,
+            Ok(m) => last = Some(m),
+            Err(_) => return Walk::Missing,
+        }
+    }
+    match last {
+        Some(m) => Walk::Found(m),
+        // `path` is `root` itself, which the person chose.
+        None => match std::fs::metadata(&cur) {
+            Ok(m) => Walk::Found(m),
+            Err(_) => Walk::Missing,
+        },
+    }
+}
+
+/// A relative `value` (as Git writes in a `.git` file or `core.worktree`)
+/// joined to `base`: `..` only at the start and no further up than `root`,
+/// then plain names. A `..` after a name would be resolved by the system
+/// through whatever that name is (a link to elsewhere), not as text.
+fn resolve_relative(base: &Path, root: &Path, value: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    if !plain_relative(value) {
+        return None;
+    }
+    let (Some(base), Some(root)) = (lexical(base), lexical(root)) else {
+        return None;
+    };
+    let depth = base.strip_prefix(&root).ok()?.components().count();
+    let mut ups = 0usize;
+    let mut named = false;
+    for c in Path::new(value).components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir if !named => ups += 1,
+            Component::Normal(_) => named = true,
+            _ => return None,
+        }
+    }
+    if ups > depth {
+        return None;
+    }
+    lexical(&base.join(value))
 }
 
 /// A relative path made of plain names, `.` and `..`, written with `/`
@@ -285,29 +409,31 @@ fn lexical(path: &Path) -> Option<PathBuf> {
 
 /// Whether `core.worktree = value` in the repository folder `git` names
 /// `folder` (or, unless `exact`, a folder inside it), worked out as text so
-/// that nothing is looked up first. Network and device paths never are.
-fn worktree_is(git: &Path, value: &str, folder: &Path, exact: bool) -> bool {
+/// that nothing is looked up first; a relative value may climb with `..`
+/// only at its start and no higher than the project folder `root`. Then the
+/// folders from `folder` down to the named one are looked at with `lstat`,
+/// and a symbolic link among them is refused. Network and device paths
+/// never are accepted.
+fn worktree_is(root: &Path, git: &Path, value: &str, folder: &Path, exact: bool) -> bool {
     if crate::repo::is_network_or_device_path(value) {
         return false;
     }
     let p = Path::new(value);
     let joined = if p.is_absolute() {
-        p.to_path_buf()
-    } else if plain_relative(value) {
-        git.join(p)
+        if p.components().any(|c| c == std::path::Component::ParentDir) {
+            return false;
+        }
+        lexical(p)
     } else {
+        // `..` may climb from `git` up to the project folder, not past it.
+        resolve_relative(git, root, value)
+    };
+    let (Some(a), Some(f)) = (joined, lexical(folder)) else {
         return false;
     };
-    match (lexical(&joined), lexical(folder)) {
-        (Some(a), Some(f)) => {
-            if exact {
-                a == f
-            } else {
-                a.starts_with(&f)
-            }
-        }
-        _ => false,
-    }
+    let fits = if exact { a == f } else { a.starts_with(&f) };
+    // No symbolic link between the folder and the working folder named.
+    fits && !matches!(walk_inside(&f, &a), Walk::Link | Walk::NotFolder)
 }
 
 /// Settings in a repository's own configuration that make libgit2 read a
@@ -331,7 +457,9 @@ pub(crate) fn file_inside(root: &Path, value: &str) -> bool {
         return false;
     }
     let p = Path::new(value);
-    if !p.is_absolute() {
+    // A `..` would be resolved by the system through whatever comes before
+    // it, not as text.
+    if !p.is_absolute() || p.components().any(|c| c == std::path::Component::ParentDir) {
         return false;
     }
     let (Some(file), Some(root)) = (lexical(p), lexical(root)) else {
@@ -343,16 +471,11 @@ pub(crate) fn file_inside(root: &Path, value: &str) -> bool {
     if rel.as_os_str().is_empty() {
         return false;
     }
-    let mut cur = root.clone();
-    for c in rel.components() {
-        cur.push(c);
-        match std::fs::symlink_metadata(&cur) {
-            Ok(m) if m.file_type().is_symlink() => return false,
-            Ok(_) => {}
-            Err(_) => break,
-        }
+    match walk_inside(&root, &file) {
+        Walk::Missing => true,
+        Walk::Found(m) => m.is_file(),
+        Walk::Link | Walk::NotFolder => false,
     }
-    true
 }
 
 /// Which values of the checked `core` settings a configuration may hold.

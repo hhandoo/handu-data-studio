@@ -1210,3 +1210,255 @@ fn a_repository_hidden_inside_a_git_folder_is_refused() {
     let e = Repository::open(&root).expect_err("a .git inside .git");
     assert!(e.to_string().contains(".git holds a .git"), "{e}");
 }
+
+// ---- Links and special files anywhere in a Git folder -----------------------------------
+
+/// libgit2 reads files all over a Git folder on every status (`info/exclude`,
+/// packs, loose objects, a submodule's repository). A symbolic link there
+/// makes it read outside the project (on Windows, a network share that
+/// receives the person's sign-in hash).
+#[cfg(unix)]
+#[test]
+fn symbolic_links_anywhere_in_a_git_folder_are_refused() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, repo) = project(dir.path());
+    drop(repo);
+    write(&root, "secret.txt", "s\n");
+    let ex = outside.join("ex");
+    fs::write(&ex, "secret.txt\n").expect("write");
+    let pack_dir = root.join(".git/objects/pack");
+    fs::create_dir_all(&pack_dir).expect("dir");
+    let loose = fs::read_dir(root.join(".git/objects"))
+        .expect("read")
+        .map(|e| e.expect("entry").path())
+        .find(|p| p.file_name().is_some_and(|n| n.len() == 2))
+        .expect("a loose object folder");
+    let cases = [
+        (root.join(".git/info/exclude"), ex.clone()),
+        (pack_dir.join("pack-0000.pack"), outside.join("pack")),
+        (pack_dir.join("pack-0000.idx"), outside.join("idx")),
+        (
+            loose.join("0123456789abcdef0123456789abcdef012345"),
+            outside.join("obj"),
+        ),
+        (root.join(".git/hooks/evil"), outside.clone()),
+        (root.join(".git/info/deeper/x"), outside.clone()),
+    ];
+    for (link, target) in cases {
+        let saved = dir.path().join("saved");
+        let existed = fs::symlink_metadata(&link).is_ok();
+        if existed {
+            fs::rename(&link, &saved).expect("move away");
+        }
+        if let Some(parent) = link.parent() {
+            fs::create_dir_all(parent).expect("dir");
+        }
+        symlink(&target, &link).expect("link");
+        let r = Repository::open(&root).and_then(|r| r.status());
+        let shown = link
+            .strip_prefix(&root)
+            .expect("inside")
+            .display()
+            .to_string();
+        let e = r.expect_err(&shown);
+        assert!(e.to_string().contains("symbolic link"), "{shown}: {e}");
+        assert!(e.to_string().contains(&shown), "{shown}: {e}");
+        fs::remove_file(&link).expect("rm");
+        if existed {
+            fs::rename(&saved, &link).expect("move back");
+        }
+    }
+    Repository::open(&root)
+        .expect("opens without the links")
+        .status()
+        .expect("status");
+}
+
+/// A submodule's `.git` file may point into `.git/modules`, but not through a
+/// symbolic link planted there: libgit2 (and a check that follows links)
+/// would open the repository the link leads to.
+#[cfg(unix)]
+#[test]
+fn a_submodule_git_file_cannot_point_through_a_link_in_git_modules() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, repo) = project(dir.path());
+    add_gitlink(&root, &repo);
+    drop(repo);
+    // The submodule's repository moved outside, with an include tripwire.
+    let subgit = outside.join("subgit");
+    fs::rename(root.join("sub/.git"), &subgit).expect("move");
+    let wire = Tripwire::new(outside.join("include-pipe"));
+    let clean = fs::read(subgit.join("config")).expect("read");
+    let mut text = clean.clone();
+    text.extend_from_slice(format!("[include]\n\tpath = {}\n", wire.path.display()).as_bytes());
+    // A module folder that looks real, with the link in one of its subfolders.
+    fs::create_dir_all(root.join(".git/modules/sub/hooks")).expect("dir");
+    write(&root, ".git/modules/sub/HEAD", "ref: refs/heads/main\n");
+    symlink(&subgit, root.join(".git/modules/sub/hooks/evil")).expect("link");
+    fs::write(
+        root.join("sub/.git"),
+        "gitdir: ../.git/modules/sub/hooks/evil\n",
+    )
+    .expect("write");
+    write(&root, "sub/a.txt", "changed\n");
+    // With a plain configuration behind the link, nothing else would stop it.
+    fs::write(subgit.join("config"), &clean).expect("write");
+    let e = Repository::open(&root)
+        .and_then(|r| r.status())
+        .expect_err("plain repository behind a link in .git/modules");
+    assert!(e.to_string().contains("symbolic link"), "{e}");
+    fs::write(subgit.join("config"), &text).expect("write");
+    let r = Repository::open(&root).and_then(|r| r.status());
+    let touched = wire.release();
+    assert!(!touched, "libgit2 opened the repository behind the link");
+    let e = r.expect_err("link in .git/modules");
+    assert!(e.to_string().contains("symbolic link"), "{e}");
+}
+
+/// Run `Repository::open(root)` and `status` with a time limit. A FIFO that
+/// something opens blocks; it is unblocked here so that the test ends.
+#[cfg(unix)]
+fn open_and_status_within(root: &Path, fifo: &Path) -> Result<GitResult<()>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let r = root.to_path_buf();
+    let worker = std::thread::spawn(move || {
+        let out = Repository::open(&r).and_then(|repo| repo.status().map(|_| ()));
+        let _ = tx.send(out);
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        Ok(out) => {
+            worker.join().expect("join");
+            Ok(out)
+        }
+        Err(_) => {
+            // Give the blocked reader a writer and an end of file, until it
+            // returns.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while !worker.is_finished() && std::time::Instant::now() < deadline {
+                if let Ok(f) = fs::OpenOptions::new().read(true).write(true).open(fifo) {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    drop(f);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(format!("opening the project hung on {}", fifo.display()))
+        }
+    }
+}
+
+/// A FIFO or device where Git expects a file makes libgit2 (or the app's own
+/// configuration check) block for ever, which hangs the Source Control
+/// refresh. Only regular files and folders are accepted in a Git folder.
+#[cfg(unix)]
+#[test]
+fn special_files_in_a_git_folder_are_refused() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, _outside, repo) = project(dir.path());
+    add_gitlink(&root, &repo);
+    drop(repo);
+    fs::create_dir_all(root.join(".git/modules/m")).expect("dir");
+    write(&root, ".git/modules/m/HEAD", "ref: refs/heads/main\n");
+    for rel in [
+        ".git/config",
+        ".git/HEAD",
+        ".git/info/exclude",
+        ".git/modules/m/HEAD",
+        ".git/modules/m/config",
+        "sub/.git/config",
+        "sub/.git/info/exclude",
+        ".gitmodules",
+    ] {
+        let p = root.join(rel);
+        let saved = dir.path().join("saved");
+        let existed = fs::symlink_metadata(&p).is_ok();
+        if existed {
+            fs::rename(&p, &saved).expect("move away");
+        }
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).expect("dir");
+        }
+        let status = std::process::Command::new("mkfifo")
+            .arg(&p)
+            .status()
+            .expect("mkfifo");
+        assert!(status.success());
+        write(&root, "sub/a.txt", "changed\n");
+        let out = open_and_status_within(&root, &p);
+        fs::remove_file(&p).expect("rm");
+        if existed {
+            fs::rename(&saved, &p).expect("move back");
+        }
+        let e = out.expect(rel).expect_err(rel);
+        assert!(e.to_string().contains("not a regular file"), "{rel}: {e}");
+    }
+    Repository::open(&root)
+        .expect("opens without the special files")
+        .status()
+        .expect("status");
+}
+
+/// A `..` after a name is resolved by the system through that name, which
+/// may be a symbolic link to elsewhere: it is never worked out as text.
+#[cfg(unix)]
+#[test]
+fn a_parent_step_after_a_linked_name_is_not_worked_out_as_text() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, repo) = project(dir.path());
+    add_gitlink(&root, &repo);
+    drop(repo);
+    let original = fs::read(root.join(".git/config")).expect("read");
+
+    // core.excludesFile = <root>/x/../ignore, with x a link to outside/a.
+    fs::create_dir_all(outside.join("a")).expect("dir");
+    let wire = Tripwire::new(outside.join("ignore"));
+    symlink(outside.join("a"), root.join("x")).expect("link");
+    let mut text = original.clone();
+    text.extend_from_slice(
+        format!("[core]\n\texcludesFile = {}/x/../ignore\n", root.display()).as_bytes(),
+    );
+    fs::write(root.join(".git/config"), &text).expect("write");
+    let r = Repository::open(&root).and_then(|r| r.status());
+    assert!(
+        !wire.release(),
+        "libgit2 read the ignore file through the link"
+    );
+    let e = r.expect_err("excludesFile through a link");
+    assert!(e.to_string().contains("excludesFile"), "{e}");
+    fs::write(root.join(".git/config"), &original).expect("restore");
+    fs::remove_file(root.join("x")).expect("rm");
+
+    // core.worktree = ../x/.. in the project's .git, with x a link.
+    symlink(outside.join("a"), root.join("x")).expect("link");
+    let mut text = original.clone();
+    text.extend_from_slice(b"[core]\n\tworktree = ../x/..\n");
+    fs::write(root.join(".git/config"), &text).expect("write");
+    let e = Repository::open(&root).expect_err("worktree through a link");
+    assert!(e.to_string().contains("core.worktree"), "{e}");
+    fs::write(root.join(".git/config"), &original).expect("restore");
+    fs::remove_file(root.join("x")).expect("rm");
+
+    // sub/.git = "gitdir: x/../../.git/modules/sub", with sub/x a link to
+    // outside/a/b: the system goes to outside/.git/modules/sub.
+    let elsewhere = outside.join(".git/modules");
+    fs::create_dir_all(&elsewhere).expect("dir");
+    fs::create_dir_all(outside.join("a/b")).expect("dir");
+    fs::rename(root.join("sub/.git"), elsewhere.join("sub")).expect("move");
+    let wire = Tripwire::new(outside.join("include-pipe"));
+    let cfg = elsewhere.join("sub/config");
+    let mut text = fs::read(&cfg).expect("read");
+    text.extend_from_slice(format!("[include]\n\tpath = {}\n", wire.path.display()).as_bytes());
+    fs::write(&cfg, &text).expect("write");
+    symlink(outside.join("a/b"), root.join("sub/x")).expect("link");
+    fs::write(root.join("sub/.git"), "gitdir: x/../../.git/modules/sub\n").expect("write");
+    write(&root, "sub/a.txt", "changed\n");
+    let r = Repository::open(&root).and_then(|r| r.status());
+    assert!(
+        !wire.release(),
+        "libgit2 opened the repository the link leads to"
+    );
+    let e = r.expect_err("gitdir through a link");
+    assert!(e.to_string().contains("sub/.git points"), "{e}");
+}
