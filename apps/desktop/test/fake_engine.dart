@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:handu_forge/src/engine/engine.dart';
+import 'package:sql_editor/sql_editor.dart' show sqlChangeKinds;
 
 /// In-memory [Engine] for widget tests. It models a single CSV-like dataset
 /// with [rowCount] rows so paging, sorting and search requests can be
@@ -762,6 +763,20 @@ class FakeEngine implements Engine {
       statementsExecuted: 1,
       elapsedMs: 1,
     );
+  }
+
+  /// What [destructiveStatementKinds] reports for a text, standing in for
+  /// the engine's reading with every dialect. Texts not listed fall back to
+  /// the editor's own reading ([sqlChangeKinds]).
+  final Map<String, List<String>> destructiveKinds = <String, List<String>>{};
+
+  @override
+  Future<List<String>> destructiveStatementKinds(String sql) async {
+    final known = destructiveKinds[sql];
+    if (known != null) {
+      return known;
+    }
+    return sqlChangeKinds(sql).toList()..sort();
   }
 
   /// When set, [executeOnConnection] waits for it (a long-running query).

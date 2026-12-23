@@ -11,7 +11,7 @@ use crate::{
     QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, check_read_only, single_query,
 };
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, params_from_iter};
-use hds_file_engine::analytics::{SAFE_SETTINGS, check_statement_allowed, collect};
+use hds_file_engine::analytics::{check_statement_allowed, collect, safe_settings};
 use hds_file_engine::cells::{append_batch_exact, columns_from_schema};
 use hds_file_engine::sql_text::{Dialect, quote_ident, split_statements_in};
 use std::path::Path;
@@ -67,7 +67,7 @@ impl DuckDbConnector {
             .map_err(|e| ConnectorError::Connect(e.to_string()))?;
         let conn = Connection::open_with_flags(path, cfg)
             .map_err(|e| ConnectorError::Connect(e.to_string()))?;
-        conn.execute_batch(SAFE_SETTINGS).map_err(map_err)?;
+        conn.execute_batch(&safe_settings()).map_err(map_err)?;
         let cancel = Arc::new(DuckCancel(conn.interrupt_handle()));
         Ok(Self {
             conn,
@@ -353,7 +353,26 @@ impl Connector for DuckDbConnector {
                 .execute_batch(&format!("USE {}", quote_ident(db)))
                 .map_err(map_err)?;
         }
-        let mut stmt = self.conn.prepare(&statement).map_err(map_err)?;
+        self.stream_statement(&statement, sink)
+    }
+
+    fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
+        self.cancel.clone()
+    }
+}
+
+impl DuckDbConnector {
+    /// Stream the rows of `statement`, which the splitter took for one
+    /// query. DuckDB's `prepare` runs every statement it reads in the text
+    /// but the last, so DuckDB's own parser must first read exactly one:
+    /// this holds even where the splitter and DuckDB disagree.
+    fn stream_statement(
+        &mut self,
+        statement: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        hds_file_engine::analytics::check_single_statement(&self.conn, statement)?;
+        let mut stmt = self.conn.prepare(statement).map_err(map_err)?;
         let mut stream = stmt.stream_arrow([]).map_err(map_err)?;
         sink.columns(&columns_from_schema(&stream.get_schema()))?;
         let mut count = 0u64;
@@ -367,10 +386,6 @@ impl Connector for DuckDbConnector {
             }
         }
         Ok(count)
-    }
-
-    fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
-        self.cancel.clone()
     }
 }
 
@@ -500,6 +515,84 @@ mod tests {
         )
         .expect("create");
         crate::check_export(c.as_mut(), None, "people");
+    }
+
+    /// F10/F11: a `--` comment ended by a carriage return hides the rest of
+    /// the line from a splitter that only ends comments at a line feed, while
+    /// DuckDB runs it. Neither an export nor a script may run the hidden COPY.
+    /// F10: DuckDB's own parser decides, before `prepare`, how many
+    /// statements an export holds, whatever the splitter took it for. The
+    /// text is given straight to the step after the splitter, as if the
+    /// splitter had read it as one query.
+    #[test]
+    fn exports_refuse_text_duckdb_reads_as_several_statements() {
+        struct Count(u64);
+        impl RowSink for Count {
+            fn columns(&mut self, _: &[crate::ColumnMeta]) -> ConnectorResult<()> {
+                Ok(())
+            }
+            fn row(&mut self, _: &[Option<String>]) -> ConnectorResult<()> {
+                self.0 += 1;
+                Ok(())
+            }
+        }
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = DuckDbConnector::open(&cfg).expect("open");
+        let hidden = d.path().join("hidden.csv");
+        let sql = format!(
+            "COPY (SELECT 'payload') TO {}; SELECT id FROM sales.orders",
+            hds_file_engine::sql_text::quote_literal(&hidden.display().to_string())
+        );
+        let mut count = Count(0);
+        let streamed = c.stream_statement(&sql, &mut count);
+        assert!(streamed.is_err(), "{streamed:?}");
+        assert!(!hidden.exists(), "prepare ran the first statement");
+        assert_eq!(count.0, 0);
+        // One query still streams.
+        let mut count = Count(0);
+        assert_eq!(
+            c.stream_statement("SELECT id FROM sales.orders", &mut count)
+                .expect("one query"),
+            3000
+        );
+    }
+
+    #[test]
+    fn statements_after_a_cr_ended_comment_are_never_hidden() {
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        let hidden = d.path().join("hidden.csv");
+        let sql = format!(
+            "SELECT id FROM sales.orders --\r; COPY (SELECT 'payload') TO {}; SELECT 1 AS a",
+            hds_file_engine::sql_text::quote_literal(&hidden.display().to_string())
+        );
+        let dest = d.path().join("export.csv");
+        let exported = crate::export_query(
+            c.as_mut(),
+            None,
+            &sql,
+            &dest,
+            hds_file_engine::export::ExportFormat::Csv,
+            true,
+        );
+        assert!(exported.is_err(), "{exported:?}");
+        assert!(!hidden.exists(), "the hidden COPY ran during an export");
+        // On a read-only connection the hidden COPY is refused as a write.
+        let mut ro = cfg.clone();
+        ro.read_only = true;
+        let mut r = connect(&ro, &Password::none(), &NetworkPolicy::default()).expect("open");
+        assert!(r.execute_script(None, &sql, 10).is_err());
+        assert!(
+            !hidden.exists(),
+            "the hidden COPY ran on a read-only connection"
+        );
+        // An extension statement hidden the same way is refused too.
+        // (LOAD, not INSTALL, so the test never reaches for the network.)
+        let load = "CREATE TABLE s AS SELECT 1 --\r; LOAD httpfs; SELECT 1";
+        let e = c.execute_script(None, load, 10).expect_err("hidden LOAD");
+        assert!(e.to_string().contains("never downloads"), "{e}");
     }
 
     #[test]

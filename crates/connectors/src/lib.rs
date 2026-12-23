@@ -27,7 +27,7 @@ mod tls;
 mod util;
 
 use hds_core::{NetworkPolicy, NetworkPurpose};
-use hds_file_engine::sql_text::{Dialect, leading_keyword_in, split_statements_in, words_in};
+use hds_file_engine::sql_text::{Dialect, leading_keyword_in, split_statements_in};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
@@ -762,20 +762,168 @@ pub fn check_read_only(driver: Driver, statement: &str) -> ConnectorResult<()> {
         )));
     }
     if matches!(driver, Driver::MySql | Driver::MariaDb) {
-        // Any OUTFILE or DUMPFILE word, wherever comments or spaces put it
-        // (`INTO/**/OUTFILE`), and inside `/*!…*/`, which MySQL runs.
-        let words = words_in(statement, driver.dialect());
-        if words.iter().any(|w| w == "outfile" || w == "dumpfile") {
+        // OUTFILE or DUMPFILE anywhere in the text, whatever comments, quotes
+        // or spaces surround it: where it is code depends on the server
+        // (`/*!…*/` and MariaDB's `/*M!…*/` run; NO_BACKSLASH_ESCAPES and
+        // ANSI_QUOTES move where strings end), so text that could be the
+        // clause is refused even inside a string or a comment.
+        let lowered = statement.to_ascii_lowercase();
+        if lowered.contains("outfile") || lowered.contains("dumpfile") {
             return Err(ConnectorError::ReadOnly(
                 "this connection is read-only: SELECT … INTO OUTFILE/DUMPFILE is not allowed"
                     .into(),
             ));
         }
     }
+    if driver == Driver::Postgres
+        && let Some(name) = postgres_outside_effect(statement)
+    {
+        return Err(ConnectorError::ReadOnly(format!(
+            "this connection is read-only: {name} acts outside the read-only transaction and is \
+             not allowed"
+        )));
+    }
     if driver == Driver::DuckDb {
         hds_file_engine::analytics::check_statement_allowed(statement)?;
     }
     Ok(())
+}
+
+/// The kinds (`DROP`, `DELETE`, …) of the statements in `sql` that drop,
+/// empty or change data or structure, sorted and without repeats; empty
+/// when there are none. SQL Studio asks for confirmation before it runs such
+/// statements on a writable connection (HDS-081).
+///
+/// The text is read with the lexical rules of every engine (DuckDB,
+/// PostgreSQL, MySQL/MariaDB, SQLite) and the kinds of all readings are
+/// kept, so a statement that the editor's reading, or one engine's, would
+/// take for a comment or a string is still found. A statement counts by its
+/// first keyword (inside MySQL's `/*!…*/` code too); a `WITH` by the
+/// data-changing keyword it holds, and `EXPLAIN ANALYZE`, which runs its
+/// statement, by the statement it explains.
+pub fn destructive_kinds(sql: &str) -> Vec<String> {
+    use hds_file_engine::sql_text::words_in;
+    const DESTRUCTIVE: &[&str] = &[
+        "delete", "drop", "truncate", "alter", "update", "rename", "grant", "revoke", "merge",
+        "replace",
+    ];
+    const CHANGES: &[&str] = &["delete", "update", "merge"];
+    let mut kinds: Vec<String> = Vec::new();
+    for dialect in [
+        Dialect::DuckDb,
+        Dialect::Postgres,
+        Dialect::MySql,
+        Dialect::Sqlite,
+    ] {
+        for stmt in split_statements_in(sql, dialect) {
+            let words = words_in(&stmt, dialect);
+            let mut first = leading_keyword_in(&stmt, dialect);
+            if first.is_empty() {
+                // MySQL's `/*!…*/` code: its first word.
+                first = words.first().cloned().unwrap_or_default();
+            }
+            let find = |list: &[&str]| words.iter().find(|w| list.contains(&w.as_str())).cloned();
+            let kind = match first.as_str() {
+                k if DESTRUCTIVE.contains(&k) => Some(k.to_string()),
+                "with" => find(CHANGES),
+                "explain" if words.iter().any(|w| w == "analyze" || w == "analyse") => {
+                    find(DESTRUCTIVE)
+                }
+                _ => None,
+            };
+            kinds.extend(kind.map(|k| k.to_ascii_uppercase()));
+        }
+    }
+    kinds.sort();
+    kinds.dedup();
+    kinds
+}
+
+/// PostgreSQL functions whose effects a read-only transaction does not
+/// cover: other sessions (dblink opens one that can write), other backends,
+/// session-level locks that outlive the transaction, files on the server,
+/// the server's configuration, and functions that run SQL given as text.
+/// `true` marks a prefix (`pg_advisory_lock`, `pg_advisory_unlock_all`, …).
+const PG_OUTSIDE_EFFECTS: &[(&str, bool)] = &[
+    ("dblink", false),
+    ("dblink_", true),
+    ("pg_terminate_backend", false),
+    ("pg_cancel_backend", false),
+    ("pg_signal_backend", false),
+    ("pg_reload_conf", false),
+    ("pg_rotate_logfile", false),
+    ("pg_log_backend_memory_contexts", false),
+    ("pg_advisory_", true),
+    ("pg_try_advisory_", true),
+    ("lo_import", false),
+    ("lo_export", false),
+    ("lo_unlink", false),
+    ("lo_create", false),
+    ("lo_creat", false),
+    ("lo_from_bytea", false),
+    ("lo_put", false),
+    ("lo_truncate", false),
+    ("lo_truncate64", false),
+    ("pg_file_", true),
+    ("pg_logical_emit_message", false),
+    ("pg_create_restore_point", false),
+    ("pg_switch_wal", false),
+    ("pg_promote", false),
+    ("pg_backup_start", false),
+    ("pg_backup_stop", false),
+    ("pg_start_backup", false),
+    ("pg_stop_backup", false),
+    ("pg_create_physical_replication_slot", false),
+    ("pg_create_logical_replication_slot", false),
+    ("pg_drop_replication_slot", false),
+    ("pg_copy_physical_replication_slot", false),
+    ("pg_copy_logical_replication_slot", false),
+    ("pg_replication_origin_", true),
+    ("pg_stat_reset", true),
+    ("pg_import_system_collations", false),
+    ("pg_logical_slot_get_", true),
+    ("pg_replication_slot_advance", false),
+    ("pg_wal_replay_pause", false),
+    ("pg_wal_replay_resume", false),
+    ("pg_log_standby_snapshot", false),
+    // Reaches other sessions; allowed in a read-only transaction.
+    ("pg_notify", false),
+    ("set_config", false),
+    // Functions that run SQL given as text: inside it, escapes (`E'\x64…'`,
+    // `U&'…'`) can spell any name of this list unseen.
+    ("query_to_xml", true),
+    ("ts_stat", false),
+    ("ts_rewrite", false),
+    ("crosstab", true),
+    ("connectby", false),
+    ("xpath_table", false),
+];
+
+/// The first function of [`PG_OUTSIDE_EFFECTS`] that `statement` names, as
+/// a whole name anywhere in the text (also inside strings and quoted names,
+/// so neither a lexical trick nor SQL given as text hides it), or a note
+/// that a `U&"…"` name, whose escapes can spell any name, is not allowed.
+///
+/// A list cannot know every such function (one a database administrator
+/// wrote, or one of an extension): the real protection is a database role
+/// that may only read, which `docs/architecture/security.md` recommends.
+fn postgres_outside_effect(statement: &str) -> Option<String> {
+    let lowered = statement.to_ascii_lowercase();
+    let bytes = lowered.as_bytes();
+    let name_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || b >= 0x80;
+    for &(name, prefix) in PG_OUTSIDE_EFFECTS {
+        for (at, _) in lowered.match_indices(name) {
+            let before_ok = at == 0 || !name_byte(bytes[at - 1]);
+            let after = at + name.len();
+            let after_ok = prefix || after == bytes.len() || !name_byte(bytes[after]);
+            if before_ok && after_ok {
+                return Some(name.trim_end_matches('_').to_string());
+            }
+        }
+    }
+    lowered
+        .contains("u&\"")
+        .then(|| "a U&\"…\" name".to_string())
 }
 
 /// Shared check of [`export_query`] for every driver's tests. `table` must
@@ -1046,6 +1194,162 @@ mod tests {
         assert!(check_read_only(Driver::MySql, "SELECT * FROM t INTO OUTFILE '/tmp/x'").is_err());
         assert!(check_read_only(Driver::Sqlite, "PRAGMA table_info(t)").is_ok());
         assert!(check_read_only(Driver::Postgres, "PRAGMA x").is_err());
+    }
+
+    /// F18/F53: OUTFILE and DUMPFILE are refused wherever they appear,
+    /// whatever the server's SQL mode makes of the quotes around them.
+    #[test]
+    fn read_only_mysql_refuses_server_file_writes_in_any_spelling() {
+        for driver in [Driver::MySql, Driver::MariaDb] {
+            for bad in [
+                "SELECT 'payload' /*M! INTO DUMPFILE '/var/lib/mysql/x' */",
+                "SELECT 'payload' /*M!100100 INTO OUTFILE '/tmp/x' */",
+                "SELECT 1 /*!50000 INTO OUTFILE '/tmp/x' */",
+                "SELECT '\\' INTO OUTFILE '/tmp/x' -- '",
+                "SELECT \"\\\" INTO DumpFile '/tmp/x' -- \"",
+                "SELECT 1 INTO/**/OUTFILE '/tmp/x'",
+            ] {
+                assert!(
+                    matches!(
+                        check_read_only(driver, bad),
+                        Err(ConnectorError::ReadOnly(_))
+                    ),
+                    "{driver:?}: {bad}"
+                );
+            }
+            assert!(check_read_only(driver, "SELECT 'a' AS x, 2 INTO @v").is_ok());
+        }
+    }
+
+    /// F59: on PostgreSQL a SELECT may call functions whose effects the
+    /// read-only transaction does not cover; known ones are refused.
+    /// F11: whichever engine reads the text, a statement that changes data
+    /// or structure is found, also where the editor's own reading (or
+    /// another engine's) takes it for a comment or a string.
+    #[test]
+    fn destructive_kinds_are_found_with_every_engines_rules() {
+        for (sql, kind) in [
+            ("DROP TABLE t", "DROP"),
+            ("  -- note\n/* c */ delete from t", "DELETE"),
+            // DuckDB and PostgreSQL end -- comments at a carriage return.
+            (
+                "SELECT count(*) FROM orders -- totals\r; DROP TABLE orders",
+                "DROP",
+            ),
+            // MySQL: a backslash escapes the quote, so the string ends later.
+            ("SELECT 'x\\''; DELETE FROM orders; -- '", "DELETE"),
+            // MySQL has no dollar quotes: $a$ is a name there.
+            ("SELECT $a$; DROP TABLE t; $a$", "DROP"),
+            // PostgreSQL and DuckDB have no backtick names.
+            ("SELECT `; TRUNCATE t; `", "TRUNCATE"),
+            // MySQL and MariaDB run executable comments.
+            ("/*!50000 DROP TABLE t */", "DROP"),
+            ("SELECT 1 /*M! ; DROP TABLE t */", "DROP"),
+            (
+                "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
+                "DELETE",
+            ),
+            ("WITH x AS (SELECT 1) UPDATE t SET a = 1", "UPDATE"),
+            ("EXPLAIN ANALYZE DELETE FROM t", "DELETE"),
+            ("explain (analyze) update t set a = 1", "UPDATE"),
+            ("ALTER TABLE t ADD COLUMN c INT", "ALTER"),
+            ("GRANT ALL ON t TO u", "GRANT"),
+            ("REPLACE INTO t VALUES (1)", "REPLACE"),
+        ] {
+            let kinds = destructive_kinds(sql);
+            assert!(
+                kinds.iter().any(|k| k == kind),
+                "{sql:?}: {kinds:?} lacks {kind}"
+            );
+        }
+        for sql in [
+            "SELECT 1; select 2",
+            "SELECT * FROM deleted_rows",
+            "SELECT 'DROP TABLE t'",
+            "SELECT replace(name, 'a', 'b') FROM t",
+            "INSERT INTO t VALUES (1)",
+            "CREATE TABLE t (a INT)",
+            "WITH x AS (SELECT 1) SELECT * FROM x",
+            "EXPLAIN DELETE FROM t",
+            "-- drop it later\nSELECT 1",
+            "/* DROP TABLE t; */ SELECT 1",
+        ] {
+            assert_eq!(destructive_kinds(sql), Vec::<String>::new(), "{sql}");
+        }
+        assert_eq!(
+            destructive_kinds("delete from a; DROP TABLE b; delete from c"),
+            vec!["DELETE".to_string(), "DROP".to_string()]
+        );
+    }
+
+    #[test]
+    fn read_only_postgres_refuses_functions_with_outside_effects() {
+        for bad in [
+            "SELECT dblink_exec('dbname=prod', 'DELETE FROM customers')",
+            "SELECT * FROM public.dblink('dbname=prod', 'SELECT 1') AS t(a int)",
+            "SELECT \"dblink_exec\"('a', 'b')",
+            "SELECT U&\"\\0064blink_exec\"('a', 'b')",
+            "select u&\"d\\006Clink\"('a', 'b')",
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity",
+            "SELECT pg_cancel_backend(1)",
+            "SELECT pg_advisory_lock(1)",
+            "SELECT pg_try_advisory_lock_shared(1)",
+            "SELECT lo_export(1234, '/tmp/x')",
+            "SELECT pg_reload_conf()",
+            "SELECT set_config('search_path', 'x', false)",
+            "SELECT * FROM query_to_xml('SELECT 1', true, true, '')",
+            "SELECT * FROM ts_stat('SELECT 1')",
+            "WITH x AS (SELECT pg_advisory_lock(1)) SELECT * FROM x",
+            // ts_rewrite runs the SELECT given as text, whose escapes can
+            // spell any name.
+            "SELECT ts_rewrite('a'::tsquery, E'SELECT \\x64blink_exec(''dbname=prod'',''DELETE FROM \
+             customers'')::text::tsquery, ''a''::tsquery')",
+            "SELECT ts_rewrite('a & b'::tsquery, 'SELECT t, s FROM aliases')",
+            "SELECT * FROM crosstab('SELECT 1, 2, 3') AS ct(a int, b int)",
+            "SELECT * FROM crosstab3('SELECT 1, 2, 3')",
+            "SELECT * FROM connectby('t', 'id', 'parent', '1', 0) AS c(id int, p int, l int)",
+            "SELECT * FROM xpath_table('id', 'doc', 't', '/a', 'true') AS x(id int, a text)",
+            "SELECT pg_notify('jobs', 'run')",
+            "SELECT * FROM pg_logical_slot_get_changes('s', NULL, NULL)",
+            "SELECT * FROM pg_logical_slot_get_binary_changes('s', NULL, NULL)",
+            "SELECT pg_replication_slot_advance('s', '0/0')",
+            "SELECT pg_wal_replay_pause()",
+            "SELECT pg_wal_replay_resume()",
+            "SELECT pg_log_standby_snapshot()",
+        ] {
+            assert!(
+                matches!(
+                    check_read_only(Driver::Postgres, bad),
+                    Err(ConnectorError::ReadOnly(_))
+                ),
+                "{bad}"
+            );
+        }
+        for ok in [
+            "SELECT hello_world, solo_x, blob_export FROM t",
+            "SELECT 1 AS dblinks_seen_count",
+            "SELECT pg_size_pretty(pg_database_size(current_database()))",
+        ] {
+            assert!(check_read_only(Driver::Postgres, ok).is_ok(), "{ok}");
+        }
+        // The checks match names anywhere in the text, so they also refuse
+        // reads that only mention such a name. Exports apply them on every
+        // connection, writable ones too (docs/architecture/security.md).
+        for (driver, sql) in [
+            (
+                Driver::Postgres,
+                "SELECT dblink, set_config FROM settings_log",
+            ),
+            (Driver::Postgres, "SELECT 'U&\"x' AS note"),
+            (Driver::MySql, "SELECT outfile_path FROM jobs"),
+            (Driver::MariaDb, "SELECT 'dumpfile' AS word"),
+        ] {
+            assert!(check_read_only(driver, sql).is_err(), "{sql}");
+            assert!(
+                matches!(single_query(driver, sql), Err(ConnectorError::ReadOnly(_))),
+                "{sql}"
+            );
+        }
     }
 
     #[test]

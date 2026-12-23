@@ -268,24 +268,38 @@ class SqlStudioTab extends ChangeNotifier {
   /// or write files on this computer or fetch and load extensions.
   static const Set<String> _localFileKinds = <String>{'COPY', 'EXPORT', 'IMPORT', 'ATTACH', 'INSTALL', 'LOAD'};
 
-  /// On a writable server connection, statements that may drop, empty or
-  /// change data or structure are run only after the user confirms them;
-  /// when the check cannot tell, it asks ([sqlChangeKinds]). On Local
-  /// DuckDB (an in-memory database) only statements that use files or
-  /// extensions ([_localFileKinds]) ask. With no page to ask
-  /// (`confirmChanges` unset) they are refused.
-  bool _needsConfirmation(List<(String, int)> statements) => _confirmKinds(statements).isNotEmpty;
+  /// Statements of a run are being checked (and maybe confirmed).
+  bool _checking = false;
 
-  Set<String> _confirmKinds(List<(String, int)> statements) {
+  /// Runs on this target are checked before they start. On a writable
+  /// server connection, statements that may drop, empty or change data or
+  /// structure run only after the user confirms them; when the check cannot
+  /// tell, it asks ([sqlChangeKinds]). On Local DuckDB (an in-memory
+  /// database) only statements that use files or extensions
+  /// ([_localFileKinds]) ask. With no page to ask (`confirmChanges` unset)
+  /// they are refused.
+  bool get _confirmsChanges => switch (_target) {
+    LocalTarget() => true,
+    ConnectionTarget() => !(session?.readOnly ?? true),
+  };
+
+  /// The kinds of the statements in [statements] that need confirmation on
+  /// this target. Both the editor's reading (for the tab's dialect) and the
+  /// engine's, which follows every engine's lexical rules, count: a
+  /// statement the editor takes for a comment or a string (a `--` comment
+  /// ended by a carriage return, a MySQL backslash escape) is still found.
+  Future<Set<String>> _changeKinds(List<(String, int)> statements) async {
     final kinds = <String>{for (final s in statements) ...sqlChangeKinds(s.$1, dialect: dialect)};
+    for (final s in statements) {
+      kinds.addAll(await _engine.destructiveStatementKinds(s.$1));
+    }
     return switch (_target) {
       LocalTarget() => kinds.intersection(_localFileKinds),
       ConnectionTarget() => (session?.readOnly ?? true) ? const <String>{} : kinds,
     };
   }
 
-  Future<bool> _confirmChanges(List<(String, int)> statements) async {
-    final kinds = _confirmKinds(statements);
+  Future<bool> _confirmChanges(List<(String, int)> statements, Set<String> kinds) async {
     final confirm = _owner.confirmChanges;
     final local = _target is LocalTarget;
     if (confirm == null) {
@@ -330,7 +344,7 @@ class SqlStudioTab extends ChangeNotifier {
   }
 
   Future<void> _execute(List<(String, int)> statements, {required bool plan}) async {
-    if (running || statements.isEmpty) {
+    if (running || _checking || statements.isEmpty) {
       return;
     }
     final reason = unavailableReason;
@@ -338,8 +352,25 @@ class SqlStudioTab extends ChangeNotifier {
       _owner.app.notify(reason, isError: true);
       return;
     }
-    if (!plan && _needsConfirmation(statements) && !await _confirmChanges(statements)) {
-      return;
+    if (!plan && _confirmsChanges) {
+      // A second run cannot start while this one is being checked.
+      _checking = true;
+      try {
+        final Set<String> kinds;
+        try {
+          kinds = await _changeKinds(statements);
+        } catch (e) {
+          if (!_closed) {
+            _owner.app.notify('The statements could not be checked before they run: ${describeError(e)}', isError: true);
+          }
+          return;
+        }
+        if (_closed || (kinds.isNotEmpty && !await _confirmChanges(statements, kinds))) {
+          return;
+        }
+      } finally {
+        _checking = false;
+      }
     }
     for (final r in runs) {
       r.dispose();

@@ -178,6 +178,12 @@ abstract interface class Engine {
   Future<TableDetailsDto> describeDbObject(String id, String database, String? schema, String name);
   Future<RowSetDto> previewDbObject(String id, String database, String? schema, String name, int limit);
   Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows);
+
+  /// The kinds (`DROP`, `DELETE`, …) of the statements in [sql] that drop,
+  /// empty or change data or structure, read with the lexical rules of every
+  /// engine: a statement the editor takes for a comment or a string is found
+  /// too.
+  Future<List<String>> destructiveStatementKinds(String sql);
   Future<void> cancelConnectionWork(String id);
   Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite});
   Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path);
@@ -788,6 +794,8 @@ class BridgeEngine implements Engine {
   @override
   Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) =>
       rust.executeOnConnection(id: id, database: database, sql: sql, maxRows: maxRows);
+  @override
+  Future<List<String>> destructiveStatementKinds(String sql) => rust.destructiveStatementKinds(sql: sql);
   @override
   Future<void> cancelConnectionWork(String id) => rust.cancelConnectionWork(id: id);
   @override

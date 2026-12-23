@@ -236,6 +236,14 @@ String? explainSql({required String driver, required String statement}) =>
       statement: statement,
     );
 
+/// The kinds (`DROP`, `DELETE`, …) of the statements in `sql` that drop,
+/// empty or change data or structure, read with the lexical rules of every
+/// engine, so none hides behind a comment or a quote that one reading sees
+/// and another does not. SQL Studio confirms them before they run on a
+/// writable connection.
+Future<List<String>> destructiveStatementKinds({required String sql}) =>
+    RustLib.instance.api.crateApiConnectionsDestructiveStatementKinds(sql: sql);
+
 /// Cancel whatever the session is running.
 Future<void> cancelConnectionWork({required String id}) =>
     RustLib.instance.api.crateApiConnectionsCancelConnectionWork(id: id);

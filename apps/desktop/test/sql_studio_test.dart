@@ -236,6 +236,46 @@ void main() {
     expect(scope.app.notifications.records.first.notice.message, contains('There is no plan for this statement'));
   });
 
+  testWidgets('a change hidden behind a comment that ends at a carriage return is still confirmed', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpStudio(tester, engine);
+    final profile = await scope.connections.save(request('Warehouse', password: 'secret'));
+    await scope.connections.connect(profile!.id);
+    final tab = scope.sqlStudio.newTab(target: ConnectionTarget(profile.id));
+    await tester.pumpAndSettle();
+    final sent = engine.executed.length;
+    // DuckDB and PostgreSQL end a -- comment at a carriage return: the DROP is code.
+    await typeSql(tester, scope, 'SELECT count(*) FROM orders -- totals\r; DROP TABLE orders');
+    unawaited(tab.run(RunScope.script));
+    await tester.pumpAndSettle();
+    expect(find.text('Change the database?'), findsOneWidget);
+    expect(find.textContaining('include DROP'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.executed, hasLength(sent), reason: 'cancelled: nothing is sent');
+
+    // A change that only the engine's reading finds (here a MySQL backslash
+    // escape ends the string later than the editor thinks) is confirmed too.
+    const hidden = r"SELECT 'x\''; DELETE FROM orders; -- '";
+    engine.destructiveKinds[hidden] = <String>['DELETE'];
+    await typeSql(tester, scope, hidden);
+    expect(tab.statementsFor(RunScope.script).map(((String, int) s) => s.$1).toList(), <String>[hidden]);
+    unawaited(tab.run(RunScope.script));
+    await tester.pumpAndSettle();
+    expect(find.text('Change the database?'), findsOneWidget);
+    expect(find.textContaining('include DELETE'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.executed, hasLength(sent));
+
+    // A plain read runs without a question.
+    await typeSql(tester, scope, 'SELECT 1');
+    await tab.run();
+    await tester.pumpAndSettle();
+    expect(find.text('Change the database?'), findsNothing);
+    expect(engine.executed.last.$3, 'SELECT 1');
+  });
+
   testWidgets('exports the full result of a connection query as CSV or JSON Lines, and can cancel', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpStudio(tester, engine, dialogs: FakeDialogs('/out/users.jsonl'));
@@ -573,5 +613,6 @@ void main() {
     expect(destructiveKeyword('SELECT * FROM deleted_rows'), isNull);
     expect(destructiveKeyword('INSERT INTO t VALUES (1)'), isNull);
     expect(destructiveKeyword('WITH x AS (SELECT 1) SELECT * FROM x'), isNull);
+    expect(destructiveKeyword('-- note\rDROP TABLE t'), 'DROP', reason: 'DuckDB and PostgreSQL end the comment at CR');
   });
 }

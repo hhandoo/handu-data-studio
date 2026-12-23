@@ -4,7 +4,7 @@ use crate::error::{WarehouseError, WarehouseResult};
 use crate::store::{BACKUP_DIR, DB_FILE};
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, params};
 use hds_file_engine::FileEngineError;
-use hds_file_engine::analytics::{QueryOutcome, SAFE_SETTINGS, check_statement_allowed, collect};
+use hds_file_engine::analytics::{QueryOutcome, check_statement_allowed, collect, safe_settings};
 use hds_file_engine::cells::{RowSet, append_batch_exact, columns_from_schema};
 use hds_file_engine::sql_text::{
     is_row_returning, leading_keyword, quote_ident, quote_literal, split_statements,
@@ -129,7 +129,7 @@ impl Warehouse {
             .access_mode(mode)
             .and_then(|c| c.enable_autoload_extension(false))?;
         let conn = Connection::open_with_flags(self.db_path(), cfg)?;
-        conn.execute_batch(SAFE_SETTINGS)?;
+        conn.execute_batch(&safe_settings())?;
         if !self.read_only {
             init_internal(&conn)?;
         }
