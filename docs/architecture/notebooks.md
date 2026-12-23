@@ -35,14 +35,14 @@ Python is never searched for on the system. The first of these is used:
 2. the bundled `<exe dir>/python/`: Linux packages carry CPython 3.12 with ipykernel, pandas and pyarrow ([ADR-0051](../adr/0051-bundled-python-linux.md)); Windows and macOS builds do not yet;
 3. `HDS_PYTHON`, for development.
 
-Each candidate is probed with `python -I`. The probe reports the version (3.9 or newer is required) and the ipykernel, pyarrow and pandas versions. The Python panel shows exactly what is missing.
+Each candidate is probed with `python -I`. The probe reports the version (3.11 or newer is required; see below for why) and the ipykernel, pyarrow and pandas versions. The Python panel shows exactly what is missing.
 
 Environments:
 
 - are created with `venv`, optionally seeing the base Python's packages;
 - get packages from wheel files, or from a requirements file plus folders of wheels;
 - run pip with `--isolated --no-index --only-binary :all:`, no user pip configuration or `PIP_*` variables, and proxy variables pointing at a loopback port where nothing listens;
-- accept a requirements file only if every line is a package name with extras, version specifiers, markers and `--hash` options: options (`-r`, `-e`, `--find-links`, `--index-url`…), addresses, `name @ url` and paths are refused;
+- accept a requirements file only if every line is a package name with extras, version specifiers, markers and `--hash` options: every other option (`-r`, `-c`, `-e`, `-f`, `--find-links`, `--index-url`, `--pre`…), wherever it is on the line, addresses, `name @ url`, `${VAR}` and paths are refused. Lines are read the way pip reads them, and a file where pip and the check could disagree is refused: line breaks other than a newline (pip also breaks lines at `\r`, form feeds and other Unicode separators), other control characters, and comments continued with a trailing `\`. pip never reads the person's file: it gets a fresh file with only the checked lines (F17);
 - export `pip list --local --format=freeze`.
 
 ## Cells and files
@@ -61,7 +61,9 @@ Environments:
 
 ## Kernels
 
-A kernel starts only for a trusted notebook. The Python process starts in the app's private `kernels/` folder with `PYTHONSAFEPATH=1`, so a file planted beside a notebook in a shared project (`ipykernel_launcher.py`, `json.py`) is never imported while Python and IPython start. The startup file then removes the start folder from `sys.path` and changes to the notebook's folder, so relative paths work. The folder is not added to `sys.path` (HDS-116): trust and schedule pins cover a notebook's cells, not the files beside it, so a module planted or changed there must not be importable, even by a library that imports an optional module such as pandas with `numexpr`. A notebook that imports its project's own modules adds the folder itself (`sys.path.append(os.getcwd())`) in a cell, where that line is reviewed with the rest of its code. On Python 3.9 and 3.10, which have no `PYTHONSAFEPATH`, a child interpreter started from that folder (multiprocessing, Spark workers) still searches it first. Kernel sockets are on loopback TCP and every message is signed with the connection file's key; another user of the same computer could still read output messages (see ISSUE_REGISTER HDS-071).
+A kernel starts only for a trusted notebook. The Python process starts in the app's private `kernels/` folder with `PYTHONSAFEPATH=1`, so a file planted beside a notebook in a shared project (`ipykernel_launcher.py`, `json.py`) is never imported while Python and IPython start. The startup file then removes the start folder from `sys.path` and changes to the notebook's folder, so relative paths work. The folder is not added to `sys.path` (HDS-116): trust and schedule pins cover a notebook's cells, not the files beside it, so a module planted or changed there must not be importable, even by a library that imports an optional module such as pandas with `numexpr`. A notebook that imports its project's own modules adds the folder itself (`sys.path.append(os.getcwd())`) in a cell, where that line is reviewed with the rest of its code. Kernels need Python 3.11 or newer: on 3.9 and 3.10, which have no `PYTHONSAFEPATH`, a child interpreter started from that folder (multiprocessing, `%pip`, Spark workers) would search it first. The kernel's bootstrap checks the version, and that `PYTHONSAFEPATH` took effect, before it imports anything but `sys`; an older Python is refused with a message, both when it is chosen and when a kernel or scheduled run starts. Environments made earlier from an older Python are kept and listed with the reason they cannot run kernels.
+
+Every message is signed with the connection file's key. On Linux and macOS the five kernel channels are Unix sockets (ZeroMQ `ipc`) in the app's private `kernels/` folder (0700), or in a new private temporary folder when that path is too long for a socket, so no other user of the computer can connect to them, read output or take a channel's place (F43, HDS-071; C80). ipykernel still listens on one loopback port of its own, for output of child processes made with `fork`: it only receives, and drops messages without the kernel's random token. On Windows the channels are loopback TCP ports that ipykernel binds itself and writes back to the connection file, so no port is free between being chosen and being bound; another account on the same Windows computer can still connect to them and read output messages (HDS-071 remains open there).
 
 `Kernel::start` writes a connection file, starts `python -m ipykernel_launcher -f <file>`, connects the five channels on 127.0.0.1, and waits for a `kernel_info_reply` and iopub traffic, for at most 60 seconds. If the process exits first, the error shows the last lines of its log.
 
@@ -150,9 +152,7 @@ Under a memory limit, Spark's Java process is sized to fit the limit.
 ## Network access
 
 Decision record: [ADR-0047](../adr/0047-python-network-block.md). In offline mode, or with **Block network access for Python** (the globe button in Notebooks > Python), kernels are cut off from the network:
-- no TCP connections, not even to this machine;
-- no binding of ports other than the kernel's own;
-- no UDP, raw or other internet sockets;
+- no internet socket of any kind (TCP, UDP, raw or other), so no connection, not even to this machine, and no port to bind, listen on or accept connections from (F28: `listen()` on a socket that was never bound picks a port itself, which a bind rule alone never sees);
 - the same for every program a kernel starts.
 
-The bootstrap applies Landlock and a seccomp filter before ipykernel starts (Linux 6.7 or later). Where that cannot be done, the kernel is not started, and the status line explains why. The `hds` SDK, the app's own connection to the kernel, and Unix sockets keep working.
+The bootstrap applies Landlock (TCP connect and bind, no port allowed) and a seccomp filter (only Unix and netlink sockets can be created) before ipykernel starts (Linux 6.7 or later). The kernel's own channels are Unix sockets, so it needs no port; ipykernel's pipe for output of forked child processes cannot be opened, so that output is not shown. Where that cannot be done, the kernel is not started, and the status line explains why. The `hds` SDK, the app's own connection to the kernel, and Unix sockets keep working.

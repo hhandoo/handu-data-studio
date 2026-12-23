@@ -41,13 +41,13 @@ Warehouses (ADR-0024) never use the network:
 
 The app itself adds no network path for notebooks (ADR-0025):
 
-- **Kernels use loopback only.** The app talks to a kernel over ZeroMQ on 127.0.0.1, with ports chosen at start and every message HMAC-signed with a per-kernel key.
+- **Kernels use local channels only.** The app talks to a kernel over ZeroMQ with every message HMAC-signed with a per-kernel key: on Linux and macOS over Unix sockets in a private folder, on Windows over 127.0.0.1 ports that ipykernel binds itself.
 - **Python packages are installed offline.** pip always runs with `--no-index`, `--only-binary :all:`, `PIP_NO_INDEX=1`, and `PIP_CONFIG_FILE` set to the null device. Inputs are wheel files and folders the person picks.
 - **Nothing is downloaded,** and the app never looks for Python on the system: the person chooses an interpreter.
 
 **Enforcement over user code (D14, ADR-0047):**
 
-- In offline mode, or with **Block network access for Python** on, a kernel cannot open TCP connections (not even to this machine), bind ports other than its own, or create UDP, raw or other internet sockets. This also holds for every program it starts.
+- In offline mode, or with **Block network access for Python** on, a kernel cannot create any internet socket (TCP, UDP, raw or other), so it can neither connect (not even to this machine) nor bind, listen or accept. This also holds for every program it starts.
 - This is enforced on Linux 6.7 or later with Landlock and a seccomp filter applied before ipykernel starts. Where it cannot be enforced (older Linux, Windows, macOS), such a kernel is not started.
 - Otherwise, code in a notebook runs with the person's own permissions and can open sockets like any program they run. The trust prompt for an imported notebook says so.
 - Unix sockets stay open. One that leads to a proxy or container engine could still reach elsewhere.
