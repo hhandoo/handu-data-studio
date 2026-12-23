@@ -156,6 +156,22 @@ fn a_project_is_versioned_reviewed_and_pushed() {
     // A folder remote still works offline.
     git::git_fetch("origin".into()).expect("local fetch");
 
+    // A folder remote that only the repository's own configuration names (as
+    // in a shared project, F31) is not synced with until the person adds it.
+    let config = root.join(".git").join("config");
+    let mut text = std::fs::read_to_string(&config).expect("config");
+    text.push_str(&format!(
+        "[remote \"planted\"]\n\turl = {}\n",
+        copy.display()
+    ));
+    std::fs::write(&config, text).expect("write config");
+    let e = git::git_fetch("planted".into()).expect_err("not added in the app");
+    assert!(e.to_string().contains("folder on this computer"), "{e}");
+    assert!(git::git_pull("planted".into()).is_err());
+    git::git_remove_remote("planted".into()).expect("remove");
+    git::git_add_remote("planted".into(), copy.display().to_string()).expect("add");
+    git::git_fetch("planted".into()).expect("fetch once added");
+
     git::git_forget_token("https://git.invalid/team/sales.git".into()).expect("forget");
     let st = git::git_status().expect("status");
     assert!(!st.remotes.iter().any(|r| r.has_token));
