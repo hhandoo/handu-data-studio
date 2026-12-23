@@ -296,6 +296,21 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
             .to_string(),
         format!("IMPORT DATABASE '{d}/exp'"),
         format!("PRAGMA import_database('{d}/exp')"),
+        // Statements that hold another statement: a prepared statement's
+        // parameter is a file operand no check of the text can see, and
+        // EXPLAIN ANALYZE runs the statement it explains.
+        format!("PREPARE w AS COPY (SELECT 42 AS x) TO $1; EXECUTE w('/' || '{d}/viaexec.csv')"),
+        format!(
+            "PREPARE r AS COPY k FROM $1 (HEADER); EXECUTE r('/' || '{d}/x.csv'); SELECT * FROM k"
+        ),
+        format!("PREPARE s AS SELECT * FROM read_csv($1); EXECUTE s('/' || '{d}/x.csv')"),
+        format!(
+            "PREPARE i AS INSERT INTO k SELECT * FROM read_csv($1); EXECUTE i('/' || '{d}/x.csv')"
+        ),
+        format!("EXPLAIN ANALYZE COPY (SELECT 1) TO ('/' || '{d}/e1.csv')"),
+        format!("EXPLAIN ANALYZE COPY k FROM ('/' || '{d}/x.csv')"),
+        format!("EXPLAIN (FORMAT json) COPY (SELECT 1) TO ('/' || '{d}/e2.csv')"),
+        format!("EXPLAIN ANALYZE INSERT INTO k SELECT * FROM read_csv('/' || '{d}/x.csv')"),
     ];
     let mut not_refused = Vec::new();
     for sql in &cases {
@@ -318,6 +333,9 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         "a1.duckdb",
         "a2.duckdb",
         "a3.duckdb",
+        "viaexec.csv",
+        "e1.csv",
+        "e2.csv",
     ] {
         assert!(!dir.path().join(f).exists(), "{f}");
     }
@@ -331,6 +349,8 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         format!("CALL read_text('{d}/x.txt')"),
         format!("PIVOT read_csv('{d}/x.csv') ON a"),
         "UPDATE k SET a = a + 1 WHERE a > 100".to_string(),
+        format!("EXPLAIN ANALYZE COPY (SELECT 1) TO '{d}/ok2.csv'"),
+        "EXPLAIN SELECT * FROM k".to_string(),
     ] {
         host.run(&local_sql(&ok), &ctx())
             .unwrap_or_else(|e| panic!("{ok}: {e}"));

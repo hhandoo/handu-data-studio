@@ -218,9 +218,13 @@ pub fn check_unconfined(conn: &Connection, sql: &str) -> crate::FileEngineResult
 /// [`check_query`] with [`Literals::PathsOnly`]. Any other statement
 /// (`CREATE TABLE … AS`, `INSERT`, `COPY`, `ATTACH`, …) is checked by its
 /// tokens, which cannot be proved complete. Keywords are matched as bare
-/// words only: DuckDB never reads a quoted name as a keyword. It is refused
-/// when:
+/// words only: DuckDB never reads a quoted name as a keyword. `EXPLAIN …`
+/// is checked as the statement it explains (it binds it, and with `ANALYZE`
+/// runs it). It is refused when:
 ///
+/// - it uses a prepared statement (`PREPARE`, `EXECUTE` as bare words
+///   anywhere outside a query), whose parameters can be the file of a
+///   `COPY` or a reader;
 /// - a string (`'..'`, `E'..'`, `$$..$$`, and adjacent strings joined the way
 ///   DuckDB joins them across a line break), a quoted name, or a run of
 ///   names joined with `.` is not a local path, even as data (a string
@@ -257,9 +261,6 @@ const MAX_PREFIX_TRIES: usize = 200;
 
 fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
     use crate::sql_text::{Dialect, TokenKind, tokenize};
-    if parse(conn, stmt).is_some() {
-        return check_query(conn, stmt, Literals::PathsOnly);
-    }
     let toks: Tokens = tokenize(stmt, Dialect::DuckDb)
         .into_iter()
         .filter(|t| !t.is_trivia())
@@ -271,6 +272,60 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
             .unwrap_or_default()
     };
     let kw = word(0);
+    // Statements that hold another statement.
+    // `EXPLAIN [ANALYZE] [(options)] stmt` binds the statement it explains,
+    // and with ANALYZE runs it: it is checked as a statement of its own.
+    if kw == "explain" {
+        let mut i = 1;
+        while matches!(word(i).as_str(), "analyze" | "analyse" | "verbose") {
+            i += 1;
+        }
+        if toks.get(i).is_some_and(|t| t.kind == TokenKind::Open) {
+            let mut depth = 0usize;
+            while let Some(t) = toks.get(i) {
+                i += 1;
+                match t.kind {
+                    TokenKind::Open => depth += 1,
+                    TokenKind::Close => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let inner = toks.get(i).map(|t| &stmt[t.start..]).unwrap_or_default();
+        if inner.trim().is_empty() || word(i) == "explain" {
+            return Err(Refusal("its EXPLAIN statement could not be checked".into()));
+        }
+        lexical_paths(stmt, &toks, false)?;
+        return unconfined(conn, inner);
+    }
+    if parse(conn, stmt).is_some() {
+        return check_query(conn, stmt, Literals::PathsOnly);
+    }
+    // A prepared statement's parameter (`PREPARE w AS COPY … TO $1`) is a
+    // file operand that only `EXECUTE` fills in, out of sight of any check
+    // of the text, so prepared statements are refused wherever the words
+    // appear (`EXPLAIN EXECUTE`, `CREATE TABLE … AS EXECUTE`); a query
+    // cannot hold one. A quoted name (`"execute"`) is a name.
+    let prepared = toks.iter().find(|t| {
+        t.kind == TokenKind::Word
+            && matches!(
+                t.text(stmt).to_ascii_lowercase().as_str(),
+                "prepare" | "execute"
+            )
+    });
+    // `DEALLOCATE [PREPARE] name` only drops one.
+    if let Some(t) = prepared.filter(|_| kw != "deallocate") {
+        return Err(Refusal(format!(
+            "the statement uses a prepared statement ({}), whose parameters can name a file \
+             no check can see",
+            t.text(stmt).to_ascii_uppercase()
+        )));
+    }
     lexical_paths(
         stmt,
         &toks,
@@ -1549,6 +1604,62 @@ mod tests {
             "CREATE OR REPLACE MACRO sm() AS 2",
             "CREATE TABLE y (a INTEGER, b DECIMAL(10, 2), c VARCHAR DEFAULT 'x')",
             "DROP VIEW leak",
+        ] {
+            check_unconfined(&c, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+    }
+
+    /// Statements that hold another statement. A prepared statement's
+    /// parameter can be the file of a `COPY` or a reader, and only
+    /// `EXECUTE` gives it a value, so prepared statements are refused
+    /// wherever the words appear; `EXPLAIN` binds (and with `ANALYZE` runs)
+    /// the statement it explains, which is checked as a statement of its
+    /// own. Parsing and token reading only: nothing runs.
+    #[test]
+    fn statements_that_hold_other_statements_are_checked_as_statements() {
+        let c = Connection::open_in_memory().expect("duckdb");
+        c.execute_batch("CREATE TABLE t AS SELECT 1 AS a; CREATE VIEW leak AS SELECT * FROM read_text('//h/s');")
+            .expect("fixture");
+        for bad in [
+            "PREPARE w AS COPY (SELECT 42 AS x) TO $1",
+            "EXECUTE w('/' || '/h/s/x.csv')",
+            "PREPARE r AS COPY t FROM $1 (HEADER)",
+            "prepare r(VARCHAR) AS COPY t FROM $1",
+            "PREPARE s AS SELECT * FROM read_csv($1)",
+            "PREPARE i AS INSERT INTO t SELECT * FROM read_csv($1)",
+            "PREPARE p AS SELECT 1",
+            "EXECUTE p",
+            "EXPLAIN EXECUTE p",
+            "EXPLAIN ANALYZE PREPARE q AS SELECT 1",
+            "CREATE TABLE x AS EXECUTE p",
+            "EXPLAIN COPY (SELECT 1) TO ('/' || '/h/x.csv')",
+            "EXPLAIN ANALYZE COPY (SELECT 1) TO ('/' || '/h/x.csv')",
+            "explain analyze COPY t FROM ('/' || '/h/x.csv')",
+            "EXPLAIN (FORMAT json) COPY (SELECT 1) TO ('/' || '/h/x.csv')",
+            "EXPLAIN ANALYSE COPY t TO '/'\n'/h/x.csv'",
+            "EXPLAIN ANALYZE INSERT INTO t SELECT * FROM read_csv('/' || '/h/x.csv')",
+            "EXPLAIN ANALYZE CALL read_text('/' || '/h')",
+            "EXPLAIN ANALYZE CREATE TABLE y AS SELECT * FROM leak",
+            "EXPLAIN SELECT * FROM leak",
+            "EXPLAIN ANALYZE PRAGMA import_database('exported')",
+            "EXPLAIN",
+            "SUMMARIZE SELECT * FROM read_text('/' || '/h')",
+            "SUMMARIZE read_text('/' || '/h')",
+            "DESCRIBE SELECT * FROM read_text('/' || '/h')",
+        ] {
+            let e = check_unconfined(&c, bad).expect_err(bad).to_string();
+            assert!(e.contains("not run"), "{bad}: {e}");
+        }
+        for ok in [
+            "EXPLAIN SELECT * FROM t",
+            "EXPLAIN ANALYZE COPY t TO 'x.csv' (HEADER)",
+            "EXPLAIN (FORMAT json) INSERT INTO t VALUES (1)",
+            "EXPLAIN ANALYZE CREATE TABLE y AS SELECT * FROM read_csv('x.csv')",
+            "SUMMARIZE t",
+            "DESCRIBE t",
+            "INSERT INTO t (\"execute\") VALUES (1)",
+            "SELECT a AS execute FROM t",
+            "DEALLOCATE PREPARE w",
         ] {
             check_unconfined(&c, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
         }
