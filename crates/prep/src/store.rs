@@ -244,6 +244,43 @@ mod tests {
     use super::*;
     use crate::{Recipe, Source};
 
+    /// F50: deleting or saving a recipe never follows a symlinked
+    /// `recipes/`, `recipes/.history` or `recipes/.history/<id>` out of the
+    /// project.
+    #[cfg(unix)]
+    #[test]
+    fn recipe_writes_never_follow_links_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect("tmp");
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&outside).expect("mkdir");
+        let empty = |what: &str| {
+            assert_eq!(fs::read_dir(&outside).expect("ls").count(), 0, "{what}");
+        };
+        let recipe = Recipe::new("r1", "Orders", Source::default());
+
+        let dir = tmp.path().join("a.hdw").join("recipes");
+        let path = save_recipe(&dir, &recipe).expect("save");
+        fs::write(&path, "attacker bytes").expect("write");
+        fs::create_dir_all(dir.join(HISTORY)).expect("mkdir");
+        symlink(&outside, dir.join(HISTORY).join("r1")).expect("link");
+        assert!(delete_recipe(&dir, "r1").is_err());
+        empty("delete through .history/<id>");
+        assert!(path.is_file(), "the recipe stays");
+
+        let dir = tmp.path().join("b.hdw").join("recipes");
+        save_recipe(&dir, &recipe).expect("save");
+        symlink(&outside, dir.join(HISTORY)).expect("link");
+        assert!(delete_recipe(&dir, "r1").is_err());
+        empty("delete through .history");
+
+        let root = tmp.path().join("c.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        symlink(&outside, root.join("recipes")).expect("link");
+        assert!(save_recipe(&root.join("recipes"), &recipe).is_err());
+        empty("save through recipes/");
+    }
+
     /// HDS-106: a Git checkout on Windows turns LF into CRLF; the recipe has
     /// not changed, so its digest must not either. Any other change does.
     #[test]

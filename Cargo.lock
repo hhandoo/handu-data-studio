@@ -1717,6 +1717,7 @@ version = "0.2.0-alpha.2"
 dependencies = [
  "directories",
  "getrandom 0.3.4",
+ "libc",
  "log",
  "parking_lot",
  "serde",

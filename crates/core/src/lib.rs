@@ -3,9 +3,11 @@
 //! This crate has no knowledge of Flutter, databases or file formats. It
 //! defines the identity of the application, the location of user data, the
 //! network policy that every network-capable subsystem must consult, and the
-//! local logging setup.
+//! local logging setup, and the guarded file access used for project
+//! folders ([`fs_guard`]).
 
 pub mod error;
+pub mod fs_guard;
 pub mod identity;
 pub mod logging;
 pub mod network;

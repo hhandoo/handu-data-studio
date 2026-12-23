@@ -385,6 +385,119 @@ mod tests {
         );
     }
 
+    /// A FIFO with no writer would block a plain read for ever; run `f`
+    /// on a thread and fail if it does not return in time.
+    #[cfg(unix)]
+    fn returns_in_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the read blocked instead of refusing a non-regular file")
+    }
+
+    #[cfg(unix)]
+    fn mkfifo(path: &Path) {
+        let ok = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo");
+        assert!(ok.success());
+    }
+
+    /// F44: a model file that is a link to a device or a pipe is refused,
+    /// not read without end.
+    #[cfg(unix)]
+    #[test]
+    fn model_files_that_are_not_regular_files_are_refused() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let models = dir.path().join("models");
+        fs::create_dir_all(models.join(".history").join("m1")).expect("mkdir");
+        let fifo = models.join("pipe.hdm.json");
+        mkfifo(&fifo);
+        let p = fifo.clone();
+        assert!(returns_in_time(move || load_model(&p).is_err()));
+        mkfifo(&models.join(".history").join("m1").join("v.hdm.json"));
+        let m = models.clone();
+        let versions = returns_in_time(move || list_versions(&m, "m1")).expect("versions");
+        assert!(versions.is_empty());
+        let zero = models.join("zero.hdm.json");
+        std::os::unix::fs::symlink("/dev/zero", &zero).expect("link");
+        assert!(returns_in_time(move || load_model(&zero).is_err()));
+        // The list reports both, without hanging.
+        let m = models.clone();
+        let list = returns_in_time(move || list_models(&m)).expect("list");
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|s| s.error.is_some()));
+    }
+
+    /// F34, F58, F65, F66: a symlinked `models/`, `models/.history` or
+    /// `models/.history/<id>` from a shared project never receives a save,
+    /// a version or a deleted model; nothing lands outside the project.
+    #[cfg(unix)]
+    #[test]
+    fn writes_never_follow_links_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect("tmp");
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&outside).expect("mkdir");
+        let empty = |what: &str| {
+            assert_eq!(
+                fs::read_dir(&outside).expect("ls").count(),
+                0,
+                "{what} wrote outside the project"
+            );
+        };
+        let m = shop();
+
+        // models/.history/<id> is a link.
+        let root = tmp.path().join("a.hdw");
+        let models = root.join("models");
+        save_model(&models, &m).expect("save");
+        fs::create_dir_all(models.join(".history")).expect("mkdir");
+        symlink(&outside, models.join(".history").join("m1")).expect("link");
+        assert!(save_version(&models, &m, "v").is_err());
+        empty("save_version");
+        assert!(delete_model(&models, "m1").is_err());
+        empty("delete_model");
+        assert!(models.join("m1.hdm.json").is_file(), "the model stays");
+        // An unreadable model is moved as it is: not through the link either.
+        fs::write(models.join("m1.hdm.json"), "not json").expect("write");
+        assert!(delete_model(&models, "m1").is_err());
+        empty("delete_model (raw)");
+        assert!(models.join("m1.hdm.json").is_file(), "the file stays");
+
+        // models/.history is a link.
+        let root = tmp.path().join("b.hdw");
+        let models = root.join("models");
+        save_model(&models, &m).expect("save");
+        symlink(&outside, models.join(".history")).expect("link");
+        assert!(save_version(&models, &m, "v").is_err());
+        assert!(delete_model(&models, "m1").is_err());
+        empty("history link");
+        // A version planted behind the link is not loaded as one.
+        fs::create_dir_all(outside.join("m1")).expect("mkdir");
+        let planted = outside.join("m1").join("v.hdm.json");
+        let file = VersionFile {
+            label: "x".into(),
+            saved_at: String::new(),
+            model: m.clone(),
+        };
+        fs::write(&planted, serde_json::to_vec(&file).expect("json")).expect("write");
+        assert!(
+            load_version(&models, &models.join(".history").join("m1").join("v.hdm.json")).is_err()
+        );
+        fs::remove_dir_all(outside.join("m1")).expect("clean");
+
+        // models/ itself is a link.
+        let root = tmp.path().join("c.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        symlink(&outside, root.join("models")).expect("link");
+        assert!(save_model(&root.join("models"), &m).is_err());
+        empty("save_model");
+    }
+
     #[test]
     fn import_renames_on_collision_and_export_never_overwrites() {
         let dir = tempfile::tempdir().expect("tmp");

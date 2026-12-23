@@ -215,6 +215,42 @@ mod tests {
         p
     }
 
+    /// F49: deleting or saving a pipeline never follows a symlinked
+    /// `pipelines/`, `pipelines/.history` or `pipelines/.history/<id>` out
+    /// of the project.
+    #[cfg(unix)]
+    #[test]
+    fn pipeline_writes_never_follow_links_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect("tmp");
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&outside).expect("mkdir");
+        let empty = |what: &str| {
+            assert_eq!(fs::read_dir(&outside).expect("ls").count(), 0, "{what}");
+        };
+
+        let dir = tmp.path().join("a.hdw").join("pipelines");
+        let path = save_pipeline(&dir, &sample("p1", "Nightly")).expect("save");
+        fs::write(&path, "attacker bytes").expect("write");
+        fs::create_dir_all(dir.join(HISTORY)).expect("mkdir");
+        symlink(&outside, dir.join(HISTORY).join("p1")).expect("link");
+        assert!(delete_pipeline(&dir, "p1").is_err());
+        empty("delete through .history/<id>");
+        assert!(path.is_file(), "the pipeline stays");
+
+        let dir = tmp.path().join("b.hdw").join("pipelines");
+        save_pipeline(&dir, &sample("p1", "Nightly")).expect("save");
+        symlink(&outside, dir.join(HISTORY)).expect("link");
+        assert!(delete_pipeline(&dir, "p1").is_err());
+        empty("delete through .history");
+
+        let root = tmp.path().join("c.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        symlink(&outside, root.join("pipelines")).expect("link");
+        assert!(save_pipeline(&root.join("pipelines"), &sample("p1", "x")).is_err());
+        empty("save through pipelines/");
+    }
+
     #[test]
     fn files_round_trip_list_delete_import_and_export() {
         let dir = tempfile::tempdir().expect("tmp");

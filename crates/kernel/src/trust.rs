@@ -83,6 +83,29 @@ mod tests {
     use super::*;
     use crate::notebook::{Cell, CellType};
 
+    /// F29: a notebook that is a symbolic link (a cloned project linking to
+    /// a notebook the user trusted elsewhere) does not inherit that trust,
+    /// and cannot be trusted through the link.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_trusted_notebook_is_not_trusted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = TrustStore::new(dir.path().join("trust.json"));
+        let mine = dir.path().join("Sales").join("Forecast.ipynb");
+        let nb = Notebook::new();
+        nb.write(&mine).expect("write");
+        store.trust(&mine, &nb).expect("trust");
+        assert!(store.is_trusted(&mine, &nb).expect("check"));
+
+        let clone = dir.path().join("clone");
+        std::fs::create_dir_all(&clone).expect("dir");
+        let link = clone.join("Forecast.ipynb");
+        std::os::unix::fs::symlink(&mine, &link).expect("link");
+        assert!(!store.is_trusted(&link, &nb).expect("check"));
+        assert!(store.trust(&link, &nb).is_err(), "a link cannot be trusted");
+        assert!(store.is_trusted(&mine, &nb).expect("check"), "the real file still is");
+    }
+
     #[test]
     fn trust_follows_the_code() {
         let dir = tempfile::tempdir().expect("tempdir");

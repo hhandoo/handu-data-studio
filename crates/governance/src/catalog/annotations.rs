@@ -781,6 +781,81 @@ pub(crate) fn write_atomic<T: Serialize>(path: &Path, value: &T) -> GovernanceRe
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    fn returns_in_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the read blocked instead of refusing a non-regular file")
+    }
+
+    #[cfg(unix)]
+    fn mkfifo(path: &Path) {
+        let ok = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo");
+        assert!(ok.success());
+    }
+
+    /// F45: catalogue and quality files that are pipes or links to a device
+    /// are refused, not read without end.
+    #[cfg(unix)]
+    #[test]
+    fn catalogue_files_that_are_not_regular_files_are_refused() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path().to_path_buf();
+        fs::create_dir_all(root.join(CATALOG_DIR)).expect("mkdir");
+        mkfifo(&root.join(CATALOG_DIR).join(GLOSSARY_FILE));
+        mkfifo(&root.join(CATALOG_DIR).join("quality.json"));
+        let r = root.clone();
+        assert!(returns_in_time(move || CatalogFiles::new(r).glossary().is_err()));
+        let r = root.clone();
+        assert!(returns_in_time(move || {
+            crate::quality::QualityFiles::new(r).rules().is_err()
+        }));
+        std::os::unix::fs::symlink("/dev/zero", root.join(CATALOG_DIR).join(ASSETS_FILE))
+            .expect("link");
+        let r = root.clone();
+        assert!(returns_in_time(move || CatalogFiles::new(r).annotations().is_err()));
+    }
+
+    /// Writes never follow a symlinked `catalog/` or `history/` folder out
+    /// of the project.
+    #[cfg(unix)]
+    #[test]
+    fn catalogue_writes_never_follow_links_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().expect("tmp");
+        let outside = dir.path().join("outside");
+        fs::create_dir(&outside).expect("mkdir");
+        let term = Term {
+            name: "Revenue".into(),
+            ..Default::default()
+        };
+
+        let root = dir.path().join("a.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        symlink(&outside, root.join(CATALOG_DIR)).expect("link");
+        assert!(CatalogFiles::new(&root).save_term(None, &term, Utc::now()).is_err());
+        assert_eq!(fs::read_dir(&outside).expect("ls").count(), 0);
+
+        let root = dir.path().join("b.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        symlink(&outside, root.join("history")).expect("link");
+        assert!(CatalogFiles::new(&root).save_term(None, &term, Utc::now()).is_err());
+        assert_eq!(fs::read_dir(&outside).expect("ls").count(), 0);
+
+        // A plain project still works.
+        let root = dir.path().join("c.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        let files = CatalogFiles::new(&root);
+        files.save_term(None, &term, Utc::now()).expect("save");
+        assert_eq!(files.glossary().expect("read").len(), 1);
+    }
+
     #[test]
     fn term_ids_are_readable_slugs() {
         assert_eq!(term_id("  Net Revenue (EUR) "), "net-revenue-eur");
