@@ -23,10 +23,11 @@
 //!   literal is checked;
 //! - a table function's positional argument is not a literal (or a list of
 //!   literals), so the path is only known when it runs;
-//! - it calls `query`/`query_table` (SQL or a name held in a string), a
-//!   function that registers external resources, or any macro the user's
-//!   catalogue holds (a macro's body is SQL from the same author, not
-//!   checked here);
+//! - it calls a table function that is not on `ALLOWED_TABLE_FUNCTIONS`
+//!   (file readers and catalogue functions; `query`, `query_table` and
+//!   `json_execute_serialized_sql` run SQL held in a string, whose JSON can
+//!   hide a path behind escapes), or any macro the user's catalogue holds (a
+//!   macro's body is SQL from the same author, not checked here);
 //! - a view it reads fails the same check (views are followed to any
 //!   depth, by name in every attached database; a string given to a table
 //!   function is followed as a view name too, because `pragma_table_info`,
@@ -45,18 +46,118 @@ use std::collections::HashSet;
 /// Views are followed this deep before the check gives up (and refuses).
 const MAX_VIEWS: usize = 256;
 
-/// Table functions refused whatever their arguments: they run SQL held in
-/// text, or register resources outside the query.
-const REFUSED_TABLE_FUNCTIONS: &[&str] = &[
-    "query",
-    "query_table",
-    "create_external_resource",
-    "register_external_resource",
-    "register_external_resource_type",
-    "deregister_external_resource",
-    "destroy_external_resource",
-    "add_grammar_extension",
-    "remove_grammar_extension",
+/// The only table functions a query may call: the file readers, which the
+/// check reads the arguments of, and functions that read the catalogue or
+/// make rows. Any other table function is refused, whatever its arguments:
+/// some run SQL held in text (`query`, `query_table`,
+/// `json_execute_serialized_sql`, whose JSON can hide a path behind escapes),
+/// register resources outside the query, or open a database file
+/// (`read_duckdb`), and one the bundled DuckDB gains later is not known to
+/// be safe.
+const ALLOWED_TABLE_FUNCTIONS: &[&str] = &[
+    // Rows.
+    "range",
+    "generate_series",
+    "unnest",
+    "repeat",
+    "repeat_row",
+    // File readers.
+    "read_csv",
+    "read_csv_auto",
+    "sniff_csv",
+    "read_parquet",
+    "parquet_scan",
+    "parquet_metadata",
+    "parquet_schema",
+    "parquet_file_metadata",
+    "parquet_kv_metadata",
+    "read_json",
+    "read_json_auto",
+    "read_json_objects",
+    "read_json_objects_auto",
+    "read_ndjson",
+    "read_ndjson_auto",
+    "read_ndjson_objects",
+    "read_text",
+    "read_blob",
+    "glob",
+    // JSON values.
+    "json_each",
+    "json_tree",
+    // The catalogue.
+    "duckdb_columns",
+    "duckdb_constraints",
+    "duckdb_databases",
+    "duckdb_dependencies",
+    "duckdb_extensions",
+    "duckdb_functions",
+    "duckdb_indexes",
+    "duckdb_keywords",
+    "duckdb_schemas",
+    "duckdb_sequences",
+    "duckdb_settings",
+    "duckdb_tables",
+    "duckdb_types",
+    "duckdb_views",
+    "duckdb_memory",
+    "duckdb_temporary_files",
+    "duckdb_optimizers",
+    "pragma_table_info",
+    "pragma_show",
+    "pragma_storage_info",
+    "pragma_database_size",
+    "pragma_metadata_info",
+    "pragma_collations",
+    "pragma_platform",
+    "pragma_user_agent",
+    "pragma_version",
+];
+
+/// Pragmas that may be called with arguments (`PRAGMA table_info('t')`),
+/// checked as the query `SELECT * FROM pragma_<name>(…)`. Any other is
+/// refused: `import_database` runs SQL files, `json_execute_serialized_sql`
+/// runs SQL held in JSON, `copy_database` copies views.
+const PRAGMA_CALLS: &[&str] = &[
+    "table_info",
+    "show",
+    "storage_info",
+    "database_size",
+    "metadata_info",
+    "collations",
+    "platform",
+    "user_agent",
+    "version",
+];
+
+/// Pragmas that may be given without arguments (`PRAGMA show_tables`).
+const PRAGMA_STATEMENTS: &[&str] = &[
+    "show_tables",
+    "show_tables_expanded",
+    "show_databases",
+    "database_list",
+    "database_size",
+    "version",
+    "platform",
+    "user_agent",
+    "collations",
+    "functions",
+    "metadata_info",
+    "extension_versions",
+    "enable_progress_bar",
+    "disable_progress_bar",
+    "enable_print_progress_bar",
+    "disable_print_progress_bar",
+    "enable_profiling",
+    "disable_profiling",
+    "enable_profile",
+    "disable_profile",
+    "enable_optimizer",
+    "disable_optimizer",
+    "enable_object_cache",
+    "disable_object_cache",
+    "enable_checkpoint_on_shutdown",
+    "disable_checkpoint_on_shutdown",
+    "force_checkpoint",
 ];
 
 /// Table functions that open no file, so their positional arguments may be
@@ -116,7 +217,9 @@ pub fn check_unconfined(conn: &Connection, sql: &str) -> crate::FileEngineResult
 /// now. A statement that DuckDB's parser reads as a query goes through
 /// [`check_query`] with [`Literals::PathsOnly`]. Any other statement
 /// (`CREATE TABLE … AS`, `INSERT`, `COPY`, `ATTACH`, …) is checked by its
-/// tokens, which cannot be complete; it is refused when:
+/// tokens, which cannot be proved complete. Keywords are matched as bare
+/// words only: DuckDB never reads a quoted name as a keyword. It is refused
+/// when:
 ///
 /// - a string (`'..'`, `E'..'`, `$$..$$`, and adjacent strings joined the way
 ///   DuckDB joins them across a line break), a quoted name, or a run of
@@ -126,7 +229,9 @@ pub fn check_unconfined(conn: &Connection, sql: &str) -> crate::FileEngineResult
 /// - the file of `ATTACH` or `COPY … TO/FROM` is not a single string;
 /// - a setting (`SET`, `PRAGMA x = …`) is given anything but literals;
 /// - it imports a database (`IMPORT DATABASE`, `PRAGMA import_database`),
-///   whose SQL files are not checked;
+///   whose SQL files are not checked, or runs a pragma (named quoted or
+///   not) that is not on `PRAGMA_CALLS` or `PRAGMA_STATEMENTS` or, for
+///   `PRAGMA x = …`, is not a setting;
 /// - `CALL f(…)`, `PRAGMA f(…)` (as `pragma_f(…)`) or a `PIVOT` statement's
 ///   source fails [`check_query`] or cannot be read as a query;
 /// - a part from `SELECT`, `WITH`, `FROM` or `VALUES` (up to the end of its
@@ -180,18 +285,47 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
             ));
         }
         "pragma" => {
-            let name = word(1);
+            // A pragma's name is a name, so DuckDB also reads it quoted
+            // (`PRAGMA "import_database"(…)`).
+            let name = match toks.get(1) {
+                Some(t) if matches!(t.kind, TokenKind::Word | TokenKind::QuotedIdent) => {
+                    unquote_ident(t.text(stmt)).to_ascii_lowercase()
+                }
+                _ => return Err(Refusal("its PRAGMA statement could not be checked".into())),
+            };
             if name == "import_database" {
                 return Err(Refusal(
                     "the statement imports a database, whose SQL files are not checked".into(),
                 ));
             }
-            if toks.get(2).is_some_and(|t| t.kind == TokenKind::Open) {
-                let q = format!("SELECT * FROM pragma_{name}{}", &stmt[rest(2)..]);
-                whole_query(conn, &q, "PRAGMA")?;
-                covered.push(rest(2)..stmt.len());
-            } else {
-                literal_setting(stmt, &toks)?;
+            let unknown = || {
+                Refusal(format!(
+                    "the statement runs the pragma {name}, which the check does not know"
+                ))
+            };
+            match toks.get(2) {
+                Some(t) if t.kind == TokenKind::Open => {
+                    if !PRAGMA_CALLS.contains(&name.as_str()) {
+                        return Err(unknown());
+                    }
+                    let q = format!("SELECT * FROM pragma_{name}{}", &stmt[rest(2)..]);
+                    whole_query(conn, &q, "PRAGMA")?;
+                    covered.push(rest(2)..stmt.len());
+                }
+                // `PRAGMA x = v` is `SET x = v` (DuckDB reads `table_info = v`
+                // as a call, which is given in parentheses here).
+                Some(t) if t.kind == TokenKind::Other && t.text(stmt) == "=" => {
+                    if name == "table_info" || !setting_names(conn)?.contains(&name) {
+                        return Err(unknown());
+                    }
+                    literal_setting(stmt, &toks)?;
+                }
+                None => {
+                    if !PRAGMA_STATEMENTS.contains(&name.as_str()) {
+                        return Err(unknown());
+                    }
+                }
+                Some(_) => return Err(Refusal("its PRAGMA statement could not be checked".into())),
             }
         }
         "set" if word(1) != "variable" => literal_setting(stmt, &toks)?,
@@ -676,6 +810,17 @@ fn file_table_functions(conn: &Connection) -> GuardResult<HashSet<String>> {
     rows.collect::<Result<HashSet<_>, _>>().map_err(duck)
 }
 
+/// Lower-cased names of every setting.
+fn setting_names(conn: &Connection) -> GuardResult<HashSet<String>> {
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT lower(name) FROM duckdb_settings()")
+        .map_err(duck)?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(duck)?;
+    rows.collect::<Result<HashSet<_>, _>>().map_err(duck)
+}
+
 /// Lower-cased names of every view that is not built in, in every attached
 /// database.
 fn view_names(conn: &Connection) -> GuardResult<HashSet<String>> {
@@ -1095,14 +1240,15 @@ impl<'a> Walk<'a> {
             .as_str()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        if REFUSED_TABLE_FUNCTIONS.contains(&name.as_str()) {
-            return self.fail(format!(
-                "runs SQL or a table name held in text, or registers a resource ({name})"
-            ));
-        }
         if self.macros.contains(&name) {
             return self.fail(format!(
                 "calls the table macro {name}, whose SQL is not checked"
+            ));
+        }
+        if !ALLOWED_TABLE_FUNCTIONS.contains(&name.as_str()) {
+            return self.fail(format!(
+                "calls the table function {name}, which the check does not know (only file \
+                 readers and catalogue functions may run; some run SQL or a table name held in text)"
             ));
         }
         if COMPUTED_ARGS_OK.contains(&name.as_str()) {
@@ -1405,6 +1551,159 @@ mod tests {
             "DROP VIEW leak",
         ] {
             check_unconfined(&c, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+    }
+
+    /// `json_execute_serialized_sql` runs SQL held in a JSON string, whose
+    /// path the JSON can hide behind escapes (`\u002f\u002fh/s`); a quoted
+    /// PRAGMA name is the same pragma as a bare one. Only table functions
+    /// and pragmas the check knows may run. Parsing only: nothing runs.
+    #[test]
+    fn sql_held_in_json_and_quoted_pragma_names_are_refused() {
+        let c = Connection::open_in_memory().expect("duckdb");
+        c.execute_batch("CREATE TABLE t AS SELECT 1 AS a; CREATE VIEW leak AS SELECT * FROM t;")
+            .expect("fixture");
+        let json: String = c
+            .query_row(
+                "SELECT json_serialize_sql('SELECT * FROM read_csv(''//h/s/x.csv'')')",
+                [],
+                |r| r.get(0),
+            )
+            .expect("serialise");
+        let hidden = json.replace("//h/s", "\\u002f\\u002fh/s");
+        assert!(!hidden.contains("//"), "{hidden}");
+        let lit = format!("'{}'", hidden.replace('\'', "''"));
+        for literals in [Literals::PathsOnly, Literals::All] {
+            for sql in [
+                format!("SELECT * FROM json_execute_serialized_sql({lit})"),
+                format!("SELECT * FROM \"JSON_EXECUTE_SERIALIZED_SQL\"({lit})"),
+                format!("SELECT * FROM main.json_execute_serialized_sql({lit})"),
+                format!("SELECT (SELECT count(*) FROM json_execute_serialized_sql({lit}))"),
+                // Any table function the check does not know.
+                "SELECT * FROM duckdb_secrets()".to_string(),
+                "SELECT * FROM which_secret('s3://b/x', 's3')".to_string(),
+                "SELECT * FROM read_duckdb('x.duckdb')".to_string(),
+                "SELECT * FROM no_such_function('x')".to_string(),
+            ] {
+                let e = check_query(&c, &sql, literals).expect_err(&sql);
+                assert!(e.0.contains("table function"), "{sql}: {e}");
+            }
+        }
+        for bad in [
+            format!("CREATE TABLE j2 AS SELECT * FROM json_execute_serialized_sql({lit})"),
+            format!("INSERT INTO t SELECT * FROM json_execute_serialized_sql({lit})"),
+            format!("CALL json_execute_serialized_sql({lit})"),
+            format!("CALL \"json_execute_serialized_sql\"({lit})"),
+            format!("PRAGMA json_execute_serialized_sql({lit})"),
+            format!("PRAGMA \"json_execute_serialized_sql\"({lit})"),
+            "PRAGMA \"import_database\"('exported')".to_string(),
+            "PRAGMA \"IMPORT_DATABASE\" ('exported')".to_string(),
+            "PRAGMA copy_database(memory, other)".to_string(),
+            "PRAGMA no_such_pragma".to_string(),
+            "PRAGMA \"no_such_pragma\"('x')".to_string(),
+            "PRAGMA table_info = 'leak'".to_string(),
+            "PRAGMA 'table_info'('t')".to_string(),
+        ] {
+            let e = check_unconfined(&c, &bad).expect_err(&bad).to_string();
+            assert!(e.contains("not run"), "{bad}: {e}");
+        }
+        for ok in [
+            "PRAGMA \"table_info\"('t')",
+            "PRAGMA show_tables",
+            "PRAGMA \"show_tables\"",
+            "PRAGMA version",
+            "PRAGMA database_size",
+            "PRAGMA threads = 2",
+            "PRAGMA \"threads\" = 2",
+            "CALL pragma_table_info('t')",
+            "SELECT * FROM duckdb_tables()",
+            "SELECT * FROM read_json_auto('x.json')",
+            "SELECT * FROM generate_series(1, 3)",
+        ] {
+            check_unconfined(&c, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+    }
+
+    /// The token check compares keywords with bare words only. That is
+    /// complete because DuckDB's parser never reads a quoted name as a
+    /// keyword: each of these fails to parse, so it cannot run.
+    #[test]
+    fn duckdb_never_reads_a_quoted_name_as_a_keyword() {
+        let c = Connection::open_in_memory().expect("duckdb");
+        c.execute_batch("CREATE TABLE t AS SELECT 1 AS a")
+            .expect("fixture");
+        for sql in [
+            "\"IMPORT\" DATABASE 'x'",
+            "IMPORT \"DATABASE\" 'x'",
+            "\"PRAGMA\" show_tables",
+            "\"CALL\" range(1)",
+            "\"SET\" threads = 2",
+            "SET \"VARIABLE\" p = 1",
+            "\"ATTACH\" 'x.duckdb'",
+            "\"COPY\" t TO 'x.csv'",
+            "COPY t \"TO\" 'x.csv'",
+            "COPY \"FROM\" DATABASE a TO b",
+            "DELETE FROM t \"USING\" t AS u",
+            "\"PIVOT\" t ON a",
+            "INSERT INTO t \"SELECT\" 1",
+        ] {
+            let e = c.execute_batch(sql).expect_err(sql).to_string();
+            assert!(
+                e.contains("Parser Error") || e.contains("syntax error"),
+                "{sql}: {e}"
+            );
+        }
+        // Here the quoted name is read as a type: `"DATABASE" 'x'` is a typed
+        // string, a value computed when it runs, which the check refuses.
+        let typed = "ATTACH \"DATABASE\" 'x.duckdb'";
+        let e = c.execute_batch(typed).expect_err(typed).to_string();
+        assert!(e.contains("Type with name DATABASE does not exist"), "{e}");
+        assert!(check_unconfined(&c, typed).is_err());
+    }
+
+    /// Every table function and pragma the check lets run exists in the
+    /// bundled DuckDB (a misspelt name would refuse nothing anyway, but
+    /// would hide a function the list meant), and none runs SQL held in
+    /// text.
+    #[test]
+    fn allowed_table_functions_and_pragmas_are_real_and_run_no_sql() {
+        let c = Connection::open_in_memory().expect("duckdb");
+        let names = |kind: &str| -> HashSet<String> {
+            let mut s = c
+                .prepare("SELECT DISTINCT lower(function_name) FROM duckdb_functions() WHERE function_type = ?")
+                .expect("prepare");
+            s.query_map([kind], |r| r.get::<_, String>(0))
+                .expect("query")
+                .collect::<Result<_, _>>()
+                .expect("rows")
+        };
+        let tables = names("table");
+        let pragmas = names("pragma");
+        for f in ALLOWED_TABLE_FUNCTIONS {
+            assert!(tables.contains(*f), "{f}");
+        }
+        for p in PRAGMA_CALLS {
+            assert!(pragmas.contains(*p), "{p}");
+            assert!(
+                ALLOWED_TABLE_FUNCTIONS.contains(&format!("pragma_{p}").as_str()),
+                "{p}"
+            );
+        }
+        for p in PRAGMA_STATEMENTS {
+            assert!(pragmas.contains(*p), "{p}");
+        }
+        for bad in [
+            "query",
+            "query_table",
+            "json_execute_serialized_sql",
+            "import_database",
+            "copy_database",
+            "read_duckdb",
+            "arrow_scan",
+        ] {
+            assert!(!ALLOWED_TABLE_FUNCTIONS.contains(&bad), "{bad}");
+            assert!(!PRAGMA_CALLS.contains(&bad), "{bad}");
+            assert!(!PRAGMA_STATEMENTS.contains(&bad), "{bad}");
         }
     }
 

@@ -223,6 +223,34 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
     )
     .expect("load");
 
+    // An exported database whose schema script reads `//<dir>/x.csv`,
+    // for the quoted pragma name.
+    let exp2 = dir.path().join("exp2");
+    std::fs::create_dir(&exp2).expect("exp2");
+    std::fs::write(
+        exp2.join("schema.sql"),
+        format!("CREATE TABLE imp2 AS SELECT * FROM read_csv('/{d}/x.csv');\n"),
+    )
+    .expect("schema");
+    std::fs::write(exp2.join("load.sql"), "").expect("load");
+    // SQL held in JSON, its `//` written as JSON escapes so that no check
+    // of the text sees it.
+    let json: String = duckdb::Connection::open_in_memory()
+        .expect("db")
+        .query_row(
+            "SELECT json_serialize_sql(?::VARCHAR)",
+            [format!("SELECT * FROM read_csv('/{d}/x.csv')")],
+            |r| r.get(0),
+        )
+        .expect("serialise");
+    let hidden = json.replacen(
+        &format!("/{}", dir.path().display()),
+        &format!("\\u002f{}", dir.path().display()),
+        1,
+    );
+    assert!(!hidden.contains(&format!("//{}", &d[1..])), "{hidden}");
+    let hidden = hidden.replace('\'', "''");
+
     let project = dir.path().join("project");
     std::fs::create_dir(&project).expect("project");
     let (store, _) =
@@ -239,6 +267,11 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         .expect("fixture");
 
     let cases = [
+        format!("SELECT * FROM json_execute_serialized_sql('{hidden}')"),
+        format!("CREATE TABLE j2 AS SELECT * FROM json_execute_serialized_sql('{hidden}')"),
+        format!("CALL json_execute_serialized_sql('{hidden}')"),
+        format!("PRAGMA json_execute_serialized_sql('{hidden}')"),
+        format!("PRAGMA \"import_database\"('{d}/exp2')"),
         format!("SET file_search_path = '/' || '{d}'; CREATE TABLE z1 AS SELECT * FROM 'x.csv'"),
         format!(
             "SET home_directory = '/' || '{d}'; CREATE TABLE z2 AS SELECT * FROM read_csv('~/x.csv')"
