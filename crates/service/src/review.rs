@@ -120,10 +120,15 @@ const WRITING_WORDS: [&str; 5] = ["insert", "update", "delete", "merge", "into"]
 /// The kinds of the statements of `sql` that change data or structure, as
 /// each of `drivers` reads them: those a read-only connection refuses, and
 /// reading statements that hold a [`WRITING_WORDS`] word.
+///
+/// A carriage return is read as a line break: PostgreSQL and DuckDB end a
+/// `--` comment there, so what follows it runs (scan F11). Where a dialect
+/// does not, this finds more, never less.
 pub fn data_changes(sql: &str, drivers: &[Driver]) -> Vec<String> {
+    let sql = sql.replace('\r', "\n");
     let mut kinds = BTreeSet::new();
     for &d in drivers {
-        for s in split_statements_in(sql, d.dialect()) {
+        for s in split_statements_in(&sql, d.dialect()) {
             if check_read_only(d, &s).is_err() {
                 let kw = leading_keyword_in(&s, d.dialect()).to_ascii_uppercase();
                 kinds.insert(if kw.is_empty() { "SQL".into() } else { kw });
@@ -139,12 +144,7 @@ pub fn data_changes(sql: &str, drivers: &[Driver]) -> Vec<String> {
 }
 
 /// Every driver, for checking SQL whose connection is not known yet.
-pub const ALL_DRIVERS: [Driver; 4] = [
-    Driver::Postgres,
-    Driver::MySql,
-    Driver::Sqlite,
-    Driver::DuckDb,
-];
+pub const ALL_DRIVERS: [Driver; Driver::ALL.len()] = Driver::ALL;
 
 /// A Copy activity exports what one query reads: refuse a query that
 /// would also change data (a data-modifying `WITH` passes the read-only
@@ -202,10 +202,17 @@ pub fn check_local_path(what: &str, text: &str) -> Result<(), String> {
     }
 }
 
-/// Whether `dest` is inside the project folder `project` (and not in its
-/// `.git` folder), by its spelling: an absolute path below the project with
-/// no `..` part. A relative path is not (it would be read from the
-/// process's own folder).
+/// Whether `dest` is inside the project folder `project` and not in a
+/// `.git` folder: an absolute path with no `..` part, below the project
+/// once folder links are followed. A relative path is not (it would be
+/// read from the process's own folder).
+///
+/// A project from someone else can hold a folder link (`out ->
+/// ~/.config/autostart`, `h -> .git/hooks`), so both paths are compared
+/// as their nearest existing folder resolves ([`resolved`]). Windows reads
+/// `.git.`, `.git ` and the short name `GIT~1` as `.git` ([`is_git_name`]).
+/// The check is made just before an activity writes; a link created in
+/// between (by another program) is not seen.
 pub fn inside_project(dest: &str, project: Option<&Path>) -> bool {
     let Some(project) = project else {
         return false;
@@ -214,14 +221,51 @@ pub fn inside_project(dest: &str, project: Option<&Path>) -> bool {
     if !dest.is_absolute() || dest.components().any(|c| c == Component::ParentDir) {
         return false;
     }
-    let Ok(rest) = dest.strip_prefix(project) else {
+    let (Some(dest), Some(root)) = (resolved(dest), resolved(project)) else {
         return false;
     };
-    let mut parts = rest.components();
-    match parts.next() {
-        Some(Component::Normal(first)) => !first.to_string_lossy().eq_ignore_ascii_case(".git"),
-        _ => false,
+    let Ok(rest) = dest.strip_prefix(&root) else {
+        return false;
+    };
+    let mut parts = rest.components().peekable();
+    parts.peek().is_some()
+        && parts.all(|c| match c {
+            Component::Normal(name) => !is_git_name(&name.to_string_lossy()),
+            _ => false,
+        })
+}
+
+/// `path` with its nearest existing ancestor (or itself, when it exists)
+/// resolved: links followed, `.` parts dropped. The parts below that
+/// ancestor, not made yet, are kept as spelled. `None` when the ancestor
+/// cannot be resolved (a dangling link, no permission).
+fn resolved(path: &Path) -> Option<PathBuf> {
+    let existing = path
+        .ancestors()
+        .find(|a| !a.as_os_str().is_empty() && std::fs::symlink_metadata(a).is_ok())?;
+    let rest = path.strip_prefix(existing).ok()?;
+    let mut out = std::fs::canonicalize(existing).ok()?;
+    for c in rest.components() {
+        match c {
+            Component::Normal(name) => out.push(name),
+            Component::CurDir => {}
+            _ => return None,
+        }
     }
+    Some(out)
+}
+
+/// Whether a path part names a `.git` folder as Windows reads it too:
+/// trailing dots and spaces dropped, an alternate data stream
+/// (`.git::$INDEX_ALLOCATION`) ignored, and the short names `GIT~1`, `GIT~2`….
+/// Compared without case.
+pub fn is_git_name(part: &str) -> bool {
+    let base = part.split(':').next().unwrap_or(part);
+    let base = base.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+    base == ".git"
+        || base
+            .strip_prefix("git~")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// What `kind` needs approval for, apart from the data changes of a SQL
@@ -383,6 +427,10 @@ impl ApprovalStore {
         {
             return Err(format!("{bad:?} is not an activity fingerprint"));
         }
+        // Read, change and write as one step, so approvals made at the same
+        // time are all kept. Only the app records approvals.
+        static WRITING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        let _writing = WRITING.lock();
         let mut stored = self.read()?;
         stored.version = 1;
         for f in fingerprints {
@@ -518,6 +566,120 @@ mod tests {
         assert!(!inside_project("out/a.csv", Some(p)));
         assert!(!inside_project("/work/proj/a.csv", None));
         assert!(!inside_project("/home/me/.bashrc", Some(p)));
+    }
+
+    /// Review C15: Windows reads `.git.`, `.git ` (trailing dots and
+    /// spaces dropped) and the short name `GIT~1` as the `.git` folder; a
+    /// `.git` folder deeper down (a nested repository) runs hooks too.
+    #[test]
+    fn windows_spellings_of_git_are_not_inside() {
+        let p = Path::new("/work/proj");
+        for dest in [
+            "/work/proj/.git./hooks/post-checkout",
+            "/work/proj/.git /hooks/post-checkout",
+            "/work/proj/.git. . /hooks/x",
+            "/work/proj/GIT~1/hooks/post-checkout",
+            "/work/proj/git~2/config",
+            "/work/proj/.git::$INDEX_ALLOCATION/hooks/post-checkout",
+            "/work/proj/vendor/lib/.git/hooks/post-checkout",
+        ] {
+            assert!(!inside_project(dest, Some(p)), "{dest}");
+        }
+        for dest in [
+            "/work/proj/.github/x.csv",
+            "/work/proj/git/x.csv",
+            "/work/proj/.gitx",
+        ] {
+            assert!(inside_project(dest, Some(p)), "{dest}");
+        }
+    }
+
+    /// Review C15: a folder link committed to the project (`out ->
+    /// ~/.config/autostart`, `h -> .git/hooks`) takes a destination spelled
+    /// inside the project out of it.
+    #[cfg(unix)]
+    #[test]
+    fn folder_links_are_followed() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let root = tmp.path().join("proj");
+        let outside = tmp.path().join("autostart");
+        std::fs::create_dir_all(root.join(".git/hooks")).expect("git");
+        std::fs::create_dir_all(root.join("data")).expect("data");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::os::unix::fs::symlink(&outside, root.join("out")).expect("link");
+        std::os::unix::fs::symlink(root.join(".git/hooks"), root.join("h")).expect("link");
+        std::os::unix::fs::symlink("data", root.join("inner")).expect("link");
+        std::os::unix::fs::symlink(outside.join("x.csv"), root.join("data/file.csv"))
+            .expect("link");
+        let at = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+        assert!(!inside_project(&at("out/x.desktop"), Some(&root)));
+        assert!(!inside_project(&at("out/new/deeper/x.csv"), Some(&root)));
+        assert!(!inside_project(&at("h/post-checkout"), Some(&root)));
+        assert!(
+            !inside_project(&at("data/file.csv"), Some(&root)),
+            "a file link"
+        );
+        // A link that stays in the project, and folders not made yet.
+        assert!(inside_project(&at("inner/x.csv"), Some(&root)));
+        assert!(inside_project(&at("data/x.csv"), Some(&root)));
+        assert!(inside_project(&at("data/new/x.csv"), Some(&root)));
+        // The project folder itself reached through a link.
+        let alias = tmp.path().join("alias");
+        std::os::unix::fs::symlink(&root, &alias).expect("link");
+        assert!(inside_project(&at("data/x.csv"), Some(&alias)));
+        assert!(!inside_project(&at("out/x.csv"), Some(&alias)));
+    }
+
+    /// Review F11: PostgreSQL and DuckDB end a `--` comment at a carriage
+    /// return too, so what follows it runs.
+    #[test]
+    fn comments_ended_by_a_carriage_return_hide_nothing() {
+        for text in [
+            "SELECT 1 --\r; DROP TABLE t",
+            "SELECT 1 -- x\rDELETE FROM t",
+        ] {
+            assert!(
+                !data_changes(text, &[Driver::Postgres]).is_empty(),
+                "{text:?}"
+            );
+            assert!(
+                !data_changes(text, &[Driver::DuckDb]).is_empty(),
+                "{text:?}"
+            );
+            assert!(
+                check_copy_reads(text, Driver::Postgres).is_err(),
+                "{text:?}"
+            );
+        }
+        assert!(data_changes("SELECT '--\r; DROP TABLE t'", &ALL_DRIVERS).is_empty());
+    }
+
+    #[test]
+    fn every_driver_is_checked() {
+        assert!(ALL_DRIVERS.contains(&Driver::MariaDb));
+        assert_eq!(ALL_DRIVERS.len(), Driver::ALL.len());
+    }
+
+    /// Review: two approvals at once both stay recorded.
+    #[test]
+    fn concurrent_approvals_are_all_kept() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = std::sync::Arc::new(ApprovalStore::in_data_dir(dir.path()));
+        let threads: Vec<_> = (0..16)
+            .map(|i| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    for j in 0..8 {
+                        let f = fingerprint(&sql("c", &format!("DELETE FROM t{i}_{j}")));
+                        store.approve(&[f]).expect("approve");
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().expect("thread");
+        }
+        assert_eq!(store.load().expect("load").len(), 16 * 8);
     }
 
     #[test]

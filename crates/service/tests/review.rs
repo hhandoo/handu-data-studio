@@ -289,3 +289,31 @@ fn destinations_outside_the_project_and_on_shares() {
         h.close();
     }
 }
+
+/// Review of C15: a folder link committed to the project takes a
+/// destination spelled inside it out of the project (or into `.git`), so
+/// the Copy needs approval.
+#[cfg(unix)]
+#[test]
+fn destinations_through_folder_links_need_approval() {
+    let f = fixture();
+    let autostart = f.root.join("autostart");
+    std::fs::create_dir_all(&autostart).expect("outside");
+    std::fs::create_dir_all(f.project.join(".git/hooks")).expect("git");
+    std::os::unix::fs::symlink(&autostart, f.project.join("out")).expect("link");
+    std::os::unix::fs::symlink(f.project.join(".git/hooks"), f.project.join("h")).expect("link");
+    let h = f.host(RunApproval::Listed(Default::default()));
+    for (dest, lands) in [
+        (f.project.join("out/x.desktop"), autostart.join("x.desktop")),
+        (
+            f.project.join("h/post-checkout"),
+            f.project.join(".git/hooks/post-checkout"),
+        ),
+    ] {
+        let a = copy(&f.conn, "SELECT id FROM users", &dest);
+        let e = h.run(&a, &ctx()).expect_err("through a link");
+        assert!(e.contains("outside the project"), "{e}");
+        assert!(!lands.exists(), "{} was written unasked", lands.display());
+    }
+    h.close();
+}
