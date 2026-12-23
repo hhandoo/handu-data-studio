@@ -91,61 +91,158 @@ const DEAD_PROXY: &str = "http://127.0.0.1:9";
 /// elsewhere is refused: options (`-r`, `-c`, `-e`, `--find-links`,
 /// `--index-url`, `--no-binary`…), URLs, `name @ url` references and paths.
 pub fn check_requirements(text: &str) -> KernelResult<()> {
-    let joined = text.replace("\\\r\n", " ").replace("\\\n", " ");
-    for (n, raw) in joined.lines().enumerate() {
-        // A comment starts at `#` at the start or after white space.
-        let line = match raw.find(" #").or_else(|| raw.starts_with('#').then_some(0)) {
+    normalise_requirements(text).map(|_| ())
+}
+
+/// The checked requirements of a requirements file, one per line, as the
+/// file pip is given: the user's file itself never reaches pip (F17), so
+/// pip can only read what was checked here.
+///
+/// Lines are read the way pip reads them (`pip/_internal/req/req_file.py`),
+/// and wherever pip and a simpler reader could disagree the file is
+/// refused instead: any line break but `\n` (pip splits with Python's
+/// `str.splitlines`, which also breaks at `\r`, `\x0b`, `\x0c`, `\x1c`–`\x1e`,
+/// `\x85`, U+2028 and U+2029), any other control character, non-ASCII
+/// white space, and a comment that ends in a line continuation. The only
+/// option kept is `--hash`; every other one, wherever it is on the line, is
+/// refused.
+pub fn normalise_requirements(text: &str) -> KernelResult<String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let bad = |n: usize, why: &str| {
+        KernelError::Invalid(format!(
+            "requirements line {n}: {why}; only package names with versions can be installed offline"
+        ))
+    };
+    let mut physical = Vec::new();
+    for (i, raw) in text.split('\n').enumerate() {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        let refused = line
+            .chars()
+            .any(|c| (c.is_control() && c != '\t') || (c.is_whitespace() && !c.is_ascii()));
+        if refused {
+            return Err(bad(
+                i + 1,
+                "control characters and line breaks other than a newline are not allowed",
+            ));
+        }
+        physical.push((i + 1, line));
+    }
+    // pip's join_lines: a line ending in `\` continues on the next one.
+    let mut logical: Vec<(usize, String)> = Vec::new();
+    let mut open: Option<(usize, String)> = None;
+    for (n, line) in physical {
+        if line.ends_with('\\') {
+            if comment_start(line).is_some() {
+                return Err(bad(n, "a comment cannot be continued on the next line"));
+            }
+            let part = line.trim_matches('\\');
+            open.get_or_insert_with(|| (n, String::new()))
+                .1
+                .push_str(part);
+        } else if let Some((first, mut joined)) = open.take() {
+            joined.push_str(line);
+            logical.push((first, joined));
+        } else {
+            logical.push((n, line.to_string()));
+        }
+    }
+    logical.extend(open);
+
+    let mut out = String::new();
+    for (n, raw) in logical {
+        // pip's ignore_comments: `#` at the start or after white space.
+        let line = match comment_start(&raw) {
             Some(i) => &raw[..i],
-            None => raw,
+            None => raw.as_str(),
         }
         .trim();
         if line.is_empty() {
             continue;
         }
-        let bad = |why: &str| {
-            Err(KernelError::Invalid(format!(
-                "requirements line {}: {why}; only package names with versions can be installed offline",
-                n + 1
-            )))
-        };
-        let (requirement, options) = match line.find(" --") {
-            Some(i) => (line[..i].trim(), line[i..].trim()),
-            None => (line, ""),
-        };
-        for option in options.split_whitespace() {
-            let ok = option
-                .strip_prefix("--hash=")
+        // pip's break_args_options: options start at the first word that
+        // starts with `-`. Tabs separate words here too, so this finds every
+        // option pip would see, and more.
+        let option_at = word_starts(line)
+            .find(|&i| line[i..].starts_with('-'))
+            .unwrap_or(line.len());
+        let requirement = line[..option_at].trim();
+        let mut hashes = Vec::new();
+        let mut words = line[option_at..].split_whitespace();
+        while let Some(word) = words.next() {
+            let value = match word.strip_prefix("--hash") {
+                Some("") => words.next(),
+                Some(v) => v.strip_prefix('='),
+                None => None,
+            };
+            let ok = value
                 .and_then(|h| h.split_once(':'))
                 .is_some_and(|(algo, hex)| {
-                    algo.chars().all(|c| c.is_ascii_alphanumeric())
+                    !algo.is_empty()
+                        && algo.chars().all(|c| c.is_ascii_alphanumeric())
                         && !hex.is_empty()
                         && hex.chars().all(|c| c.is_ascii_hexdigit())
                 });
-            if !ok {
-                return bad("pip options are not allowed");
+            match value {
+                Some(h) if ok => hashes.push(h),
+                _ => return Err(bad(n, "pip options are not allowed")),
             }
         }
+        if requirement.is_empty() {
+            return Err(bad(n, "pip options are not allowed"));
+        }
         if requirement.contains("://") || requirement.contains('@') {
-            return bad("addresses and direct references are not allowed");
+            return Err(bad(n, "addresses and direct references are not allowed"));
         }
         if !requirement.starts_with(|c: char| c.is_ascii_alphanumeric()) {
-            return bad("options and paths are not allowed");
+            return Err(bad(n, "options and paths are not allowed"));
         }
         if !requirement
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || " ._-[],<>=!~;'\"*+()".contains(c))
         {
-            return bad("unexpected characters");
+            return Err(bad(n, "unexpected characters"));
         }
         let lower = requirement.to_ascii_lowercase();
         if [".whl", ".zip", ".tar.gz", ".tgz"]
             .iter()
             .any(|e| lower.contains(e))
         {
-            return bad("file names are not allowed; choose wheel files instead");
+            return Err(bad(
+                n,
+                "file names are not allowed; choose wheel files instead",
+            ));
         }
+        out.push_str(requirement);
+        for h in hashes {
+            out.push_str(" --hash=");
+            out.push_str(h);
+        }
+        out.push('\n');
     }
-    Ok(())
+    Ok(out)
+}
+
+/// Where a pip comment starts: `#` at the start of the line or after
+/// white space.
+fn comment_start(line: &str) -> Option<usize> {
+    let mut prev_space = true;
+    for (i, c) in line.char_indices() {
+        if c == '#' && prev_space {
+            return Some(i);
+        }
+        prev_space = c.is_whitespace();
+    }
+    None
+}
+
+/// Byte offsets where the words of `line` start.
+fn word_starts(line: &str) -> impl Iterator<Item = usize> + '_ {
+    let mut prev_space = true;
+    line.char_indices().filter_map(move |(i, c)| {
+        let start = prev_space && !c.is_whitespace();
+        prev_space = c.is_whitespace();
+        start.then_some(i)
+    })
 }
 
 const LIST: &str = r#"
@@ -297,6 +394,8 @@ impl EnvStore {
                 cmd.arg("--find-links").arg(parent);
             }
         }
+        // Kept until pip has run, then removed.
+        let mut checked_file: Option<tempfile::NamedTempFile> = None;
         if let Some(r) = requirements {
             if !fs::metadata(r).is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024) {
                 return Err(KernelError::Invalid(format!(
@@ -305,8 +404,17 @@ impl EnvStore {
                 )));
             }
             let text = fs::read_to_string(r).map_err(|e| KernelError::io(r, e))?;
-            check_requirements(&text)?;
-            cmd.arg("-r").arg(r);
+            // pip reads the checked lines, not the user's file (F17).
+            let checked = normalise_requirements(&text)?;
+            let file = checked_file
+                .insert(tempfile::NamedTempFile::new().map_err(|e| KernelError::io(r, e))?);
+            {
+                use std::io::Write;
+                file.write_all(checked.as_bytes())
+                    .and_then(|()| file.flush())
+                    .map_err(|e| KernelError::io(file.path(), e))?;
+            }
+            cmd.arg("-r").arg(file.path());
         }
         cmd.args(wheels);
         let out = process::run(cmd, Duration::from_secs(600), "pip install")?;
@@ -442,5 +550,68 @@ mod requirement_tests {
         ] {
             assert!(check_requirements(bad).is_err(), "accepted {bad:?}");
         }
+    }
+
+    /// Security scan 2026-12-22 (F17): pip splits, joins and strips lines
+    /// differently from a naive reader, so options were smuggled past the
+    /// check into the file pip was given.
+    #[test]
+    fn requirements_are_read_the_way_pip_reads_them() {
+        for bad in [
+            // pip does not join a comment line that ends in a backslash.
+            "# deps \\\n--find-links vendor\npandas==2.2.3",
+            "  # deps \\\n-r more.txt",
+            // A comment continued on the next line is refused: pip and a
+            // reader could disagree on where it ends.
+            "pandas==2.2.3  # pinned \\\nnumpy",
+            // pip splits lines with str.splitlines().
+            "pandas==2.2.3  # pinned\x0c--find-links vendor",
+            "pandas==2.2.3  # pinned\r--find-links vendor",
+            "pandas==2.2.3  # pinned\x0b--find-links vendor",
+            "pandas==2.2.3  # pinned\x1c--find-links vendor",
+            "pandas==2.2.3  # pinned\x1d-r more.txt",
+            "pandas==2.2.3  # pinned\x1e-e .",
+            "pandas==2.2.3  # pinned\u{85}--find-links vendor",
+            "pandas==2.2.3  # pinned\u{2028}--find-links vendor",
+            "pandas==2.2.3  # pinned\u{2029}--find-links vendor",
+            // Short options after a requirement are options to pip.
+            "pandas -r more.txt",
+            "pandas -c constraints.txt",
+            "pandas -e .",
+            "pandas\t--find-links vendor",
+            "pandas==2.2 --hash=sha256:00 -r more.txt",
+            // Any other option, even ones that look harmless.
+            "pandas --config-settings=x=y",
+            "pandas --global-option=x",
+            "--pre\npandas",
+            "--only-binary :all:\npandas",
+            "--prefer-binary\npandas",
+            "--require-hashes\npandas",
+            // Environment variables are expanded by pip.
+            "pandas==${VERSION}",
+            "${PIP_REQ}",
+            // NUL and other control characters.
+            "pandas\0",
+            "pandas==2.2 # x\x07",
+        ] {
+            assert!(check_requirements(bad).is_err(), "accepted {bad:?}");
+        }
+    }
+
+    /// What pip is given is a fresh file of the checked requirements only:
+    /// comments, continuations and spacing are gone, `--hash` is kept.
+    #[test]
+    fn pip_is_given_only_the_checked_requirements() {
+        let text = "\u{feff}# data stack\r\n\
+                    pandas==2.2.3   # pinned\n\
+                    numpy \\\n  ==2.1.0 \\\n  --hash=sha256:0123abcd \\\n  --hash sha256:ef01\n\
+                    \n\
+                    requests[socks]~=2.32 ; python_version >= \"3.9\"\n";
+        assert_eq!(
+            super::normalise_requirements(text).expect("normalise"),
+            "pandas==2.2.3\n\
+             numpy   ==2.1.0 --hash=sha256:0123abcd --hash=sha256:ef01\n\
+             requests[socks]~=2.32 ; python_version >= \"3.9\"\n"
+        );
     }
 }

@@ -472,6 +472,34 @@ fn environments_install_offline_only() {
 
     // Reinstall from the folder with a requirements file.
     store.uninstall("work", "hds-test-pkg").expect("uninstall");
+
+    // F17: a shared project's requirements file cannot add its own wheel
+    // folder (relative to the file) by hiding the option from the check.
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join("vendor")).expect("vendor");
+    make_wheel(&py, &project.join("vendor"));
+    let empty = dir.path().join("empty");
+    std::fs::create_dir_all(&empty).expect("empty");
+    let shared = project.join("requirements.txt");
+    for smuggled in [
+        "# deps \\\n--find-links vendor\nhds-test-pkg==1.0\n",
+        "hds-test-pkg==1.0  # pinned\x0c--find-links vendor\n",
+        "hds-test-pkg==1.0 -f vendor\n",
+    ] {
+        std::fs::write(&shared, smuggled).expect("req");
+        let e = store
+            .install_offline("work", &[], Some(&shared), std::slice::from_ref(&empty))
+            .expect_err("smuggled option");
+        assert!(e.to_string().contains("requirements line"), "{e}");
+    }
+    assert!(
+        !store
+            .packages("work")
+            .expect("packages")
+            .iter()
+            .any(|p| p.name == "hds-test-pkg"),
+        "installed from the project's own folder"
+    );
     std::fs::write(&req, "hds-test-pkg==1.0\n").expect("req");
     store
         .install_offline("work", &[], Some(&req), &[wheels])
