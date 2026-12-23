@@ -5,7 +5,7 @@
 | Threat | Mitigation |
 | --- | --- |
 | Malicious update (compromised CDN, MITM, tampered asset) | HTTPS-only to GitHub hosts; Ed25519-signed `SHA256SUMS`; the download is cut off past the announced size (1 GiB when none); SHA-256 check; only versions newer than the running one; re-verify before install, and for an AppImage the copy moved into place is the one hashed (HDS-093). The OS installers are not code-signed yet (see the release notes). |
-| Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only: the tool is built before the key is in the environment, the job runs only for `main` and in the `release` environment, the AppImage tools are pinned by SHA-256 and every action by commit SHA (HDS-092, HDS-095). |
+| Leaked signing key in the app | Only the public key is embedded. Private key is a CI secret, used by `hds-sign-manifest` in the release job only: the tool is built in a separate job with a read-only token and checked by digest, so no dependency build code runs next to the key, the release token or OIDC (C96), the job runs only for `main` and in the `release` environment, the AppImage tools are pinned by SHA-256 and every action by commit SHA (HDS-092, HDS-095). |
 | Credential disclosure | OS vault storage; `CredentialRef` in projects; `Secret` (credentials crate) and the connectors' `Password` redact `Debug` and zero their buffers on drop (copies made by the UI layer, in Dart strings, are not zeroed); `Redacted<T>` for logging; never written to logs or exports. |
 | SQL injection via UI controls (sort/filter/search) | Column names validated against the schema and quoted; values bound as parameters or quoted with `quote_literal`; operators are enums. The SQL console intentionally runs user SQL — against local DuckDB only. |
 | Network exfiltration through SQL | DuckDB extension auto-install/auto-load disabled; `httpfs` not bundled; `INSTALL`/`LOAD` refused. |
@@ -37,7 +37,7 @@ Several guards look at one statement at a time: the read-only allowlist, the ref
 
 New server connections use TLS "verify full": the certificate chain and host name are checked (PostgreSQL against the operating system's trust store or a CA file; MySQL and MariaDB against the Mozilla roots built into their driver, to which a CA file is added). "Prefer", "require" and "disable" send the password to a server whose identity is not checked, so the connection dialog says so whenever the host is not this computer. Saved settings apply at once: saving changed settings closes the open session, and **Reconnect** never reopens it with old ones. The saved password is used for a test only with the driver, host, port and TLS settings it was saved for. Every new server connection (the first, one per extra PostgreSQL database, one per cancel) checks the network policy first (HDS-075, HDS-076, HDS-079).
 
-Connection exports with passwords need a passphrase of at least 8 characters, typed twice; they are sealed with Argon2id at 64 MiB and 3 passes, and written owner-only. A sealed file from elsewhere may ask for at most 256 MiB, 8 passes and 4 lanes (HDS-077).
+Connection exports with passwords need a passphrase of at least 8 characters, typed twice; they are sealed with Argon2id at 64 MiB and 3 passes, and written owner-only. A sealed file from elsewhere may ask for at most 256 MiB, 8 passes and 4 lanes (HDS-077). From export format version 2 each sealed password carries the settings of the connection it was exported with (driver, host, port, database, user, file, TLS, read-only, timeouts), inside the authenticated encryption; on import a password is stored only when the plain connection entry still has exactly those settings, so an edited file cannot point a password at another server or swap two entries' ids (F6). The import dialog lists every connection's host and TLS mode, and flags modes weaker than verify-full, before the passphrase is asked for. Version 1 files are still read: their connections import, and their passwords only when the user ticks a box after a warning that they are not tied to their settings.
 
 ## Content from other people
 
@@ -50,7 +50,9 @@ Projects, recipes, notebooks and files often come from someone else, through Git
 - **Links:** release links must be pages of the configured repository, and the app opens only `https://github.com/` pages (HDS-082).
 - **Atomic writes** use randomly named temporary files created exclusively (HDS-087).
 
-Still open (HDS-091): spreadsheets are read a sheet at a time into memory; exports do not escape cell text that a spreadsheet program would read as a formula; slow bridge calls share one worker pool.
+CSV exports (Explorer, SQL console and Studio, connection queries, SQLite tables, recipe runs and pipeline copies) put a `'` before text cells and column names that start with `=`, `+`, `-`, `@`, a tab or a carriage return, so spreadsheet programs show them as text; numbers, dates and other typed values are not changed. It is on by default; the export menus have an option to turn it off for files read by programs, which is remembered. Background runs always neutralise. JSON Lines and Parquet are not changed (HDS-091 item 3, F42, F54, F60, F61, C99). Exports write to a temporary file with a random name created exclusively in the destination folder, through its own handle, and refuse to move it into place if its name was replaced; destinations on network shares and device paths are refused before anything is opened (F51, C47).
+
+Still open (HDS-091): spreadsheets are read a sheet at a time into memory; slow bridge calls share one worker pool.
 
 ## Audit log
 

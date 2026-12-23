@@ -52,7 +52,7 @@ This is the full threat model. `security.md` describes each control in detail, a
 - Code in notebooks and Python activities runs with the user's permissions. Outside offline mode, or on Windows and macOS, it can do anything the user can. The trust prompt says so.
 - Secrets typed into the UI pass through Dart strings, which are not zeroed.
 - The OS installers are not code-signed (Windows SmartScreen and macOS Gatekeeper warn). The update itself is signed.
-- Spreadsheets are read one sheet at a time into memory, and exports do not escape cell text that a spreadsheet program would read as a formula (HDS-091).
+- Spreadsheets are read one sheet at a time into memory (HDS-091). CSV exports neutralise formula text by default; a user who turns that off gets the cell text as it is.
 - Unix sockets stay reachable from a sandboxed kernel; one that leads to a proxy or container engine could reach elsewhere.
 - Anyone who can write to the data folder as the user can change the app's state. The audit log detects changes made without its hash chain; it cannot prevent them.
 

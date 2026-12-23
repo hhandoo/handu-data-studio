@@ -65,7 +65,7 @@ Export writes the rows the user sees: current filters, search and sort, and visi
 Safety rules (`hds_file_engine::export`):
 
 1. If the destination exists and the caller did not pass `overwrite = true`, nothing is written and `already_exists` is returned. The UI then asks "Replace existing file?"; only an explicit **Replace** sends `overwrite = true`.
-2. Data is written to a hidden `.<name>.hds-partial` file in the destination folder and renamed into place only after the export succeeded, so a failed or cancelled export never damages an existing file and leaves no partial output.
+2. Data is written to a hidden `.<name>.<random>.hds-partial` file, created exclusively (never an existing file or link) in the destination folder, and renamed into place only after the export succeeded, so a failed or cancelled export never damages an existing file and leaves no partial output.
 3. Directories are never targets; the destination's parent must exist.
 
 While an export runs, its toolbar button shows a spinner and a **Cancel export** button. Cancel interrupts the dataset's (or console's) DuckDB connection; the partial file is removed and the user is told that nothing was written.
