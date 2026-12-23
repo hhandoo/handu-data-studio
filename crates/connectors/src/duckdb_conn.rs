@@ -353,6 +353,9 @@ impl Connector for DuckDbConnector {
                 .execute_batch(&format!("USE {}", quote_ident(db)))
                 .map_err(map_err)?;
         }
+        // `prepare` runs every statement DuckDB reads in the text but the
+        // last: DuckDB's parser must read exactly one here.
+        hds_file_engine::analytics::check_single_statement(&self.conn, &statement)?;
         let mut stmt = self.conn.prepare(&statement).map_err(map_err)?;
         let mut stream = stmt.stream_arrow([]).map_err(map_err)?;
         sink.columns(&columns_from_schema(&stream.get_schema()))?;
@@ -500,6 +503,46 @@ mod tests {
         )
         .expect("create");
         crate::check_export(c.as_mut(), None, "people");
+    }
+
+    /// F10/F11: a `--` comment ended by a carriage return hides the rest of
+    /// the line from a splitter that only ends comments at a line feed, while
+    /// DuckDB runs it. Neither an export nor a script may run the hidden COPY.
+    #[test]
+    fn statements_after_a_cr_ended_comment_are_never_hidden() {
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        let hidden = d.path().join("hidden.csv");
+        let sql = format!(
+            "SELECT id FROM sales.orders --\r; COPY (SELECT 'payload') TO {}; SELECT 1 AS a",
+            hds_file_engine::sql_text::quote_literal(&hidden.display().to_string())
+        );
+        let dest = d.path().join("export.csv");
+        let exported = crate::export_query(
+            c.as_mut(),
+            None,
+            &sql,
+            &dest,
+            hds_file_engine::export::ExportFormat::Csv,
+            true,
+        );
+        assert!(exported.is_err(), "{exported:?}");
+        assert!(!hidden.exists(), "the hidden COPY ran during an export");
+        // On a read-only connection the hidden COPY is refused as a write.
+        let mut ro = cfg.clone();
+        ro.read_only = true;
+        let mut r = connect(&ro, &Password::none(), &NetworkPolicy::default()).expect("open");
+        assert!(r.execute_script(None, &sql, 10).is_err());
+        assert!(
+            !hidden.exists(),
+            "the hidden COPY ran on a read-only connection"
+        );
+        // An extension statement hidden the same way is refused too.
+        // (LOAD, not INSTALL, so the test never reaches for the network.)
+        let load = "CREATE TABLE s AS SELECT 1 --\r; LOAD httpfs; SELECT 1";
+        let e = c.execute_script(None, load, 10).expect_err("hidden LOAD");
+        assert!(e.to_string().contains("never downloads"), "{e}");
     }
 
     #[test]

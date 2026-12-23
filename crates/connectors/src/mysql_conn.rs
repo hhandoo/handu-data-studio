@@ -590,14 +590,25 @@ impl Connector for MySqlConnector {
         let mut last = (RowSet::default(), false, None);
         let mut failure = None;
         for (i, s) in statements.iter().enumerate() {
-            let res = if i + 1 == count {
-                self.run_text(s, max_rows.max(1))
+            // The driver always enables multi-statement text queries, so a
+            // writable connection also has the server parse each statement
+            // first, just before it runs (it may use what the one before it
+            // created): text that holds more than one statement never runs.
+            let checked = if self.read_only {
+                Ok(())
             } else {
-                self.conn
-                    .query_drop(s)
-                    .map(|_| (RowSet::default(), false, None))
-                    .map_err(map_err)
+                self.check_one_statement(s)
             };
+            let res = checked.and_then(|()| {
+                if i + 1 == count {
+                    self.run_text(s, max_rows.max(1))
+                } else {
+                    self.conn
+                        .query_drop(s)
+                        .map(|_| (RowSet::default(), false, None))
+                        .map_err(map_err)
+                }
+            });
             match res {
                 Ok(r) => last = r,
                 Err(e) => {
@@ -739,6 +750,58 @@ mod tests {
         assert_eq!(out.rows, 1500);
         c.execute_script(None, &format!("DROP TABLE {table}"), 1)
             .expect("drop");
+    }
+
+    /// The server, not the splitter, decides what one statement is, on
+    /// writable connections too: with NO_BACKSLASH_ESCAPES the splitter's
+    /// backslash rule is wrong, and a MariaDB server runs `/*M!` comments.
+    #[test]
+    #[ignore = "needs a MySQL or MariaDB server (HDS_TEST_MYSQL)"]
+    fn writable_connections_never_run_statements_the_splitter_missed() {
+        let Some((cfg, pw)) = config() else {
+            eprintln!("HDS_TEST_MYSQL not set; MySQL tests need a server");
+            return;
+        };
+        let mut c = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        let table = format!("hds_hidden_{}", std::process::id());
+        c.execute_script(None, &format!("DROP TABLE IF EXISTS {table}"), 1)
+            .expect("clean");
+        let script = format!(
+            "SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES'; SELECT '\\' ; CREATE TABLE {table} (a INT); -- '"
+        );
+        assert!(c.execute_script(None, &script, 1).is_err());
+        if c.server_info()
+            .expect("info")
+            .version
+            .to_ascii_lowercase()
+            .contains("mariadb")
+        {
+            let hidden = format!("SELECT 1 /*M! ; CREATE TABLE {table} (a INT) */");
+            assert!(c.execute_script(None, &hidden, 1).is_err());
+        }
+        let exists = c
+            .execute_script(
+                None,
+                &format!(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = '{table}'"
+                ),
+                1,
+            )
+            .expect("look");
+        assert_eq!(
+            exists.result.rows[0][0].as_deref(),
+            Some("0"),
+            "a hidden statement ran"
+        );
+        // Ordinary scripts, procedures included, still run statement by statement.
+        c.execute_script(
+            None,
+            &format!(
+                "CREATE TABLE {table} (a INT); INSERT INTO {table} VALUES (1); DROP TABLE {table}"
+            ),
+            1,
+        )
+        .expect("ordinary script");
     }
 
     #[test]

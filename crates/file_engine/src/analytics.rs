@@ -22,24 +22,26 @@ pub use duckdb::InterruptHandle;
 /// Settings applied to every DuckDB connection the application creates.
 ///
 /// Extension autoinstall/autoload are disabled so a query can never trigger
-/// a download, and the configuration is then locked so SQL cannot turn them
-/// back on.
+/// a download, no extension repository can be added, and the configuration
+/// is then locked so SQL cannot turn them back on.
 pub const SAFE_SETTINGS: &str = "
     SET autoinstall_known_extensions = false;
     SET autoload_known_extensions = false;
     SET allow_community_extensions = false;
+    SET allow_extension_repositories = 'forbidden';
     SET lock_configuration = true;
 ";
 
 /// Statements that manage DuckDB extensions. `INSTALL` downloads from the
-/// network, so all of them are refused: Parquet and JSON are compiled in and
-/// nothing else is loaded at runtime.
+/// network, `LOAD` runs code from the extension folder, `UPDATE EXTENSIONS`
+/// downloads again, `CREATE EXTENSION REPOSITORY` fetches from a host, and
+/// `IMPORT DATABASE` (or the `import_database` pragma) runs the statements of
+/// a folder's `schema.sql` and `load.sql`, which this check never sees. All
+/// of them are refused, also behind `EXPLAIN` or `PREPARE … AS`, and however
+/// comments and spaces separate their words: Parquet and JSON are compiled
+/// in and nothing else is loaded at runtime.
 pub fn check_statement_allowed(stmt: &str) -> FileEngineResult<()> {
-    let kw = crate::sql_text::leading_keyword(stmt);
-    let lowered = stmt.trim_start().to_ascii_lowercase();
-    let blocked = matches!(kw.as_str(), "install" | "load" | "force")
-        || (kw == "update" && lowered.split_whitespace().nth(1) == Some("extensions"));
-    if blocked {
+    if is_extension_statement(stmt) {
         return Err(FileEngineError::Query(
             "installing or loading DuckDB extensions is disabled: handuFORGE never downloads \
              code at runtime. Parquet and JSON support are built in."
@@ -47,6 +49,93 @@ pub fn check_statement_allowed(stmt: &str) -> FileEngineResult<()> {
         ));
     }
     Ok(())
+}
+
+fn is_extension_statement(stmt: &str) -> bool {
+    use crate::sql_text::{Dialect, TokenKind, tokenize};
+    let code: Vec<_> = tokenize(stmt, Dialect::DuckDb)
+        .into_iter()
+        .filter(|t| !t.is_trivia())
+        .collect();
+    let word = |i: usize| -> Option<String> {
+        code.get(i)
+            .filter(|t| t.kind == TokenKind::Word)
+            .map(|t| t.text(stmt).to_ascii_lowercase())
+    };
+    // The pragma runs a folder's SQL however it is called (PRAGMA, CALL, a
+    // table function, a quoted name).
+    let names_import = code.iter().any(|t| {
+        let text = match t.kind {
+            TokenKind::Word => t.text(stmt),
+            TokenKind::QuotedIdent => t.text(stmt).trim_matches(['"', '`']),
+            _ => return false,
+        };
+        text.eq_ignore_ascii_case("import_database")
+    });
+    if names_import {
+        return true;
+    }
+    // Skip what wraps a statement: brackets, EXPLAIN [ANALYZE] [(…)], and
+    // PREPARE name [(types)] AS.
+    let mut i = 0;
+    loop {
+        if code.get(i).is_some_and(|t| t.kind == TokenKind::Open) {
+            i += 1;
+            continue;
+        }
+        match word(i).as_deref() {
+            Some("explain") => {
+                i += 1;
+                if matches!(word(i).as_deref(), Some("analyze" | "analyse")) {
+                    i += 1;
+                }
+                if code.get(i).is_some_and(|t| t.kind == TokenKind::Open) {
+                    let mut depth = 0;
+                    while let Some(t) = code.get(i) {
+                        i += 1;
+                        match t.kind {
+                            TokenKind::Open => depth += 1,
+                            TokenKind::Close => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Some("prepare") => {
+                let mut depth = 0;
+                i += 1;
+                while let Some(t) = code.get(i) {
+                    i += 1;
+                    match t.kind {
+                        TokenKind::Open => depth += 1,
+                        TokenKind::Close => depth -= 1,
+                        TokenKind::Word
+                            if depth == 0 && t.text(stmt).eq_ignore_ascii_case("as") =>
+                        {
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => break,
+        }
+    }
+    let words: Vec<String> = (i..i + 4).map_while(word).collect();
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    matches!(
+        w.as_slice(),
+        ["install" | "load" | "force" | "import", ..]
+            | ["update", "extensions", ..]
+            | ["create", "extension", "repository", ..]
+            | ["create", "or", "replace", "extension", ..]
+            | ["drop", "extension", "repository", ..]
+    )
 }
 
 /// How DuckDB's own parser reads a text.
@@ -82,10 +171,17 @@ fn duckdb_reading(conn: &Connection, sql: &str) -> FileEngineResult<Reading> {
 /// The application splits scripts itself ([`split_statements`]) to check
 /// and run each statement, and DuckDB runs every statement in the text it
 /// is given. This asks DuckDB's own parser so a lexical difference (a
-/// comment, a quote) can never hide a second statement. A text that reads
-/// as a query to the splitter must be exactly one query to DuckDB; any other
-/// statement must not be several queries. A syntax error is left for DuckDB
-/// to report: it then runs nothing.
+/// comment, a quote) can never hide a second statement:
+///
+/// - text that DuckDB reads as queries only must be at most one query;
+/// - for any other text DuckDB does not report a count, so every `;` that
+///   the splitter reads as inside a string, a name or a comment is replaced
+///   by `}` and DuckDB parses the result again. Where DuckDB had read that
+///   `;` as the end of a statement, the `}` follows a complete statement,
+///   which no statement can continue, and the parse fails: the text is
+///   refused.
+///
+/// A syntax error is left for DuckDB to report: it then runs nothing.
 pub fn check_single_statement(conn: &Connection, stmt: &str) -> FileEngineResult<()> {
     let hidden = || {
         FileEngineError::Query(
@@ -94,12 +190,49 @@ pub fn check_single_statement(conn: &Connection, stmt: &str) -> FileEngineResult
                 .into(),
         )
     };
+    if split_statements(stmt).len() > 1 {
+        return Err(hidden());
+    }
     match duckdb_reading(conn, stmt)? {
         Reading::Queries(0 | 1) | Reading::Invalid => Ok(()),
         Reading::Queries(_) => Err(hidden()),
-        Reading::NotOnlyQueries if crate::sql_text::is_row_returning(stmt) => Err(hidden()),
-        Reading::NotOnlyQueries => Ok(()),
+        Reading::NotOnlyQueries => {
+            if duckdb_splits_at(conn, stmt, &semicolons_inside_tokens(stmt))? {
+                Err(hidden())
+            } else {
+                Ok(())
+            }
+        }
     }
+}
+
+/// Byte positions of the `;` that the splitter reads as part of a string, a
+/// quoted name or a comment.
+fn semicolons_inside_tokens(stmt: &str) -> Vec<usize> {
+    use crate::sql_text::{Dialect, TokenKind, tokenize};
+    tokenize(stmt, Dialect::DuckDb)
+        .into_iter()
+        .filter(|t| t.kind != TokenKind::Semicolon)
+        .flat_map(|t| {
+            t.text(stmt)
+                .match_indices(';')
+                .map(move |(at, _)| t.start + at)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Whether DuckDB ends a statement at one of the `;` at `positions`: with
+/// each of them replaced by `}`, DuckDB can no longer parse the text.
+fn duckdb_splits_at(conn: &Connection, stmt: &str, positions: &[usize]) -> FileEngineResult<bool> {
+    if positions.is_empty() {
+        return Ok(false);
+    }
+    let probe: String = stmt
+        .char_indices()
+        .map(|(at, c)| if positions.contains(&at) { '}' } else { c })
+        .collect();
+    Ok(matches!(duckdb_reading(conn, &probe)?, Reading::Invalid))
 }
 
 /// Refuse `query` unless DuckDB's parser reads it as exactly one query
@@ -307,6 +440,129 @@ mod tests {
             s.run("SELECT 1 AS a /* /* */ ' */ ; SELECT 2", 10)
                 .is_ok_and(|o| o.statements_executed == 2)
         );
+    }
+
+    /// F21: the engine check counts statements for every statement kind, not
+    /// only for text that starts like a query.
+    #[test]
+    fn engine_check_counts_statements_of_every_kind() {
+        let s = AnalyticsSession::new().expect("session");
+        let c = &s.conn;
+        for sql in [
+            "CREATE TABLE f21a AS SELECT 1; CREATE TABLE f21b AS SELECT 2",
+            "CREATE TABLE f21c AS SELECT 1 --\r; LOAD httpfs",
+            "DESCRIBE SELECT 1 --\r; CREATE TABLE f21d AS SELECT 1",
+            "EXPLAIN SELECT 1 --\r; ATTACH ':memory:' AS other",
+        ] {
+            assert!(check_single_statement(c, sql).is_err(), "{sql:?}");
+        }
+        for sql in [
+            "CREATE TABLE ok1 AS SELECT ';' AS a -- ;\n",
+            "CREATE TABLE ok2 (a VARCHAR DEFAULT 'x;y') /* ; */",
+            "CREATE TABLE \"ok;3\" AS SELECT $q$;$q$ AS b",
+            "INSERT INTO ok1 VALUES (E'\\';')",
+        ] {
+            assert!(check_single_statement(c, sql).is_ok(), "{sql:?}");
+            c.execute_batch(sql).expect("runs");
+        }
+        // Nothing hidden ran: the tables of the refused texts do not exist.
+        let n: i64 = c
+            .query_row(
+                "SELECT count(*) FROM duckdb_tables() WHERE table_name LIKE 'f21%'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("count");
+        assert_eq!(n, 0);
+    }
+
+    /// F33 and F63: statements that load or fetch extensions are refused
+    /// however they are spelled.
+    #[test]
+    fn extension_statements_are_refused_in_every_spelling() {
+        for sql in [
+            "IMPORT DATABASE '/tmp/somewhere'",
+            "/* x */ import database 'dir'",
+            "PRAGMA import_database('/tmp/somewhere')",
+            "pragma IMPORT_DATABASE ('dir')",
+            "CALL import_database('dir')",
+            "/* refresh */ UPDATE EXTENSIONS",
+            "UPDATE/**/EXTENSIONS",
+            "UPDATE -- x\nEXTENSIONS",
+            "UPDATE EXTENSIONS(httpfs)",
+            "update\textensions",
+            "CREATE EXTENSION REPOSITORY example.com",
+            "create or replace extension repository r with prefix 'https://example.com'",
+            "PREPARE p AS INSTALL httpfs",
+            "PREPARE p AS LOAD httpfs",
+            "PREPARE p AS IMPORT DATABASE 'dir'",
+            "EXPLAIN LOAD httpfs",
+            "EXPLAIN ANALYZE INSTALL httpfs",
+            "(INSTALL httpfs)",
+        ] {
+            let e = check_statement_allowed(sql).expect_err(sql);
+            assert!(e.to_string().contains("never downloads"), "{sql}: {e}");
+        }
+        for sql in [
+            "UPDATE extensions_seen SET n = 1",
+            "UPDATE t SET extensions = 1",
+            "SELECT load, install FROM metrics",
+            "SELECT 'INSTALL httpfs'",
+            "PREPARE q AS SELECT 1",
+            "EXPLAIN SELECT 1",
+            "CREATE TABLE imports (a INT)",
+        ] {
+            assert!(check_statement_allowed(sql).is_ok(), "{sql}");
+        }
+        // The engine itself refuses new extension repositories.
+        let s = AnalyticsSession::new().expect("session");
+        assert!(
+            s.conn
+                .execute_batch("CREATE EXTENSION REPOSITORY r WITH PREFIX 'https://example.com'")
+                .is_err()
+        );
+    }
+
+    /// The probe behind [`check_single_statement`]: replacing a `;` where
+    /// DuckDB ends a statement breaks the parse; one inside a string or a
+    /// comment does not.
+    #[test]
+    fn probe_finds_where_duckdb_ends_a_statement() {
+        let conn = Connection::open_in_memory().expect("db");
+        let at = |s: &str, from: usize| s[from..].find(';').map(|p| p + from).expect("a ;");
+        let hidden = "CREATE TABLE t AS SELECT 1 --\r; LOAD httpfs";
+        assert!(duckdb_splits_at(&conn, hidden, &[at(hidden, 0)]).expect("probe"));
+        let quoted = "CREATE TABLE t AS SELECT ';' AS a -- ;\n";
+        let first = at(quoted, 0);
+        assert!(!duckdb_splits_at(&conn, quoted, &[first, at(quoted, first + 1)]).expect("probe"));
+        assert!(!duckdb_splits_at(&conn, quoted, &[]).expect("probe"));
+        assert_eq!(
+            semicolons_inside_tokens(quoted),
+            vec![first, at(quoted, first + 1)]
+        );
+    }
+
+    /// The DuckDB vectors of `testdata/sql_lexing_vectors.json` marked
+    /// `oracle` are checked against DuckDB's own parser.
+    #[test]
+    fn lexing_vectors_agree_with_duckdb() {
+        let raw = include_str!("../../../testdata/sql_lexing_vectors.json");
+        let doc: serde_json::Value = serde_json::from_str(raw).expect("vectors parse");
+        let conn = open_engine().expect("engine");
+        let mut checked = 0;
+        for v in doc["vectors"].as_array().expect("vectors") {
+            if v["oracle"].as_bool() != Some(true) {
+                continue;
+            }
+            let sql = v["sql"].as_str().expect("sql");
+            let want = v["statements"].as_array().expect("statements").len();
+            match duckdb_reading(&conn, sql).expect("reading") {
+                Reading::Queries(n) => assert_eq!(n, want, "{}", v["id"]),
+                _ => panic!("{}: DuckDB does not read only queries here", v["id"]),
+            }
+            checked += 1;
+        }
+        assert!(checked >= 10, "{checked}");
     }
 
     #[test]

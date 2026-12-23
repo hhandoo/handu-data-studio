@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "about": "Lexing test vectors for the SQL tokenizers (Rust crates/file_engine/src/sql_text.rs, and the Dart tokenizer in packages/sql_editor once it follows the same rules). Each vector gives a script, the dialect whose rules apply, and the statements the engine reads in it, as comment-free text: comments are dropped, every run of spaces and comments between two tokens becomes one space, and each statement is trimmed and has no trailing semicolon. Text inside strings and quoted names is kept as written. 'oracle' marks DuckDB vectors that DuckDB's own parser can check (they hold only SELECT statements). Dialects: duckdb, postgres, mysql, mariadb, sqlite.",
+  "vectors": [
+    {
+      "id": "duckdb-cr-ends-line-comment",
+      "dialect": "duckdb",
+      "sql": "SELECT 1 --\r; SELECT 2",
+      "statements": ["SELECT 1", "SELECT 2"],
+      "oracle": true,
+      "note": "F10/F11: DuckDB ends -- comments at CR as well as LF."
+    },
+    {
+      "id": "duckdb-lf-ends-line-comment",
+      "dialect": "duckdb",
+      "sql": "SELECT 1 -- ; x\nSELECT 2",
+      "statements": ["SELECT 1 SELECT 2"]
+    },
+    {
+      "id": "duckdb-nested-block-comment",
+      "dialect": "duckdb",
+      "sql": "SELECT 1 /* /* */ ; ' */ ; SELECT 2",
+      "statements": ["SELECT 1", "SELECT 2"],
+      "oracle": true
+    },
+    {
+      "id": "duckdb-escape-string",
+      "dialect": "duckdb",
+      "sql": "SELECT E'\\''; SELECT 2; --'",
+      "statements": ["SELECT E'\\''", "SELECT 2"],
+      "oracle": true
+    },
+    {
+      "id": "duckdb-plain-string-backslash",
+      "dialect": "duckdb",
+      "sql": "SELECT 'a\\'; SELECT 2",
+      "statements": ["SELECT 'a\\'", "SELECT 2"],
+      "oracle": true
+    },
+    {
+      "id": "duckdb-escape-string-after-number",
+      "dialect": "duckdb",
+      "sql": "SELECT 1E'\\'; SELECT 2; --'",
+      "statements": ["SELECT 1E'\\'; SELECT 2; --'"],
+      "note": "The number 1, then E'…' (DuckDB does not accept the text as SQL, so no oracle)."
+    },
+    {
+      "id": "duckdb-backtick-quoted-name",
+      "dialect": "duckdb",
+      "sql": "SELECT 1 AS `'`; SELECT 2; --'",
+      "statements": ["SELECT 1 AS `'`", "SELECT 2"],
+      "oracle": true,
+      "note": "DuckDB reads `…` as a quoted name, like \"…\"."
+    },
+    {
+      "id": "duckdb-backtick-inside-word",
+      "dialect": "duckdb",
+      "sql": "SELECT a`E'\\''; SELECT 2; --'",
+      "statements": ["SELECT a`E'\\''; SELECT 2; --'"],
+      "note": "A backtick after a word opens a quoted name, which here runs to the end of the text (DuckDB refuses the text), so E'…' is not a string."
+    },
+    {
+      "id": "duckdb-dollar-quotes",
+      "dialect": "duckdb",
+      "sql": "SELECT $tag$ ; $x$ ; $tag$; SELECT 2",
+      "statements": ["SELECT $tag$ ; $x$ ; $tag$", "SELECT 2"],
+      "oracle": true
+    },
+    {
+      "id": "duckdb-dollar-parameter",
+      "dialect": "duckdb",
+      "sql": "SELECT $1; SELECT $2",
+      "statements": ["SELECT $1", "SELECT $2"],
+      "oracle": true
+    },
+    {
+      "id": "duckdb-non-ascii-dollar-tag",
+      "dialect": "duckdb",
+      "sql": "SELECT $\u00a0$'$\u00a0$; SELECT 2; --'",
+      "statements": ["SELECT $\u00a0$'$\u00a0$", "SELECT 2"],
+      "oracle": true,
+      "note": "C101: a dollar-quote tag may be any byte from 0x80, no-break space included."
+    },
+    {
+      "id": "duckdb-line-separator-is-a-word-byte",
+      "dialect": "duckdb",
+      "sql": "SELECT 1\u2028$a$; SELECT 2; SELECT 1 AS \"$a$\"",
+      "statements": ["SELECT 1\u2028$a$", "SELECT 2", "SELECT 1 AS \"$a$\""],
+      "oracle": true,
+      "note": "C102: U+2028 is not one of the spaces DuckDB normalizes, so it starts a word (which $a$ continues), not a dollar quote."
+    },
+    {
+      "id": "duckdb-normalized-unicode-space",
+      "dialect": "duckdb",
+      "sql": "SELECT x\u2003E'\\''; SELECT 2; --'",
+      "statements": ["SELECT x E'\\''", "SELECT 2"],
+      "oracle": true,
+      "note": "DuckDB turns U+2003 into a space before it reads the text, so E'…' starts a new token."
+    },
+    {
+      "id": "duckdb-empty-statements",
+      "dialect": "duckdb",
+      "sql": "SELECT 1;;; SELECT 2;",
+      "statements": ["SELECT 1", "SELECT 2"],
+      "oracle": true
+    },
+    {
+      "id": "duckdb-comment-only",
+      "dialect": "duckdb",
+      "sql": "-- nothing\n;/* x */;",
+      "statements": []
+    },
+    {
+      "id": "postgres-cr-ends-line-comment",
+      "dialect": "postgres",
+      "sql": "SELECT 1 --\r; DROP TABLE t",
+      "statements": ["SELECT 1", "DROP TABLE t"],
+      "note": "F11: PostgreSQL's scanner ends -- comments at CR (non_newline = [^\\n\\r])."
+    },
+    {
+      "id": "postgres-nested-block-comment",
+      "dialect": "postgres",
+      "sql": "SELECT 1 /* /* */ ; ' */ ; DROP TABLE t",
+      "statements": ["SELECT 1", "DROP TABLE t"]
+    },
+    {
+      "id": "postgres-escape-string",
+      "dialect": "postgres",
+      "sql": "SELECT E'\\''; DROP TABLE t; --'",
+      "statements": ["SELECT E'\\''", "DROP TABLE t"]
+    },
+    {
+      "id": "postgres-escape-string-continues-after-newline",
+      "dialect": "postgres",
+      "sql": "SELECT E'x'\n'\\'; DROP TABLE t; --'",
+      "statements": ["SELECT E'x'\n'\\'; DROP TABLE t; --'"],
+      "note": "A string continued on the next line keeps its E'…' escapes."
+    },
+    {
+      "id": "postgres-non-ascii-space-is-a-name-byte",
+      "dialect": "postgres",
+      "sql": "SELECT x\u00a0$a$; DROP TABLE t; SELECT '$a$'",
+      "statements": ["SELECT x\u00a0$a$", "DROP TABLE t", "SELECT '$a$'"],
+      "note": "C102: bytes from 0x80 are name bytes, so x\u00a0$a$ is one name, not a dollar quote."
+    },
+    {
+      "id": "postgres-non-ascii-dollar-tag",
+      "dialect": "postgres",
+      "sql": "SELECT $\u00a0$'$\u00a0$; DROP TABLE t; --'",
+      "statements": ["SELECT $\u00a0$'$\u00a0$", "DROP TABLE t"],
+      "note": "C101: dolq_start includes \\200-\\377."
+    },
+    {
+      "id": "postgres-backtick-is-an-operator",
+      "dialect": "postgres",
+      "sql": "SELECT `'`; DROP TABLE t; --'",
+      "statements": ["SELECT `'`; DROP TABLE t; --'"]
+    },
+    {
+      "id": "postgres-dollar-parameter",
+      "dialect": "postgres",
+      "sql": "SELECT $1; SELECT $2",
+      "statements": ["SELECT $1", "SELECT $2"]
+    },
+    {
+      "id": "mysql-backslash-escape",
+      "dialect": "mysql",
+      "sql": "SELECT 'a\\''; DROP TABLE t; -- '",
+      "statements": ["SELECT 'a\\''", "DROP TABLE t"]
+    },
+    {
+      "id": "mysql-hash-comment",
+      "dialect": "mysql",
+      "sql": "SELECT 1 # ; hidden\n; SELECT 2",
+      "statements": ["SELECT 1", "SELECT 2"]
+    },
+    {
+      "id": "mysql-dash-dash-needs-a-space",
+      "dialect": "mysql",
+      "sql": "SELECT 1--1; SELECT 2",
+      "statements": ["SELECT 1--1", "SELECT 2"]
+    },
+    {
+      "id": "mysql-dash-dash-before-non-ascii-space",
+      "dialect": "mysql",
+      "sql": "SELECT 1 --\u00a0x; DROP TABLE t",
+      "statements": ["SELECT 1 --\u00a0x", "DROP TABLE t"],
+      "note": "C102: only an ASCII space or control character after -- makes a comment."
+    },
+    {
+      "id": "mysql-cr-does-not-end-line-comment",
+      "dialect": "mysql",
+      "sql": "SELECT 1 --\r; DROP TABLE t\nSELECT 2",
+      "statements": ["SELECT 1 SELECT 2"]
+    },
+    {
+      "id": "mysql-executable-comment",
+      "dialect": "mysql",
+      "sql": "/*!50000 SELECT 1; DROP TABLE t */",
+      "statements": ["/*!50000 SELECT 1", "DROP TABLE t */"]
+    },
+    {
+      "id": "mysql-double-quoted-string",
+      "dialect": "mysql",
+      "sql": "SELECT \"a\\\";\" ; SELECT `x;y`",
+      "statements": ["SELECT \"a\\\";\"", "SELECT `x;y`"]
+    },
+    {
+      "id": "mariadb-executable-comment",
+      "dialect": "mariadb",
+      "sql": "SELECT 1 /*M! ; DROP TABLE t */",
+      "statements": ["SELECT 1 /*M!", "DROP TABLE t */"],
+      "note": "F18/F53: MariaDB runs the text of /*M! … */ comments."
+    },
+    {
+      "id": "mariadb-versioned-executable-comment",
+      "dialect": "mariadb",
+      "sql": "SELECT 'x' /*M!100100 INTO OUTFILE '/tmp/x' */",
+      "statements": ["SELECT 'x' /*M!100100 INTO OUTFILE '/tmp/x' */"]
+    },
+    {
+      "id": "mysql-reads-mariadb-executable-comment-as-code",
+      "dialect": "mysql",
+      "sql": "SELECT 1 /*M! ; DROP TABLE t */",
+      "statements": ["SELECT 1 /*M!", "DROP TABLE t */"],
+      "note": "A MySQL connection may reach a MariaDB server, so the MySQL rules take /*M! as code too (the safe reading)."
+    },
+    {
+      "id": "sqlite-bracket-and-backtick-names",
+      "dialect": "sqlite",
+      "sql": "SELECT [a;b], `c;d` FROM t; SELECT 2",
+      "statements": ["SELECT [a;b], `c;d` FROM t", "SELECT 2"]
+    },
+    {
+      "id": "sqlite-no-backslash-escapes",
+      "dialect": "sqlite",
+      "sql": "SELECT 'a\\'; SELECT 2",
+      "statements": ["SELECT 'a\\'", "SELECT 2"]
+    },
+    {
+      "id": "sqlite-block-comments-do-not-nest",
+      "dialect": "sqlite",
+      "sql": "SELECT 1 /* /* */ ; SELECT 2",
+      "statements": ["SELECT 1", "SELECT 2"]
+    },
+    {
+      "id": "sqlite-cr-does-not-end-line-comment",
+      "dialect": "sqlite",
+      "sql": "SELECT 1 --\r; SELECT 3\nSELECT 2",
+      "statements": ["SELECT 1 SELECT 2"]
+    },
+    {
+      "id": "sqlite-tcl-variable",
+      "dialect": "sqlite",
+      "sql": "SELECT $a(') ; SELECT 2; --'",
+      "statements": ["SELECT $a(')", "SELECT 2"],
+      "note": "$name(…) is one parameter token up to the first space or ')'."
+    }
+  ]
+}

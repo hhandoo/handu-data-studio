@@ -657,12 +657,13 @@ impl Connector for PgConnector {
             }
             let mut last = (RowSet::default(), false, None);
             for (i, s) in statements.iter().enumerate() {
-                if read_only {
-                    // The server parses the text first: a prepared statement
-                    // holds exactly one command, so nothing the splitter
-                    // missed (a comment, a quote) can run in its shadow.
-                    client.prepare(s).await.map_err(|e| (i, e))?;
-                }
+                // The server parses the text first: a prepared statement holds
+                // exactly one command, so nothing the splitter missed (a
+                // comment, a quote, a server setting such as
+                // standard_conforming_strings) can run in its shadow. Writable
+                // connections too: the simple protocol runs every command in
+                // the text.
+                client.prepare(s).await.map_err(|e| (i, e))?;
                 let limit = if i + 1 == count { max_rows.max(1) } else { 0 };
                 let res = if limit == 0 {
                     client
@@ -783,6 +784,73 @@ mod tests {
                 }
             }
         };
+    }
+
+    /// The server, not the splitter, decides what one statement is, on
+    /// writable connections too: with standard_conforming_strings off a
+    /// backslash ends a plain string early, which the splitter cannot know.
+    #[test]
+    #[ignore = "needs a PostgreSQL server (HDS_TEST_PG)"]
+    fn writable_connections_never_run_statements_the_splitter_missed() {
+        let (cfg, pw) = require_server!();
+        let mut c = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        let table = format!("hds_hidden_{}", std::process::id());
+        c.execute_script(None, &format!("DROP TABLE IF EXISTS {table}"), 1)
+            .expect("clean");
+        let script = format!(
+            "SET standard_conforming_strings = off; SELECT 'a\\''; CREATE TABLE {table} (a int); --'"
+        );
+        assert!(c.execute_script(None, &script, 1).is_err());
+        c.execute_script(None, "SET standard_conforming_strings = on", 1)
+            .expect("reset");
+        let exists = c
+            .execute_script(None, &format!("SELECT to_regclass('{table}') IS NULL"), 1)
+            .expect("look");
+        assert_eq!(
+            exists.result.rows[0][0].as_deref(),
+            Some("t"),
+            "a hidden statement ran"
+        );
+        // Ordinary scripts still run, utility statements included.
+        c.execute_script(
+            None,
+            &format!(
+                "CREATE TABLE {table} (a int); INSERT INTO {table} VALUES (1); VACUUM {table}; \
+                 DO $$ BEGIN PERFORM 1; END $$; DROP TABLE {table}"
+            ),
+            1,
+        )
+        .expect("ordinary script");
+    }
+
+    /// F59 against a server: functions whose effects outlive the read-only
+    /// transaction are refused before they are sent.
+    #[test]
+    #[ignore = "needs a PostgreSQL server (HDS_TEST_PG)"]
+    fn read_only_refuses_session_locks_and_backend_signals() {
+        let (mut cfg, pw) = require_server!();
+        cfg.read_only = true;
+        let mut ro = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        for bad in [
+            "SELECT pg_advisory_lock(4242)",
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid()",
+        ] {
+            assert!(
+                matches!(
+                    ro.execute_script(None, bad, 1),
+                    Err(ConnectorError::ReadOnly(_))
+                ),
+                "{bad}"
+            );
+        }
+        let held = ro
+            .execute_script(
+                None,
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'",
+                1,
+            )
+            .expect("locks");
+        assert_eq!(held.result.rows[0][0].as_deref(), Some("0"));
     }
 
     #[test]
