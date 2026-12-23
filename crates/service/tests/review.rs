@@ -149,6 +149,57 @@ fn data_changes_on_a_writable_connection_need_approval() {
     h.close();
 }
 
+/// F37 (review): a PRAGMA that sets a value changes the SQLite file
+/// (`schema_version`, `user_version`, `journal_mode`), so on a writable
+/// connection it needs approval at run time too; reading PRAGMAs do not.
+#[test]
+fn sqlite_pragmas_that_change_the_file_need_approval() {
+    let f = fixture();
+    let version = |db: &Path| -> i64 {
+        rusqlite::Connection::open(db)
+            .and_then(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)))
+            .expect("user_version")
+    };
+    let h = f.host(RunApproval::Listed(Default::default()));
+    for text in [
+        "PRAGMA user_version = 7",
+        "pragma main.user_version=7",
+        "PRAGMA \"user_version\" = 7",
+        "PRAGMA user_version(7)",
+        "PRAGMA schema_version = 1",
+        "PRAGMA journal_mode = OFF",
+        "PRAGMA incremental_vacuum",
+        "PRAGMA wal_checkpoint(TRUNCATE)",
+        "SELECT 1; PRAGMA user_version = 7",
+    ] {
+        let e = h.run(&sql(&f.conn, text), &ctx()).expect_err(text);
+        assert!(
+            e.contains("was not approved") && e.contains("PRAGMA"),
+            "{text}: {e}"
+        );
+    }
+    assert_eq!(
+        version(&f.db),
+        0,
+        "a PRAGMA changed the file without approval"
+    );
+    for text in [
+        "PRAGMA user_version",
+        "PRAGMA main.user_version",
+        "PRAGMA table_info(users)",
+        "PRAGMA main.index_list('users')",
+        "PRAGMA integrity_check",
+    ] {
+        h.run(&sql(&f.conn, text), &ctx()).expect(text);
+    }
+    h.close();
+    let set = sql(&f.conn, "PRAGMA user_version = 7");
+    let h = f.host(listed(&set));
+    h.run(&set, &ctx()).expect("approved");
+    assert_eq!(version(&f.db), 7);
+    h.close();
+}
+
 /// C3: SQL on Local DuckDB (which can read and write any file) from a run
 /// of the editor needs approval.
 #[test]

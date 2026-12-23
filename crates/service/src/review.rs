@@ -32,7 +32,9 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use hds_connectors::{Driver, check_read_only};
-use hds_file_engine::sql_text::{leading_keyword_in, split_statements_in, words_in};
+use hds_file_engine::sql_text::{
+    Dialect, TokenKind, leading_keyword_in, split_statements_in, tokenize, words_in,
+};
 use hds_runtime::{ActivityKind, Pipeline};
 use sha2::{Digest, Sha256};
 
@@ -153,6 +155,11 @@ pub fn data_changes(sql: &str, drivers: &[Driver]) -> Vec<String> {
             if check_read_only(d, &s).is_err() {
                 let kw = leading_keyword_in(&s, d.dialect()).to_ascii_uppercase();
                 kinds.insert(if kw.is_empty() { "SQL".into() } else { kw });
+            } else if pragma_changes(&s, d.dialect()) {
+                // SQLite's read-only check lets every PRAGMA through (its
+                // read-only mode refuses those that write); on a writable
+                // connection a PRAGMA that sets a value changes the file.
+                kinds.insert("PRAGMA".into());
             } else if let Some(w) = words_in(&s, d.dialect())
                 .into_iter()
                 .find(|w| WRITING_WORDS.contains(&w.as_str()))
@@ -162,6 +169,73 @@ pub fn data_changes(sql: &str, drivers: &[Driver]) -> Vec<String> {
         }
     }
     kinds.into_iter().collect()
+}
+
+/// PRAGMAs whose argument names what to read (a table, an index, a row
+/// count to report), not a value to set.
+const PRAGMAS_READING_AN_ARGUMENT: [&str; 10] = [
+    "table_info",
+    "table_xinfo",
+    "table_list",
+    "index_list",
+    "index_info",
+    "index_xinfo",
+    "foreign_key_list",
+    "foreign_key_check",
+    "integrity_check",
+    "quick_check",
+];
+
+/// PRAGMAs that change the database file even without an argument.
+const PRAGMAS_WRITING_WITHOUT_ARGUMENT: [&str; 3] =
+    ["optimize", "wal_checkpoint", "incremental_vacuum"];
+
+/// Whether a `PRAGMA` statement may change the database: it sets a value
+/// (`PRAGMA [schema.]name = value`, or `name(value)` for a PRAGMA that does
+/// not read its argument), or it is one that writes anyway
+/// ([`PRAGMAS_WRITING_WITHOUT_ARGUMENT`]). Anything not understood counts
+/// as a change. False for statements that are not PRAGMAs.
+pub fn pragma_changes(statement: &str, dialect: Dialect) -> bool {
+    let tokens: Vec<_> = tokenize(statement, dialect)
+        .into_iter()
+        .filter(|t| !t.is_trivia())
+        .collect();
+    let Some(first) = tokens.first() else {
+        return false;
+    };
+    if first.kind != TokenKind::Word || !first.text(statement).eq_ignore_ascii_case("pragma") {
+        return false;
+    }
+    let name_of = |i: usize| {
+        tokens.get(i).and_then(|t| match t.kind {
+            TokenKind::Word => Some(t.text(statement).to_ascii_lowercase()),
+            TokenKind::QuotedIdent | TokenKind::Str => {
+                let text = t.text(statement);
+                let inner = text.get(1..text.len().saturating_sub(1)).unwrap_or("");
+                Some(inner.to_ascii_lowercase())
+            }
+            _ => None,
+        })
+    };
+    let Some(mut name) = name_of(1) else {
+        return true;
+    };
+    let mut rest = 2;
+    if tokens.get(2).is_some_and(|t| t.text(statement) == ".") {
+        let Some(n) = name_of(3) else {
+            return true;
+        };
+        name = n;
+        rest = 4;
+    }
+    match tokens.get(rest) {
+        None => PRAGMAS_WRITING_WITHOUT_ARGUMENT.contains(&name.as_str()),
+        Some(t) if t.kind == TokenKind::Open => {
+            !PRAGMAS_READING_AN_ARGUMENT.contains(&name.as_str())
+        }
+        // `=` or anything else after the name.
+        Some(_) => true,
+    }
 }
 
 /// Every driver, for checking SQL whose connection is not known yet.
@@ -521,6 +595,46 @@ mod tests {
         ] {
             assert!(data_changes(text, &ALL_DRIVERS).is_empty(), "{text}");
         }
+    }
+
+    /// F37 (review): SQLite PRAGMAs that set a value are data changes for
+    /// SQLite too, whose read-only check lets every PRAGMA through.
+    #[test]
+    fn sqlite_pragmas_that_set_values_change_data() {
+        for text in [
+            "PRAGMA schema_version = 1",
+            "PRAGMA user_version = 7",
+            "PRAGMA journal_mode = OFF",
+            "pragma main.user_version=7",
+            "PRAGMA \"main\".\"user_version\" = 7",
+            "PRAGMA [user_version] = 7",
+            "PRAGMA /* x */ user_version -- y\n = 7",
+            "PRAGMA user_version(7)",
+            "PRAGMA journal_mode('off')",
+            "PRAGMA writable_schema = ON",
+            "PRAGMA query_only = OFF",
+            "PRAGMA wal_checkpoint(TRUNCATE)",
+            "PRAGMA incremental_vacuum",
+            "PRAGMA optimize",
+            "PRAGMA",
+            "SELECT 1; PRAGMA user_version = 7",
+        ] {
+            let kinds = data_changes(text, &[Driver::Sqlite]);
+            assert_eq!(kinds, ["PRAGMA"], "{text}");
+            assert!(check_copy_reads(text, Driver::Sqlite).is_err(), "{text}");
+        }
+        for text in [
+            "PRAGMA user_version",
+            "PRAGMA main.journal_mode",
+            "PRAGMA table_info(users)",
+            "PRAGMA main.index_list('users')",
+            "PRAGMA integrity_check",
+            "PRAGMA quick_check(10)",
+            "SELECT 'PRAGMA user_version = 7'",
+        ] {
+            assert!(data_changes(text, &[Driver::Sqlite]).is_empty(), "{text}");
+        }
+        assert!(!pragma_changes("SELECT 1", Dialect::Sqlite));
     }
 
     /// Security scan C45: a Copy activity's query must only read.
