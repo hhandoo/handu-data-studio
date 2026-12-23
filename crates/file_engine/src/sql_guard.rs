@@ -220,7 +220,10 @@ pub fn check_unconfined(conn: &Connection, sql: &str) -> crate::FileEngineResult
 /// tokens, which cannot be proved complete. Keywords are matched as bare
 /// words only: DuckDB never reads a quoted name as a keyword. `EXPLAIN …`
 /// is checked as the statement it explains (it binds it, and with `ANALYZE`
-/// runs it). It is refused when:
+/// runs it); a `(` after `EXPLAIN ANALYZE`/`VERBOSE`, or right after
+/// `EXPLAIN` when the text from it is a query, starts that statement
+/// (`EXPLAIN ANALYZE (SELECT …) ORDER BY 1`), and an options group is
+/// checked as a statement too. It is refused when:
 ///
 /// - it uses a prepared statement (`PREPARE`, `EXECUTE` as bare words
 ///   anywhere outside a query), whose parameters can be the file of a
@@ -275,12 +278,22 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
     // Statements that hold another statement.
     // `EXPLAIN [ANALYZE] [(options)] stmt` binds the statement it explains,
     // and with ANALYZE runs it: it is checked as a statement of its own.
+    // `(` after `EXPLAIN ANALYZE` or `EXPLAIN VERBOSE` starts the statement
+    // (`EXPLAIN ANALYZE (SELECT …) ORDER BY 1`); right after `EXPLAIN` it is
+    // an options group only when the text from it is not a query, and the
+    // group is then also checked as a statement, so a query in it is checked
+    // whichever way DuckDB reads it.
     if kw == "explain" {
         let mut i = 1;
         while matches!(word(i).as_str(), "analyze" | "analyse" | "verbose") {
             i += 1;
         }
-        if toks.get(i).is_some_and(|t| t.kind == TokenKind::Open) {
+        let from = |i: usize| toks.get(i).map(|t| &stmt[t.start..]).unwrap_or_default();
+        if i == 1
+            && toks.get(i).is_some_and(|t| t.kind == TokenKind::Open)
+            && parse(conn, from(i)).is_none()
+        {
+            let open = i;
             let mut depth = 0usize;
             while let Some(t) = toks.get(i) {
                 i += 1;
@@ -295,8 +308,14 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
                     _ => {}
                 }
             }
+            let group = stmt
+                .get(toks[open].end..toks.get(i - 1).map_or(stmt.len(), |t| t.start))
+                .unwrap_or_default();
+            if depth != 0 || (!group.trim().is_empty() && unconfined(conn, group).is_err()) {
+                return Err(Refusal("its EXPLAIN options could not be checked".into()));
+            }
         }
-        let inner = toks.get(i).map(|t| &stmt[t.start..]).unwrap_or_default();
+        let inner = from(i);
         if inner.trim().is_empty() || word(i) == "explain" {
             return Err(Refusal("its EXPLAIN statement could not be checked".into()));
         }
@@ -1646,6 +1665,19 @@ mod tests {
             "SUMMARIZE SELECT * FROM read_text('/' || '/h')",
             "SUMMARIZE read_text('/' || '/h')",
             "DESCRIBE SELECT * FROM read_text('/' || '/h')",
+            // A parenthesised query is the explained statement, not options.
+            "EXPLAIN ANALYZE (SELECT * FROM read_text('/' || '/h/s')) ORDER BY 1",
+            "EXPLAIN ANALYZE (SELECT * FROM read_text('/' || '/h/s')) UNION ALL SELECT 'a'",
+            "EXPLAIN ANALYZE (FROM read_text('/' || '/h/s')) LIMIT 1",
+            "EXPLAIN ANALYZE (SELECT * FROM leak) ORDER BY 1",
+            "EXPLAIN VERBOSE (SELECT * FROM leak) ORDER BY 1",
+            "EXPLAIN ANALYZE VERBOSE ((SELECT * FROM leak)) LIMIT 1",
+            "EXPLAIN (SELECT * FROM read_text('/' || '/h/s')) ORDER BY 1",
+            "EXPLAIN (SELECT * FROM leak) LIMIT 1",
+            "EXPLAIN (FORMAT json) (SELECT * FROM leak) ORDER BY 1",
+            // A bare EXECUTE in a non-query statement is refused, even as a name.
+            "CREATE TABLE x (execute INTEGER)",
+            "INSERT INTO t (execute) VALUES (1)",
         ] {
             let e = check_unconfined(&c, bad).expect_err(bad).to_string();
             assert!(e.contains("not run"), "{bad}: {e}");
@@ -1660,6 +1692,10 @@ mod tests {
             "INSERT INTO t (\"execute\") VALUES (1)",
             "SELECT a AS execute FROM t",
             "DEALLOCATE PREPARE w",
+            "EXPLAIN ANALYZE (SELECT * FROM t) ORDER BY 1",
+            "EXPLAIN (SELECT a FROM t) UNION ALL SELECT 2",
+            "EXPLAIN (FORMAT json) (SELECT * FROM t) LIMIT 1",
+            "CREATE TABLE x (\"execute\" INTEGER)",
         ] {
             check_unconfined(&c, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
         }

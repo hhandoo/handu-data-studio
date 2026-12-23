@@ -311,6 +311,17 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         format!("EXPLAIN ANALYZE COPY k FROM ('/' || '{d}/x.csv')"),
         format!("EXPLAIN (FORMAT json) COPY (SELECT 1) TO ('/' || '{d}/e2.csv')"),
         format!("EXPLAIN ANALYZE INSERT INTO k SELECT * FROM read_csv('/' || '{d}/x.csv')"),
+        // A parenthesised query after EXPLAIN ANALYZE is the explained
+        // statement, not an options group.
+        format!("EXPLAIN ANALYZE (SELECT * FROM read_text('/' || '{d}/x.txt')) ORDER BY 1"),
+        format!(
+            "EXPLAIN ANALYZE (SELECT * FROM read_text('/' || '{d}/x.txt')) UNION ALL SELECT * FROM read_text('{d}/x.txt')"
+        ),
+        format!("EXPLAIN ANALYZE (FROM read_text('/' || '{d}/x.txt')) LIMIT 1"),
+        format!(
+            "ATTACH '{d}/evil.duckdb' AS e5 (READ_ONLY); EXPLAIN ANALYZE (SELECT * FROM e5.v) ORDER BY 1"
+        ),
+        format!("EXPLAIN (SELECT * FROM read_text('/' || '{d}/x.txt')) ORDER BY 1"),
     ];
     let mut not_refused = Vec::new();
     for sql in &cases {
@@ -351,6 +362,7 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         "UPDATE k SET a = a + 1 WHERE a > 100".to_string(),
         format!("EXPLAIN ANALYZE COPY (SELECT 1) TO '{d}/ok2.csv'"),
         "EXPLAIN SELECT * FROM k".to_string(),
+        format!("EXPLAIN ANALYZE (SELECT * FROM read_text('{d}/x.txt')) ORDER BY 1"),
     ] {
         host.run(&local_sql(&ok), &ctx())
             .unwrap_or_else(|e| panic!("{ok}: {e}"));
