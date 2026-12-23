@@ -17,7 +17,7 @@ pub mod store;
 pub use compile::{CompileError, Plan, check_fragment, compile, compile_source};
 pub use exec::{
     At, ColumnInfo, PrepError, StagedSource, StepState, TableReader, analyze, count_rows, plan,
-    preview, run_to_file, run_to_file_with, source_failed, stage_sources,
+    preview, recipe_files, run_to_file, run_to_file_with, source_failed, stage_sources,
 };
 pub use recipe::{RECIPE_FORMAT_VERSION, Recipe, Source, Step, StepKind, TableSource};
 pub use store::{

@@ -167,6 +167,10 @@ pub fn check_project_integrity() -> Result<Vec<String>> {
                 IntegrityIssue::MissingDatasetSource { dataset, path } => {
                     format!("Dataset '{dataset}' points to a missing file: {path}")
                 }
+                IntegrityIssue::NonLocalDatasetSource { dataset, path } => format!(
+                    "Dataset '{dataset}' points to a network share, device or URL, which was not \
+                     opened: {path}"
+                ),
             })
             .collect())
     })

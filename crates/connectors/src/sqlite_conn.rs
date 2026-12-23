@@ -76,6 +76,9 @@ fn real_text(f: f64) -> String {
 impl SqliteConnector {
     pub(crate) fn open(config: &ConnectionConfig) -> ConnectorResult<Self> {
         let path = Path::new(config.file_path.trim());
+        // Before any lookup: a share's lookup is a sign-in on Windows.
+        hds_core::local_path::check(path)
+            .map_err(|e| ConnectorError::Config(format!("database file: {e}")))?;
         if !path.is_file() {
             return Err(ConnectorError::Connect(format!(
                 "database file not found: {}",

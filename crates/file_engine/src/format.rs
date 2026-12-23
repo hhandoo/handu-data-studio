@@ -199,41 +199,19 @@ fn by_magic(head: &[u8], ext_kind: FileKind) -> Option<FileKind> {
     None
 }
 
-/// Detect the kind of a file and the viewer to use.
 /// Refuse paths that would reach beyond this computer's own disks: Windows
-/// network shares (`\\server\share`, `//server/share`), device and
-/// verbatim paths (`\\?\`, `\\.\`) and URLs (`scheme://`). Opening a
-/// share makes Windows send the user's sign-in hash to that server, so a
-/// recipe or query pulled from someone else's repository must not be able to
-/// name one (HDS-088).
+/// network shares (`\\server\share`, `//server/share`), device, verbatim
+/// and NT paths (`\\?\`, `\\.\`, `\??\`) and URLs (`scheme://`, `file:`).
+/// Opening a share makes Windows send the user's sign-in hash to that
+/// server, so a recipe or query pulled from someone else's repository must
+/// not be able to name one (HDS-088). The rule itself is
+/// [`hds_core::local_path::check`], shared by every crate that opens a path
+/// named by shared content.
 pub fn check_local_path(path: &Path) -> FileEngineResult<()> {
-    let text = path.to_string_lossy();
-    let refuse = |what: &str| {
-        Err(FileEngineError::Unsupported(format!(
-            "{} is {what}; only files on this computer's own disks can be opened",
-            path.display()
-        )))
-    };
-    if text.starts_with("\\\\")
-        || text.starts_with("//")
-        || text.starts_with("\\/")
-        || text.starts_with("/\\")
-    {
-        return refuse("a network or device path");
-    }
-    if let Some((scheme, _)) = text.split_once("://") {
-        // One letter is a Windows drive (`C://data`), not a scheme.
-        if scheme.len() > 1
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
-        {
-            return refuse("a URL");
-        }
-    }
-    Ok(())
+    hds_core::local_path::check(path).map_err(|e| FileEngineError::Unsupported(e.to_string()))
 }
 
+/// Detect the kind of a file and the viewer to use.
 pub fn detect(path: &Path) -> FileEngineResult<Detection> {
     check_local_path(path)?;
     let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
@@ -319,6 +297,10 @@ mod tests {
             r"\\attacker\share\orders.csv",
             r"\\?\C:\data\orders.csv",
             r"\\.\pipe\x",
+            r"\??\UNC\attacker\share\x.csv",
+            "/??/UNC/attacker/share/x.csv",
+            r"\\?\UNC\attacker\share\x.csv",
+            "file://attacker/share/x.csv",
             "//attacker/share/orders.csv",
             r"\/attacker/share",
             "http://example.com/orders.csv",

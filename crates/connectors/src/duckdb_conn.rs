@@ -3,7 +3,9 @@
 //! Connections get the same hardening as the Data Explorer's engine:
 //! extension autoinstall/autoload off and the configuration locked, and
 //! `INSTALL`/`LOAD` statements refused, so nothing is ever downloaded.
-//! The file must already exist.
+//! The file must already exist and be on this computer's own disks.
+//! A view is previewed only after [`crate::duckdb_views`] checked what its
+//! stored SQL reads.
 
 use crate::{
     CancelHandle, ColumnInfo, ConnectionConfig, Connector, ConnectorError, ConnectorResult,
@@ -50,6 +52,9 @@ fn map_err(e: duckdb::Error) -> ConnectorError {
 impl DuckDbConnector {
     pub(crate) fn open(config: &ConnectionConfig) -> ConnectorResult<Self> {
         let path = Path::new(config.file_path.trim());
+        // Before any lookup: a share's lookup is a sign-in on Windows.
+        hds_core::local_path::check(path)
+            .map_err(|e| ConnectorError::Config(format!("database file: {e}")))?;
         if !path.is_file() {
             return Err(ConnectorError::Connect(format!(
                 "database file not found: {}",
@@ -290,6 +295,13 @@ impl Connector for DuckDbConnector {
     }
 
     fn preview(&mut self, object: &ObjectPath, limit: usize) -> ConnectorResult<RowSet> {
+        // A view's stored SQL runs here: check what it reads first (C100).
+        crate::duckdb_views::check_preview(
+            &self.conn,
+            &object.database,
+            object.schema.as_deref().unwrap_or("main"),
+            &object.name,
+        )?;
         let sql = format!("SELECT * FROM {} LIMIT {limit}", Self::qualified(object));
         Ok(collect(&self.conn, &sql, limit.max(1))?.0)
     }
@@ -633,5 +645,90 @@ mod tests {
         missing.file_path = d.path().join("nope.duckdb").display().to_string();
         assert!(connect(&missing, &Password::none(), &NetworkPolicy::default()).is_err());
         assert!(!d.path().join("nope.duckdb").exists());
+    }
+
+    /// C100: previewing a view of a DuckDB connection file runs the view's
+    /// stored SQL. A view from someone else's file that names a network
+    /// share (on Windows an SMB sign-in that sends the user's hash), builds
+    /// its path at run time, or runs SQL text is not previewed. `//<dir>` is
+    /// a real folder on Linux, so before the check the preview read it.
+    #[test]
+    fn views_that_reach_network_paths_are_not_previewed() {
+        let d = tempfile::tempdir().expect("tmp");
+        let csv = d.path().join("x.csv");
+        std::fs::write(&csv, "a\n1\n").expect("write");
+        let local = csv.display().to_string().replace('\'', "''");
+        let net = format!("/{local}");
+        // The same file named as a qualified table: DuckDB joins every part
+        // of a name it cannot find with '.' and reads that as a file.
+        std::fs::write(d.path().join("x.c.csv"), "a\n1\n").expect("write");
+        let stem = net.strip_suffix(".csv").expect("csv").to_string();
+        let p = d.path().join("shared.duckdb");
+        {
+            let c = Connection::open(&p).expect("create");
+            c.execute_batch(&format!(
+                "CREATE TABLE t AS SELECT 1 AS a;
+                 CREATE VIEW plain AS SELECT * FROM t;
+                 CREATE VIEW local_file AS SELECT * FROM read_csv_auto('{local}');
+                 CREATE VIEW local_scan AS SELECT * FROM '{local}';
+                 CREATE VIEW unc_reader AS SELECT * FROM read_csv_auto('{net}', header = true);
+                 CREATE VIEW unc_scan AS SELECT * FROM '{net}';
+                 CREATE VIEW unc_list AS SELECT * FROM read_csv_auto(['{local}', '{net}']);
+                 CREATE VIEW computed AS SELECT * FROM read_csv_auto(concat('/', '{local}'));
+                 CREATE VIEW sql_text AS SELECT * FROM query('SELECT * FROM read_csv_auto(''{net}'')');
+                 CREATE VIEW \"odd AS name\" AS SELECT * FROM unc_reader;
+                 CREATE VIEW nested AS SELECT * FROM plain WHERE a IN (SELECT a FROM \"odd AS name\");
+                 CREATE MACRO m() AS (SELECT count(*) FROM read_text('{net}'));
+                 CREATE VIEW via_macro AS SELECT m() AS n;
+                 CREATE MACRO pth() AS '{net}';
+                 CREATE VIEW via_macro_arg AS SELECT * FROM read_text(pth());
+                 CREATE MACRO tm() AS TABLE SELECT * FROM read_text('{net}');
+                 CREATE VIEW via_table_macro AS SELECT * FROM tm();
+                 CREATE MACRO harmless(x) AS x + 1;
+                 CREATE VIEW via_any_macro AS SELECT harmless(a) AS b FROM t;
+                 CREATE VIEW qualified AS SELECT * FROM \"{stem}\".csv;
+                 CREATE VIEW qualified_quoted AS SELECT * FROM \"{stem}\".\"csv\";
+                 CREATE VIEW three_part AS SELECT * FROM \"{stem}\".c.csv;
+                 CREATE VIEW plain_info AS SELECT * FROM pragma_table_info('plain');
+                 CREATE VIEW by_table_info AS SELECT * FROM pragma_table_info('unc_reader');
+                 CREATE VIEW by_show AS SELECT * FROM pragma_show('shared.main.unc_scan');
+                 CREATE VIEW by_quoted_name AS SELECT * FROM pragma_table_info('\"shared\".\"main\".\"odd AS name\"');"
+            ))
+            .expect("fixture");
+        }
+        let mut cfg = ConnectionConfig::new(Driver::DuckDb);
+        cfg.file_path = p.display().to_string();
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        let view = |name: &str| ObjectPath {
+            database: "shared".into(),
+            schema: Some("main".into()),
+            name: name.into(),
+        };
+        for ok in ["t", "plain", "local_file", "local_scan", "plain_info"] {
+            c.preview(&view(ok), 10)
+                .unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+        for bad in [
+            "unc_reader",
+            "unc_scan",
+            "unc_list",
+            "computed",
+            "sql_text",
+            "odd AS name",
+            "nested",
+            "via_macro",
+            "via_macro_arg",
+            "via_table_macro",
+            "via_any_macro",
+            "qualified",
+            "qualified_quoted",
+            "three_part",
+            "by_table_info",
+            "by_show",
+            "by_quoted_name",
+        ] {
+            let e = c.preview(&view(bad), 10).expect_err(bad);
+            assert!(e.to_string().contains("not previewed"), "{bad}: {e}");
+        }
     }
 }

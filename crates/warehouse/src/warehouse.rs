@@ -690,15 +690,13 @@ pub(crate) fn check_local_location(conn: &Connection, location: &str) -> Warehou
     if location.is_empty() {
         return Err(WarehouseError::Invalid("choose a file or folder".into()));
     }
-    if let Some((scheme, _)) = location.split_once("://")
-        && scheme.len() > 1
-        && scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '+')
-    {
-        return Err(WarehouseError::Invalid(
-            "only local files can be used: the warehouse never reads from the network".into(),
-        ));
+    // A location from a shared pipeline may name a network share; on
+    // Windows even the lookup below would sign in to it (HDS-088). Check
+    // the text before any filesystem call.
+    if let Err(e) = hds_file_engine::check_local_path(Path::new(location)) {
+        return Err(WarehouseError::Invalid(format!(
+            "{e}; the warehouse never reads from the network"
+        )));
     }
     let globbed = location.contains(['*', '?', '[']);
     if !globbed {
@@ -773,4 +771,41 @@ pub(crate) fn in_transaction<T>(
 
 pub(crate) fn lit(s: &str) -> String {
     quote_literal(s)
+}
+
+#[cfg(test)]
+mod local_location_tests {
+    use super::*;
+
+    /// F12: a load or external-table location from a shared pipeline that
+    /// names a network share is refused before any lookup. `//tmp` exists
+    /// on Linux (it is `/tmp`), so a lookup would accept it; on Windows the
+    /// same lookup of `//host/share` signs in to `host` over SMB.
+    #[test]
+    fn network_and_device_locations_are_refused_before_any_lookup() {
+        for bad in [
+            "//tmp",
+            r"\\attacker.example\s\sales.csv",
+            r"\\?\UNC\attacker.example\s\sales.csv",
+            r"\??\UNC\attacker.example\s\sales.csv",
+            r"\\.\pipe\x",
+            "//attacker.example/s/*.csv",
+        ] {
+            match check_local_location(bad) {
+                Err(WarehouseError::Invalid(m)) => {
+                    assert!(m.contains("only files on this computer"), "{bad}: {m}")
+                }
+                other => panic!("{bad}: {other:?}"),
+            }
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.csv");
+        std::fs::write(&file, "x\n1\n").expect("write");
+        check_local_location(&file.display().to_string()).expect("local file");
+        check_local_location(&format!("{}/*.csv", dir.path().display())).expect("local glob");
+        assert!(matches!(
+            check_local_location("s3://bucket/x.parquet"),
+            Err(WarehouseError::Invalid(_))
+        ));
+    }
 }

@@ -19,6 +19,7 @@
 //!   allowlist ([`check_read_only`]).
 
 mod duckdb_conn;
+mod duckdb_views;
 mod mysql_conn;
 mod postgres_conn;
 pub mod profiles;
@@ -331,13 +332,32 @@ impl ConnectionConfig {
     }
 
     /// Check the settings before any connection attempt.
+    ///
+    /// Every file the profile names (the database file, the CA, client
+    /// certificate and key files) must be on this computer's own disks: an
+    /// imported profile may name a network share, and on Windows opening
+    /// one signs in to that server with the user's hash (HDS-088). File
+    /// drivers do not consult the network policy, so this is the only guard.
     pub fn validate(&self) -> ConnectorResult<()> {
         let bad = |m: &str| Err(ConnectorError::Config(m.into()));
+        let local = |what: &str, path: &str| -> ConnectorResult<()> {
+            hds_core::local_path::check_str(path.trim())
+                .map_err(|e| ConnectorError::Config(format!("{what}: {e}")))
+        };
         if self.driver.is_file_based() {
             if self.file_path.trim().is_empty() {
                 return bad("choose a database file");
             }
-            return Ok(());
+            return local("database file", &self.file_path);
+        }
+        for (what, path) in [
+            ("CA certificate file", &self.tls.ca_cert_path),
+            ("client certificate file", &self.tls.client_cert_path),
+            ("client key file", &self.tls.client_key_path),
+        ] {
+            if !path.trim().is_empty() {
+                local(what, path)?;
+            }
         }
         if self.host.trim().is_empty() {
             return bad("enter a host name");
@@ -1501,5 +1521,53 @@ mod tests {
         drop(duckdb::Connection::open(&file).expect("create"));
         f.file_path = file.display().to_string();
         assert!(connect(&f, &Password::none(), &policy).is_ok());
+    }
+
+    /// F19/F20: an imported or saved profile may not name a network share
+    /// as its database file or TLS file. `//tmp/...` is a real file on
+    /// Linux, so before the check the connection opened; on Windows the
+    /// same `//host/share/...` is an SMB sign-in to `host`, and file
+    /// drivers skip the network policy, so it happened even offline.
+    #[test]
+    fn database_and_tls_files_must_be_on_this_computer() {
+        let policy = NetworkPolicy::default();
+        let d = tempfile::tempdir().expect("tmp");
+        let file = d.path().join("x.sqlite");
+        drop(rusqlite::Connection::open(&file).expect("create"));
+        let duck = d.path().join("x.duckdb");
+        drop(duckdb::Connection::open(&duck).expect("create"));
+        for (driver, path) in [(Driver::Sqlite, &file), (Driver::DuckDb, &duck)] {
+            let mut c = ConnectionConfig::new(driver);
+            c.file_path = format!("/{}", path.display());
+            let e = c.validate().expect_err("network form");
+            assert!(e.to_string().contains("only files on this computer"), "{e}");
+            assert!(connect(&c, &Password::none(), &policy).is_err());
+            for bad in [
+                r"\\attacker.example\s\x.sqlite",
+                r"\??\UNC\attacker.example\s\x.sqlite",
+                r"\\?\UNC\attacker.example\s\x.sqlite",
+            ] {
+                c.file_path = bad.into();
+                assert!(c.validate().is_err(), "{bad}");
+            }
+            c.file_path = path.display().to_string();
+            c.validate().expect("local file");
+            assert!(connect(&c, &Password::none(), &policy).is_ok());
+        }
+        let mut m = ConnectionConfig::new(Driver::Postgres);
+        m.username = "me".into();
+        m.tls.mode = TlsMode::VerifyFull;
+        m.tls.ca_cert_path = r"\\attacker.example\s\ca.pem".into();
+        assert!(m.validate().is_err(), "CA file on a share");
+        m.tls.ca_cert_path = "/etc/ssl/ca.pem".into();
+        m.validate().expect("local CA file");
+        m.tls.client_cert_path = "//attacker.example/s/c.pem".into();
+        m.tls.client_key_path = "/home/me/k.pem".into();
+        assert!(m.validate().is_err(), "client certificate on a share");
+        m.tls.client_cert_path = "/home/me/c.pem".into();
+        m.tls.client_key_path = r"\??\UNC\attacker.example\s\k.pem".into();
+        assert!(m.validate().is_err(), "client key on a share");
+        m.tls.client_key_path = "/home/me/k.pem".into();
+        m.validate().expect("local client files");
     }
 }

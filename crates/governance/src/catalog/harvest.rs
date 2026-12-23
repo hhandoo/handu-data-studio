@@ -246,7 +246,12 @@ pub fn project(root: &Path, datasets: &[Dataset]) -> Harvest {
         let p = Path::new(&d.source_path);
         let shown = project_path(root, p);
         let mut detail = d.format.clone();
-        if !p.exists() {
+        // The path comes from the project's metadata, which a shared
+        // project carries: a network path is not looked up, since on
+        // Windows the lookup signs in to that server (HDS-088).
+        if hds_file_engine::check_local_path(p).is_err() {
+            detail.push_str(" · not on this computer (network share, device or URL): not opened");
+        } else if !p.exists() {
             detail.push_str(" · file not found");
         }
         let mut a = asset(
@@ -395,5 +400,59 @@ pub fn project(root: &Path, datasets: &[Dataset]) -> Harvest {
             error: (!problems.is_empty()).then(|| problems.join("; ")),
         }],
         assets,
+    }
+}
+
+#[cfg(test)]
+mod local_path_tests {
+    use super::*;
+
+    fn dataset(path: &str) -> Dataset {
+        Dataset {
+            id: path.into(),
+            name: path.into(),
+            source_path: path.into(),
+            format: "csv".into(),
+            description: String::new(),
+            added_at: String::new(),
+        }
+    }
+
+    /// C12: opening the Catalogue harvests the project's datasets. A
+    /// dataset path from a shared project that names a network share is
+    /// listed without being looked up. `//tmp` exists on Linux (it is
+    /// `/tmp`), so a lookup would find it; on Windows the same lookup of
+    /// `//host/share` signs in to `host` over SMB.
+    #[test]
+    fn network_dataset_paths_are_listed_without_a_lookup() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let h = project(
+            root.path(),
+            &[
+                dataset("//tmp"),
+                dataset(r"\\attacker.example\s\orders.csv"),
+                dataset(r"\??\UNC\attacker.example\s\orders.csv"),
+                dataset("/no/such/dir/orders.csv"),
+            ],
+        );
+        let detail = |name: &str| {
+            h.assets
+                .iter()
+                .find(|a| a.name == name)
+                .map(|a| a.detail.clone())
+                .expect(name)
+        };
+        for bad in [
+            "//tmp",
+            r"\\attacker.example\s\orders.csv",
+            r"\??\UNC\attacker.example\s\orders.csv",
+        ] {
+            assert!(
+                detail(bad).contains("not on this computer"),
+                "{bad}: {}",
+                detail(bad)
+            );
+        }
+        assert!(detail("/no/such/dir/orders.csv").contains("file not found"));
     }
 }
