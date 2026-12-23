@@ -84,7 +84,7 @@ Decision record: [ADR-0037](../adr/0037-execute-pipeline.md). `{ "type": "execut
 
 - The child runs to the end inside the activity, through the same host, with its variables set from `parameters` (each must exist in the child). Output: `{pipeline, status, activities: {id: status}, variables}`.
 - It fails when the child fails (`pipeline load failed: save: …`), has validation problems, is missing, or would loop; cancelling or a time-out cancels the child.
-- From the editor the child is read from the project; a saved schedule carries a pinned copy (`pinned`) of every child, recursively, and never reads the file.
+- From the editor the child is read from the project; a saved schedule carries a pinned copy (`pinned`) of every child, recursively, and never reads the file. Only a run a schedule started uses a pinned copy (F4): pins (`pinned`, `recipe_sha256`, `notebook_fingerprint`, `script_fingerprint`, `source_commit`) are dropped when a pipeline file is read or the editor sends one, and any other run that meets an embedded copy fails the activity instead of running it.
 - A pipeline cannot run itself, directly or through others (checked when a schedule is saved and at run time); nesting stops at 8 levels. Child activities are not listed as attempts of their own.
 
 ### Load to warehouse activities

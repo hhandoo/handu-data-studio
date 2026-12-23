@@ -356,8 +356,10 @@ abstract interface class Engine {
   Future<NotebookDocDto> notebookCreate(String name);
   Future<NotebookDocDto> notebookOpen(String path);
 
-  /// Returns whether the notebook is (still) trusted.
-  Future<bool> notebookSave(NotebookDocDto notebook);
+  /// Returns whether the notebook is (still) trusted, and its fingerprint for
+  /// the next save: trust is kept only when the notebook's fingerprint (as
+  /// last opened or saved) is the trusted file's.
+  Future<NotebookSavedDto> notebookSave(NotebookDocDto notebook);
 
   /// Trusts the notebook on disk if its code and parameters are those of
   /// [notebook], the document that was shown.
@@ -484,8 +486,13 @@ abstract interface class Engine {
   /// Removes a rule and, here, its results.
   Future<void> qualityDeleteRule(String id);
 
-  /// Approves a custom SQL rule's query, as it is now, on this computer.
-  Future<QualityRuleDto> qualityApprove(String id);
+  /// Turns a rule on or off. Approves nothing.
+  Future<QualityRuleDto> qualitySetEnabled(String id, bool enabled);
+
+  /// Approves a custom SQL rule's query, or a Python rule's code, on this
+  /// computer: only if the rule in the project is still [reviewed], the rule
+  /// as it was shown (its kind, table and code).
+  Future<QualityRuleDto> qualityApprove(QualityRuleDto reviewed);
 
   /// Checks the enabled rules about [asset] (every table when null), or only
   /// [ruleIds], and records the run. One run at a time.
@@ -1111,7 +1118,7 @@ class BridgeEngine implements Engine {
   @override
   Future<NotebookDocDto> notebookOpen(String path) => rust.notebookOpen(path: path);
   @override
-  Future<bool> notebookSave(NotebookDocDto notebook) => rust.notebookSave(notebook: notebook);
+  Future<NotebookSavedDto> notebookSave(NotebookDocDto notebook) => rust.notebookSave(notebook: notebook);
   @override
   Future<void> notebookTrust(NotebookDocDto notebook) => rust.notebookTrust(notebook: notebook);
 
@@ -1190,7 +1197,9 @@ class BridgeEngine implements Engine {
   @override
   Future<void> qualityDeleteRule(String id) => rust.qualityDeleteRule(id: id);
   @override
-  Future<QualityRuleDto> qualityApprove(String id) => rust.qualityApprove(id: id);
+  Future<QualityRuleDto> qualitySetEnabled(String id, bool enabled) => rust.qualitySetEnabled(id: id, enabled: enabled);
+  @override
+  Future<QualityRuleDto> qualityApprove(QualityRuleDto reviewed) => rust.qualityApprove(reviewed: reviewed);
   @override
   Future<QualityRunDto> qualityRun({String? asset, List<String> ruleIds = const <String>[]}) =>
       rust.qualityRun(asset: asset, ruleIds: ruleIds);

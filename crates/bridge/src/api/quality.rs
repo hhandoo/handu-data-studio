@@ -695,8 +695,14 @@ fn quality_save_rule_unaudited(rule: QualityRuleDto) -> Result<QualityRuleDto> {
     r.enabled = rule.enabled;
     with_project(|p| {
         let saved = QualityFiles::new(p.root()).save_rule(&r, dialect, Utc::now())?;
-        if let Some(code) = saved.check.as_ref().ok().and_then(Check::custom_code) {
-            store::approve(p.database(), &saved.id, code, Utc::now())?;
+        if saved
+            .check
+            .as_ref()
+            .ok()
+            .and_then(Check::custom_code)
+            .is_some()
+        {
+            store::approve(p.database(), &saved, Utc::now())?;
         }
         one_rule(p, &saved.id)
     })
@@ -724,29 +730,68 @@ fn quality_delete_rule_unaudited(id: String) -> Result<()> {
     })
 }
 
-/// Approves a custom SQL rule's query, or a Python rule's code, as it is
-/// now, on this computer.
-pub fn quality_approve(id: String) -> Result<QualityRuleDto> {
+/// Turns a rule on or off. Nothing else changes, and nothing is approved
+/// (C8): a rule's custom SQL or Python is approved only by saving it from
+/// the rule dialog or by Approve, after the person read it.
+pub fn quality_set_enabled(id: String, enabled: bool) -> Result<QualityRuleDto> {
     let target = id.clone();
+    let action = if enabled {
+        "turned a rule on"
+    } else {
+        "turned a rule off"
+    };
+    crate::audit_log::record(
+        "quality",
+        action,
+        &target,
+        "",
+        with_project(|p| {
+            QualityFiles::new(p.root())
+                .set_enabled(&id, enabled, Utc::now())?
+                .ok_or_else(|| anyhow!("there is no rule {id:?}"))?;
+            one_rule(p, &id)
+        }),
+    )
+}
+
+/// Approves a custom SQL rule's query, or a Python rule's code, on this
+/// computer. `reviewed` is the rule as it was shown to the person: only if
+/// the rule in the project still has that kind, table and code is it
+/// approved (F38), so a change that arrived meanwhile is never approved
+/// unseen.
+pub fn quality_approve(reviewed: QualityRuleDto) -> Result<QualityRuleDto> {
+    let target = reviewed.id.clone();
     crate::audit_log::record(
         "quality",
         "approved custom SQL or Python",
         &target,
         "",
-        quality_approve_unaudited(id),
+        quality_approve_unaudited(reviewed),
     )
 }
 
-fn quality_approve_unaudited(id: String) -> Result<QualityRuleDto> {
+fn quality_approve_unaudited(reviewed: QualityRuleDto) -> Result<QualityRuleDto> {
+    let id = reviewed.id.as_str();
+    let code = match reviewed.kind.as_str() {
+        "custom_sql" => reviewed.sql.as_str(),
+        "custom_python" => reviewed.code.as_str(),
+        _ => bail!("only custom SQL and Python rules need approving"),
+    };
     with_project(|p| {
         let rule = QualityFiles::new(p.root())
-            .rule(&id)?
+            .rule(id)?
             .ok_or_else(|| anyhow!("there is no rule {id:?}"))?;
-        let Some(code) = rule.check.as_ref().ok().and_then(Check::custom_code) else {
-            bail!("only custom SQL and Python rules need approving");
-        };
-        store::approve(p.database(), &rule.id, code, Utc::now())?;
-        one_rule(p, &id)
+        store::approve_reviewed(
+            p.database(),
+            &rule,
+            store::Reviewed {
+                kind: &reviewed.kind,
+                asset: &reviewed.asset,
+                code,
+            },
+            Utc::now(),
+        )?;
+        one_rule(p, id)
     })
 }
 

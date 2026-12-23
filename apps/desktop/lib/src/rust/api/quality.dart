@@ -25,10 +25,24 @@ Future<QualityRuleDto> qualitySaveRule({required QualityRuleDto rule}) =>
 Future<void> qualityDeleteRule({required String id}) =>
     RustLib.instance.api.crateApiQualityQualityDeleteRule(id: id);
 
-/// Approves a custom SQL rule's query, or a Python rule's code, as it is
-/// now, on this computer.
-Future<QualityRuleDto> qualityApprove({required String id}) =>
-    RustLib.instance.api.crateApiQualityQualityApprove(id: id);
+/// Turns a rule on or off. Nothing else changes, and nothing is approved
+/// (C8): a rule's custom SQL or Python is approved only by saving it from
+/// the rule dialog or by Approve, after the person read it.
+Future<QualityRuleDto> qualitySetEnabled({
+  required String id,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiQualityQualitySetEnabled(
+  id: id,
+  enabled: enabled,
+);
+
+/// Approves a custom SQL rule's query, or a Python rule's code, on this
+/// computer. `reviewed` is the rule as it was shown to the person: only if
+/// the rule in the project still has that kind, table and code is it
+/// approved (F38), so a change that arrived meanwhile is never approved
+/// unseen.
+Future<QualityRuleDto> qualityApprove({required QualityRuleDto reviewed}) =>
+    RustLib.instance.api.crateApiQualityQualityApprove(reviewed: reviewed);
 
 /// Checks the enabled rules about `asset` (every table when none), or only
 /// `rule_ids` when given, and records the run. The project is not held

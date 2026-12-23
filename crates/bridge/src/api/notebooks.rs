@@ -114,6 +114,21 @@ pub struct NotebookDocDto {
     pub warehouse: Option<String>,
     /// The environment its kernel uses (`metadata.hds.environment`).
     pub environment: Option<String>,
+    /// The code fingerprint of the notebook as the app last read or wrote
+    /// it for this editor (open, create, import, save). The editor sends it
+    /// back with each save: a save keeps trust only when it is the trusted
+    /// file's fingerprint (F16), so content the editor holds from an
+    /// untrusted version is never trusted by saving it.
+    pub fingerprint: String,
+}
+
+/// What a save did.
+pub struct NotebookSavedDto {
+    /// The saved notebook may run.
+    pub trusted: bool,
+    /// The saved notebook's code fingerprint: the editor's
+    /// [`NotebookDocDto::fingerprint`] from now on.
+    pub fingerprint: String,
 }
 
 pub struct KernelDto {
@@ -580,6 +595,7 @@ fn doc(rel: &str, nb: &Notebook, trusted: bool) -> NotebookDocDto {
         trusted,
         warehouse: hds_meta(nb, "warehouse"),
         environment: hds_meta(nb, "environment"),
+        fingerprint: nb.code_fingerprint(),
     }
 }
 
@@ -673,21 +689,34 @@ pub fn notebook_open(path: String) -> Result<NotebookDocDto> {
     Ok(doc(&path, &nb, trusted))
 }
 
-/// Save the notebook. It stays trusted only if the file it replaces was
-/// trusted: editing an untrusted notebook does not make it trusted.
-pub fn notebook_save(notebook: NotebookDocDto) -> Result<bool> {
+/// Save the notebook. It stays trusted only if what the editor started
+/// from is the trusted file it replaces: the file on disk is trusted, the
+/// editor showed it as trusted, and the editor's
+/// [`NotebookDocDto::fingerprint`] is that file's (F16). Editing an
+/// untrusted notebook, or content the editor still holds from a version
+/// that was not trusted (say, before a branch switch), does not make it
+/// trusted; the person reviews it and chooses Trust.
+pub fn notebook_save(notebook: NotebookDocDto) -> Result<NotebookSavedDto> {
     let path = resolve(&notebook.path)?;
     let nb = from_doc(&notebook)?;
     let trust = trust_store()?;
-    let was_trusted = match Notebook::read(&path) {
-        Ok(old) => trust.is_trusted(&path, &old)?,
+    let keeps_trust = match Notebook::read(&path) {
+        Ok(old) => keeps_trust(&notebook, &old, trust.is_trusted(&path, &old)?),
         Err(_) => false,
     };
     nb.write(&path)?;
-    if was_trusted {
+    if keeps_trust {
         trust.trust(&path, &nb)?;
     }
-    Ok(was_trusted)
+    Ok(NotebookSavedDto {
+        trusted: keeps_trust,
+        fingerprint: nb.code_fingerprint(),
+    })
+}
+
+/// Whether a save of `editor` over `on_disk` keeps trust (F16).
+fn keeps_trust(editor: &NotebookDocDto, on_disk: &Notebook, disk_trusted: bool) -> bool {
+    disk_trusted && editor.trusted && editor.fingerprint == on_disk.code_fingerprint()
 }
 
 /// The user reviewed the notebook's code and allows it to run. `notebook`

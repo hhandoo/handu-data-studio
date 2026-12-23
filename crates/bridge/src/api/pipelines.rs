@@ -81,8 +81,13 @@ fn open_project_root() -> Result<PathBuf> {
     Ok(p.root().to_path_buf())
 }
 
+/// A pipeline the editor sent. Pins (an embedded child pipeline, input
+/// digests, a source commit) are dropped: only a schedule sets them, from
+/// the project's files, when it is saved (F4).
 fn parse(json: &str) -> Result<Pipeline> {
-    Pipeline::from_json(json).map_err(anyhow::Error::msg)
+    let mut p = Pipeline::from_json(json).map_err(anyhow::Error::msg)?;
+    p.clear_pins();
+    Ok(p)
 }
 
 fn new_id() -> String {

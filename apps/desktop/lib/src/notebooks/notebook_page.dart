@@ -881,12 +881,18 @@ class _TrustBanner extends StatelessWidget {
 
   Future<void> _trust(BuildContext context) async {
     final code = controller.cells.where((NbCell c) => c.runs).length;
+    final wh = controller.warehouse;
+    final env = controller.environment;
+    // Where the code reads and writes by default, and what runs it, are part
+    // of what is trusted.
+    final uses = <String>[if (wh != null) 'the warehouse "$wh" by default', if (env != null) 'the Python environment "$env"'];
     final ok = await confirmAction(
       context,
       title: 'Trust this notebook?',
       message:
           'Its $code code and SQL cells will be able to run with your permissions: read and change files, use the warehouse, '
-          'and open network connections. Trust it only if you have read the code and know where it came from.',
+          'and open network connections.${uses.isEmpty ? '' : ' It uses ${uses.join(' and ')}.'} '
+          'Trust it only if you have read the code and know where it came from.',
       confirm: 'Trust',
     );
     if (ok) {

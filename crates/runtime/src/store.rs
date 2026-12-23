@@ -656,6 +656,7 @@ impl RunStore {
             run_id,
             snapshot,
             reuse,
+            scheduled: false,
         })
     }
 
@@ -674,6 +675,7 @@ impl RunStore {
             run_id,
             snapshot,
             reuse: BTreeMap::new(),
+            scheduled: true,
         })
     }
 
@@ -691,6 +693,7 @@ impl RunStore {
         let options = RunOptions {
             run_id: run.run_id,
             reuse: run.reuse,
+            scheduled: run.scheduled,
             ..Default::default()
         };
         match execute(
@@ -753,6 +756,10 @@ pub struct PreparedRun {
     pub run_id: i64,
     pub snapshot: Snapshot,
     pub reuse: BTreeMap<String, serde_json::Value>,
+    /// Started by a schedule's execution request
+    /// ([`RunStore::prepare_request_run`]): only such a run may use the
+    /// child pipelines its snapshot pinned ([`RunOptions::scheduled`]).
+    pub scheduled: bool,
 }
 
 /// Writes a run's events to the store as they happen.

@@ -84,8 +84,11 @@ fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>
 
 pub fn load_pipeline(path: &Path) -> FileResult<Pipeline> {
     let bytes = read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(FileError::TooLarge)?;
-    let p: Pipeline =
+    let mut p: Pipeline =
         serde_json::from_slice(&bytes).map_err(|e| FileError::Format(e.to_string()))?;
+    // Only a schedule pins inputs, when it is saved; a file (from a Git
+    // pull, a shared folder or an import) never brings them (F4).
+    p.clear_pins();
     if p.format > PIPELINE_FORMAT_VERSION {
         return Err(FileError::TooNew(p.format));
     }
@@ -265,5 +268,39 @@ mod tests {
         )
         .expect("write");
         assert!(matches!(load_pipeline(&newer), Err(FileError::TooNew(9))));
+    }
+
+    #[test]
+    fn a_pipeline_file_never_brings_schedule_pins() {
+        // F4: only the scheduler pins inputs, when a schedule is saved. A
+        // file from a Git pull or a shared folder that carries an embedded
+        // child pipeline or fingerprints loads without them.
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("nightly.hdp.json");
+        std::fs::write(
+            &path,
+            r#"{"format":1,"id":"nightly","name":"N","source_commit":"abc",
+                "activities":[
+                {"id":"c","name":"c","type":"execute_pipeline","pipeline_id":"cleanup",
+                 "pinned":{"format":1,"id":"cleanup","name":"cleanup","activities":[
+                   {"id":"x","name":"x","type":"sql","sql":"SELECT 1"}]}},
+                {"id":"r","name":"r","type":"run_recipe","recipe_id":"r1","dest":"o.csv",
+                 "format":"csv","recipe_sha256":"00"},
+                {"id":"n","name":"n","type":"notebook","notebook":"notebooks/a.ipynb",
+                 "notebook_fingerprint":"00"}]}"#,
+        )
+        .expect("write");
+        let p = load_pipeline(&path).expect("load");
+        assert!(!p.has_pins(), "{p:?}");
+        assert!(p.source_commit.is_empty());
+        let text = serde_json::to_string(&p).expect("json");
+        for key in [
+            "pinned",
+            "recipe_sha256",
+            "notebook_fingerprint",
+            "source_commit",
+        ] {
+            assert!(!text.contains(key), "{key} in {text}");
+        }
     }
 }

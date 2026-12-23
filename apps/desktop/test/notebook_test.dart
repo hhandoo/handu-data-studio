@@ -200,6 +200,38 @@ void main() {
     expect(scope.notebooks.trusted, isFalse);
   });
 
+  testWidgets('saving keeps trust for edits of trusted content only (F16)', (WidgetTester tester) async {
+    final engine = withNotebook(<NotebookCellDto>[code('a', 'print(1)')]);
+    final scope = await pumpNotebooks(tester, engine);
+    await openAnalysis(tester);
+    expect(scope.notebooks.trusted, isTrue);
+
+    // Edits of the trusted notebook stay trusted, save after save.
+    await tester.enterText(find.byKey(key('nb-editor-a')), 'print(2)');
+    await settle(tester);
+    await tester.enterText(find.byKey(key('nb-editor-a')), 'print(3)');
+    await settle(tester);
+    expect(engine.calls.where((String c) => c == 'notebookSave:notebooks/analysis.ipynb'), hasLength(2));
+    expect(scope.notebooks.trusted, isTrue);
+    expect(engine.notebookFiles['notebooks/analysis.ipynb']!.trusted, isTrue);
+
+    // The file is replaced by a trusted version the editor never showed (a
+    // branch switch): the content the editor holds is not trusted by saving.
+    final other = <NotebookCellDto>[code('a', 'print("other branch")')];
+    engine.notebookFiles['notebooks/analysis.ipynb'] = NotebookDocDto(
+      path: 'notebooks/analysis.ipynb',
+      cells: other,
+      metadataJson: '{}',
+      trusted: true,
+      fingerprint: FakeEngine.notebookFingerprint(other, null, null),
+    );
+    await tester.enterText(find.byKey(key('nb-editor-a')), 'print(4)');
+    await settle(tester);
+    expect(scope.notebooks.trusted, isFalse);
+    expect(engine.notebookFiles['notebooks/analysis.ipynb']!.trusted, isFalse);
+    expect(find.byKey(key('nb-trust-banner')), findsOneWidget);
+  });
+
   testWidgets('SQL cells need a warehouse and show their result as a table', (WidgetTester tester) async {
     final engine = withNotebook(<NotebookCellDto>[code('q', 'SELECT * FROM orders', type: 'sql')]);
     engine.warehouses['sales'] = FakeWarehouse();

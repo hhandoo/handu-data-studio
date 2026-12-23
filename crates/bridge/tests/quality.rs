@@ -254,28 +254,29 @@ fn quality_rules_run_on_warehouses_and_open_connections() {
         text.replace("NOT LIKE '%@example.com'", "NOT LIKE '%@example.org'"),
     )
     .expect("edit");
-    let r = q::quality_rules(None)
+    let shown = q::quality_rules(None)
         .expect("rules")
         .into_iter()
         .find(|r| r.id == custom.id)
         .expect("rule");
-    assert!(!r.approved);
-    assert!(r.last.is_none(), "the result was about the old query");
+    assert!(!shown.approved);
+    assert!(shown.last.is_none(), "the result was about the old query");
     let run = q::quality_run(None, vec![custom.id.clone()]).expect("run");
     let r = by_name(&run, "example addresses only");
     assert_eq!(r.result.status, "skipped");
     assert!(r.result.message.contains("approve"), "{}", r.result.message);
-    assert!(
-        q::quality_approve(custom.id.clone())
-            .expect("approve")
-            .approved
-    );
+    assert!(q::quality_approve(shown).expect("approve").approved);
     let run = q::quality_run(None, vec![custom.id.clone()]).expect("run");
     assert_eq!(
         by_name(&run, "example addresses only").result.status,
         "failed"
     );
-    let e = failure(q::quality_approve("email-present".into()));
+    let not_custom = q::quality_rules(None)
+        .expect("rules")
+        .into_iter()
+        .find(|r| r.id == "email-present")
+        .expect("rule");
+    let e = failure(q::quality_approve(not_custom));
     assert!(e.to_string().contains("only custom SQL"), "{e}");
 
     // A connection table is checked through the open session only.

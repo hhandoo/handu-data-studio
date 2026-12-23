@@ -681,6 +681,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NotebookDocDto dco_decode_notebook_doc_dto(dynamic raw);
 
   @protected
+  NotebookSavedDto dco_decode_notebook_saved_dto(dynamic raw);
+
+  @protected
   NotebookSummaryDto dco_decode_notebook_summary_dto(dynamic raw);
 
   @protected
@@ -1752,6 +1755,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NotebookDocDto sse_decode_notebook_doc_dto(SseDeserializer deserializer);
+
+  @protected
+  NotebookSavedDto sse_decode_notebook_saved_dto(SseDeserializer deserializer);
 
   @protected
   NotebookSummaryDto sse_decode_notebook_summary_dto(
@@ -3130,6 +3136,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_notebook_doc_dto(
     NotebookDocDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_notebook_saved_dto(
+    NotebookSavedDto self,
     SseSerializer serializer,
   );
 
