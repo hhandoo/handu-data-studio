@@ -11,6 +11,7 @@ mod diff;
 mod error;
 mod repo;
 pub mod scan;
+mod shared;
 mod transport;
 
 pub use diff::{CellDiff, CellStatus, DiffLine, FileDiff, Hunk, diff_contents, line_hunks};
@@ -18,7 +19,7 @@ pub use error::{GitError, GitResult};
 pub use repo::{
     BranchInfo, Change, ChangedFile, CommitInfo, ConflictVersions, DEFAULT_GITIGNORE, FileStatus,
     HeadInfo, MergeOutcome, PullOutcome, PushPreview, RemoteInfo, Repository, Resolution,
-    StashInfo, is_local_url,
+    StashInfo, is_local_url, is_network_or_device_path,
 };
 pub use scan::{Finding, scan_file};
 pub use transport::{Roots, SyncAccess, url_host};

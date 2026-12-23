@@ -18,6 +18,7 @@ fn access(offline: bool) -> SyncAccess {
         token: None,
         token_host: None,
         roots: Roots::Platform,
+        local_remotes: Vec::new(),
     }
 }
 
@@ -123,8 +124,13 @@ fn two_people_share_a_project_through_a_bare_repository() {
     );
     assert!(preview.findings.is_empty());
     // Offline mode does not stop a push to a folder on this computer.
-    ada.push("origin", "main", false, &access(true))
-        .expect("push");
+    ada.push(
+        "origin",
+        "main",
+        false,
+        &access(true).trust_local_remote(&bare_url),
+    )
+    .expect("push");
     let h = ada.head().expect("head");
     assert_eq!(
         (h.upstream.as_deref(), h.ahead, h.behind),
@@ -179,11 +185,18 @@ fn two_people_share_a_project_through_a_bare_repository() {
         .commit("Look at the tail and plot", false)
         .expect("commit");
     grace
-        .push("origin", "main", false, &access(false))
+        .push(
+            "origin",
+            "main",
+            false,
+            &access(false).trust_local_remote(&bare_url),
+        )
         .expect("push");
 
     // Ada pulls: a fast-forward, and the history shows the notebook change.
-    let pulled = ada.pull("origin", &access(false)).expect("pull");
+    let pulled = ada
+        .pull("origin", &access(false).trust_local_remote(&bare_url))
+        .expect("pull");
     assert_eq!(
         pulled.merge,
         MergeOutcome::FastForward {
@@ -215,7 +228,12 @@ fn two_people_share_a_project_through_a_bare_repository() {
     grace.stage(&["models/sales.json".into()]).expect("stage");
     grace.commit("Add orders", false).expect("commit");
     grace
-        .push("origin", "main", false, &access(false))
+        .push(
+            "origin",
+            "main",
+            false,
+            &access(false).trust_local_remote(&bare_url),
+        )
         .expect("push");
 
     write(
@@ -226,13 +244,20 @@ fn two_people_share_a_project_through_a_bare_repository() {
     ada.stage(&["models/sales.json".into()]).expect("stage");
     ada.commit("Add customers", false).expect("commit");
     let e = ada
-        .push("origin", "main", false, &access(false))
+        .push(
+            "origin",
+            "main",
+            false,
+            &access(false).trust_local_remote(&bare_url),
+        )
         .expect_err("behind");
     assert!(
         e.to_string().contains("pull first") || e.to_string().contains("refused"),
         "{e}"
     );
-    let pulled = ada.pull("origin", &access(false)).expect("pull");
+    let pulled = ada
+        .pull("origin", &access(false).trust_local_remote(&bare_url))
+        .expect("pull");
     let MergeOutcome::Conflicts { paths } = pulled.merge else {
         panic!("a conflict, got {pulled:?}")
     };
@@ -264,11 +289,18 @@ fn two_people_share_a_project_through_a_bare_repository() {
         .expect("merge commit");
     assert_eq!(merge.parents.len(), 2);
     assert_eq!(ada.head().expect("head").state, "clean");
-    ada.push("origin", "main", false, &access(false))
-        .expect("push after merge");
+    ada.push(
+        "origin",
+        "main",
+        false,
+        &access(false).trust_local_remote(&bare_url),
+    )
+    .expect("push after merge");
 
     // Grace takes theirs on the next conflict instead, then aborts another.
-    let p = grace.pull("origin", &access(false)).expect("pull");
+    let p = grace
+        .pull("origin", &access(false).trust_local_remote(&bare_url))
+        .expect("pull");
     assert!(matches!(p.merge, MergeOutcome::FastForward { .. }));
     assert_eq!(
         read_text(grace_root.join("models/sales.json")),
@@ -435,11 +467,21 @@ fn the_scanner_stops_secrets_at_commit_and_push() {
     let preview = repo.push_preview("origin", "main").expect("preview");
     assert_eq!(preview.findings.len(), 1);
     assert!(matches!(
-        repo.push("origin", "main", false, &access(false)),
+        repo.push(
+            "origin",
+            "main",
+            false,
+            &access(false).trust_local_remote(&bare.to_string_lossy())
+        ),
         Err(GitError::Findings(_))
     ));
-    repo.push("origin", "main", true, &access(false))
-        .expect("push");
+    repo.push(
+        "origin",
+        "main",
+        true,
+        &access(false).trust_local_remote(&bare.to_string_lossy()),
+    )
+    .expect("push");
 }
 
 #[test]
@@ -516,8 +558,13 @@ fn repository_hooks_never_run() {
     git2::Repository::init_bare(&bare).expect("bare");
     repo.add_remote("origin", &bare.to_string_lossy())
         .expect("remote");
-    repo.push("origin", "main", false, &access(false))
-        .expect("push");
+    repo.push(
+        "origin",
+        "main",
+        false,
+        &access(false).trust_local_remote(&bare.to_string_lossy()),
+    )
+    .expect("push");
     assert!(!marker.exists(), "a hook ran");
 }
 
