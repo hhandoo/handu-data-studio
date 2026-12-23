@@ -19,7 +19,9 @@ use hds_scheduler::{Ledger, SystemClock, TriggerDefinition};
 use parking_lot::Mutex;
 
 use crate::api::background::{runtime_answers, tell_runtime};
-use crate::api::pipelines::{pipelines_dir, process_holder, store, ScheduledHosts};
+use crate::api::pipelines::{
+    pipelines_dir, process_holder, store, RunReviewItemDto, ScheduledHosts,
+};
 use crate::state;
 
 pub struct SchedulerStatusDto {
@@ -354,18 +356,21 @@ fn scheduler_save_trigger_unaudited(
         let hex = uuid::Uuid::new_v4().simple().to_string();
         format!("t{}", &hex[..12])
     });
-    // What the unattended run reads from the project is pinned now: as the
-    // working folder holds it, or as a Git commit holds it (ADR-0049).
     let root = std::path::Path::new(&project_root);
-    let pipeline = if source_commit.trim().is_empty() {
-        let path = files::pipeline_path(&pipelines_dir()?, &pipeline_id)?;
-        let pipeline = files::load_pipeline(&path)
-            .with_context(|| format!("pipeline {pipeline_id} could not be read"))?;
-        hds_service::pin_inputs(&pipeline, root).map_err(|e| anyhow!(e))?
-    } else {
-        hds_service::pin_inputs_at_commit(root, &pipeline_id, source_commit.trim())
-            .map_err(|e| anyhow!(e))?
-    };
+    let pipeline = pinned_pipeline(root, &pipeline_id, &source_commit)?;
+    // An unattended run carries out the pinned pipeline without asking, so
+    // what needs approval must be approved now (security scan F37, C3).
+    let waiting = schedule_review_of(root, &pipeline)?;
+    if !waiting.is_empty() {
+        anyhow::bail!(
+            "approve what the pipeline does before scheduling it: {}",
+            waiting
+                .iter()
+                .map(|i| format!("{} ({})", i.activity_name, i.message))
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
     let s = service()?;
     s.save_trigger(
         &id,
@@ -378,6 +383,56 @@ fn scheduler_save_trigger_unaudited(
     )?;
     poke_scheduler();
     Ok(id)
+}
+
+/// What the unattended run reads from the project is pinned when the
+/// schedule is saved: as the working folder holds it, or as a Git commit
+/// holds it (ADR-0049).
+fn pinned_pipeline(
+    root: &std::path::Path,
+    pipeline_id: &str,
+    source_commit: &str,
+) -> Result<hds_runtime::Pipeline> {
+    if source_commit.trim().is_empty() {
+        let path = files::pipeline_path(&pipelines_dir()?, pipeline_id)?;
+        let pipeline = files::load_pipeline(&path)
+            .with_context(|| format!("pipeline {pipeline_id} could not be read"))?;
+        hds_service::pin_inputs(&pipeline, root).map_err(|e| anyhow!(e))
+    } else {
+        hds_service::pin_inputs_at_commit(root, pipeline_id, source_commit.trim())
+            .map_err(|e| anyhow!(e))
+    }
+}
+
+/// The activities of a pinned pipeline (and the pipelines it runs, all
+/// pinned) that need approval and do not have it.
+fn schedule_review_of(
+    root: &std::path::Path,
+    pipeline: &hds_runtime::Pipeline,
+) -> Result<Vec<RunReviewItemDto>> {
+    // Pinned children are part of the pipeline; nothing is read from disk.
+    let load = |id: &str| Err(format!("pipeline {id} is not pinned"));
+    crate::api::pipelines::unapproved(hds_service::review::review(pipeline, Some(root), &load))
+}
+
+/// What the person must approve before a schedule of pipeline `pipeline_id`
+/// (as the working folder holds it, or as `source_commit` does) can be
+/// saved; empty when nothing.
+pub fn scheduler_review_pipeline(
+    pipeline_id: String,
+    source_commit: String,
+) -> Result<Vec<RunReviewItemDto>> {
+    let project_root = {
+        let st = state::get()?;
+        let guard = st.project.lock();
+        guard
+            .as_ref()
+            .context("open the project the pipeline belongs to")?
+            .root()
+            .to_path_buf()
+    };
+    let pipeline = pinned_pipeline(&project_root, &pipeline_id, &source_commit)?;
+    schedule_review_of(&project_root, &pipeline)
 }
 
 pub fn scheduler_set_enabled(id: String, enabled: bool) -> Result<()> {

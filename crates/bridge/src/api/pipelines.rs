@@ -16,6 +16,7 @@ use hds_runtime::{
     ActivityHost, CancelToken, JobHost, NoObserver, Pipeline, RunStore, ThreadSleeper,
 };
 use hds_scheduler::{SystemClock, TargetRow};
+use hds_service::review::{self, ApprovalStore, ReviewItem, RunApproval};
 use hds_service::{ConnWork, Connections, RunHost, WarehouseHandle, WarehouseWork, Warehouses};
 use parking_lot::Mutex;
 
@@ -61,6 +62,22 @@ pub struct ActivityAttemptDto {
     pub message: String,
     /// A small JSON value (rows written, statements run…).
     pub output_json: String,
+}
+
+/// An activity the person must approve before it runs (security scan F37,
+/// C3, C15): it changes a database, runs on Local DuckDB, or writes outside
+/// the project.
+pub struct RunReviewItemDto {
+    /// The pipeline it belongs to (the run's own, or one the run calls).
+    pub pipeline_id: String,
+    pub activity_id: String,
+    pub activity_name: String,
+    /// The connection's name, or "Local DuckDB".
+    pub target: String,
+    /// What it does, in words ("changes the database (DELETE, DROP)").
+    pub message: String,
+    /// What an approval of it records.
+    pub fingerprint: String,
 }
 
 pub(crate) fn pipelines_dir() -> Result<PathBuf> {
@@ -193,6 +210,89 @@ pub fn validate_pipeline(pipeline_json: String) -> Result<Vec<PipelineIssueDto>>
         .collect())
 }
 
+// ---- approvals --------------------------------------------------------------------------
+
+fn approvals() -> Result<ApprovalStore> {
+    Ok(ApprovalStore::in_data_dir(&state::get()?.paths.data_dir))
+}
+
+/// The connection's name for the review, or its id when it is not saved.
+fn target_label(connection_id: &str) -> String {
+    if connection_id.is_empty() {
+        return "Local DuckDB".into();
+    }
+    state::get()
+        .ok()
+        .and_then(|st| st.store.lock().get_connection(connection_id).ok())
+        .map(|c| c.name)
+        .unwrap_or_else(|| format!("connection {connection_id}"))
+}
+
+/// Whether the open session of `connection_id` is read-only (it refuses
+/// data changes itself).
+fn open_read_only(connection_id: &str) -> bool {
+    state::get()
+        .ok()
+        .and_then(|st| {
+            st.sessions
+                .lock()
+                .get(connection_id)
+                .map(|s| s.config.read_only)
+        })
+        .unwrap_or(false)
+}
+
+/// The items of `items` not approved yet, as DTOs.
+pub(crate) fn unapproved(items: Vec<ReviewItem>) -> Result<Vec<RunReviewItemDto>> {
+    let approved = approvals()?.load().map_err(anyhow::Error::msg)?;
+    Ok(items
+        .into_iter()
+        .filter(|i| !approved.contains(&i.fingerprint))
+        .filter_map(|mut i| {
+            // A read-only connection refuses data changes on its own.
+            if open_read_only(&i.connection_id) {
+                i.needs
+                    .retain(|n| !matches!(n, review::Need::ChangesData(_)));
+            }
+            (!i.needs.is_empty()).then(|| RunReviewItemDto {
+                message: i.describe(),
+                target: target_label(&i.connection_id),
+                pipeline_id: i.pipeline_id,
+                activity_id: i.activity_id,
+                activity_name: i.activity_name,
+                fingerprint: i.fingerprint,
+            })
+        })
+        .collect())
+}
+
+/// What a run of this pipeline from the editor needs the person to approve
+/// first, including in the pipelines it runs; empty when nothing.
+pub fn pipeline_run_review(pipeline_json: String) -> Result<Vec<RunReviewItemDto>> {
+    let pipeline = parse(&pipeline_json)?;
+    let root = open_project_root().ok();
+    let load = |id: &str| match &root {
+        Some(r) => hds_service::project_pipeline(r, id),
+        None => Err("no project".to_string()),
+    };
+    unapproved(review::review(&pipeline, root.as_deref(), &load))
+}
+
+/// Record that the person approved these activities (fingerprints from
+/// [`pipeline_run_review`] or the schedule review).
+pub fn approve_pipeline_activities(fingerprints: Vec<String>) -> Result<()> {
+    let n = fingerprints.len();
+    crate::audit_log::record(
+        "pipelines",
+        "approved pipeline activities",
+        "",
+        format!("{n} activities"),
+        approvals()?
+            .approve(&fingerprints)
+            .map_err(anyhow::Error::msg),
+    )
+}
+
 // ---- runs -------------------------------------------------------------------------------
 
 /// Publish the pipeline as it is (a new version only if it changed) and
@@ -207,12 +307,14 @@ pub fn start_pipeline_run(pipeline_json: String, resume_from: Option<i64>) -> Re
     let run_id = prepared.run_id;
     // Recipes and quality rules of a debug run come from the open project.
     let project = open_project_root().map_err(|e| format!("{e:#}"));
+    // Only what the person approved (pipeline_run_review) runs.
+    let approved = approvals()?.load().map_err(anyhow::Error::msg)?;
     let cancel = CancelToken::new();
     active().lock().insert(run_id, cancel.clone());
     std::thread::Builder::new()
         .name(format!("pipeline-run-{run_id}"))
         .spawn(move || {
-            let host = Arc::new(app_host(project));
+            let host = Arc::new(app_host(project).with_approval(RunApproval::Listed(approved)));
             let result = store.execute_prepared(
                 prepared,
                 host.clone(),

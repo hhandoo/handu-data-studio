@@ -97,9 +97,9 @@ fn find_entity<'a>(live: &'a DataModel, e: &Entity) -> Option<&'a Entity> {
 
 /// A type in canonical form for comparison: aliases folded, then rendered
 /// for the dialect, with integer display widths (MySQL `int(11)`) ignored.
-fn canonical_type(data_type: &str, dialect: Dialect) -> String {
-    let (name, args) = types::split_type(data_type);
-    let folded = match name.as_str() {
+/// A type name with its aliases folded (`int4` → `integer`).
+fn fold(name: &str) -> &str {
+    match name {
         "int" | "int4" | "serial" | "integer" | "mediumint" => "integer",
         "int8" | "bigserial" => "bigint",
         "int2" | "smallserial" => "smallint",
@@ -115,7 +115,12 @@ fn canonical_type(data_type: &str, dialect: Dialect) -> String {
         "jsonb" => "json",
         "bytea" => "blob",
         other => other,
-    };
+    }
+}
+
+fn canonical_type(data_type: &str, dialect: Dialect) -> String {
+    let (name, args) = types::split_type(data_type);
+    let folded = fold(&name);
     let args = if types::family(folded) == types::TypeFamily::Integer {
         None
     } else {
@@ -178,24 +183,122 @@ fn defaults_differ(model: &Option<String>, live: &Option<String>) -> bool {
     }
 }
 
-/// Whether moving from type `from` to type `to` can lose values: a different
-/// family, or a shorter length or precision.
-fn narrows(from: &str, to: &str) -> bool {
-    if types::family(from) != types::family(to) {
+/// Whether moving from type `from` to type `to` on `d` can lose values: a
+/// different family, a smaller type of the same family (`bigint` →
+/// `integer`, `double` → `real`, `timestamp` → `date`), or a shorter length,
+/// precision or scale (security scan C88). Only changes known to widen are
+/// not marked.
+fn narrows(from: &str, to: &str, d: Dialect) -> bool {
+    use types::TypeFamily as F;
+    let family = types::family(from);
+    if family != types::family(to) {
         return true;
     }
-    let (_, a) = types::split_type(from);
-    let (_, b) = types::split_type(to);
+    let (na, aa) = types::split_type(from);
+    let (nb, ab) = types::split_type(to);
+    let (na, nb) = (fold(&na), fold(&nb));
     let nums = |s: Option<String>| -> Vec<u64> {
         s.map(|s| s.split(',').filter_map(|x| x.trim().parse().ok()).collect())
             .unwrap_or_default()
     };
-    let (a, b) = (nums(a), nums(b));
-    match (a.first(), b.first()) {
-        // A limit is added where there was none.
+    let (a, b) = (nums(aa), nums(ab));
+    // Same name: a limit added where there was none, or a smaller one.
+    let shorter_args = || match (a.first(), b.first()) {
         (None, Some(_)) => true,
         (Some(x), Some(y)) => y < x || b.get(1).unwrap_or(&0) < a.get(1).unwrap_or(&0),
         _ => false,
+    };
+    // Room as a number: `None` is unlimited.
+    let smaller = |x: Option<u64>, y: Option<u64>| match (x, y) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(x), Some(y)) => y < x,
+    };
+    match family {
+        F::Integer => {
+            let rank = |n: &str| match n {
+                "tinyint" | "utinyint" => 1,
+                "smallint" | "usmallint" => 2,
+                "integer" | "uinteger" => 4,
+                "bigint" | "ubigint" => 8,
+                "hugeint" => 16,
+                _ => 0,
+            };
+            let unsigned = |n: &str| n.starts_with('u');
+            rank(nb) < rank(na) || unsigned(na) != unsigned(nb) || (rank(na) == 0 && na != nb)
+        }
+        F::Float => {
+            // MySQL's and DuckDB's FLOAT has four bytes, PostgreSQL's eight.
+            let rank = |n: &str| match n {
+                "real" => 4,
+                "float" if d == Dialect::Postgres => 8,
+                "float" => 4,
+                _ => 8,
+            };
+            rank(nb) < rank(na)
+        }
+        F::Decimal => {
+            // (digits before the point, after it); `None` is unlimited.
+            let room = |args: &[u64]| -> Option<(u64, u64)> {
+                match (args.first(), d) {
+                    (Some(&p), _) => {
+                        let s = args.get(1).copied().unwrap_or(0);
+                        Some((p.saturating_sub(s), s))
+                    }
+                    (None, Dialect::Mysql) => Some((10, 0)),
+                    (None, Dialect::Duckdb) => Some((15, 3)),
+                    (None, _) => None,
+                }
+            };
+            match (room(&a), room(&b)) {
+                (_, None) => false,
+                (None, Some(_)) => true,
+                (Some((ia, sa)), Some((ib, sb))) => ib < ia || sb < sa,
+            }
+        }
+        F::Text => {
+            let cap = |n: &str, args: &[u64]| -> Option<u64> {
+                match (n, args.first(), d) {
+                    (_, Some(&len), _) if d != Dialect::Duckdb => Some(len),
+                    (_, _, Dialect::Duckdb) => None,
+                    ("char", None, _) => Some(1),
+                    ("varchar", None, Dialect::Mysql) => Some(255),
+                    ("tinytext", ..) => Some(255),
+                    ("text", None, Dialect::Mysql) => Some(65_535),
+                    ("mediumtext", ..) => Some(16_777_215),
+                    ("name", ..) => Some(63),
+                    _ => None,
+                }
+            };
+            smaller(cap(na, &a), cap(nb, &b))
+        }
+        F::Binary => {
+            let cap = |n: &str, args: &[u64]| -> Option<u64> {
+                match (n, args.first(), d) {
+                    (_, Some(&len), _) => Some(len),
+                    ("tinyblob", ..) => Some(255),
+                    ("blob", None, Dialect::Mysql) => Some(65_535),
+                    ("mediumblob", ..) => Some(16_777_215),
+                    ("binary" | "varbinary", None, _) => Some(1),
+                    _ => None,
+                }
+            };
+            smaller(cap(na, &a), cap(nb, &b))
+        }
+        F::Temporal => {
+            if na == nb {
+                return shorter_args();
+            }
+            // MySQL's TIMESTAMP holds 1970–2038 only.
+            let widens = match (na, nb) {
+                ("date", "timestamp") => true,
+                ("date" | "timestamp", "timestamptz") => d != Dialect::Mysql,
+                _ => false,
+            };
+            !widens || shorter_args()
+        }
+        F::Json | F::Uuid => false,
+        F::Boolean | F::Other => na != nb || shorter_args(),
     }
 }
 
@@ -509,7 +612,7 @@ fn alter_column(
                 } else {
                     format!("Change {}", what("nullability or default"))
                 },
-                destructive: type_changed && narrows(&lc.data_type, &c.data_type),
+                destructive: type_changed && narrows(&lc.data_type, &c.data_type, d),
             });
         }
         Dialect::Postgres | Dialect::Duckdb => {
@@ -528,7 +631,7 @@ fn alter_column(
                         lc.data_type,
                         c.data_type
                     ),
-                    destructive: narrows(&lc.data_type, &c.data_type),
+                    destructive: narrows(&lc.data_type, &c.data_type, d),
                 });
             }
             if default_changed {
@@ -729,6 +832,113 @@ mod tests {
                     assert!(s.iter().any(|x| x.ends_with("SET NOT NULL;")), "{s:?}");
                     assert!(plan.steps[0].destructive);
                 }
+            }
+        }
+    }
+
+    /// The plan for changing orders.total from `from` to `to` on `d`.
+    fn retype(d: Dialect, from: &str, to: &str) -> Result<MigrationPlan, Vec<Issue>> {
+        let mut live = DataModel {
+            dialect: d,
+            ..shop()
+        };
+        live.entities[1].columns[2].data_type = from.into();
+        let mut m = live.clone();
+        m.entities[1].columns[2].data_type = to.into();
+        diff(&m, &live, DiffOptions::default())
+    }
+
+    /// Security scan C88: changes within one family that can lose values
+    /// are marked as able to lose data; widening changes are not.
+    #[test]
+    fn narrowing_within_a_family_may_lose_data() {
+        for d in [Dialect::Postgres, Dialect::Duckdb, Dialect::Mysql] {
+            for (from, to) in [
+                ("bigint", "integer"),
+                ("integer", "smallint"),
+                ("timestamp", "date"),
+                ("timestamptz", "timestamp"),
+                ("timestamp", "time"),
+                ("double", "real"),
+                ("decimal(10,2)", "decimal(10,4)"),
+                ("decimal(10,2)", "integer"),
+                ("text", "char(1)"),
+                ("text", "varchar(10)"),
+                ("varchar(20)", "char(10)"),
+                ("integer", "utinyint"),
+            ] {
+                if d == Dialect::Duckdb && types::family(from) == types::TypeFamily::Text {
+                    // DuckDB's VARCHAR has no length: these are no change there.
+                    assert!(retype(d, from, to).expect("valid").steps.is_empty());
+                    continue;
+                }
+                let plan = retype(d, from, to).expect("valid");
+                assert!(
+                    plan.steps.iter().any(|s| s.destructive),
+                    "{d:?} {from} -> {to}: {plan:?}"
+                );
+            }
+            for (from, to) in [
+                ("integer", "bigint"),
+                ("smallint", "integer"),
+                ("date", "timestamp"),
+                ("real", "double"),
+                ("decimal(8,2)", "decimal(10,2)"),
+                ("varchar(10)", "varchar(20)"),
+                ("char(10)", "varchar(10)"),
+            ] {
+                let plan = retype(d, from, to).expect("valid");
+                assert!(
+                    !plan.steps.is_empty() || d == Dialect::Duckdb,
+                    "{d:?} {from} -> {to}: {plan:?}"
+                );
+                assert!(!plan.has_destructive(), "{d:?} {from} -> {to}: {plan:?}");
+            }
+        }
+        // Dropping the precision: unlimited on PostgreSQL, DECIMAL(10,0) on
+        // MySQL and DECIMAL(18,3) on DuckDB.
+        let p = |d, from| retype(d, from, "decimal").expect("valid");
+        assert!(!p(Dialect::Postgres, "decimal(10,2)").has_destructive());
+        assert!(p(Dialect::Mysql, "decimal(10,2)").has_destructive());
+        assert!(!p(Dialect::Duckdb, "decimal(10,2)").has_destructive());
+        assert!(p(Dialect::Duckdb, "decimal(20,2)").has_destructive());
+        // A length dropped: unlimited, except MySQL's VARCHAR(255).
+        assert!(
+            !retype(Dialect::Postgres, "varchar(1000)", "varchar")
+                .expect("valid")
+                .has_destructive()
+        );
+        assert!(
+            retype(Dialect::Mysql, "varchar(1000)", "varchar")
+                .expect("valid")
+                .has_destructive()
+        );
+        assert!(
+            !retype(Dialect::Postgres, "varchar(20)", "text")
+                .expect("valid")
+                .has_destructive()
+        );
+    }
+
+    /// Security scan C103: a type cannot carry clauses such as DuckDB's
+    /// `USING`, which would fill the column from another one.
+    #[test]
+    fn types_cannot_carry_clauses() {
+        for to in [
+            "geometry using name",
+            "geometry USING customer_id",
+            "integer default 5",
+            "integer primary key",
+            "varchar collate nocase",
+            "integer not null",
+            "integer references users",
+        ] {
+            match retype(Dialect::Duckdb, "geometry", to) {
+                Err(issues) => assert!(
+                    issues.iter().any(|i| i.code == "invalid_type"),
+                    "{to}: {issues:?}"
+                ),
+                Ok(plan) => panic!("{to}: planned {plan:?}"),
             }
         }
     }

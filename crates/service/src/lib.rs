@@ -8,6 +8,8 @@
 //!   kernel).
 //! - [`unattended`]: connections a run opens without the app (only those
 //!   the user allowed; passwords from the OS vault only).
+//! - [`review`]: what a run from the editor carries out only once the
+//!   person approved it.
 //! - [`ipc`]: the local socket and its JSON-RPC methods.
 //! - [`systemd`]: starting the runtime with the OS on Linux.
 //! - [`daemon`]: the process itself.
@@ -19,6 +21,7 @@ pub mod events;
 pub mod ipc;
 pub mod notebook;
 pub mod quality;
+pub mod review;
 pub mod systemd;
 pub mod unattended;
 
@@ -30,6 +33,7 @@ pub use conditions::SqlConditions;
 pub use ipc::{Client, IpcError, RuntimeDir};
 pub use notebook::NotebookSetup;
 pub use quality::{RunWarehouses, WarehouseHandle, WarehouseWork, Warehouses};
+pub use review::{ApprovalStore, ReviewItem, RunApproval};
 pub use systemd::{ServiceStatus, StartMode, SystemdUser};
 pub use unattended::{
     PREF_UNATTENDED, UnattendedConnections, allowed_connections, set_connection_allowed,

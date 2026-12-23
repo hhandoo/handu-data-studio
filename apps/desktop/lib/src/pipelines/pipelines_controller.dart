@@ -6,6 +6,17 @@ import '../app/app_controller.dart';
 import '../engine/engine.dart';
 import 'pipeline_doc.dart';
 
+/// The text of the dialog that asks the person to approve [items] (from
+/// [Engine.pipelineRunReview] or [Engine.schedulerReviewPipeline]).
+String reviewMessage(List<RunReviewItemDto> items) {
+  final lines = <String>[
+    for (final i in items) '• ${i.activityName.isEmpty ? i.activityId : i.activityName} (${i.pipelineId}, ${i.target}): ${i.message}',
+  ];
+  return '${items.length == 1 ? 'This activity' : 'These ${items.length} activities'} can change data or files, '
+      'and a pipeline may come from someone else. Check them before you approve:\n\n${lines.join('\n')}\n\n'
+      'Approval is kept until an activity changes.';
+}
+
 /// Pipelines state: the project's pipelines, the open pipeline with undo
 /// history and autosave, the engine's validation, and the runs of the open
 /// pipeline, followed while one is in progress.
@@ -462,6 +473,9 @@ class PipelinesController extends ChangeNotifier {
       return;
     }
     await _run(() async {
+      if (!await _approve(p)) {
+        return;
+      }
       final id = await engine.startPipelineRun(p.toJson(), resumeFrom: resumeFrom);
       if (pipeline != p) {
         return;
@@ -469,6 +483,34 @@ class PipelinesController extends ChangeNotifier {
       shownRun = id;
       await refreshRuns();
     });
+  }
+
+  /// Asks the person to approve what a run needs approved (see
+  /// [Engine.pipelineRunReview]); set by the Pipelines page while it is
+  /// shown. Without it such a run is refused.
+  Future<bool> Function(String title, String message)? confirmReview;
+
+  /// Ask for and record approval of what a run of [p] needs approved; true
+  /// when the run may start.
+  Future<bool> _approve(PipelineDoc p) async {
+    final items = await engine.pipelineRunReview(p.toJson());
+    if (_disposed || pipeline != p) {
+      return false;
+    }
+    if (items.isEmpty) {
+      return true;
+    }
+    final confirm = confirmReview;
+    if (confirm == null) {
+      app.notify('This pipeline changes data or files and needs your approval; open Pipelines to run it.', isError: true);
+      return false;
+    }
+    final ok = await confirm('Run these activities?', reviewMessage(items));
+    if (!ok || _disposed || pipeline != p) {
+      return false;
+    }
+    await engine.approvePipelineActivities(<String>[for (final i in items) i.fingerprint]);
+    return !_disposed;
   }
 
   Future<void> cancelRun() async {
