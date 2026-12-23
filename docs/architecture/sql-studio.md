@@ -11,7 +11,7 @@ Decision record: [ADR-0016](../adr/0016-sql-studio.md).
 
 | Piece | Where | Role |
 | --- | --- | --- |
-| Statement ranges, formatter, completion | `packages/sql_editor` (`statements.dart`, `formatter.dart`, `completion.dart`, `signature.dart`) | Pure Dart, run per keystroke, unit-tested in the package |
+| Tokenizer, statement ranges, data-change check, formatter, completion | `packages/sql_editor` (`tokenizer.dart`, `statements.dart`, `classify.dart`, `formatter.dart`, `completion.dart`, `signature.dart`) | Pure Dart, run per keystroke, unit-tested in the package |
 | `Driver::explain_sql` | `crates/connectors` | Plan-only statement per engine, or none |
 | `explain_sql`, `sql_session_catalog`, `clear_query_history`, `save_query(target)` | `crates/bridge/src/api` | FFI surface |
 | History for connection queries | `execute_on_connection` | Records `ok` / `error` / `cancelled` under the connection id when a project is open |
@@ -31,6 +31,33 @@ Decision record: [ADR-0016](../adr/0016-sql-studio.md).
 | Save | Ctrl/⌘+S | Saves to the project: a new saved query, or changes to the open one |
 
 The statement at the cursor is the last statement that starts at or before it. A cursor just after a `;`, or on the blank line below a statement, therefore means that statement.
+
+### Reading SQL like the target database
+
+Statements are split, checked, formatted and highlighted with the lexical rules of the tab's target (`SqlDialect`, from the session's driver; Local DuckDB uses DuckDB's). They follow the engine's splitter (`hds_file_engine::sql_text`):
+
+| | DuckDB, PostgreSQL | MySQL, MariaDB | SQLite |
+| --- | --- | --- | --- |
+| `'…'` | doubled `''` | doubled `''` and `\'` | doubled `''` |
+| `"…"` | name | string | name |
+| `` `…` `` / `[…]` | operators | `` `…` `` name | names |
+| `E'…'` | backslash escapes | – | – |
+| `/* */` | nested | not nested; `/*!…*/` and `/*M!…*/` are code | not nested |
+| `--` | comment, ends at `\n` or `\r` | comment only before whitespace or a control character | comment |
+| `#` | operator | comment | operator |
+
+So text the database runs is never painted as a comment or a string, and a statement hidden that way is a statement of its own in the run.
+
+### Confirming changes
+
+On a writable connection, a run whose statements may change data or structure asks first ("Change the database?"), naming the kinds. The check (`sqlChangeKinds`) fails safe:
+
+- A statement passes without asking only when it is of a kind known to only read (`SELECT`, `WITH … SELECT`, `SHOW`, `DESCRIBE`, plain `EXPLAIN`, `VALUES`, `TABLE`, transaction control, session settings such as `SET search_path`, reading SQLite pragmas) and holds no data-changing verb. Plain `INSERT` and `CREATE TABLE` / `VIEW` / `INDEX` / `SCHEMA` only add and do not ask.
+- Everything else asks, among them `PREPARE` / `EXECUTE`, `EXPLAIN ANALYZE` (it runs the statement), MariaDB `ANALYZE DELETE`, `CREATE OR REPLACE`, `CREATE TRIGGER` / `FUNCTION` / `PROCEDURE`, `COPY`, `LOAD`, `CALL`, `DO`, `MERGE`, `ATTACH`, `INSTALL`, `SELECT … INTO`, `INSERT OR REPLACE` and upserts, other `SET`s, unknown statement kinds, and statements with an unterminated quote or comment.
+- The statement is also read with every other dialect's rules; a reading that splits off a statement starting with a data-changing keyword counts too. This covers server settings that change lexing (MySQL `NO_BACKSLASH_ESCAPES`, PostgreSQL `standard_conforming_strings = off`) and any gap between this check and the engine's splitter.
+- Functions called from a query (`SELECT purge()`) can change data and are not recognised.
+
+Formatting re-lays out only when the result reads as the same tokens (with every dialect, when the target is not known); otherwise the text is left as written, so formatting never moves code into a comment or out of one.
 
 Statements run in order, each with its own result tab:
 

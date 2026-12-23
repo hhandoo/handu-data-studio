@@ -76,4 +76,30 @@ void main() {
     expect(formatSql('select t.select from t', uppercaseKeywords: false), 'select t.select\nfrom t');
     expect(formatSql('  '), '');
   });
+
+  _neverMovesCodeIntoAComment();
+}
+
+void _neverMovesCodeIntoAComment() {
+  test('C73: never moves code into a comment, in any dialect', () {
+    // MySQL reads `# note` as a comment to the end of the line: joining the
+    // next line onto it would turn `FROM t` into comment text.
+    final mysql = formatSql('select a # note\n+ 1 from t');
+    expect(mysql.split('\n').firstWhere((String l) => l.contains('#')), endsWith('# note'), reason: mysql);
+    expect(mysql, contains('+ 1'), reason: mysql);
+    // PostgreSQL ends `--` comments at a carriage return; MySQL and SQLite
+    // do not. Whatever the formatter does, both readings must keep their
+    // meaning, so this text is left alone rather than re-laid out.
+    const cr = 'select a -- c\rfrom t';
+    final f = formatSql(cr);
+    expect(f.contains('\n'), isFalse, reason: 'a line break here would turn MySQL comment text into code: $f');
+    // Told the database is MySQL, the formatter lays the text out and keeps
+    // the comment's line break.
+    expect(formatSql('select a # note\n+ 1 from t', dialect: SqlDialect.mysql), 'SELECT a # note\n+ 1\nFROM t');
+    expect(formatSql('select 1 --1, 2', dialect: SqlDialect.mysql), 'SELECT\n  1 --1,\n  2');
+    // Executable comments keep their code.
+    expect(formatSql('/*!40101 set names utf8 */', dialect: SqlDialect.mysql), '/*!40101\nSET names utf8 */');
+    // Nested comments stay whole on PostgreSQL.
+    expect(formatSql('select /* a /* b */ c */ 1', dialect: SqlDialect.postgres), 'SELECT /* a /* b */ c */ 1');
+  });
 }
