@@ -1015,6 +1015,35 @@ class FakeEngine implements Engine {
   int _pipelineSeq = 0;
   int _runSeq = 0;
 
+  /// What a run of a pipeline (by id), or a schedule of it, needs approved
+  /// first; items whose fingerprint is in [approvedActivities] are not listed.
+  final Map<String, List<RunReviewItemDto>> pipelineReviewItems = <String, List<RunReviewItemDto>>{};
+  final Set<String> approvedActivities = <String>{};
+
+  List<RunReviewItemDto> _unapproved(String pipelineId) => <RunReviewItemDto>[
+    for (final i in pipelineReviewItems[pipelineId] ?? const <RunReviewItemDto>[])
+      if (!approvedActivities.contains(i.fingerprint)) i,
+  ];
+
+  @override
+  Future<List<RunReviewItemDto>> pipelineRunReview(String pipelineJson) async {
+    final p = _decodeRecipe(pipelineJson);
+    calls.add('pipelineRunReview:${p['id']}');
+    return _unapproved(p['id']! as String);
+  }
+
+  @override
+  Future<void> approvePipelineActivities(List<String> fingerprints) async {
+    calls.add('approvePipelineActivities:${fingerprints.join(',')}');
+    approvedActivities.addAll(fingerprints);
+  }
+
+  @override
+  Future<List<RunReviewItemDto>> schedulerReviewPipeline(String pipelineId, {String sourceCommit = ''}) async {
+    calls.add('schedulerReviewPipeline:$pipelineId');
+    return _unapproved(pipelineId);
+  }
+
   @override
   Future<List<PipelineSummaryDto>> listPipelines() async {
     _needRecipeProject();
@@ -1138,6 +1167,9 @@ class FakeEngine implements Engine {
   @override
   Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom}) async {
     final p = _decodeRecipe(pipelineJson);
+    if (_unapproved(p['id']! as String).isNotEmpty) {
+      throw Exception('an activity was not approved: run the pipeline from the editor and confirm it');
+    }
     final id = ++_runSeq;
     calls.add('startPipelineRun:${p['id']}${resumeFrom == null ? '' : ':resume $resumeFrom'}');
     final started = '2026-12-19T10:00:0$id.000Z';
@@ -3351,6 +3383,9 @@ class FakeEngine implements Engine {
   }) async {
     if (project == null) {
       throw Exception('open the project the pipeline belongs to');
+    }
+    if (_unapproved(pipelineId).isNotEmpty) {
+      throw Exception('approve what the pipeline does before scheduling it');
     }
     String commit = '';
     if (sourceCommit.isNotEmpty) {

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
 import '../engine/engine.dart';
+import '../pipelines/pipelines_controller.dart' show reviewMessage;
 
 /// Schedules: the scheduler running in the app (started after the engine is
 /// ready, stopped before exit), the triggers, and the history of the
@@ -246,7 +247,45 @@ class SchedulerController extends ChangeNotifier {
     }
   }
 
-  /// Save a trigger; returns null when saved, else why not.
+  /// Asks the person to approve what a scheduled run would carry out
+  /// without asking (see [Engine.schedulerReviewPipeline]); set by the
+  /// Schedules page while it is shown. Without it such a schedule is not
+  /// saved.
+  Future<bool> Function(String title, String message)? confirmReview;
+
+  /// Ask for and record approval of what a schedule of [pipelineId] needs
+  /// approved; null when the schedule may be saved, else why not.
+  Future<String?> _approve(String pipelineId, String sourceCommit) async {
+    final List<RunReviewItemDto> items;
+    try {
+      items = await engine.schedulerReviewPipeline(pipelineId, sourceCommit: sourceCommit);
+    } on Object catch (e) {
+      return describeError(e);
+    }
+    if (items.isEmpty || _disposed) {
+      return _disposed ? 'closed' : null;
+    }
+    final confirm = confirmReview;
+    if (confirm == null) {
+      return 'This pipeline changes data or files and needs your approval; open Schedules to save it.';
+    }
+    final ok = await confirm('Schedule these activities?', reviewMessage(items));
+    if (_disposed) {
+      return 'closed';
+    }
+    if (!ok) {
+      return 'The schedule was not saved: what the pipeline does was not approved.';
+    }
+    try {
+      await engine.approvePipelineActivities(<String>[for (final i in items) i.fingerprint]);
+    } on Object catch (e) {
+      return describeError(e);
+    }
+    return null;
+  }
+
+  /// Save a trigger; returns null when saved, else why not. What a run of it
+  /// would do that needs approval is asked about first.
   Future<String?> save({
     String? id,
     required String name,
@@ -256,6 +295,10 @@ class SchedulerController extends ChangeNotifier {
     required int maxConcurrent,
     String sourceCommit = '',
   }) async {
+    final refused = await _approve(pipelineId, sourceCommit);
+    if (refused != null) {
+      return refused;
+    }
     String? saved;
     final ok = await _act('save', () async {
       saved = await engine.schedulerSaveTrigger(

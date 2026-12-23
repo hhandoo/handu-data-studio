@@ -714,6 +714,56 @@ void main() {
     expect(engine.calls.indexOf('savePipeline'), lessThan(engine.calls.indexOf('startPipelineRun:$id')));
   });
 
+  testWidgets('activities that need approval run only once approved, and approval is asked once', (WidgetTester tester) async {
+    // Security scan F37 / C3: a pulled pipeline's data changes or Local
+    // DuckDB SQL run only after the person approved them.
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    final id = await openPipeline(tester, scope, engine, <Map<String, Object?>>[
+      <String, Object?>{'id': 's', 'name': 'Tidy', 'type': 'sql', 'connection_id': '', 'database': '', 'sql': 'DROP TABLE users'},
+    ]);
+    final fp = 'f' * 64;
+    engine.pipelineReviewItems[id] = <RunReviewItemDto>[
+      RunReviewItemDto(
+        pipelineId: id,
+        activityId: 's',
+        activityName: 'Tidy',
+        target: 'Local DuckDB',
+        message: 'runs SQL on Local DuckDB, which can read and write your files',
+        fingerprint: fp,
+      ),
+    ];
+    // While the dialog is open the run button shows progress, so pump
+    // rather than settle.
+    Future<void> pumpDialog() async {
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    unawaited(scope.pipelines.startRun());
+    await pumpDialog();
+    expect(find.text('Run these activities?'), findsOneWidget);
+    expect(find.textContaining('Tidy ($id, Local DuckDB): runs SQL on Local DuckDB'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(engine.calls.where((String c) => c.startsWith('startPipelineRun')), isEmpty);
+    expect(engine.approvedActivities, isEmpty);
+
+    unawaited(scope.pipelines.startRun());
+    await pumpDialog();
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve and run'));
+    await finishRun(tester);
+    expect(engine.approvedActivities, <String>{fp});
+    expect(engine.calls.indexOf('approvePipelineActivities:$fp'), lessThan(engine.calls.indexOf('startPipelineRun:$id')));
+
+    engine.calls.clear();
+    await scope.pipelines.startRun();
+    await finishRun(tester);
+    expect(find.text('Run these activities?'), findsNothing);
+    expect(engine.calls, contains('startPipelineRun:$id'));
+  });
+
   testWidgets('a pipeline is deleted after confirmation', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpPipelines(tester, engine);

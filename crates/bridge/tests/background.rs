@@ -125,6 +125,11 @@ fn pipeline(name: &str, activities: serde_json::Value) -> String {
             .expect("json");
     p["activities"] = activities;
     pipelines::save_pipeline(p.to_string()).expect("save");
+    // Approve what it does, as the person does when the app asks before a
+    // schedule is saved (security scan F37, C3, C15).
+    let items = pipelines::pipeline_run_review(p.to_string()).expect("review");
+    pipelines::approve_pipeline_activities(items.into_iter().map(|i| i.fingerprint).collect())
+        .expect("approve");
     p["id"].as_str().expect("id").to_string()
 }
 

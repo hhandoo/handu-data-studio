@@ -616,6 +616,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ReleaseHistoryEntry> dco_decode_list_release_history_entry(dynamic raw);
 
   @protected
+  List<RunReviewItemDto> dco_decode_list_run_review_item_dto(dynamic raw);
+
+  @protected
   List<SavedQueryDto> dco_decode_list_saved_query_dto(dynamic raw);
 
   @protected
@@ -810,6 +813,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RowSetDto dco_decode_row_set_dto(dynamic raw);
+
+  @protected
+  RunReviewItemDto dco_decode_run_review_item_dto(dynamic raw);
 
   @protected
   SaveConnectionRequest dco_decode_save_connection_request(dynamic raw);
@@ -1670,6 +1676,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<RunReviewItemDto> sse_decode_list_run_review_item_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SavedQueryDto> sse_decode_list_saved_query_dto(
     SseDeserializer deserializer,
   );
@@ -1914,6 +1925,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RowSetDto sse_decode_row_set_dto(SseDeserializer deserializer);
+
+  @protected
+  RunReviewItemDto sse_decode_run_review_item_dto(SseDeserializer deserializer);
 
   @protected
   SaveConnectionRequest sse_decode_save_connection_request(
@@ -3020,6 +3034,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_run_review_item_dto(
+    List<RunReviewItemDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_saved_query_dto(
     List<SavedQueryDto> self,
     SseSerializer serializer,
@@ -3360,6 +3380,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_row_set_dto(RowSetDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_run_review_item_dto(
+    RunReviewItemDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_save_connection_request(

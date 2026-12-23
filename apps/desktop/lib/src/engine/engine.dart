@@ -228,8 +228,17 @@ abstract interface class Engine {
   Future<void> exportPipelineFile(String pipelineJson, String path);
   Future<List<PipelineIssueDto>> validatePipeline(String pipelineJson);
 
+  /// What a run of the pipeline from the editor needs the person to approve
+  /// first (data changes on a connection, Local DuckDB SQL, files written
+  /// outside the project), in it and in the pipelines it runs.
+  Future<List<RunReviewItemDto>> pipelineRunReview(String pipelineJson);
+
+  /// Records that the person approved these activities (their fingerprints).
+  Future<void> approvePipelineActivities(List<String> fingerprints);
+
   /// Publishes the pipeline (a new version only if it changed) and starts a
-  /// run of it; [resumeFrom] reuses what succeeded in that run.
+  /// run of it; [resumeFrom] reuses what succeeded in that run. Activities
+  /// that need approval run only once approved.
   Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom});
   Future<void> cancelPipelineRun(int runId);
   Future<List<PipelineRunDto>> pipelineRuns(String pipelineId, {int limit = 50});
@@ -414,6 +423,10 @@ abstract interface class Engine {
     String sourceCommit = '',
   });
   Future<void> schedulerSetEnabled(String id, bool enabled);
+
+  /// What must be approved before a schedule of the pipeline (as the
+  /// working folder holds it, or as [sourceCommit] does) can be saved.
+  Future<List<RunReviewItemDto>> schedulerReviewPipeline(String pipelineId, {String sourceCommit = ''});
 
   /// Removes the trigger (history kept); its queued and running runs are cancelled.
   Future<void> schedulerDeleteTrigger(String id);
@@ -882,6 +895,12 @@ class BridgeEngine implements Engine {
   Future<List<PipelineIssueDto>> validatePipeline(String pipelineJson) => rust.validatePipeline(pipelineJson: pipelineJson);
 
   @override
+  Future<List<RunReviewItemDto>> pipelineRunReview(String pipelineJson) => rust.pipelineRunReview(pipelineJson: pipelineJson);
+
+  @override
+  Future<void> approvePipelineActivities(List<String> fingerprints) => rust.approvePipelineActivities(fingerprints: fingerprints);
+
+  @override
   Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom}) =>
       rust.startPipelineRun(pipelineJson: pipelineJson, resumeFrom: resumeFrom);
 
@@ -1277,6 +1296,9 @@ class BridgeEngine implements Engine {
   );
   @override
   Future<void> schedulerSetEnabled(String id, bool enabled) => rust.schedulerSetEnabled(id: id, enabled: enabled);
+  @override
+  Future<List<RunReviewItemDto>> schedulerReviewPipeline(String pipelineId, {String sourceCommit = ''}) =>
+      rust.schedulerReviewPipeline(pipelineId: pipelineId, sourceCommit: sourceCommit);
   @override
   Future<void> schedulerDeleteTrigger(String id) => rust.schedulerDeleteTrigger(id: id);
   @override

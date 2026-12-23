@@ -740,6 +740,47 @@ impl Connector for PgConnector {
         out
     }
 
+    /// A read-only transaction. In a transaction the person has open (a
+    /// `BEGIN` in SQL Studio), a savepoint turns the rest of it read-only
+    /// for the query and back after, keeping its work.
+    fn stream_query_read_only(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        if self.read_only {
+            return self.stream_query(database, sql, sink);
+        }
+        let statement = single_query(Driver::Postgres, sql)?;
+        let key = self.ensure(database)?;
+        let client = &self.clients[&key];
+        let rt = &self.rt;
+        rt.block_on(client.prepare(&statement)).map_err(map_err)?;
+        // Outside a transaction the server refuses a savepoint.
+        let in_transaction = match rt.block_on(client.batch_execute("SAVEPOINT hds_read_only")) {
+            Ok(()) => true,
+            Err(e) if e.code() == Some(&SqlState::NO_ACTIVE_SQL_TRANSACTION) => false,
+            Err(e) => return Err(map_err(e)),
+        };
+        let (begin, end) = if in_transaction {
+            (
+                "SET TRANSACTION READ ONLY",
+                "ROLLBACK TO SAVEPOINT hds_read_only; RELEASE SAVEPOINT hds_read_only",
+            )
+        } else {
+            ("BEGIN TRANSACTION READ ONLY", "ROLLBACK")
+        };
+        let out = match rt.block_on(client.batch_execute(begin)) {
+            Ok(()) => rt.block_on(stream_simple(client, &self.tls, &statement, sink)),
+            Err(e) => Err(map_err(e)),
+        };
+        // Nothing can have been written; the savepoint or transaction ends
+        // either way. Should that fail, the result is not trusted.
+        rt.block_on(client.batch_execute(end)).map_err(map_err)?;
+        out
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -1061,6 +1102,75 @@ mod tests {
         .expect("read-only export");
         assert_eq!(out.rows, 1500);
         c.execute_script(None, &format!("DROP TABLE {table}"), 1)
+            .expect("drop");
+    }
+
+    /// Review of scan C45: on a writable connection a read-only export
+    /// cannot change data through a function (`setval`), and keeps a
+    /// transaction the person has open, which stays writable.
+    #[test]
+    #[ignore = "needs a PostgreSQL server (HDS_TEST_PG)"]
+    fn read_only_export_on_a_writable_connection() {
+        let (cfg, pw) = require_server!();
+        let mut c = connect(&cfg, &pw, &NetworkPolicy::default()).expect("connect");
+        let t = format!("hds_ro_export_{}", std::process::id());
+        c.execute_script(
+            None,
+            &format!(
+                "DROP TABLE IF EXISTS {t}; DROP SEQUENCE IF EXISTS {t}_s; \
+                 CREATE TABLE {t} (id INT); CREATE SEQUENCE {t}_s"
+            ),
+            1,
+        )
+        .expect("create");
+        let dir = tempfile::tempdir().expect("tmp");
+        let out = dir.path().join("out.csv");
+        let export = |c: &mut Box<dyn Connector>, sql: &str| {
+            crate::export_query_read_only(
+                c.as_mut(),
+                None,
+                sql,
+                &out,
+                crate::ExportFormat::Csv,
+                true,
+            )
+        };
+        let value = |c: &mut Box<dyn Connector>, sql: &str| {
+            c.execute_script(None, sql, 1).expect("read").result.rows[0][0].clone()
+        };
+        let e = export(&mut c, &format!("SELECT setval('{t}_s', 100)")).expect_err("writes");
+        assert!(matches!(e, ConnectorError::ReadOnly(_)), "{e}");
+        assert_eq!(
+            value(&mut c, &format!("SELECT last_value FROM {t}_s")).as_deref(),
+            Some("1")
+        );
+        // Outside a transaction the connection is writable afterwards.
+        c.execute_script(None, &format!("INSERT INTO {t} VALUES (1)"), 1)
+            .expect("writable");
+
+        // In an open transaction: refused, then read, and the transaction
+        // keeps its work and stays writable.
+        c.execute_script(None, &format!("BEGIN; INSERT INTO {t} VALUES (2)"), 1)
+            .expect("begin");
+        let e = export(&mut c, &format!("SELECT setval('{t}_s', 100)")).expect_err("writes");
+        assert!(matches!(e, ConnectorError::ReadOnly(_)), "{e}");
+        assert_eq!(
+            export(&mut c, &format!("SELECT id FROM {t}"))
+                .expect("reads")
+                .rows,
+            2
+        );
+        c.execute_script(None, &format!("INSERT INTO {t} VALUES (3); COMMIT"), 1)
+            .expect("still writable");
+        assert_eq!(
+            value(&mut c, &format!("SELECT count(*) FROM {t}")).as_deref(),
+            Some("3")
+        );
+        assert_eq!(
+            value(&mut c, &format!("SELECT last_value FROM {t}_s")).as_deref(),
+            Some("1")
+        );
+        c.execute_script(None, &format!("DROP TABLE {t}; DROP SEQUENCE {t}_s"), 1)
             .expect("drop");
     }
 

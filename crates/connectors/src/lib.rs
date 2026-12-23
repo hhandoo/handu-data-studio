@@ -589,6 +589,18 @@ pub trait Connector: Send {
         sql: &str,
         sink: &mut dyn RowSink,
     ) -> ConnectorResult<u64>;
+    /// [`Connector::stream_query`] with the database itself refusing
+    /// changes the query makes, on a writable connection too (a function
+    /// such as `setval`, `lo_unlink` or one of the user's that deletes
+    /// rows). For a query that came from a file someone else may have
+    /// written (a pipeline's Copy activity, a trigger's condition). How each
+    /// driver does it, and where it cannot, is said on its implementation.
+    fn stream_query_read_only(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64>;
     fn cancel_handle(&self) -> Arc<dyn CancelHandle>;
 }
 
@@ -654,6 +666,31 @@ pub fn export_query(
     format: ExportFormat,
     overwrite: bool,
 ) -> ConnectorResult<ExportOutcome> {
+    export(conn, database, sql, dest, format, overwrite, false)
+}
+
+/// [`export_query`] through [`Connector::stream_query_read_only`]: the
+/// database refuses changes the query makes, on a writable connection too.
+pub fn export_query_read_only(
+    conn: &mut dyn Connector,
+    database: Option<&str>,
+    sql: &str,
+    dest: &Path,
+    format: ExportFormat,
+    overwrite: bool,
+) -> ConnectorResult<ExportOutcome> {
+    export(conn, database, sql, dest, format, overwrite, true)
+}
+
+fn export(
+    conn: &mut dyn Connector,
+    database: Option<&str>,
+    sql: &str,
+    dest: &Path,
+    format: ExportFormat,
+    overwrite: bool,
+    read_only: bool,
+) -> ConnectorResult<ExportOutcome> {
     single_query(conn.driver(), sql)?;
     let Some(mut writer) = RowFileWriter::create(dest, format, overwrite)? else {
         return Ok(not_written(dest));
@@ -667,7 +704,11 @@ pub fn export_query(
             Ok(self.0.row(row)?)
         }
     }
-    conn.stream_query(database, sql, &mut Sink(&mut writer))?;
+    if read_only {
+        conn.stream_query_read_only(database, sql, &mut Sink(&mut writer))?;
+    } else {
+        conn.stream_query(database, sql, &mut Sink(&mut writer))?;
+    }
     Ok(writer.finish()?)
 }
 

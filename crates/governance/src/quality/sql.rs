@@ -2,7 +2,8 @@
 //!
 //! Every query only reads. Names are quoted for the database (backticks
 //! for MySQL and MariaDB, double quotes elsewhere) and values are written
-//! as quoted literals (MySQL also doubles backslashes), so nothing a rule
+//! as quoted literals (MySQL also doubles backslashes, and PostgreSQL text
+//! with a backslash is written as `E'…'` with them doubled), so nothing a rule
 //! holds is pasted into SQL as code. Custom SQL is the exception: it is
 //! checked to be one query that reads and runs only once approved
 //! (ADR-0031).
@@ -118,6 +119,11 @@ pub fn literal(d: SqlDialect, value: &str) -> String {
     match d {
         // MySQL reads backslashes in strings as escapes by default.
         SqlDialect::Mysql => format!("'{}'", value.replace('\\', "\\\\").replace('\'', "''")),
+        // PostgreSQL reads them so in '…' when standard_conforming_strings is
+        // off (security scan C21); E'…' reads them so whatever the setting.
+        SqlDialect::Postgres if value.contains('\\') => {
+            format!("E'{}'", value.replace('\\', "\\\\").replace('\'', "''"))
+        }
         _ => sql_text::quote_literal(value),
     }
 }
@@ -401,6 +407,56 @@ mod tests {
         assert_eq!(pg.table_sql(SqlDialect::Postgres), "\"public\".\"orders\"");
         assert!(Location::of("pipeline:p1").is_err());
         assert!(Location::of("file:orders.csv").is_err());
+    }
+
+    /// Read one PostgreSQL string literal at the start of `sql`: `'…'`
+    /// (backslash escapes when `standard_conforming_strings` is off) or
+    /// `E'…'` (backslash escapes always). Returns the value and the rest.
+    fn read_pg_literal(sql: &str, conforming: bool) -> Option<(String, &str)> {
+        let (escapes, body) = match sql.strip_prefix("E'") {
+            Some(b) => (true, b),
+            None => (!conforming, sql.strip_prefix('\'')?),
+        };
+        let mut out = String::new();
+        let mut it = body.char_indices().peekable();
+        while let Some((i, c)) = it.next() {
+            match c {
+                '\\' if escapes => out.push(it.next()?.1),
+                '\'' if it.peek().map(|x| x.1) == Some('\'') => {
+                    it.next();
+                    out.push('\'');
+                }
+                '\'' => return Some((out, &body[i + 1..])),
+                c => out.push(c),
+            }
+        }
+        None
+    }
+
+    /// Security scan C21: a backslash in an allowed value must not end
+    /// the PostgreSQL literal early, whatever `standard_conforming_strings`
+    /// is set to on the server.
+    #[test]
+    fn postgres_literals_hold_backslashes_in_every_mode() {
+        for value in [
+            r"a\' OR 1=1) --",
+            r"\",
+            r"it's \x",
+            "plain",
+            r"\\'; SELECT pg_sleep(9) --",
+        ] {
+            let lit = literal(SqlDialect::Postgres, value);
+            for conforming in [true, false] {
+                let read = read_pg_literal(&lit, conforming);
+                assert_eq!(
+                    read,
+                    Some((value.to_string(), "")),
+                    "{value:?} as {lit} (standard_conforming_strings {})",
+                    if conforming { "on" } else { "off" }
+                );
+            }
+        }
+        assert_eq!(literal(SqlDialect::Postgres, "it's"), "'it''s'");
     }
 
     #[test]

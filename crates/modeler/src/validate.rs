@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use hds_file_engine::sql_text;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Cardinality, DataModel, Dialect, ModelKind, RefAction};
@@ -75,7 +76,12 @@ fn name_problem(name: &str) -> Option<&'static str> {
 /// separators, comments and a comma outside brackets (which would start
 /// another clause of an `ALTER TABLE`) are refused. So is anything whose end
 /// the engines read differently: backslashes (MySQL escapes), `#` (MySQL
-/// comments), `$` (dollar quoting) and `E'…'` strings.
+/// comments), `$` (dollar quoting) and `E'…'` strings, unbalanced `[…]`, and
+/// any quote or name that one of the engines would leave open (SQLite reads
+/// `[x` as the start of a name, PostgreSQL reads a quote inside `` `…` `` as
+/// a string): the fragment must end, for every engine, outside any quote,
+/// or a model's default could swallow the DDL that follows it (security
+/// scan F9).
 pub fn fragment_problem(sql: &str) -> Option<&'static str> {
     if sql.trim().is_empty() {
         return Some("is empty");
@@ -88,7 +94,18 @@ pub fn fragment_problem(sql: &str) -> Option<&'static str> {
     } else if sql.contains('$') {
         return Some("contains '$'");
     }
+    for dialect in [
+        sql_text::Dialect::DuckDb,
+        sql_text::Dialect::Postgres,
+        sql_text::Dialect::MySql,
+        sql_text::Dialect::Sqlite,
+    ] {
+        if sql_text::tokenize(sql, dialect).iter().any(|t| !t.closed) {
+            return Some("has a quote or name that is not closed for every database");
+        }
+    }
     let mut depth = 0i32;
+    let mut brackets = 0i32;
     let mut quote: Option<char> = None;
     let mut prev: Option<char> = None;
     let mut before_prev: Option<char> = None;
@@ -110,6 +127,13 @@ pub fn fragment_problem(sql: &str) -> Option<&'static str> {
                     return Some("has unbalanced parentheses");
                 }
             }
+            (None, '[') => brackets += 1,
+            (None, ']') => {
+                brackets -= 1;
+                if brackets < 0 {
+                    return Some("has unbalanced square brackets");
+                }
+            }
             (None, ',') if depth == 0 => return Some("contains ',' outside brackets"),
             _ => {}
         }
@@ -120,6 +144,8 @@ pub fn fragment_problem(sql: &str) -> Option<&'static str> {
         Some("has an unterminated quote")
     } else if depth != 0 {
         Some("has unbalanced parentheses")
+    } else if brackets != 0 {
+        Some("has unbalanced square brackets")
     } else {
         None
     }
@@ -458,6 +484,14 @@ mod tests {
             "1 # comment",
             "E'\\''",
             "$$x$$",
+            // Security scan F9: names SQLite (and MySQL) quote that other
+            // engines read as code, left open or holding another quote.
+            "[x",
+            "x]",
+            "[a'b]",
+            "`x",
+            "`'`",
+            "\"a\" || [b",
         ] {
             assert!(fragment_problem(bad).is_some(), "accepted {bad:?}");
         }
@@ -467,6 +501,10 @@ mod tests {
             "now()",
             "lower(name)",
             "date '2024-01-01'",
+            "'[x'",
+            "'a]'",
+            "[1]",
+            "\"x\"",
         ] {
             assert!(fragment_problem(good).is_none(), "refused {good:?}");
         }

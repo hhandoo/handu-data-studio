@@ -389,6 +389,35 @@ fn the_runtime_process_leads_runs_and_stops_while_the_app_defers() {
     app.step().expect("step");
     assert!(app.status().deferred && !app.status().leader);
 
+    // A schedule saved without the app's review (by an earlier version):
+    // what needs approval is refused until it is approved.
+    app.run_now("t").expect("run now");
+    client.call("poke", Value::Null).expect("poke");
+    let refused = until("the unapproved run to finish", 60, || {
+        app.history("t", 5)
+            .ok()
+            .and_then(|h| h.into_iter().next())
+            .filter(|h| matches!(h.request_state.as_deref(), Some("succeeded" | "failed")))
+    });
+    assert_eq!(
+        refused.request_state.as_deref(),
+        Some("failed"),
+        "an unreviewed schedule ran what needs approval"
+    );
+    let message = refused.run_message.clone().unwrap_or_default();
+    assert!(message.contains("was not approved"), "{message}");
+    assert!(!root.path().join("answer.csv").exists());
+
+    // Saving the schedule in the app approves what it runs.
+    let fingerprints: Vec<String> = p
+        .activities
+        .iter()
+        .map(|a| hds_service::review::fingerprint(&a.kind))
+        .collect();
+    hds_service::ApprovalStore::in_data_dir(&paths.data_dir)
+        .approve(&fingerprints)
+        .expect("approve");
+
     // "Run now" from the app: the runtime carries it out with a connection
     // it opens itself.
     app.run_now("t").expect("run now");
@@ -397,6 +426,7 @@ fn the_runtime_process_leads_runs_and_stops_while_the_app_defers() {
         app.history("t", 5)
             .ok()
             .and_then(|h| h.into_iter().next())
+            .filter(|h| h.run_id != refused.run_id)
             .filter(|h| matches!(h.request_state.as_deref(), Some("succeeded" | "failed")))
     });
     assert_eq!(
