@@ -962,6 +962,24 @@ pub(crate) fn check_export(c: &mut dyn Connector, database: Option<&str>, table:
 mod tests {
     use super::*;
 
+    /// HDS-021: the password buffer, and that of every clone, is a `Zeroizing`
+    /// buffer, so it is overwritten when dropped.
+    #[test]
+    fn password_buffers_are_zeroed_on_drop() {
+        fn zeroed_on_drop<T: zeroize::ZeroizeOnDrop>(_: &T) {}
+        let password = Password::new("s3cret");
+        let copy = password.clone();
+        zeroed_on_drop(&password.0);
+        zeroed_on_drop(&copy.0);
+        assert_eq!(copy.expose(), "s3cret");
+        // What the drop does: the clone's buffer is wiped, the original keeps its own.
+        let mut wiped = copy.0.clone();
+        zeroize::Zeroize::zeroize(&mut *wiped);
+        assert!(wiped.is_empty());
+        assert_eq!(password.expose(), "s3cret");
+        assert_eq!(Password::default().expose(), "");
+    }
+
     #[test]
     fn password_is_redacted() {
         assert_eq!(

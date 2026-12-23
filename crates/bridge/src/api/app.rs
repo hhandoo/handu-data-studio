@@ -57,6 +57,8 @@ fn duckdb_version() -> String {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION
         .get_or_init(|| {
+            #[cfg(test)]
+            tests::DUCKDB_OPENS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             hds_file_engine::analytics::open_engine()
                 .ok()
                 .and_then(|c| {
@@ -207,6 +209,25 @@ fn parse_ui_object(json: &str, max_bytes: usize, what: &str) -> Result<serde_jso
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// How many times `app_info` opened a DuckDB instance to read the version.
+    pub(super) static DUCKDB_OPENS: AtomicUsize = AtomicUsize::new(0);
+
+    /// HDS-002: `app_info` is a sync call made from widget builds (status bar,
+    /// home, settings); it must not open a DuckDB instance on every call.
+    #[test]
+    fn app_info_opens_duckdb_at_most_once_per_process() {
+        let first = app_info();
+        for _ in 0..20 {
+            assert_eq!(app_info().duckdb_version, first.duckdb_version);
+        }
+        assert_ne!(
+            first.duckdb_version, "unknown",
+            "the bundled DuckDB reports its version"
+        );
+        assert_eq!(DUCKDB_OPENS.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn ui_objects_are_size_checked_objects() {
