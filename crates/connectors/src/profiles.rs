@@ -520,7 +520,12 @@ mod tests {
         let b = parse_bundle(&json).expect("parse");
         let sum = summarize(&b);
         assert_eq!(
-            (sum.connections, sum.folders, sum.has_secrets, sum.secrets_bound),
+            (
+                sum.connections,
+                sum.folders,
+                sum.has_secrets,
+                sum.secrets_bound
+            ),
             (1, 2, false, true)
         );
         assert_eq!(sum.entries.len(), 1);

@@ -120,14 +120,19 @@ fn temporary_location(bin: &Path, appimage: Option<&std::ffi::OsStr>) -> Option<
     in_mount.then(|| "it is inside an AppImage's temporary folder".into())
 }
 
-/// A folder above `bin` (or `bin` itself) that another user may change:
-/// writable by its group or by everyone, or owned by someone other than
-/// this user or root. A unit must not name a program there.
+/// A folder above `bin` (or `bin` itself) that another user may change, or
+/// that is missing: writable by everyone (sticky folders such as `/tmp`
+/// included: what is removed there, by a reboot or a clean-up, anyone can
+/// make again), writable by a group other than this user's own, or owned by
+/// someone other than this user or root. A unit must not name a program
+/// there.
 #[cfg(unix)]
 fn writable_by_others(bin: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
-    // The uid of this process (Linux), read without unsafe code.
-    let me = std::fs::metadata("/proc/self").ok().map(|m| m.uid());
+    // The uid and gid of this process (Linux), read without unsafe code.
+    let me = std::fs::metadata("/proc/self").ok();
+    let my_uid = me.as_ref().map(|m| m.uid());
+    let my_gid = me.as_ref().map(|m| m.gid());
     let mut p = Some(bin);
     while let Some(dir) = p {
         if dir.as_os_str().is_empty() {
@@ -136,9 +141,12 @@ fn writable_by_others(bin: &Path) -> Option<PathBuf> {
         let Ok(m) = std::fs::metadata(dir) else {
             return Some(dir.to_path_buf());
         };
-        let others_write = m.mode() & 0o022 != 0;
-        let foreign = m.uid() != 0 && me.is_some_and(|u| u != m.uid());
-        if others_write || foreign {
+        let world_write = m.mode() & 0o002 != 0;
+        // A group-writable folder of the user's own (private) group is
+        // theirs, as with a umask of 002.
+        let group_write = m.mode() & 0o020 != 0 && my_gid != Some(m.gid());
+        let foreign = m.uid() != 0 && my_uid.is_some_and(|u| u != m.uid());
+        if world_write || group_write || foreign {
             return Some(dir.to_path_buf());
         }
         p = dir.parent();
@@ -177,6 +185,15 @@ fn private_runtime_copy(src: &Path, data_dir: &Path) -> Result<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
             .with_context(|| dir.display().to_string())?;
+    }
+    if let Some(open) = writable_by_others(&dir) {
+        bail!(
+            "the background runtime was not installed: its copy in the data folder ({}) would \
+             still be in a folder other users can change ({}); move the data folder to a \
+             private location",
+            dir.display(),
+            open.display()
+        );
     }
     let want = hds_updater::download::sha256_file(src)?;
     let mut tb = tempfile::Builder::new();
@@ -228,13 +245,14 @@ fn runtime_for_unit(
 }
 
 /// Whether a unit's `ExecStart` names a program in a temporary AppImage
-/// folder (written by an earlier version).
-fn unit_names_temporary_program(unit: &str) -> bool {
+/// folder (as earlier versions wrote it), or one that is missing or in a
+/// folder other users can change.
+fn unit_names_unsafe_program(unit: &str) -> bool {
     unit.lines()
         .filter_map(|l| l.strip_prefix("ExecStart="))
         .any(|exec| {
-            let program = exec.trim_start_matches('"').split('"').next().unwrap_or("");
-            temporary_location(Path::new(program), None).is_some() || program.starts_with("/tmp/")
+            let program = Path::new(exec.trim_start_matches('"').split('"').next().unwrap_or(""));
+            temporary_location(program, None).is_some() || writable_by_others(program).is_some()
         })
 }
 
@@ -289,13 +307,12 @@ pub fn background_runtime_status() -> Result<BackgroundRuntimeDto> {
         dto.service_path = Some(st.unit_path.display().to_string());
         dto.service_problem = st.problem;
         if st.ours
-            && std::fs::read_to_string(&st.unit_path)
-                .is_ok_and(|u| unit_names_temporary_program(&u))
+            && std::fs::read_to_string(&st.unit_path).is_ok_and(|u| unit_names_unsafe_program(&u))
         {
             dto.service_problem = Some(
-                "the start-up entry names a program in a temporary folder of an AppImage, which \
-                 another user of this computer could replace; turn the background runtime off \
-                 and on again to fix it"
+                "the start-up entry names a program in a temporary folder (of an AppImage) or \
+                 one that is missing or that another user of this computer could replace; turn \
+                 the background runtime off and on again to fix it"
                     .into(),
             );
         }
@@ -451,19 +468,49 @@ mod tests {
         assert!(temporary_location(deb, Some(std::ffi::OsStr::new(""))).is_none());
     }
 
+    /// A temporary folder in the source tree, whose folders only their
+    /// owner can change (unlike `/tmp`).
+    #[cfg(unix)]
+    fn private_tempdir() -> tempfile::TempDir {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).expect("tmp");
+        assert_eq!(
+            writable_by_others(dir.path()),
+            None,
+            "the test needs a checkout in folders other users cannot change"
+        );
+        dir
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn units_of_earlier_versions_that_name_a_mount_are_recognised() {
+    fn units_that_name_a_mount_or_an_unsafe_program_are_recognised() {
         let old = "# x\n[Service]\nExecStart=\"/tmp/.mount_handuAb12Cd/usr/lib/handu-forge/lib/hds-runtime\" run --data-dir \"/d\"\n";
-        assert!(unit_names_temporary_program(old));
-        let good = "[Service]\nExecStart=\"/opt/handu-forge/lib/hds-runtime\" run --data-dir \"/tmp/.mount_x\"\n";
-        assert!(!unit_names_temporary_program(good));
+        assert!(unit_names_unsafe_program(old));
+        let dir = private_tempdir();
+        let program = dir.path().join(BINARY_NAME);
+        std::fs::write(&program, b"x").expect("write");
+        let good = format!(
+            "[Service]\nExecStart=\"{}\" run --data-dir \"/tmp/.mount_x\"\n",
+            program.display()
+        );
+        assert!(!unit_names_unsafe_program(&good));
+        // Missing, or in a folder anyone can write to.
+        let missing = good.replace(BINARY_NAME, "gone");
+        assert!(unit_names_unsafe_program(&missing));
+        let tmp = tempfile::tempdir().expect("tmp");
+        if tmp.path().starts_with("/tmp") {
+            let p = tmp.path().join(BINARY_NAME);
+            std::fs::write(&p, b"x").expect("write");
+            let in_tmp = format!("[Service]\nExecStart=\"{}\" run\n", p.display());
+            assert!(unit_names_unsafe_program(&in_tmp));
+        }
     }
 
     #[cfg(unix)]
     #[test]
     fn a_runtime_others_can_change_is_copied_and_checked() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().expect("tmp");
+        let dir = private_tempdir();
         let shared = dir.path().join("shared");
         std::fs::create_dir(&shared).expect("dir");
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).expect("chmod");
@@ -482,7 +529,7 @@ mod tests {
         let mode = |p: &Path| std::fs::metadata(p).expect("meta").permissions().mode() & 0o777;
         assert_eq!(mode(&chosen), 0o700);
         assert_eq!(mode(&data.join("bin")), 0o700);
-        assert!(writable_by_others(&chosen).is_none() || dir.path().starts_with("/tmp"));
+        assert_eq!(writable_by_others(&chosen), None);
 
         // A program in a folder only its owner can change stays where it is.
         let own = dir.path().join("own");
@@ -490,9 +537,7 @@ mod tests {
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let bin2 = own.join(BINARY_NAME);
         std::fs::write(&bin2, b"x").expect("write");
-        if writable_by_others(&bin2).is_none() {
-            assert_eq!(runtime_for_unit(&bin2, &data, None).expect("as is"), bin2);
-        }
+        assert_eq!(runtime_for_unit(&bin2, &data, None).expect("as is"), bin2);
         // From an AppImage it is always copied.
         let set = std::ffi::OsString::from("/x.AppImage");
         assert_eq!(
@@ -503,10 +548,15 @@ mod tests {
             std::fs::read(data.join("bin").join(BINARY_NAME)).expect("read"),
             b"x"
         );
-        // A folder in place of bin is refused.
+        // A link in place of the bin folder is refused.
         let data2 = dir.path().join("data2");
         std::fs::create_dir(&data2).expect("data");
         std::os::unix::fs::symlink(&shared, data2.join("bin")).expect("link");
         assert!(runtime_for_unit(&bin2, &data2, Some(&set)).is_err());
+        // A data folder other users can change is refused, not used.
+        let open = shared.join("data");
+        std::fs::create_dir(&open).expect("data");
+        let e = runtime_for_unit(&bin2, &open, Some(&set)).expect_err("refused");
+        assert!(e.to_string().contains("other users can change"), "{e}");
     }
 }

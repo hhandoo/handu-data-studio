@@ -47,7 +47,8 @@ fn exec_start(unit: &str) -> String {
 
 #[test]
 fn from_an_appimage_the_unit_names_a_private_copy_not_the_mount() {
-    let dir = tempfile::tempdir().expect("tmp");
+    // Not in /tmp: the private copy is refused in a folder anyone can write to.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("tmp");
     let tools = dir.path().join("tools");
     std::fs::create_dir_all(&tools).expect("tools");
     // The AppImage runtime's mount, as AppRun starts the app from it.
@@ -98,4 +99,5 @@ fn from_an_appimage_the_unit_names_a_private_copy_not_the_mount() {
     let st = bg::background_runtime_status().expect("status");
     let problem = st.service_problem.expect("a problem is reported");
     assert!(problem.contains("temporary folder"), "{problem}");
+    assert!(st.service_ours);
 }
