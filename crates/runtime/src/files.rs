@@ -294,7 +294,12 @@ mod tests {
         assert!(!p.has_pins(), "{p:?}");
         assert!(p.source_commit.is_empty());
         let text = serde_json::to_string(&p).expect("json");
-        for key in ["pinned", "recipe_sha256", "notebook_fingerprint", "source_commit"] {
+        for key in [
+            "pinned",
+            "recipe_sha256",
+            "notebook_fingerprint",
+            "source_commit",
+        ] {
             assert!(!text.contains(key), "{key} in {text}");
         }
     }

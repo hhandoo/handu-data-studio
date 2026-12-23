@@ -349,7 +349,7 @@ fn check_scenario(project: &Project, rules: &[Rule], sources: &mut dyn Sources) 
     let Ok(Check::CustomSql { sql }) = &custom.check else {
         panic!("custom sql");
     };
-    store::approve(db, &custom.id, sql, Utc::now()).expect("approve");
+    store::approve(db, custom, Utc::now()).expect("approve");
     let second =
         run_rules(std::slice::from_ref(custom), sources, db, "test", &|| false).expect("run");
     let o = &second.results[0].outcome;
@@ -1159,7 +1159,7 @@ fn a_pipeline_checks_the_rules_it_chose_and_records_them() {
         "approved sql",
         Check::CustomSql { sql: sql.into() },
     ));
-    store::approve(p.database(), &approved.id, sql, Utc::now()).expect("approve");
+    store::approve(p.database(), &approved, Utc::now()).expect("approve");
     save(Rule::new(
         orders,
         "new sql",
@@ -1401,18 +1401,27 @@ fn approvals_do_not_travel_with_a_copied_project_database() {
         db
     };
     let sql = "SELECT * FROM orders WHERE amount < 0";
+    let custom = |id: &str, sql: &str| {
+        let mut r = Rule::new(
+            "warehouse:w/main/orders",
+            "r",
+            Check::CustomSql { sql: sql.into() },
+        );
+        r.id = id.into();
+        r
+    };
     let db = make(&here);
-    store::approve(&db, "r1", sql, Utc::now()).expect("approve");
-    assert!(store::is_approved(&db, "r1", sql).expect("read"));
-    assert!(!store::is_approved(&db, "r1", "SELECT 1").expect("read"));
-    assert!(!store::is_approved(&db, "r2", sql).expect("read"));
+    store::approve(&db, &custom("r1", sql), Utc::now()).expect("approve");
+    assert!(store::is_approved(&db, &custom("r1", sql)).expect("read"));
+    assert!(!store::is_approved(&db, &custom("r1", "SELECT 1")).expect("read"));
+    assert!(!store::is_approved(&db, &custom("r2", sql)).expect("read"));
     drop(db);
 
     // The same file in another place: the mark does not match there.
     let copy = dir.path().join("copied.sqlite");
     std::fs::copy(&here, &copy).expect("copy");
     let copied = rusqlite::Connection::open(&copy).expect("open copy");
-    assert!(!store::is_approved(&copied, "r1", sql).expect("read"));
+    assert!(!store::is_approved(&copied, &custom("r1", sql)).expect("read"));
 
     // An unkeyed SHA-256 of the SQL (what an earlier version stored, and
     // what anyone can compute) is not an approval either.
@@ -1424,7 +1433,7 @@ fn approvals_do_not_travel_with_a_copied_project_database() {
             [plain],
         )
         .expect("forge");
-    assert!(!store::is_approved(&copied, "r1", sql).expect("read"));
+    assert!(!store::is_approved(&copied, &custom("r1", sql)).expect("read"));
 }
 
 /// A stand-in for the Python kernel: answers as `check(df)` would, and
@@ -1506,7 +1515,7 @@ fn python_rules_run_only_as_approved_and_count_rows() {
     assert!(py.ran.is_empty(), "nothing ran");
 
     // Approved: run, 1 of 4 rows is within 30%.
-    store::approve(db, &rule.id, code, now).expect("approve");
+    store::approve(db, &rule, now).expect("approve");
     let second =
         run_rules(std::slice::from_ref(&rule), &mut py, db, "test", &|| false).expect("run");
     let o = &second.results[0].outcome;
@@ -1572,7 +1581,7 @@ fn an_approval_binds_the_kind_and_the_table_of_the_check() {
         Check::CustomSql { sql: text.into() },
     );
     sql_rule.id = "neg".into();
-    store::approve(db, &sql_rule.id, text, Utc::now()).expect("approve");
+    store::approve(db, &sql_rule, Utc::now()).expect("approve");
     assert!(
         store::approved_rules(db, std::slice::from_ref(&sql_rule))
             .expect("read")
@@ -1595,6 +1604,70 @@ fn an_approval_binds_the_kind_and_the_table_of_the_check() {
             .is_empty(),
         "an approval does not follow the rule to another table"
     );
+
+    // F38: Approve approves only the rule as it was reviewed.
+    let reviewed = |kind, asset, code| store::Reviewed { kind, asset, code };
+    let shown = reviewed("custom_sql", sql_rule.asset.as_str(), text);
+    for (rule, why) in [(&as_python, "another kind"), (&elsewhere, "another table")] {
+        let e = store::approve_reviewed(db, rule, shown, Utc::now()).expect_err(why);
+        assert!(
+            e.to_string()
+                .contains("changed in the project since it was shown"),
+            "{e}"
+        );
+    }
+    let mut changed = sql_rule.clone();
+    changed.check = Ok(Check::CustomSql {
+        sql: "SELECT * FROM orders".into(),
+    });
+    assert!(store::approve_reviewed(db, &changed, shown, Utc::now()).is_err());
+    assert!(!store::is_approved(db, &changed).expect("read"));
+    store::approve_reviewed(
+        db,
+        &as_python,
+        reviewed("custom_python", as_python.asset.as_str(), text),
+        Utc::now(),
+    )
+    .expect("approve as shown");
+    assert!(store::is_approved(db, &as_python).expect("read"));
+    assert!(
+        !store::is_approved(db, &sql_rule).expect("read"),
+        "one approval per rule: now for the Python"
+    );
+    let not_custom = Rule::new(
+        "warehouse:sales/main/orders",
+        "n",
+        Check::NotNull {
+            column: "id".into(),
+        },
+    );
+    assert!(store::approve(db, &not_custom, Utc::now()).is_err());
+}
+
+/// Approvals made by earlier versions (`v2:`, an HMAC of the place, the
+/// rule id and the text only) are not accepted: the rule is approved once
+/// more (F24), never silently trusted for another kind or table.
+#[test]
+fn approvals_of_earlier_versions_ask_once_more() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (p, _files) = project(&dir);
+    let db = p.database();
+    let mut rule = Rule::new(
+        "warehouse:sales/main/orders",
+        "neg",
+        Check::CustomSql {
+            sql: "SELECT 1".into(),
+        },
+    );
+    rule.id = "neg".into();
+    db.execute(
+        "INSERT INTO quality_approvals (rule_id, sql_sha256, approved_at) VALUES ('neg', ?1, '2026-12-01T00:00:00Z')",
+        ["v2:".to_string() + &"0".repeat(64)],
+    )
+    .expect("old approval");
+    assert!(!store::is_approved(db, &rule).expect("read"));
+    store::approve(db, &rule, Utc::now()).expect("approve");
+    assert!(store::is_approved(db, &rule).expect("read"));
 }
 
 /// F64: data-quality triggers act only on runs this computer recorded. Runs
@@ -1661,6 +1734,12 @@ fn triggers_ignore_quality_runs_this_computer_did_not_record() {
         )
         .expect("forge result");
     }
+    // Some even carry a mark, made without this computer's key.
+    db.execute(
+        "UPDATE quality_runs SET mark = 'v1:' || lower(hex(randomblob(32))) WHERE id >= 1003",
+        [],
+    )
+    .expect("forge marks");
     let runs = ProjectQualityRuns
         .finished_since(p.root(), before, 100)
         .expect("read");
@@ -1669,6 +1748,16 @@ fn triggers_ignore_quality_runs_this_computer_did_not_record() {
         vec![real.run_id],
         "only the run recorded here"
     );
+    // Forged rows do not crowd the recorded run out of a small limit.
+    db.execute(
+        "UPDATE quality_runs SET finished_at = ?1 WHERE id >= 1000",
+        [(before + Duration::milliseconds(1)).to_rfc3339()],
+    )
+    .expect("forge earlier");
+    let one = ProjectQualityRuns
+        .finished_since(p.root(), before, 1)
+        .expect("read");
+    assert_eq!(one.iter().map(|r| r.id).collect::<Vec<_>>(), vec![real.run_id]);
 
     // A recorded run whose origin is changed afterwards is not acted on.
     db.execute(

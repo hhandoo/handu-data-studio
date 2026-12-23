@@ -155,6 +155,19 @@ pub static PROJECT_MIGRATIONS: MigrationSet = MigrationSet {
             );
         "#,
         },
+        Migration {
+            version: 5,
+            name: "quality runs marked by this computer",
+            // Owned by `hds-governance` (F64): an HMAC, under this computer's
+            // approval key, of each quality run recorded here. Data-quality
+            // triggers act only on runs whose mark matches, never on rows a
+            // `metadata.sqlite` brought from elsewhere. Runs recorded before
+            // keep an empty mark: they stay in the history and scorecards,
+            // but start no trigger.
+            sql: r#"
+            ALTER TABLE quality_runs ADD COLUMN mark TEXT NOT NULL DEFAULT '';
+        "#,
+        },
     ],
 };
 
@@ -631,7 +644,10 @@ mod tests {
         let p = Project::open(&root).expect("open and migrate");
         let report = p.migration_report();
         assert_eq!(report.from_version, 3);
-        assert_eq!(report.to_version, 4);
+        assert_eq!(
+            report.to_version,
+            PROJECT_MIGRATIONS.migrations.len() as u32
+        );
         assert!(report.backup_path.as_ref().expect("a backup").is_file());
         let count = |table: &str| -> i64 {
             p.database()
@@ -643,6 +659,57 @@ mod tests {
         assert_eq!(count("quality_runs"), 0);
         assert_eq!(count("quality_results"), 0);
         assert_eq!(count("quality_approvals"), 0);
+    }
+
+    /// Migration 5 (F64) on a project with quality runs: a backup is taken,
+    /// the runs and results are kept, and they carry no mark, so they start
+    /// no data-quality trigger.
+    #[test]
+    fn quality_runs_are_kept_unmarked_when_marks_are_added() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("q.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("Q")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v4 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..4],
+        };
+        let (conn, _) =
+            open_and_migrate(&root.join(METADATA), &v4, &backups_dir(&root)).expect("version 4");
+        conn.execute_batch(
+            "INSERT INTO quality_runs (id, started_at, finished_at, started_by, rules)
+               VALUES (7, '2026-12-01T00:00:00Z', '2026-12-01T00:00:01Z', 'app', 1);
+             INSERT INTO quality_results (run_id, rule_id, asset, kind, severity, status, at)
+               VALUES (7, 'r', 'warehouse:w/main/t', 'unique', 'failure', 'failed', '2026-12-01T00:00:01Z');
+             INSERT INTO quality_approvals VALUES ('r', 'v2:00', '2026-12-01T00:00:00Z');",
+        )
+        .expect("data");
+        drop(conn);
+
+        let p = Project::open(&root).expect("open and migrate");
+        let report = p.migration_report();
+        assert_eq!(report.from_version, 4);
+        assert_eq!(report.to_version, 5);
+        assert!(report.backup_path.as_ref().expect("a backup").is_file());
+        let one = |sql: &str| -> String {
+            p.database()
+                .query_row(sql, [], |r| r.get::<_, String>(0))
+                .expect(sql)
+        };
+        assert_eq!(
+            one("SELECT started_by || ':' || mark FROM quality_runs WHERE id = 7"),
+            "app:"
+        );
+        assert_eq!(
+            one("SELECT status FROM quality_results WHERE run_id = 7"),
+            "failed"
+        );
+        assert_eq!(
+            one("SELECT sql_sha256 FROM quality_approvals WHERE rule_id = 'r'"),
+            "v2:00"
+        );
     }
 
     #[test]

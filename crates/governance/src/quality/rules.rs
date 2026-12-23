@@ -809,6 +809,28 @@ impl QualityFiles {
         Ok(out)
     }
 
+    /// Turns rule `id` on or off, changing nothing else (C8): no check is
+    /// read, cleaned or approved. Returns the rule as stored, or none when
+    /// there is no such rule.
+    pub fn set_enabled(
+        &self,
+        id: &str,
+        enabled: bool,
+        now: DateTime<Utc>,
+    ) -> GovernanceResult<Option<Rule>> {
+        let _lock = self.catalog.lock()?;
+        let mut file = self.read()?;
+        let Some(stored) = file.rules.get_mut(id) else {
+            return Ok(None);
+        };
+        stored.enabled = enabled;
+        stored.updated_at = now.to_rfc3339_opts(SecondsFormat::Millis, true);
+        let out = to_rule(id, stored);
+        file.version = FILE_VERSION;
+        write_atomic(&self.path(), &file)?;
+        Ok(Some(out))
+    }
+
     /// Removes a rule; false when there was none.
     pub fn delete_rule(&self, id: &str) -> GovernanceResult<bool> {
         let _lock = self.catalog.lock()?;

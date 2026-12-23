@@ -19,12 +19,37 @@ fn code(doc: &mut NotebookDocDto, source: &str) {
     });
 }
 
+/// A copy of what the editor holds (the DTOs are not `Clone`).
+fn dup(d: &NotebookDocDto) -> NotebookDocDto {
+    NotebookDocDto {
+        path: d.path.clone(),
+        cells: d
+            .cells
+            .iter()
+            .map(|c| NotebookCellDto {
+                id: c.id.clone(),
+                cell_type: c.cell_type.clone(),
+                source: c.source.clone(),
+                execution_count: c.execution_count,
+                outputs_json: c.outputs_json.clone(),
+                metadata_json: c.metadata_json.clone(),
+            })
+            .collect(),
+        metadata_json: d.metadata_json.clone(),
+        trusted: d.trusted,
+        warehouse: d.warehouse.clone(),
+        environment: d.environment.clone(),
+        fingerprint: d.fingerprint.clone(),
+    }
+}
+
 #[test]
 fn saving_keeps_trust_only_for_what_grew_out_of_trusted_content() {
     let dir = tempfile::tempdir().expect("tmp");
     app::init_engine(Some(dir.path().join("data").display().to_string())).expect("engine");
-    let root = dir.path().join("lab");
-    projects::create_project(root.display().to_string(), "Lab".into()).expect("project");
+    let project =
+        projects::create_project(dir.path().display().to_string(), "Lab".into()).expect("project");
+    let root = std::path::PathBuf::from(&project.path);
     let created = nb::notebook_create("report".into()).expect("create");
     assert!(created.trusted);
     let file = root.join(&created.path);
@@ -32,11 +57,19 @@ fn saving_keeps_trust_only_for_what_grew_out_of_trusted_content() {
     // The person edits the trusted notebook: it stays trusted, save after save.
     let mut mine = nb::notebook_open(created.path.clone()).expect("open");
     code(&mut mine, "x = 1");
-    assert!(nb::notebook_save(mine.clone()).expect("save"));
+    let saved = nb::notebook_save(dup(&mine)).expect("save");
+    assert!(saved.trusted);
+    mine.fingerprint = saved.fingerprint;
     code(&mut mine, "y = 2");
-    assert!(nb::notebook_save(mine.clone()).expect("save"));
+    let saved = nb::notebook_save(dup(&mine)).expect("save");
+    assert!(saved.trusted);
+    mine.fingerprint = saved.fingerprint;
     let trusted_text = std::fs::read_to_string(&file).expect("read");
-    assert!(nb::notebook_open(created.path.clone()).expect("open").trusted);
+    assert!(
+        nb::notebook_open(created.path.clone())
+            .expect("open")
+            .trusted
+    );
 
     // Another branch holds other code: opened, it is not trusted.
     {
@@ -54,8 +87,18 @@ fn saving_keeps_trust_only_for_what_grew_out_of_trusted_content() {
     // Back on the trusted branch, the editor still holds the untrusted
     // content; an edit there (a markdown change) is saved.
     std::fs::write(&file, &trusted_text).expect("switch back");
-    assert!(nb::notebook_open(created.path.clone()).expect("open").trusted);
-    let mut stale = untrusted.clone();
+    assert!(
+        nb::notebook_open(created.path.clone())
+            .expect("open")
+            .trusted
+    );
+    // Even an editor that claims the content is trusted does not move trust
+    // to it: its fingerprint is not the trusted file's.
+    let mut claimed = dup(&untrusted);
+    claimed.trusted = true;
+    assert!(!nb::notebook_save(claimed).expect("save").trusted);
+    std::fs::write(&file, &trusted_text).expect("switch back again");
+    let mut stale = dup(&untrusted);
     stale.cells.push(NotebookCellDto {
         id: "note".into(),
         cell_type: "markdown".into(),
@@ -64,7 +107,7 @@ fn saving_keeps_trust_only_for_what_grew_out_of_trusted_content() {
         outputs_json: "[]".into(),
         metadata_json: "{}".into(),
     });
-    let kept = nb::notebook_save(stale).expect("save");
+    let kept = nb::notebook_save(stale).expect("save").trusted;
     assert!(!kept, "saving content opened untrusted does not trust it");
     let now = nb::notebook_open(created.path.clone()).expect("open");
     assert!(!now.trusted, "the untrusted code was not trusted by saving");

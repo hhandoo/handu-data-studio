@@ -3017,7 +3017,49 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<QualityRuleDto> qualityApprove(String id) async {
+  Future<QualityRuleDto> qualitySetEnabled(String id, bool enabled) async {
+    calls.add('qualitySetEnabled:$id:$enabled');
+    _qualityProject();
+    final r = qualityRuleMap[id];
+    if (r == null) {
+      throw Exception('there is no rule "$id"');
+    }
+    final updated = _qualityView(r, updatedAt: _qualityNow());
+    qualityRuleMap[id] = QualityRuleDto(
+      id: updated.id,
+      asset: updated.asset,
+      name: updated.name,
+      description: updated.description,
+      kind: updated.kind,
+      unreadable: updated.unreadable,
+      column: updated.column,
+      columns: updated.columns,
+      valueType: updated.valueType,
+      min: updated.min,
+      max: updated.max,
+      values: updated.values,
+      pattern: updated.pattern,
+      refAsset: updated.refAsset,
+      refColumns: updated.refColumns,
+      maxAgeHours: updated.maxAgeHours,
+      expectedColumns: updated.expectedColumns,
+      allowExtra: updated.allowExtra,
+      tolerancePercent: updated.tolerancePercent,
+      sql: updated.sql,
+      code: updated.code,
+      severity: updated.severity,
+      maxFailed: updated.maxFailed,
+      maxFailedPercent: updated.maxFailedPercent,
+      enabled: enabled,
+      updatedAt: updated.updatedAt,
+      approved: false,
+    );
+    return _qualityView(qualityRuleMap[id]!);
+  }
+
+  @override
+  Future<QualityRuleDto> qualityApprove(QualityRuleDto reviewed) async {
+    final id = reviewed.id;
     calls.add('qualityApprove:$id');
     final r = qualityRuleMap[id];
     if (r == null) {
@@ -3026,6 +3068,9 @@ class FakeEngine implements Engine {
     final custom = _qualityCustom(r);
     if (custom == null) {
       throw Exception('only custom SQL and Python rules need approving');
+    }
+    if (r.kind != reviewed.kind || r.asset != reviewed.asset || custom != _qualityCustom(reviewed)) {
+      throw Exception('the rule changed in the project since it was shown: read it again and review it before approving it');
     }
     qualityApprovedSql[id] = custom;
     return _qualityView(r);
@@ -3707,10 +3752,25 @@ class FakeEngine implements Engine {
 
   /// Adds a notebook file to the project, as if written outside the app.
   NotebookDocDto addNotebook(String name, List<NotebookCellDto> cells, {bool trusted = true}) {
-    final d = NotebookDocDto(path: 'notebooks/$name.ipynb', cells: cells, metadataJson: '{}', trusted: trusted);
+    final d = NotebookDocDto(
+      path: 'notebooks/$name.ipynb',
+      cells: cells,
+      metadataJson: '{}',
+      trusted: trusted,
+      fingerprint: notebookFingerprint(cells, null, null),
+    );
     notebookFiles[d.path] = d;
     return d;
   }
+
+  /// Stands in for the engine's code fingerprint: what runs, and the
+  /// default warehouse and environment.
+  static String notebookFingerprint(List<NotebookCellDto> cells, String? warehouse, String? environment) => <String>[
+    for (final c in cells)
+      if (c.cellType == 'code' || c.cellType == 'sql') '${c.cellType}:${c.source.length}:${c.source}',
+    'w:${warehouse ?? ''}',
+    'e:${environment ?? ''}',
+  ].join('|');
 
   /// Python scripts of the project, by path: text and whether trusted.
   final Map<String, (String, bool)> scriptFiles = <String, (String, bool)>{};
@@ -3771,21 +3831,26 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<bool> notebookSave(NotebookDocDto notebook) async {
+  Future<NotebookSavedDto> notebookSave(NotebookDocDto notebook) async {
     calls.add('notebookSave:${notebook.path}');
     final old = notebookFiles[notebook.path];
     if (old == null) {
       throw Exception('notebook "${notebook.path}" was not found');
     }
+    // As the engine: trust is kept only when the editor started from the
+    // trusted file on disk.
+    final keeps = old.trusted && notebook.trusted && notebook.fingerprint == old.fingerprint;
+    final fp = notebookFingerprint(notebook.cells, notebook.warehouse, notebook.environment);
     notebookFiles[notebook.path] = NotebookDocDto(
       path: notebook.path,
       cells: notebook.cells,
       metadataJson: notebook.metadataJson,
-      trusted: old.trusted,
+      trusted: keeps,
       warehouse: notebook.warehouse,
       environment: notebook.environment,
+      fingerprint: fp,
     );
-    return old.trusted;
+    return NotebookSavedDto(trusted: keeps, fingerprint: fp);
   }
 
   @override
@@ -3800,6 +3865,7 @@ class FakeEngine implements Engine {
       trusted: true,
       warehouse: d.warehouse,
       environment: d.environment,
+      fingerprint: d.fingerprint,
     );
   }
 

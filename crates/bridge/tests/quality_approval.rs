@@ -82,10 +82,30 @@ fn only_reviewed_code_is_approved() {
     // Another change arrives before Approve is clicked: what is on disk now
     // was never shown, so it is not approved.
     std::fs::write(&file, text.replace(first, later)).expect("second pull");
-    let _ = q::quality_approve(shown.id.clone());
+    let e = q::quality_approve(shown).err().expect("refused");
+    assert!(
+        e.to_string()
+            .contains("changed in the project since it was shown"),
+        "{e}"
+    );
     assert!(!now(&saved.id).approved, "unreviewed code was approved");
 
     // Approving what is shown works once it is what is on disk.
     let shown = now(&saved.id);
-    assert!(q::quality_approve(shown.id).expect("approve").approved);
+    assert!(q::quality_approve(shown).expect("approve").approved);
+
+    // C8: turning the rule off and on approves nothing.
+    std::fs::write(&file, text.replace(first, pulled)).expect("third pull");
+    assert!(!now(&saved.id).approved);
+    let off = q::quality_set_enabled(saved.id.clone(), false).expect("off");
+    assert!(!off.enabled && !off.approved);
+    let on = q::quality_set_enabled(saved.id.clone(), true).expect("on");
+    assert!(
+        on.enabled && !on.approved,
+        "turning a rule on is not a review"
+    );
+    assert_eq!(on.sql, pulled, "only the switch changed");
+    let run = q::quality_run(None, vec![saved.id.clone()]).expect("run");
+    assert_eq!(run.results[0].result.status, "skipped");
+    assert!(q::quality_set_enabled("nope".into(), true).is_err());
 }

@@ -15,7 +15,7 @@ The Notebooks workspace (Ctrl+9, under Work) edits and runs Jupyter notebooks ke
   .history/                   # removed notebooks, moved here, never erased
 
 <data_dir>/
-  trusted-notebooks.json      # canonical path → SHA-256 of the code cells and parameters
+  trusted-notebooks.json      # canonical path → SHA-256 of the code cells, parameters, warehouse and environment
   python-envs/
     etl/                      # a virtual environment (python -m venv)
     .deleted/                 # removed environments, moved here
@@ -100,7 +100,8 @@ When a project is open, each `hds.table`, `hds.sql` and `hds.write` call, and ea
 
 - A notebook made in the app is trusted.
 - An imported notebook is not trusted until the person reads it and chooses **Trust…**. Until then its cells cannot run and its outputs are shown inert.
-- Trust is a SHA-256 over the code and SQL cells and the parameters (`metadata.hds.parameters`, which run as code). A change made outside the app needs trusting again. Saving in the app keeps trust only when the replaced file was trusted.
+- Trust is a SHA-256 over the code and SQL cells, the parameters (`metadata.hds.parameters`, which run as code), and the default warehouse and Python environment (`metadata.hds.warehouse`, `metadata.hds.environment`), which decide where trusted code reads and writes and what runs it (F27). A change made outside the app needs trusting again. The **Trust…** prompt names the warehouse and environment. A notebook without a warehouse or environment has the same fingerprint as in earlier versions; one with them, trusted or pinned by an earlier version, needs trusting (and its schedule saving) once more.
+- Saving in the app keeps trust only when the editor started from the trusted file it replaces: the file on disk is trusted, and the fingerprint the editor last opened or saved is that file's (F16). Content the editor still holds from an untrusted version (say, opened before a branch switch back to the trusted one) is saved untrusted, and needs **Trust…**.
 - **Trust…** trusts the notebook as it was shown. If the file on disk changed since (a pull, another editor), trust is refused until the notebook is reopened and read again (HDS-085). Notebooks with parameters trusted by an earlier version need trusting once more.
 
 ## In pipelines

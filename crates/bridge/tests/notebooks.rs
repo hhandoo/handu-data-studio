@@ -212,7 +212,7 @@ fn notebooks_run_with_trust_the_sdk_and_sql_cells() {
     doc.cells[0].outputs_json =
         r#"[{"output_type":"stream","name":"stdout","text":"saved\n"}]"#.into();
     doc.warehouse = Some("sales".into());
-    assert!(nb::notebook_save(doc).expect("save"));
+    assert!(nb::notebook_save(doc).expect("save").trusted);
     let doc = nb::notebook_open("notebooks/Clean orders.ipynb".into()).expect("open");
     assert!(doc.trusted);
     assert_eq!(doc.warehouse.as_deref(), Some("sales"));
@@ -237,7 +237,7 @@ fn notebooks_run_with_trust_the_sdk_and_sql_cells() {
         nb::notebook_run_sql(doc.path.clone(), Some("sales".into()), "SELECT 1".into()).is_err()
     );
     // Saving an untrusted notebook does not trust it.
-    assert!(!nb::notebook_save(doc).expect("save"));
+    assert!(!nb::notebook_save(doc).expect("save").trusted);
     assert!(
         !nb::notebook_open("notebooks/Clean orders.ipynb".into())
             .expect("open")

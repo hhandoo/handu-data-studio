@@ -528,7 +528,7 @@ fn a_data_quality_activity_runs_python_rules() {
     assert!(e.contains("Small orders"), "{e}");
     assert!(e.contains("skipped"), "{e}");
 
-    store::approve(project.database(), &rule.id, code, chrono::Utc::now()).expect("approve");
+    store::approve(project.database(), &rule, chrono::Utc::now()).expect("approve");
     let e = host
         .run(&activity, &ctx(CancelToken::new()))
         .expect_err("2 of 3 rows break it");

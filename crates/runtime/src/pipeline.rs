@@ -73,12 +73,10 @@ impl Pipeline {
                     ..
                 } => !notebook_fingerprint.is_empty(),
                 ActivityKind::Python {
-                    script_fingerprint,
-                    ..
+                    script_fingerprint, ..
                 }
                 | ActivityKind::Spark {
-                    script_fingerprint,
-                    ..
+                    script_fingerprint, ..
                 } => !script_fingerprint.is_empty(),
                 kind => kind.pinned_child().is_some(),
             })
@@ -98,12 +96,10 @@ impl Pipeline {
                     ..
                 } => notebook_fingerprint.clear(),
                 ActivityKind::Python {
-                    script_fingerprint,
-                    ..
+                    script_fingerprint, ..
                 }
                 | ActivityKind::Spark {
-                    script_fingerprint,
-                    ..
+                    script_fingerprint, ..
                 } => script_fingerprint.clear(),
                 kind => {
                     if let Some((_, copy)) = kind.pinned_child_mut() {

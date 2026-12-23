@@ -16,7 +16,7 @@ The Quality tab of the Catalogue workspace keeps rules about warehouse and conne
 | What | Where | Shared |
 | --- | --- | --- |
 | Rules | `<project>/catalog/quality.json` | Yes: committed with the project |
-| Results of each run (counts and words) | `<project>/metadata.sqlite`: `quality_runs`, `quality_results` (migration 4) | No: this computer's |
+| Results of each run (counts and words), each run marked with an HMAC under this computer's key | `<project>/metadata.sqlite`: `quality_runs` (`mark`, migration 5), `quality_results` (migration 4) | No: this computer's |
 | Approvals of custom SQL (HMAC-SHA256 under this computer's key) | `<project>/metadata.sqlite`: `quality_approvals` | No: this computer's |
 | Examples of failing rows | the app's memory, until the next run or until the project closes | Never written anywhere |
 
@@ -117,10 +117,11 @@ The newest 500 runs are kept. Deleting a rule removes this computer's results an
 
 - It must be one `SELECT` (or `WITH … SELECT`) with no `INTO`. This is checked with the table's database dialect when saved, and again before each run.
 - It runs as `SELECT COUNT(*) FROM (…)`. When rows come back, `SELECT * FROM (…) LIMIT 20` fetches the examples.
-- Saving a rule in the app approves its query on this computer.
-- A query that arrives another way, for example a pull, or that changed since it was approved, is skipped until someone opens **Review and Approve…**, reads it and approves it.
-- The approval is kept by rule id as an HMAC-SHA256 over the project database's path, the rule id and the query, under a random key kept in this computer's data folder (`approval.key`, owner-only). A project database copied from elsewhere cannot carry approvals that count here (HDS-084).
-- Approvals made by versions before this one were plain SHA-256 and are no longer valid: each custom SQL rule is approved once more.
+- Saving a rule from the rule dialog approves its query on this computer: the person wrote or read it there.
+- Turning a rule on or off approves nothing (C8): a rule that was not approved stays skipped.
+- A query that arrives another way, for example a pull, or that changed since it was approved, is skipped until someone opens **Review and Approve…**, reads it and approves it. Approve sends the rule as it was shown; if the rule in the project changed since (its kind, table or query), nothing is approved and the person is asked to read it again (F38).
+- The approval is kept by rule id as an HMAC-SHA256 over the project database's path, the rule id, the check kind, the table and the query, under a random key kept in this computer's data folder (`approval.key`, owner-only). A project database copied from elsewhere cannot carry approvals that count here (HDS-084). Text approved as custom SQL is not approved as Python, and an approval does not follow a rule to another table (F24).
+- Approvals made by earlier versions (plain SHA-256, or an HMAC of the id and the query only, `v2:`) are no longer valid: each custom SQL or Python rule is approved once more.
 
 ## Custom Python
 
@@ -181,7 +182,7 @@ A hidden value shows `••••••`, NULL stays NULL, and the app marks hi
 Decision record: [ADR-0032](../adr/0032-data-quality-activity-and-trigger.md).
 
 - A pipeline's **Data quality** activity runs the rules of a table, or of every table, and fails on failures (or on warnings too, if chosen), on rules that could not be checked and on skipped rules. Its results are recorded here with `started_by = pipeline:<run id>:<pipeline id>`, so they show in the scorecards, trends and history. See [pipelines.md](pipelines.md#data-quality-activities).
-- A **data-quality trigger** (Schedules, "When data-quality rules fail") starts a pipeline for each quality run with a failed rule of the table, or of any table; optionally warnings count too. Checks from the Catalogue, from debug runs and from pipelines all count. Checks made by runs a data-quality trigger started, directly or through pipeline-finished triggers, are recorded as skipped, so remediation that re-checks and still fails does not start itself again. See [scheduler.md](scheduler.md#event-triggers).
+- A **data-quality trigger** (Schedules, "When data-quality rules fail") starts a pipeline for each quality run with a failed rule of the table, or of any table; optionally warnings count too. Checks from the Catalogue, from debug runs and from pipelines all count, when this computer recorded them: each run is marked with an HMAC (under `approval.key`) of its id, times, origin and the tables that broke, and a trigger acts only on runs whose mark matches (F64). Runs in a `metadata.sqlite` that came from elsewhere (a pull, a shared folder), runs changed since, and runs recorded before this version start nothing; they still show in the history. Removing a rule that failed or warned in a run changes that run, so it no longer starts a trigger either. Checks made by runs a data-quality trigger started, directly or through pipeline-finished triggers, are recorded as skipped, so remediation that re-checks and still fails does not start itself again. See [scheduler.md](scheduler.md#event-triggers).
 - Both read the project database without migrating it (`Project::database_at`): a project at an older schema is refused until the app opens it once.
 
 ## Not yet built

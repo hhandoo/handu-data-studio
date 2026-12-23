@@ -215,6 +215,28 @@ void main() {
     expect(find.byKey(key('q-approve-shared')), findsOneWidget);
   });
 
+  testWidgets('Approve approves the code that was shown, not a change that arrived since (F38)', (WidgetTester tester) async {
+    final engine = withCatalog();
+    engine.qualityRuleMap['shared'] = rule(
+      'shared',
+      ordersKey,
+      'Shared check',
+      'custom_sql',
+      sql: 'SELECT * FROM main.orders WHERE amount < 0',
+    );
+    final scope = await pumpQuality(tester, engine);
+    await tester.tap(find.byKey(key('q-approve-shared')));
+    await settle(tester);
+    expect(find.descendant(of: find.byKey(key('q-approve-sql')), matching: find.textContaining('amount < 0')), findsOneWidget);
+    // A synced change lands while the dialog is open.
+    engine.qualityRuleMap['shared'] = rule('shared', ordersKey, 'Shared check', 'custom_sql', sql: 'SELECT * FROM main.orders');
+    await tester.tap(find.byKey(key('q-approve-confirm')));
+    await settle(tester);
+    expect(engine.qualityApprovedSql, isNot(contains('shared')));
+    expect(noticed(scope, 'changed in the project since it was shown'), isTrue);
+    expect(find.byKey(key('q-approve-shared')), findsOneWidget);
+  });
+
   testWidgets('a Python rule is written, saved as approved, and re-approved after a change elsewhere', (WidgetTester tester) async {
     final engine = withCatalog();
     await pumpQuality(tester, engine);

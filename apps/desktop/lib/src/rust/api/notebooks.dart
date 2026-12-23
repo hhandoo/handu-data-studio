@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `kernel_dto`, `kernel_spec`, `kernels`, `network_block_setting`, `notebook_delete_unaudited`, `notebook_import_unaudited`, `notebook_setup`, `notebook_trust_unaudited`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `python_env_install_unaudited`, `python_env_uninstall_unaudited`, `python_set_block_network_unaudited`, `python_set_limits_unaudited`, `relative`, `require_base_python`, `resolve`, `script_trust_unaudited`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
+// These functions are ignored because they are not marked as `pub`: `base_python`, `doc`, `emit_outputs`, `entry`, `env_dto`, `env_store`, `from_doc`, `handle`, `hds_meta`, `keeps_trust`, `kernel_dto`, `kernel_spec`, `kernels`, `network_block_setting`, `notebook_delete_unaudited`, `notebook_import_unaudited`, `notebook_setup`, `notebook_trust_unaudited`, `notebook_trusted`, `observe_sql`, `parse_object`, `project_root`, `python_env_install_unaudited`, `python_env_uninstall_unaudited`, `python_set_block_network_unaudited`, `python_set_limits_unaudited`, `relative`, `require_base_python`, `resolve`, `script_trust_unaudited`, `split_name`, `stage_file`, `start_error`, `table_text`, `trust_store`, `validate_notebook_name`, `warehouse`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CellRun`, `KernelEntry`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `input`, `output`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `kernel_execute_with`
@@ -95,9 +95,14 @@ Future<NotebookDocDto> notebookCreate({required String name}) =>
 Future<NotebookDocDto> notebookOpen({required String path}) =>
     RustLib.instance.api.crateApiNotebooksNotebookOpen(path: path);
 
-/// Save the notebook. It stays trusted only if the file it replaces was
-/// trusted: editing an untrusted notebook does not make it trusted.
-Future<bool> notebookSave({required NotebookDocDto notebook}) =>
+/// Save the notebook. It stays trusted only if what the editor started
+/// from is the trusted file it replaces: the file on disk is trusted, the
+/// editor showed it as trusted, and the editor's
+/// [`NotebookDocDto::fingerprint`] is that file's (F16). Editing an
+/// untrusted notebook, or content the editor still holds from a version
+/// that was not trusted (say, before a branch switch), does not make it
+/// trusted; the person reviews it and chooses Trust.
+Future<NotebookSavedDto> notebookSave({required NotebookDocDto notebook}) =>
     RustLib.instance.api.crateApiNotebooksNotebookSave(notebook: notebook);
 
 /// The user reviewed the notebook's code and allows it to run. `notebook`
@@ -346,6 +351,13 @@ class NotebookDocDto {
   /// The environment its kernel uses (`metadata.hds.environment`).
   final String? environment;
 
+  /// The code fingerprint of the notebook as the app last read or wrote
+  /// it for this editor (open, create, import, save). The editor sends it
+  /// back with each save: a save keeps trust only when it is the trusted
+  /// file's fingerprint (F16), so content the editor holds from an
+  /// untrusted version is never trusted by saving it.
+  final String fingerprint;
+
   const NotebookDocDto({
     required this.path,
     required this.cells,
@@ -353,6 +365,7 @@ class NotebookDocDto {
     required this.trusted,
     this.warehouse,
     this.environment,
+    required this.fingerprint,
   });
 
   @override
@@ -362,7 +375,8 @@ class NotebookDocDto {
       metadataJson.hashCode ^
       trusted.hashCode ^
       warehouse.hashCode ^
-      environment.hashCode;
+      environment.hashCode ^
+      fingerprint.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -374,7 +388,31 @@ class NotebookDocDto {
           metadataJson == other.metadataJson &&
           trusted == other.trusted &&
           warehouse == other.warehouse &&
-          environment == other.environment;
+          environment == other.environment &&
+          fingerprint == other.fingerprint;
+}
+
+/// What a save did.
+class NotebookSavedDto {
+  /// The saved notebook may run.
+  final bool trusted;
+
+  /// The saved notebook's code fingerprint: the editor's
+  /// [`NotebookDocDto::fingerprint`] from now on.
+  final String fingerprint;
+
+  const NotebookSavedDto({required this.trusted, required this.fingerprint});
+
+  @override
+  int get hashCode => trusted.hashCode ^ fingerprint.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NotebookSavedDto &&
+          runtimeType == other.runtimeType &&
+          trusted == other.trusted &&
+          fingerprint == other.fingerprint;
 }
 
 class NotebookSummaryDto {
