@@ -2,11 +2,13 @@
 //!
 //! This crate has no knowledge of Flutter, databases or file formats. It
 //! defines the identity of the application, the location of user data, the
-//! network policy that every network-capable subsystem must consult, and the
+//! network policy that every network-capable subsystem must consult, the
+//! local-path rule for paths named by shared content ([`local_path`]), and the
 //! local logging setup.
 
 pub mod error;
 pub mod identity;
+pub mod local_path;
 pub mod logging;
 pub mod network;
 pub mod paths;

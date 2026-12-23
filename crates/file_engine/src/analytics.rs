@@ -17,7 +17,31 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Instant;
 
-pub use duckdb::InterruptHandle;
+/// Stops the running query of a session. For an [`AnalyticsSession`] it
+/// also stops the query of its confined session
+/// ([`AnalyticsSession::confined`]), so cancelling a recipe run works
+/// whichever of the two runs it.
+pub struct InterruptHandle {
+    own: Arc<duckdb::InterruptHandle>,
+    confined: parking_lot::Mutex<Option<Arc<duckdb::InterruptHandle>>>,
+}
+
+impl InterruptHandle {
+    pub(crate) fn new(own: Arc<duckdb::InterruptHandle>) -> Self {
+        Self {
+            own,
+            confined: parking_lot::Mutex::new(None),
+        }
+    }
+
+    /// Interrupt the query running now, if any.
+    pub fn interrupt(&self) {
+        self.own.interrupt();
+        if let Some(c) = self.confined.lock().as_ref() {
+            c.interrupt();
+        }
+    }
+}
 
 /// Settings applied to every DuckDB connection the application creates.
 ///
@@ -179,16 +203,72 @@ pub fn collect(conn: &Connection, sql: &str, max_rows: usize) -> FileEngineResul
     Ok((out, truncated))
 }
 
+/// The confined session handed out by [`AnalyticsSession::confined`]; it
+/// is locked while held.
+pub type ConfinedSession<'a> = parking_lot::MappedMutexGuard<'a, AnalyticsSession>;
+
 /// A long-lived analytics session (one DuckDB connection).
 pub struct AnalyticsSession {
     conn: Connection,
+    interrupt: Arc<InterruptHandle>,
+    /// The private scratch folder of a confined session: the only folder
+    /// its DuckDB may write to (see [`crate::confined`]).
+    scratch: Option<tempfile::TempDir>,
+    /// The confined session handed out by [`AnalyticsSession::confined`].
+    confined: parking_lot::Mutex<Option<Box<ConfinedChild>>>,
+}
+
+struct ConfinedChild {
+    files: Vec<String>,
+    session: AnalyticsSession,
 }
 
 impl AnalyticsSession {
     pub fn new() -> FileEngineResult<Self> {
-        Ok(Self {
-            conn: open_engine()?,
-        })
+        Ok(Self::with(open_engine()?, None))
+    }
+
+    fn with(conn: Connection, scratch: Option<tempfile::TempDir>) -> Self {
+        Self {
+            interrupt: Arc::new(InterruptHandle::new(conn.interrupt_handle())),
+            conn,
+            scratch,
+            confined: parking_lot::Mutex::new(None),
+        }
+    }
+
+    /// A session that can open only `files` (those that pass
+    /// [`crate::check_local_path`]) and its own scratch folder: for SQL
+    /// that comes from someone else, such as a shared recipe. See
+    /// [`crate::confined`].
+    pub fn new_confined(files: &[std::path::PathBuf]) -> FileEngineResult<Self> {
+        let (conn, scratch) = crate::confined::open(&crate::confined::allowed_files(files), None)?;
+        Ok(Self::with(conn, Some(scratch)))
+    }
+
+    /// Whether this session's DuckDB can open only the files it was given.
+    pub fn is_confined(&self) -> bool {
+        self.scratch.is_some()
+    }
+
+    /// The confined session of this session for `files`: one that can open
+    /// only those files (see [`AnalyticsSession::new_confined`]). It is kept
+    /// and reused while `files` stay the same, so tables loaded into it stay
+    /// loaded; for other files a new one replaces it. Interrupting this
+    /// session also interrupts it.
+    pub fn confined(&self, files: &[std::path::PathBuf]) -> FileEngineResult<ConfinedSession<'_>> {
+        let files = crate::confined::allowed_files(files);
+        let mut guard = self.confined.lock();
+        if guard.as_ref().is_none_or(|c| c.files != files) {
+            *guard = None;
+            *self.interrupt.confined.lock() = None;
+            let (conn, scratch) = crate::confined::open(&files, None)?;
+            let session = Self::with(conn, Some(scratch));
+            *self.interrupt.confined.lock() = Some(session.interrupt.own.clone());
+            *guard = Some(Box::new(ConfinedChild { files, session }));
+        }
+        parking_lot::MutexGuard::try_map(guard, |g| g.as_mut().map(|c| &mut c.session))
+            .map_err(|_| FileEngineError::Query("the confined session is unavailable".into()))
     }
 
     /// Start loading rows into the temporary table for `key`
@@ -203,7 +283,7 @@ impl AnalyticsSession {
     }
 
     pub fn interrupt_handle(&self) -> Arc<InterruptHandle> {
-        self.conn.interrupt_handle()
+        self.interrupt.clone()
     }
 
     /// Execute a script. Every statement runs in order; rows of the last
@@ -252,7 +332,12 @@ impl AnalyticsSession {
         }
         let body = stmt.trim().trim_end_matches(';');
         check_single_statement(&self.conn, body)?;
-        crate::export::copy_select(&self.conn, body, dest, format, overwrite)
+        match &self.scratch {
+            Some(scratch) => {
+                crate::confined::export(&self.conn, scratch.path(), body, dest, format, overwrite)
+            }
+            None => crate::export::copy_select(&self.conn, body, dest, format, overwrite),
+        }
     }
 }
 
@@ -447,6 +532,58 @@ mod tests {
                 true
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn confined_sessions_are_reused_per_file_list_and_interrupted_with_the_parent() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = dir.path().join("a.csv");
+        std::fs::write(&a, "x\n1\n").expect("write");
+        let b = dir.path().join("b.csv");
+        std::fs::write(&b, "x\n2\n").expect("write");
+        let read = |p: &std::path::Path| {
+            format!(
+                "SELECT * FROM read_csv_auto({})",
+                crate::sql_text::quote_literal(&p.display().to_string())
+            )
+        };
+        let s = AnalyticsSession::new().expect("session");
+        assert!(!s.is_confined());
+        {
+            let c = s.confined(&[a.clone()]).expect("confined");
+            assert!(c.is_confined());
+            assert!(c.run(&read(&a), 1).is_ok());
+            assert!(c.run(&read(&b), 1).is_err());
+            c.run("CREATE TEMP TABLE kept AS SELECT 1 AS k", 1)
+                .expect("create");
+        }
+        {
+            let c = s.confined(&[a.clone(), a.clone()]).expect("same files");
+            assert!(c.run("SELECT * FROM kept", 1).is_ok(), "reused");
+        }
+        {
+            let c = s.confined(&[b.clone()]).expect("other files");
+            assert!(c.run("SELECT * FROM kept", 1).is_err(), "replaced");
+            assert!(c.run(&read(&b), 1).is_ok());
+            assert!(c.run(&read(&a), 1).is_err());
+        }
+        // The parent still reads any local file.
+        assert!(s.run(&read(&a), 1).is_ok());
+        let h = s.interrupt_handle();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            h.interrupt();
+        });
+        let c = s.confined(&[b.clone()]).expect("confined");
+        let r = c.run(
+            "SELECT count(*) FROM range(100000000000) a WHERE a % 7 = 3",
+            10,
+        );
+        t.join().expect("join");
+        assert!(
+            r.is_err(),
+            "the confined query should have been interrupted"
         );
     }
 

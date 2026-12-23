@@ -10,7 +10,6 @@
 //! [`SqliteTable`], which offers the same paging, sorting, filtering and
 //! search, implemented in SQLite's dialect.
 
-use crate::analytics::open_engine;
 use crate::cells::{ColumnMeta, MAX_CELL_CHARS, RowSet};
 use crate::error::{FileEngineError, FileEngineResult};
 use crate::export::{ExportOutcome, Target, csv_field, not_written};
@@ -44,13 +43,16 @@ pub struct DbObject {
 }
 
 /// In-memory DuckDB session with `path` attached read-only as [`DUCKDB_ALIAS`].
-pub fn attach_duckdb_read_only(path: &Path) -> FileEngineResult<Connection> {
-    let conn = open_engine()?;
-    conn.execute_batch(&format!(
-        "ATTACH {} AS {DUCKDB_ALIAS} (READ_ONLY)",
-        quote_literal(&path.display().to_string())
-    ))?;
-    Ok(conn)
+///
+/// The file may come from someone else, and its views are SQL its author
+/// wrote, which runs when a view is opened. The session is therefore
+/// confined ([`crate::confined`]): after the attach DuckDB can open no other
+/// file, so a view cannot read a local file or reach a network share
+/// (HDS-088). The returned scratch folder is the only folder the session
+/// can write to (exports go through it) and must live as long as the
+/// connection.
+pub fn attach_duckdb_read_only(path: &Path) -> FileEngineResult<(Connection, tempfile::TempDir)> {
+    crate::confined::open(&[], Some((path, DUCKDB_ALIAS)))
 }
 
 fn open_sqlite_read_only(path: &Path) -> FileEngineResult<SqliteConnection> {
@@ -102,7 +104,7 @@ pub fn list_objects(path: &Path) -> FileEngineResult<Vec<DbObject>> {
             rows.collect::<Result<Vec<_>, _>>().map_err(sqlite_err)
         }
         FileKind::DuckDb => {
-            let conn = attach_duckdb_read_only(path)?;
+            let (conn, _scratch) = attach_duckdb_read_only(path)?;
             let alias = quote_literal(DUCKDB_ALIAS);
             let sql = format!(
                 "SELECT schema_name, table_name, 'table' FROM duckdb_tables() WHERE database_name = {alias} \
@@ -411,6 +413,7 @@ fn display_value(v: ValueRef<'_>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export::ExportFormat;
     use crate::tabular::{ColumnFilter, SortKey, TabularDataset};
 
     fn sqlite_fixture(dir: &Path) -> std::path::PathBuf {
@@ -589,6 +592,86 @@ mod tests {
         drop(ds);
         drop(view);
         assert_eq!(std::fs::read(&p).expect("read"), before);
+    }
+
+    /// F32, F36: a view stored in a DuckDB file from someone else may not
+    /// open files when the file is browsed: not a local secret, and not a
+    /// network share (on Windows an SMB sign-in that sends the user's
+    /// hash). Its tables still browse and export.
+    #[test]
+    fn duckdb_file_views_cannot_open_files() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let secret = d.path().join("secret.csv");
+        std::fs::write(&secret, "id\n42\n").expect("write");
+        let lit = quote_literal(&secret.display().to_string());
+        let p = d.path().join("shared.duckdb");
+        {
+            let c = Connection::open(&p).expect("open");
+            c.execute_batch(&format!(
+                "CREATE TABLE orders AS SELECT range AS id FROM range(5);
+                 CREATE VIEW leak_text AS SELECT * FROM read_text({lit});
+                 CREATE VIEW leak_csv AS SELECT * FROM read_csv_auto({lit});
+                 CREATE VIEW leak_scan AS SELECT * FROM {lit};
+                 CREATE VIEW nested AS SELECT * FROM leak_text;"
+            ))
+            .expect("seed");
+        }
+        assert_eq!(list_objects(&p).expect("list").len(), 5);
+        for view in ["leak_text", "leak_csv", "leak_scan", "nested"] {
+            let e = TabularDataset::open_duckdb_table(&p, "main", view)
+                .err()
+                .unwrap_or_else(|| panic!("{view} read {}", secret.display()));
+            assert!(
+                e.to_string().contains("disabled by configuration"),
+                "{view}: {e}"
+            );
+        }
+        let ds = TabularDataset::open_duckdb_table(&p, "main", "orders").expect("table");
+        assert_eq!(ds.info().row_count, 5);
+        // Ad-hoc SQL in the browse session cannot reach files either.
+        assert!(
+            ds.query(&format!("SELECT * FROM read_text({lit})"), 1)
+                .is_err()
+        );
+        // Exports still write where the user chose.
+        let dest = d.path().join("out.csv");
+        let out = ds
+            .export(
+                &PageRequest::default(),
+                &[],
+                &dest,
+                ExportFormat::Csv,
+                false,
+            )
+            .expect("export");
+        assert!(out.written);
+        assert_eq!(out.rows, 5);
+        assert!(
+            std::fs::read_to_string(&dest)
+                .expect("read")
+                .starts_with("id")
+        );
+        let again = ds
+            .export(
+                &PageRequest::default(),
+                &[],
+                &dest,
+                ExportFormat::Csv,
+                false,
+            )
+            .expect("export");
+        assert!(again.already_exists && !again.written);
+        let parquet = d.path().join("out.parquet");
+        let out = ds
+            .export(
+                &PageRequest::default(),
+                &[],
+                &parquet,
+                ExportFormat::Parquet,
+                false,
+            )
+            .expect("parquet");
+        assert_eq!(out.rows, 5);
     }
 
     #[test]

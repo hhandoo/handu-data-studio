@@ -93,6 +93,9 @@ pub struct ColumnProfile {
 pub struct TabularDataset {
     conn: Connection,
     info: DatasetInfo,
+    /// Set for a confined session (a DuckDB file's table or view): the only
+    /// folder its DuckDB may write to, used for exports.
+    scratch: Option<tempfile::TempDir>,
 }
 
 /// DuckDB table function expression that reads `path` as `kind`.
@@ -122,6 +125,7 @@ impl TabularDataset {
         let conn = open_engine()?;
         Self::from_source(
             conn,
+            None,
             source_sql,
             path.display().to_string(),
             kind,
@@ -139,7 +143,7 @@ impl TabularDataset {
                 db_path.display()
             )));
         }
-        let conn = crate::database::attach_duckdb_read_only(db_path)?;
+        let (conn, scratch) = crate::database::attach_duckdb_read_only(db_path)?;
         let source_sql = format!(
             "{}.{}.{}",
             crate::database::DUCKDB_ALIAS,
@@ -148,6 +152,7 @@ impl TabularDataset {
         );
         Self::from_source(
             conn,
+            Some(scratch),
             source_sql,
             format!("{} › {}.{}", db_path.display(), schema, table),
             FileKind::DuckDb,
@@ -157,6 +162,7 @@ impl TabularDataset {
 
     fn from_source(
         conn: Connection,
+        scratch: Option<tempfile::TempDir>,
         source_sql: String,
         display_path: String,
         kind: FileKind,
@@ -176,6 +182,7 @@ impl TabularDataset {
             conn.query_row(&format!("SELECT count(*) FROM {VIEW}"), [], |r| r.get(0))?;
         Ok(Self {
             conn,
+            scratch,
             info: DatasetInfo {
                 path: display_path,
                 kind,
@@ -196,7 +203,7 @@ impl TabularDataset {
     }
 
     pub fn interrupt_handle(&self) -> Arc<InterruptHandle> {
-        self.conn.interrupt_handle()
+        Arc::new(InterruptHandle::new(self.conn.interrupt_handle()))
     }
 
     fn check_column(&self, name: &str) -> FileEngineResult<String> {
@@ -330,7 +337,12 @@ impl TabularDataset {
             self.where_clause(req)?,
             self.order_clause(req)?
         );
-        copy_select(&self.conn, &sql, dest, format, overwrite)
+        match &self.scratch {
+            Some(scratch) => {
+                crate::confined::export(&self.conn, scratch.path(), &sql, dest, format, overwrite)
+            }
+            None => copy_select(&self.conn, &sql, dest, format, overwrite),
+        }
     }
 
     /// Column statistics computed by DuckDB's `SUMMARIZE`.

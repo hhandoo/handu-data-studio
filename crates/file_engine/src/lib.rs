@@ -8,6 +8,9 @@
 //! * [`analytics`] runs ad-hoc SQL over local files (`read_parquet(...)`,
 //!   `read_csv_auto(...)`) with row caps and cancellation.
 //! * [`database`] browses SQLite and DuckDB database files read-only.
+//! * [`confined`] opens DuckDB sessions that can open only the files they
+//!   were given, for SQL that comes from someone else (stored views of a
+//!   DuckDB file, recipe steps).
 //! * [`export`] writes results to CSV, Parquet or JSON Lines without ever
 //!   replacing an existing file unless the caller confirmed it.
 //! * [`spreadsheet`] reads XLSX / XLS / ODS workbooks with calamine.
@@ -21,6 +24,7 @@
 
 pub mod analytics;
 pub mod cells;
+pub mod confined;
 pub mod database;
 pub mod error;
 pub mod export;

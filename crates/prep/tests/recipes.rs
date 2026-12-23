@@ -792,6 +792,84 @@ fn recipe_sql_cannot_hide_statements_from_duckdb() {
     assert_eq!(rows(&s, &r, At::End)[0]["n"].as_deref(), Some("7"));
 }
 
+/// F23, F26, F30: a SQL step or a calculated column from a shared recipe
+/// may not make DuckDB open a file the recipe does not name as a source:
+/// not a local secret, and not a network share (on Windows an SMB sign-in
+/// that sends the user's hash). The recipe's own sources still work, and so
+/// do runs to a file.
+#[test]
+fn recipe_sql_can_open_only_the_recipe_sources() {
+    let f = fixture();
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("approval.key");
+    std::fs::write(&secret, "top secret\n").unwrap();
+    let lit = |p: &str| format!("'{}'", p.replace('\'', "''"));
+    let secret_lit = lit(&secret.display().to_string());
+    let readers = [
+        format!("read_text({secret_lit})"),
+        format!("read_csv_auto({secret_lit})"),
+        format!("read_text({})", lit(&format!("/{}", secret.display()))),
+        format!("glob({})", lit(&format!("{}/*", outside.path().display()))),
+        format!("query_table({secret_lit})"),
+        format!("query('SELECT * FROM read_text(''{}'')')", secret.display()),
+    ];
+    let s = session();
+    for reader in &readers {
+        let kinds = [
+            StepKind::Sql {
+                query: format!("SELECT input.*, t.* FROM input, {reader} AS t"),
+            },
+            StepKind::Calculated {
+                name: "leak".into(),
+                expression: format!("(SELECT count(*) FROM {reader})"),
+            },
+        ];
+        for kind in kinds {
+            let r = recipe(&f, vec![kind.clone()]);
+            let states = analyze(&s, &r);
+            let last = states.last().unwrap();
+            assert!(last.error.is_some(), "{kind:?} was allowed: {states:?}");
+            assert!(preview(&s, &r, At::End, 10).is_err(), "{kind:?}");
+            let fresh = session();
+            assert!(preview(&fresh, &r, At::End, 10).is_err(), "{kind:?}");
+        }
+    }
+    // The recipe's own file sources (input, join, union) still read, and the
+    // whole recipe still runs to a file.
+    let r = recipe(
+        &f,
+        vec![
+            StepKind::Sql {
+                query: format!(
+                    "SELECT * FROM input WHERE customer_id IN (SELECT id FROM read_csv_auto({}))",
+                    lit(&f.customers)
+                ),
+            },
+            StepKind::Calculated {
+                name: "double".into(),
+                expression: "amount * 2".into(),
+            },
+        ],
+    );
+    assert!(
+        analyze(&s, &r).iter().all(|st| st.error.is_none()),
+        "{:?}",
+        analyze(&s, &r)
+    );
+    assert_eq!(rows(&s, &r, At::End).len(), 6);
+    let dest = outside.path().join("out.csv");
+    let out = run_to_file(&s, &r, &dest, ExportFormat::Csv, false).unwrap();
+    assert!(out.written);
+    assert_eq!(out.rows, 6);
+    assert!(std::fs::read_to_string(&dest).unwrap().contains("double"));
+    // The session the caller passed is not confined: SQL Studio still
+    // reads any local file the user names.
+    assert!(
+        s.run(&format!("SELECT * FROM read_text({secret_lit})"), 1)
+            .is_ok()
+    );
+}
+
 #[test]
 fn analyze_reports_columns_per_step_and_the_first_failure() {
     let f = fixture();

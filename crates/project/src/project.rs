@@ -172,7 +172,18 @@ pub struct Project {
 pub enum IntegrityIssue {
     MissingDirectory(String),
     DatabaseCorrupt(String),
-    MissingDatasetSource { dataset: String, path: String },
+    MissingDatasetSource {
+        dataset: String,
+        path: String,
+    },
+    /// The dataset's path names a network share, a device or a URL. It is
+    /// reported without being looked up: on Windows a lookup of
+    /// `\\host\share` signs in to `host` and sends the user's hash
+    /// (HDS-088), and the path may come from someone else's project.
+    NonLocalDatasetSource {
+        dataset: String,
+        path: String,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,7 +334,14 @@ impl Project {
                 .push(IntegrityIssue::DatabaseCorrupt(e.to_string()));
         }
         for ds in self.datasets()? {
-            if !Path::new(&ds.source_path).exists() {
+            // The path comes from metadata.sqlite, which a shared project
+            // carries: check it before any filesystem call.
+            if hds_core::local_path::check_str(&ds.source_path).is_err() {
+                report.issues.push(IntegrityIssue::NonLocalDatasetSource {
+                    dataset: ds.name,
+                    path: ds.source_path,
+                });
+            } else if !Path::new(&ds.source_path).exists() {
                 report.issues.push(IntegrityIssue::MissingDatasetSource {
                     dataset: ds.name,
                     path: ds.source_path,
@@ -662,5 +680,34 @@ mod tests {
         let sibling = dir.path().join("c-copy.hdw");
         p.copy_to(&sibling).expect("copy next to the project");
         Project::open(&sibling).expect("open copy");
+    }
+
+    /// F5: a dataset path from a shared project's metadata.sqlite that names
+    /// a network share is reported without being looked up. `//tmp` exists
+    /// on Linux (it is `/tmp`), so a lookup would find it and report
+    /// nothing: on Windows the same lookup of `//host/share` is an SMB
+    /// sign-in to `host`.
+    #[test]
+    fn integrity_check_never_probes_network_dataset_paths() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let p = Project::create(&dir.path().join("shared"), "Shared").expect("create");
+        let local = dir.path().join("orders.csv");
+        std::fs::write(&local, "a\n1\n").expect("write");
+        p.add_dataset("local", &local.display().to_string(), "csv")
+            .expect("add");
+        for bad in [
+            "//tmp",
+            r"\\attacker.example\s\orders.csv",
+            r"\??\UNC\attacker.example\s\orders.csv",
+        ] {
+            p.add_dataset(bad, bad, "csv").expect("add");
+        }
+        let report = p.check_integrity().expect("check");
+        let shown = format!("{:?}", report.issues);
+        assert_eq!(report.issues.len(), 3, "{shown}");
+        for issue in &report.issues {
+            let text = format!("{issue:?}");
+            assert!(text.contains("NonLocalDatasetSource"), "{text}");
+        }
     }
 }
