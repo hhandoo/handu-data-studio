@@ -342,6 +342,40 @@ void main() {
       expect(kinds('/*!40101 SET NAMES utf8mb4 */', SqlDialect.mysql), isEmpty);
     });
 
+    test('a change hidden by versioned comments the server reads differently asks (mixed versions)', () {
+      // MySQL 8 runs /*!50000 … */ and skips /*!99999 … */ and every /*M! … */ in the same text.
+      for (final sql in <String>[
+        "SELECT 1 /*!99999 ' */ /*!50000 ; DELETE FROM t; */ -- '",
+        "SELECT 1 /*M! ' */ /*!50000 ; DELETE FROM t; */ -- '",
+        "SELECT 1 /*!99999 ' */ /*!50000 ; WITH x AS (SELECT 1) DELETE FROM t; */ -- '",
+        "SELECT 1 /*M! ' */ /*!50000 ; WITH x AS (SELECT 1) DELETE FROM t; */ -- '",
+        // A skipped versioned comment may hold one nested /* */.
+        "SELECT 1 /*!99999 /* */ 'x */ ; WITH x AS (SELECT 1) DELETE FROM t; -- '",
+        'SELECT 1 /*!99999 /* */ "x */ ; WITH x AS (SELECT 1) DELETE FROM t; -- "',
+        'SELECT 1 /*!99999 /* */ `x */ ; WITH x AS (SELECT 1) DELETE FROM t; -- `',
+        "SELECT 1 /*!99999 /* */ 'x */ ; WITH x AS (SELECT 1) UPDATE t SET a = 1; -- '",
+        // No quote or ';' in the comments: run one, skip the other.
+        '/*!99999 SELECT 1 FROM */ /*!50000 KILL */ 5',
+        'SELECT 1 FROM /*!99999 t; */ x',
+        "SELECT 1 /*!99999 # */ ; DELETE FROM t",
+        "SELECT 1 /*!99999 -- */ ; DELETE FROM t",
+      ]) {
+        expect(kinds(sql, SqlDialect.mysql), isNotEmpty, reason: sql);
+      }
+      // Too many versioned comments in one statement to check each combination.
+      expect(kinds('SELECT a ${List<String>.filled(9, '/*!40001 , b */').join(' ')} FROM t', SqlDialect.mysql), isNotEmpty);
+      expect(kinds('SELECT a ${List<String>.filled(8, '/*!40001 , b */').join(' ')} FROM t', SqlDialect.mysql), isEmpty);
+      // Plain dump headers and hints still pass.
+      for (final sql in <String>[
+        '/*!40101 SET NAMES utf8mb4 */',
+        'SELECT /*!40001 SQL_NO_CACHE */ * FROM t',
+        'SELECT /*!40001 SQL_NO_CACHE */ /*M!100100 STRAIGHT_JOIN */ a FROM t',
+        "SELECT 'a;b' /*!50000 , 'c' */ FROM t",
+      ]) {
+        expect(kinds(sql, SqlDialect.mysql), isEmpty, reason: sql);
+      }
+    });
+
     test('a server-state statement hidden by a string-escape setting asks', () {
       for (final sql in <String>[
         r"SELECT 'a\'; BINLOG 'xx'; -- '",

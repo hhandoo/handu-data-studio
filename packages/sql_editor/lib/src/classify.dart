@@ -22,7 +22,11 @@ import 'tokenizer.dart';
 ///   `NO_BACKSLASH_ESCAPES`, PostgreSQL `standard_conforming_strings =
 ///   off`), and on MySQL also with versioned executable comments
 ///   (`/*!NNNNN …*/`, `/*M!…*/`) read as ordinary comments, as a server
-///   older than the version (or MySQL for `/*M!`) skips them. Every check
+///   older than the version (or MySQL for `/*M!`) skips them. As a server
+///   may run some versioned comments and skip others, on MySQL a versioned
+///   comment whose body could change how the text after it is read asks,
+///   and every run-or-skip combination of the others is checked (see
+///   [_mixedVersionKinds]). Every check
 ///   applies to these readings. A statement there that the target reading
 ///   does not have also counts when its kind is unknown; a statement with
 ///   an unterminated quote or comment there does not count (an ordinary
@@ -79,6 +83,11 @@ Set<String> sqlChangeKinds(String statement, {SqlDialect dialect = SqlDialect.ge
       }
     }
   }
+  if (mysql) {
+    for (final kind in _mixedVersionKinds(statement, escapes)) {
+      add(kind);
+    }
+  }
   for (final other in SqlDialect.values) {
     if (other == dialect) {
       continue;
@@ -89,6 +98,107 @@ Set<String> sqlChangeKinds(String statement, {SqlDialect dialect = SqlDialect.ge
   }
   return kinds;
 }
+
+/// The kind given when MySQL versioned comments cannot be checked.
+const String _versionedCommentKind = 'a MySQL versioned comment that may hide code';
+
+/// The most versioned comments in one statement whose run-or-skip
+/// combinations are each checked.
+const int _maxVersionedComments = 8;
+
+/// A MySQL server runs some versioned comments and skips others in the same
+/// text: MySQL 8 runs `/*!50000 …*/` and skips `/*!99999 …*/` and every
+/// `/*M!…*/`; MariaDB runs `/*M!…*/`. A skipped one ends at its first `*/`
+/// (MySQL allows one nested `/* */` there). The readings with every such
+/// comment run, or every one skipped, do not cover the mixed cases.
+///
+/// So a versioned comment whose body (up to its first `*/`) holds anything
+/// that changes how the text after it is read — a quote, backtick or
+/// identifier quote that does not close inside the body, a comment (`/*`,
+/// `#`, `--`) or a `;` — asks, under either backslash rule ([escapes]).
+/// Otherwise the text after each such comment reads the same whether it is
+/// run or skipped, so the statements split the same way, and every
+/// combination of run and skipped comments in each statement is checked
+/// with every check (up to [_maxVersionedComments] comments per statement;
+/// more asks). Plain dump headers such as `/*!40101 SET NAMES utf8mb4 */`
+/// still pass.
+Set<String> _mixedVersionKinds(String statement, List<bool> escapes) {
+  const dialect = SqlDialect.mysql;
+  final kinds = <String>{};
+  if (escapes.any((bool backslash) => _versionedComments(statement, backslash) == null)) {
+    return const <String>{_versionedCommentKind};
+  }
+  for (final backslash in escapes) {
+    for (final piece in splitSqlStatements(statement, dialect: dialect, backslashEscapes: backslash)) {
+      final spans = _versionedComments(piece.text, backslash);
+      if (spans == null || spans.length > _maxVersionedComments) {
+        return const <String>{_versionedCommentKind};
+      }
+      for (var mask = 1; mask < 1 << spans.length; mask++) {
+        final variant = StringBuffer();
+        var at = 0;
+        for (var i = 0; i < spans.length; i++) {
+          if (mask & (1 << i) != 0) {
+            final (start, end) = spans[i];
+            variant
+              ..write(piece.text.substring(at, start))
+              ..write(' ' * (end - start));
+            at = end;
+          }
+        }
+        variant.write(piece.text.substring(at));
+        final kind = backslash
+            ? _classify(variant.toString(), dialect, _Reading.strict)
+            : _classify(variant.toString(), dialect, _Reading.serverSetting, backslashEscapes: false, newStatement: true);
+        if (kind != null) {
+          kinds.add(kind);
+        }
+      }
+    }
+  }
+  return kinds;
+}
+
+/// The spans of MySQL versioned comments (`/*!NNNNN …*/`, `/*M!…*/`) in
+/// [sql], each read as a server that skips it reads it (to the first `*/`),
+/// with [backslash] escapes; or null when one of them is unclosed or its
+/// body may change how the text after it is read (see
+/// [_mixedVersionKinds]).
+List<(int, int)>? _versionedComments(String sql, bool backslash) {
+  const dialect = SqlDialect.mysql;
+  final spans = <(int, int)>[];
+  for (final t in tokenizeSql(sql, dialect: dialect, backslashEscapes: backslash, versionedCommentsAsCode: false)) {
+    if (t.kind != SqlTokenKind.comment) {
+      continue;
+    }
+    final text = sql.substring(t.start, t.end);
+    final mariadb = text.startsWith('/*M!');
+    final versioned = mariadb || (text.length > 3 && text.startsWith('/*!') && _isDigitUnit(text.codeUnitAt(3)));
+    if (!versioned) {
+      continue; // an ordinary comment, or an unversioned `/*!` (always code)
+    }
+    if (!t.closed || !text.endsWith('*/') || text.length < 4) {
+      return null;
+    }
+    var bodyStart = mariadb ? 4 : 3;
+    while (bodyStart < text.length - 2 && _isDigitUnit(text.codeUnitAt(bodyStart))) {
+      bodyStart++;
+    }
+    final body = text.substring(bodyStart, text.length - 2);
+    for (final rule in const <bool>[true, false]) {
+      for (final b in tokenizeSql(body, dialect: dialect, backslashEscapes: rule)) {
+        final semicolon = b.kind == SqlTokenKind.operator && body.codeUnitAt(b.start) == 0x3B;
+        if (!b.closed || b.kind == SqlTokenKind.comment || semicolon) {
+          return null;
+        }
+      }
+    }
+    spans.add((t.start, t.end));
+  }
+  return spans;
+}
+
+bool _isDigitUnit(int c) => c >= 0x30 && c <= 0x39;
 
 /// How a statement is read by [_classify].
 enum _Reading {
