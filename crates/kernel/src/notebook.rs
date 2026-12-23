@@ -232,7 +232,7 @@ impl Notebook {
     }
 
     pub fn read(path: &Path) -> KernelResult<Self> {
-        let bytes = read_regular_bounded(path, MAX_FILE_BYTES)
+        let bytes = hds_core::fs_guard::read_regular_bounded(path, MAX_FILE_BYTES)
             .map_err(|e| KernelError::io(path, e))?
             .ok_or_else(|| {
                 KernelError::Notebook(format!(
@@ -372,24 +372,6 @@ fn sort_keys(v: Value) -> Value {
         Value::Array(a) => Value::Array(a.into_iter().map(sort_keys).collect()),
         other => other,
     }
-}
-
-/// Read at most `max` bytes of a regular file (`None` when it is larger).
-/// A symlink to a device or a pipe (`/dev/zero`, a FIFO) in a shared project
-/// is refused instead of read without end.
-fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
-    use std::io::Read;
-    if !fs::metadata(path)?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(max.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= max).then_some(bytes))
 }
 
 #[cfg(test)]

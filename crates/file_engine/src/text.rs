@@ -3,7 +3,6 @@
 
 use crate::error::{FileEngineError, FileEngineResult};
 use serde::{Deserialize, Serialize};
-use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -51,7 +50,8 @@ fn skip_line(reader: &mut impl BufRead) -> std::io::Result<u64> {
 /// rest of it skipped unread into memory. Only regular files are read, so a
 /// link to a device or a pipe cannot make the viewer wait forever.
 pub fn read_lines(path: &Path, start_offset: u64, max_lines: u32) -> FileEngineResult<TextPage> {
-    let file = File::open(path).map_err(|e| match e.kind() {
+    // Opened without blocking, then checked on the handle (F62).
+    let file = hds_core::fs_guard::open_regular(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => FileEngineError::NotFound(path.display().to_string()),
         _ => FileEngineError::io(path, e),
     })?;

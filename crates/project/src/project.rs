@@ -203,6 +203,17 @@ fn backups_dir(root: &Path) -> PathBuf {
     root.join("history").join("backups")
 }
 
+/// The project database and its migration backups must be the project's
+/// own: a shared project whose `metadata.sqlite`, `history` or
+/// `history/backups` is a symbolic link would have the app migrate another
+/// database, or write the backup copy outside the project (F46).
+fn check_own_files(root: &Path) -> ProjectResult<()> {
+    for p in [root.join(METADATA), backups_dir(root)] {
+        hds_core::fs_guard::check_within(root, &p).map_err(|e| ProjectError::io(&p, e))?;
+    }
+    Ok(())
+}
+
 impl Project {
     /// Create a new project folder. Appends `.hdw` if the path lacks it.
     /// Refuses to overwrite anything that already exists.
@@ -252,6 +263,7 @@ impl Project {
             });
         }
         let manifest = ProjectManifest::read(&manifest_path)?;
+        check_own_files(path)?;
         for d in SUBDIRS {
             let p = path.join(d);
             if !p.exists() {
@@ -281,6 +293,7 @@ impl Project {
                 path: path.display().to_string(),
             });
         }
+        check_own_files(path)?;
         Ok(hds_metadata::open_current(
             &path.join(METADATA),
             &PROJECT_MIGRATIONS,
@@ -536,6 +549,63 @@ mod tests {
             .query_row("SELECT count(*) FROM catalog_assets", [], |r| r.get(0))
             .expect("catalogue table");
         assert_eq!(n, 0);
+    }
+
+    /// F46: a shared project whose `history` or `history/backups` folder is
+    /// a symbolic link does not get its migration backup written through
+    /// it, outside the project; a linked `metadata.sqlite` is not migrated.
+    #[cfg(unix)]
+    #[test]
+    fn migration_backups_never_follow_links_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).expect("dir");
+        let v1 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..1],
+        };
+        let old_project = |name: &str| {
+            let root = dir.path().join(name);
+            std::fs::create_dir_all(&root).expect("dir");
+            ProjectManifest::new("Old")
+                .write(&root.join(MANIFEST))
+                .expect("manifest");
+            let elsewhere = dir.path().join(format!("{name}-unused-backups"));
+            drop(open_and_migrate(&root.join(METADATA), &v1, &elsewhere).expect("v1"));
+            root
+        };
+
+        let root = old_project("a.hdw");
+        symlink(&outside, root.join("history")).expect("link");
+        assert!(Project::open(&root).is_err());
+        assert_eq!(std::fs::read_dir(&outside).expect("ls").count(), 0);
+
+        let root = old_project("b.hdw");
+        std::fs::create_dir_all(root.join("history")).expect("dir");
+        symlink(&outside, backups_dir(&root)).expect("link");
+        assert!(Project::open(&root).is_err());
+        assert_eq!(std::fs::read_dir(&outside).expect("ls").count(), 0);
+
+        // metadata.sqlite itself a link to another project's database.
+        let other = old_project("other.hdw");
+        let root = dir.path().join("c.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("C")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        symlink(other.join(METADATA), root.join(METADATA)).expect("link");
+        assert!(Project::open(&root).is_err());
+        let version: u32 = Connection::open(other.join(METADATA))
+            .expect("db")
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(version, 1, "the other project's database was not migrated");
+
+        // The same old project without links opens and is backed up inside.
+        let root = old_project("d.hdw");
+        let p = Project::open(&root).expect("open");
+        assert!(p.migration_report().backup_path.is_some());
     }
 
     /// The database alone opens only at this build's schema; an older

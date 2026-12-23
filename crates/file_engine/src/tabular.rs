@@ -96,8 +96,14 @@ pub struct TabularDataset {
 }
 
 /// DuckDB table function expression that reads `path` as `kind`.
+///
+/// `path` must be a regular file (links are followed). A FIFO, a device or a
+/// link to one (for example from a shared project's recipe that names its
+/// format, so [`detect`] is skipped) is refused here, before DuckDB would
+/// block for ever reading it (F62).
 pub fn reader_sql(path: &Path, kind: FileKind) -> FileEngineResult<String> {
     crate::format::check_local_path(path)?;
+    hds_core::fs_guard::open_regular(path).map_err(|e| FileEngineError::io(path, e))?;
     let lit = quote_literal(&path.display().to_string());
     Ok(match kind {
         FileKind::Csv => format!("read_csv_auto({lit})"),

@@ -171,6 +171,9 @@ pub fn read_notebook(project: &Path, rel: &str) -> Result<(PathBuf, Notebook), S
         return Err(format!("{rel:?} is not a notebook of this project"));
     }
     let path = project.join(rel);
+    // No link below the project folder is followed (F29): a linked notebook
+    // would run in the link's folder with the trust of its target.
+    hds_core::fs_guard::check_within(project, &path).map_err(|e| format!("notebook {rel}: {e}"))?;
     let nb = Notebook::read(&path).map_err(|e| format!("notebook {rel}: {e}"))?;
     Ok((path, nb))
 }
@@ -264,17 +267,18 @@ pub fn read_script(project: &Path, rel: &str) -> Result<(PathBuf, String), Strin
         return Err(format!("{rel:?} is not a Python script of this project"));
     }
     let path = project.join(rel);
-    let meta = std::fs::metadata(&path).map_err(|e| format!("script {rel}: {e}"))?;
-    if !meta.is_file() {
-        return Err(format!("script {rel}: not a file"));
-    }
-    if meta.len() > MAX_SCRIPT_BYTES {
-        return Err(format!(
-            "script {rel} is larger than {} KiB",
-            MAX_SCRIPT_BYTES / 1024
-        ));
-    }
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("script {rel}: {e}"))?;
+    // A regular file of the project itself, no link followed (F29), read
+    // with a bound on the handle.
+    let bytes = hds_core::fs_guard::read_regular_bounded_within(project, &path, MAX_SCRIPT_BYTES)
+        .map_err(|e| format!("script {rel}: {e}"))?
+        .ok_or_else(|| {
+            format!(
+                "script {rel} is larger than {} KiB",
+                MAX_SCRIPT_BYTES / 1024
+            )
+        })?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| format!("script {rel}: stream did not contain valid UTF-8"))?;
     Ok((path, text))
 }
 
@@ -776,6 +780,48 @@ impl ExecuteHandler for Headless {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F29: a pipeline's notebook or script that is a symbolic link, or sits
+    /// in a linked folder, is refused rather than run in the link's folder
+    /// with the trust of its target.
+    #[cfg(unix)]
+    #[test]
+    fn linked_notebooks_and_scripts_are_refused() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().expect("tmp");
+        let elsewhere = dir.path().join("Sales");
+        std::fs::create_dir_all(&elsewhere).expect("mkdir");
+        Notebook::new()
+            .write(&elsewhere.join("Forecast.ipynb"))
+            .expect("write");
+        std::fs::write(elsewhere.join("job.py"), "print(1)\n").expect("write");
+
+        let project = dir.path().join("clone.hdw");
+        std::fs::create_dir_all(project.join("notebooks")).expect("mkdir");
+        std::fs::create_dir_all(project.join("scripts")).expect("mkdir");
+        symlink(
+            elsewhere.join("Forecast.ipynb"),
+            project.join("notebooks").join("Forecast.ipynb"),
+        )
+        .expect("link");
+        symlink(
+            elsewhere.join("job.py"),
+            project.join("scripts").join("job.py"),
+        )
+        .expect("link");
+        symlink(&elsewhere, project.join("scripts").join("lib")).expect("link");
+        assert!(read_notebook(&project, "notebooks/Forecast.ipynb").is_err());
+        assert!(read_script(&project, "scripts/job.py").is_err());
+        assert!(read_script(&project, "scripts/lib/job.py").is_err());
+
+        // The same files, not linked, are read.
+        std::fs::remove_file(project.join("scripts").join("job.py")).expect("unlink");
+        std::fs::write(project.join("scripts").join("job.py"), "print(1)\n").expect("write");
+        assert_eq!(
+            read_script(&project, "scripts/job.py").expect("read").1,
+            "print(1)\n"
+        );
+    }
 
     /// HDS-106: the same script with CRLF line endings (a Git checkout on
     /// Windows) has the same fingerprint; a change to its code does not.

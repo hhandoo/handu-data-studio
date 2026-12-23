@@ -805,7 +805,7 @@ impl QualityFiles {
         let out = to_rule(&id, &stored);
         file.rules.insert(id, stored);
         file.version = FILE_VERSION;
-        write_atomic(&self.path(), &file)?;
+        write_atomic(self.catalog.root(), &self.path(), &file)?;
         Ok(out)
     }
 
@@ -838,7 +838,7 @@ impl QualityFiles {
         if file.rules.remove(id).is_none() {
             return Ok(false);
         }
-        write_atomic(&self.path(), &file)?;
+        write_atomic(self.catalog.root(), &self.path(), &file)?;
         Ok(true)
     }
 }
