@@ -230,7 +230,18 @@ int _dollarTagEnd(String s, int i) {
 /// only MySQL's do. This models server settings that change it (MySQL
 /// `NO_BACKSLASH_ESCAPES`, PostgreSQL `standard_conforming_strings = off`).
 /// `E'…'` strings always take backslash escapes.
-List<SqlToken> tokenizeSql(String s, {SqlDialect dialect = SqlDialect.generic, bool? backslashEscapes}) {
+///
+/// With [versionedCommentsAsCode] false, MySQL's versioned executable
+/// comments (`/*!NNNNN …*/`) and MariaDB's (`/*M!…*/`) are read as ordinary
+/// comments that end at the first `*/`, as a server skips them (MySQL older
+/// than the version, or any MySQL for `/*M!`). `/*!…*/` without a version
+/// is always code.
+List<SqlToken> tokenizeSql(
+  String s, {
+  SqlDialect dialect = SqlDialect.generic,
+  bool? backslashEscapes,
+  bool versionedCommentsAsCode = true,
+}) {
   final out = <SqlToken>[];
   final n = s.length;
   final mysql = dialect == SqlDialect.mysql;
@@ -260,9 +271,12 @@ List<SqlToken> tokenizeSql(String s, {SqlDialect dialect = SqlDialect.generic, b
       }
       out.add(SqlToken(SqlTokenKind.comment, start, i));
     } else if (c == 0x2F && next == 0x2A) {
-      if (mysql && i + 2 < n && (s.codeUnitAt(i + 2) == 0x21 || (s.startsWith('M!', i + 2)))) {
+      final bang = mysql && i + 2 < n && s.codeUnitAt(i + 2) == 0x21;
+      final mariadb = mysql && s.startsWith('M!', i + 2);
+      final versioned = mariadb || (bang && i + 3 < n && _isDigit(s.codeUnitAt(i + 3)));
+      if ((bang || mariadb) && (versionedCommentsAsCode || !versioned)) {
         // Executable comment: `/*!` or `/*M!`, an optional version, then code.
-        i += s.codeUnitAt(i + 2) == 0x21 ? 3 : 4;
+        i += bang ? 3 : 4;
         while (i < n && _isDigit(s.codeUnitAt(i))) {
           i++;
         }

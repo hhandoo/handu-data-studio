@@ -312,5 +312,55 @@ void main() {
       expect(kinds('CREATE SCHEMA s'), isEmpty);
       expect(kinds('CREATE SCHEMA IF NOT EXISTS s AUTHORIZATION u'), isEmpty);
     });
+
+    test('a change verb before a parenthesised table reference asks (MySQL 8)', () {
+      for (final d in SqlDialect.values) {
+        for (final sql in <String>[
+          'WITH c AS (SELECT 1) UPDATE (customers) SET name = 1',
+          'DESCRIBE ANALYZE UPDATE (customers) SET name = 1',
+          'WITH c AS (SELECT 1) DELETE(t) FROM t',
+          'SELECT 1 FROM t WHERE 1 = 1 UNION SELECT 1; WITH c AS (SELECT 1) MERGE(t) USING s ON true',
+        ]) {
+          expect(kinds(sql, d), isNotEmpty, reason: '$d: $sql');
+        }
+        expect(kinds('WITH c AS (SELECT 1) UPDATE (customers) SET name = 1', d), contains('UPDATE'));
+      }
+      // MySQL's TRUNCATE(x, d) is a number function.
+      expect(kinds('SELECT TRUNCATE(price, 2) FROM t', SqlDialect.mysql), isEmpty);
+      expect(kinds('SELECT truncate (price, 2) FROM t', SqlDialect.mysql), isEmpty);
+    });
+
+    test('a change hidden by a MySQL versioned comment the server skips is found', () {
+      // A server older than 9.99.99 reads /*!99999 … */ as an ordinary comment that ends at the first */.
+      expect(kinds("SELECT 1 /*!99999 '*/; WITH c AS (SELECT 1) DELETE FROM t; -- ' */", SqlDialect.mysql), contains('DELETE'));
+      expect(kinds("SELECT 1 /*!50000 '*/; DELETE FROM t; -- ' */", SqlDialect.mysql), contains('DELETE'));
+      // MySQL reads every /*M! … */ as an ordinary comment.
+      expect(kinds("SELECT 1 /*M! '*/; WITH c AS (SELECT 1) UPDATE t SET a = 1; -- ' */", SqlDialect.mysql), contains('UPDATE'));
+      expect(kinds("SELECT 1 /*M!100100 '*/; BINLOG 'eHg='; -- ' */", SqlDialect.mysql), isNotEmpty);
+      // Ordinary versioned comments still pass.
+      expect(kinds('SELECT /*!40001 SQL_NO_CACHE */ * FROM t', SqlDialect.mysql), isEmpty);
+      expect(kinds('/*!40101 SET NAMES utf8mb4 */', SqlDialect.mysql), isEmpty);
+    });
+
+    test('a server-state statement hidden by a string-escape setting asks', () {
+      for (final sql in <String>[
+        r"SELECT 'a\'; BINLOG 'xx'; -- '",
+        r"SELECT 'a\'; UNINSTALL PLUGIN audit_log; -- '",
+        r"SELECT 'a\'; CLONE LOCAL DATA DIRECTORY = '/x'; -- '",
+        r"SELECT 'a\'; RESTART; -- '",
+        r"SELECT 'a\'; STOP REPLICA; -- '",
+        r"SELECT 'a\'; CHANGE REPLICATION SOURCE TO SOURCE_HOST = 'h'; -- '",
+        r"SELECT 'a\'; SIGNAL SQLSTATE '45000'; -- '",
+        r"SELECT 'a\'; SOME_FUTURE_VERB x; -- '",
+      ]) {
+        expect(kinds(sql, SqlDialect.mysql), isNotEmpty, reason: sql);
+      }
+      expect(kinds(r"SELECT '\''; UNINSTALL PLUGIN audit_log; -- '"), isNotEmpty);
+      for (final sql in <String>['BINLOG \'xx\'', 'UNINSTALL PLUGIN p', 'CLONE LOCAL DATA DIRECTORY = \'/x\'', 'RESTART', 'STOP REPLICA']) {
+        for (final d in SqlDialect.values) {
+          expect(kinds(sql, d), isNotEmpty, reason: '$d: $sql');
+        }
+      }
+    });
   });
 }

@@ -95,6 +95,16 @@ void main() {
       'DELETE',
     ),
     ('F25 MySQL NO_BACKSLASH_ESCAPES, INTO OUTFILE', 'mysql', r"SELECT 'a\'; SELECT * FROM t INTO OUTFILE '/tmp/x'; -- '", 'SELECT INTO'),
+    ('R1 MySQL UPDATE (table) after WITH', 'mysql', 'WITH c AS (SELECT 1) UPDATE (customers) SET name = 1', 'UPDATE'),
+    ('R1 MySQL DESCRIBE ANALYZE UPDATE (table)', 'mysql', 'DESCRIBE ANALYZE UPDATE (customers) SET name = 1', 'UPDATE'),
+    (
+      'R2 MySQL versioned comment the server skips',
+      'mysql',
+      "SELECT 1 /*!99999 '*/; WITH c AS (SELECT 1) DELETE FROM t; -- ' */",
+      'DELETE',
+    ),
+    ('R3 MySQL NO_BACKSLASH_ESCAPES, BINLOG', 'mysql', r"SELECT 'a\'; BINLOG 'xx'; -- '", 'BINLOG'),
+    ('R3 MySQL NO_BACKSLASH_ESCAPES, UNINSTALL', 'mysql', r"SELECT 'a\'; UNINSTALL PLUGIN audit_log; -- '", 'UNINSTALL'),
     ('unknown statement kind asks', 'postgres', 'VACUUM FULL orders', 'VACUUM'),
     ('unterminated quote asks', 'postgres', "SELECT 'open", 'unterminated'),
   ];

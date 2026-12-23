@@ -17,11 +17,16 @@ import 'tokenizer.dart';
 /// The statement is read with [dialect]'s rules (the target database), and
 /// then twice more:
 ///
-/// - On PostgreSQL, MySQL and generic text, with the other backslash rule
-///   for plain strings, as a server setting may read them (MySQL
+/// - As a server setting or version may read it: on PostgreSQL, MySQL and
+///   generic text with the other backslash rule for plain strings (MySQL
 ///   `NO_BACKSLASH_ESCAPES`, PostgreSQL `standard_conforming_strings =
-///   off`). Every check applies to that reading, except that an unknown
-///   statement kind or an unterminated quote there does not count.
+///   off`), and on MySQL also with versioned executable comments
+///   (`/*!NNNNN …*/`, `/*M!…*/`) read as ordinary comments, as a server
+///   older than the version (or MySQL for `/*M!`) skips them. Every check
+///   applies to these readings. A statement there that the target reading
+///   does not have also counts when its kind is unknown; a statement with
+///   an unterminated quote or comment there does not count (an ordinary
+///   string with a backslash then reads as such).
 /// - With every other dialect's rules. There, only a statement that starts
 ///   with a data-changing keyword (or is `EXPLAIN ANALYZE` or `CREATE OR
 ///   REPLACE`) counts, so that comment text another dialect would read as
@@ -41,14 +46,37 @@ Set<String> sqlChangeKinds(String statement, {SqlDialect dialect = SqlDialect.ge
     }
   }
 
+  final strictTexts = <String>{};
   for (final piece in splitSqlStatements(statement, dialect: dialect)) {
+    strictTexts.add(piece.text);
     add(_classify(piece.text, dialect, _Reading.strict));
   }
-  // Servers whose string escapes depend on a setting.
-  if (dialect == SqlDialect.postgres || dialect == SqlDialect.mysql || dialect == SqlDialect.generic) {
-    final flipped = dialect != SqlDialect.mysql;
-    for (final piece in splitSqlStatements(statement, dialect: dialect, backslashEscapes: flipped)) {
-      add(_classify(piece.text, dialect, _Reading.escapeSetting, backslashEscapes: flipped));
+  // Servers whose string escapes depend on a setting, and MySQL servers
+  // that skip versioned executable comments.
+  final mysql = dialect == SqlDialect.mysql;
+  final escapes = <bool>[mysql, if (dialect == SqlDialect.postgres || mysql || dialect == SqlDialect.generic) !mysql];
+  for (final backslash in escapes) {
+    for (final versionedCode in <bool>[true, if (mysql) false]) {
+      if (backslash == mysql && versionedCode) {
+        continue; // the strict reading
+      }
+      for (final piece in splitSqlStatements(
+        statement,
+        dialect: dialect,
+        backslashEscapes: backslash,
+        versionedCommentsAsCode: versionedCode,
+      )) {
+        add(
+          _classify(
+            piece.text,
+            dialect,
+            _Reading.serverSetting,
+            backslashEscapes: backslash,
+            versionedCommentsAsCode: versionedCode,
+            newStatement: !strictTexts.contains(piece.text),
+          ),
+        );
+      }
     }
   }
   for (final other in SqlDialect.values) {
@@ -67,11 +95,13 @@ enum _Reading {
   /// The target dialect: every check applies.
   strict,
 
-  /// The target dialect with the other string-escape rule: every check
-  /// applies, but unknown statement kinds and unterminated quotes or
-  /// comments do not count (an ordinary string with a backslash reads as
-  /// such).
-  escapeSetting,
+  /// The target dialect as a server setting or version may read it (the
+  /// other string-escape rule, versioned comments skipped): every check
+  /// applies, but an unterminated quote or comment does not count (an
+  /// ordinary string with a backslash reads as such), and an unknown
+  /// statement kind counts only in a statement the strict reading does not
+  /// have.
+  serverSetting,
 
   /// Another dialect: only the leading keyword counts.
   otherDialect,
@@ -103,8 +133,11 @@ const Set<String> _changeKinds = <String>{
   'ANALYZE',
   'ANALYSE',
   'ATTACH',
+  'BINLOG',
   'CALL',
+  'CHANGE',
   'CHECKPOINT',
+  'CLONE',
   'CLUSTER',
   'COMMENT',
   'COPY',
@@ -137,10 +170,15 @@ const Set<String> _changeKinds = <String>{
   'REPAIR',
   'REPLACE',
   'RESET',
+  'RESIGNAL',
+  'RESTART',
   'REVOKE',
   'SECURITY',
   'SHUTDOWN',
+  'SIGNAL',
+  'STOP',
   'TRUNCATE',
+  'UNINSTALL',
   'UNLOCK',
   'UPDATE',
   'UPSERT',
@@ -298,14 +336,25 @@ String _quotedName(String raw) {
 /// The change kind of one statement read with [dialect] (and
 /// [backslashEscapes], see [tokenizeSql]), or null when it only reads. See
 /// [_Reading] for what counts in each reading.
-String? _classify(String sql, SqlDialect dialect, _Reading reading, {bool? backslashEscapes}) {
+///
+/// In [_Reading.serverSetting], [newStatement] tells whether the strict
+/// reading lacks this statement; its unknown kind then counts.
+String? _classify(
+  String sql,
+  SqlDialect dialect,
+  _Reading reading, {
+  bool? backslashEscapes,
+  bool versionedCommentsAsCode = true,
+  bool newStatement = false,
+}) {
   final strict = reading == _Reading.strict;
-  final tokens = tokenizeSql(sql, dialect: dialect, backslashEscapes: backslashEscapes);
+  final unknownCounts = strict || (reading == _Reading.serverSetting && newStatement);
+  final tokens = tokenizeSql(sql, dialect: dialect, backslashEscapes: backslashEscapes, versionedCommentsAsCode: versionedCommentsAsCode);
   if (tokens.any((SqlToken t) => !t.closed)) {
     if (strict) {
       return 'an unterminated quote or comment';
     }
-    if (reading == _Reading.escapeSetting) {
+    if (reading == _Reading.serverSetting) {
       // An ordinary string with a backslash, read with the other rule.
       return null;
     }
@@ -330,7 +379,7 @@ String? _classify(String sql, SqlDialect dialect, _Reading reading, {bool? backs
   }
   final lead = code[first];
   if (!lead.isWord) {
-    return strict ? 'a statement of an unknown kind' : null;
+    return unknownCounts ? 'a statement of an unknown kind' : null;
   }
   final w = lead.text;
   bool hasWord(String x) => code.any((_Code c) => c.isWord && c.text == x);
@@ -345,7 +394,10 @@ String? _classify(String sql, SqlDialect dialect, _Reading reading, {bool? backs
       }
       final prev = i > 0 ? code[i - 1].text : '';
       final next = i + 1 < code.length ? code[i + 1].text : '';
-      if (prev == '.' || next == '.' || next == '(' || prev == 'ON' || prev == 'FOR') {
+      // MySQL's TRUNCATE(x, d) is a number function. Other verbs before `(`
+      // still count: MySQL 8 takes `UPDATE (t) SET …`.
+      final function = next == '(' && c.text == 'TRUNCATE';
+      if (prev == '.' || next == '.' || function || prev == 'ON' || prev == 'FOR') {
         continue; // a qualified name, a function, or a clause
       }
       return c.text;
@@ -493,8 +545,8 @@ String? _classify(String sql, SqlDialect dialect, _Reading reading, {bool? backs
     }
     return 'PRAGMA';
   }
-  if (reading == _Reading.escapeSetting && !_changeKinds.contains(w)) {
-    return null; // an unknown kind, as text read with the other escape rule
+  if (!unknownCounts && !_changeKinds.contains(w)) {
+    return null; // an unknown kind in a statement the strict reading has too
   }
   return w;
 }
