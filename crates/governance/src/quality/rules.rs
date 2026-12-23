@@ -827,7 +827,7 @@ impl QualityFiles {
         stored.updated_at = now.to_rfc3339_opts(SecondsFormat::Millis, true);
         let out = to_rule(id, stored);
         file.version = FILE_VERSION;
-        write_atomic(&self.path(), &file)?;
+        write_atomic(self.catalog.root(), &self.path(), &file)?;
         Ok(Some(out))
     }
 
