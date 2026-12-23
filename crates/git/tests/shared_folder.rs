@@ -1083,3 +1083,130 @@ fn switching_to_a_branch_with_a_planted_nested_repository_is_refused() {
     let e = r.expect_err("checkout");
     assert!(e.to_string().contains("sub/.git/config"), "{e}");
 }
+
+/// libgit2 opens a working folder by trying `root/.git` first and, when
+/// that is not a repository, `root` itself as the Git folder. A shared
+/// project folder can hold an empty `.git` and keep `HEAD`, `objects`,
+/// `refs` and `config` in the project folder itself, out of reach of the
+/// checks on `.git`. Only `root/.git` may be opened.
+#[cfg(unix)]
+#[test]
+fn the_project_folder_itself_is_never_used_as_the_git_folder() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, repo) = project(dir.path());
+    drop(repo);
+    write(&root, "secret.txt", "s\n");
+    // Move the repository files out of `.git` into the project folder.
+    for e in fs::read_dir(root.join(".git")).expect("read") {
+        let e = e.expect("entry");
+        fs::rename(e.path(), root.join(e.file_name())).expect("move");
+    }
+    let ignore = outside.join("ignore");
+    fs::write(&ignore, "secret.txt\n").expect("write");
+    let wire = Tripwire::new(outside.join("include-pipe"));
+    let mut cfg = fs::read_to_string(root.join("config")).expect("config");
+    cfg.push_str(&format!(
+        "[core]\n\tbare = false\n\tworktree = .\n\texcludesFile = {}\n[include]\n\tpath = {}\n",
+        ignore.display(),
+        wire.path.display()
+    ));
+    fs::write(root.join("config"), cfg).expect("write");
+    fs::remove_file(root.join("logs/HEAD")).expect("rm");
+    std::os::unix::fs::symlink(outside.join("log"), root.join("logs/HEAD")).expect("link");
+
+    // `.git` empty, and `.git` with only some of a repository's files.
+    for partial in [&[][..], &["HEAD"][..], &["objects", "refs"][..]] {
+        fs::remove_dir_all(root.join(".git")).expect("rm");
+        fs::create_dir(root.join(".git")).expect("dir");
+        for name in partial {
+            if *name == "HEAD" {
+                write(&root, ".git/HEAD", "ref: refs/heads/main\n");
+            } else {
+                fs::create_dir(root.join(".git").join(name)).expect("dir");
+            }
+        }
+        let r = Repository::open(&root);
+        assert!(
+            r.is_err(),
+            "the project folder was opened as the Git folder ({partial:?})"
+        );
+        assert!(
+            !outside.join("log").exists(),
+            "a reflog was written outside the project"
+        );
+    }
+    assert!(
+        !wire.release(),
+        "libgit2 read the file the project folder's config includes"
+    );
+}
+
+/// A submodule's repository is opened the same way: libgit2 tries
+/// `sub/.git/.git` before `sub/.git`. A repository hidden there escapes the
+/// checks on `sub/.git`.
+#[cfg(unix)]
+#[test]
+fn a_repository_hidden_inside_a_git_folder_is_refused() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, repo) = project(dir.path());
+    add_gitlink(&root, &repo);
+    drop(repo);
+    let sub_git = root.join("sub/.git");
+    let clean = fs::read(sub_git.join("config")).expect("read");
+    // A copy of the submodule's repository at sub/.git/.git, with an include.
+    let hidden = outside.join("hidden");
+    let status = std::process::Command::new("cp")
+        .arg("-a")
+        .arg(&sub_git)
+        .arg(&hidden)
+        .status()
+        .expect("cp");
+    assert!(status.success());
+    fs::write(hidden.join("hidden-marker"), "").expect("write");
+    fs::rename(&hidden, sub_git.join(".git")).expect("move");
+    // libgit2 itself (git_submodule_open) opens the hidden repository.
+    {
+        let g = git2::Repository::open(root.join(".git")).expect("git2");
+        let sm = g.find_submodule("sub");
+        if let Ok(sm) = sm {
+            let opened = sm.open().expect("open submodule");
+            assert!(
+                opened.path().join("hidden-marker").exists(),
+                "{:?}",
+                opened.path()
+            );
+        } else {
+            // No .gitmodules entry: open the way git_submodule_open does.
+            let opened = git2::Repository::open_ext(
+                &sub_git,
+                git2::RepositoryOpenFlags::NO_SEARCH,
+                std::iter::empty::<&std::ffi::OsStr>(),
+            )
+            .expect("open");
+            assert!(
+                opened.path().join("hidden-marker").exists(),
+                "{:?}",
+                opened.path()
+            );
+        }
+    }
+    let wire = Tripwire::new(outside.join("include-pipe"));
+    let mut text = clean.clone();
+    text.extend_from_slice(format!("[include]\n\tpath = {}\n", wire.path.display()).as_bytes());
+    fs::write(sub_git.join(".git/config"), &text).expect("write");
+    write(&root, "sub/a.txt", "changed\n");
+    let r = Repository::open(&root).and_then(|r| r.status());
+    let touched = wire.release();
+    assert!(
+        !touched,
+        "libgit2 read the file the hidden repository's config includes"
+    );
+    let e = r.expect_err("hidden repository");
+    assert!(e.to_string().contains("sub/.git holds a .git"), "{e}");
+
+    // The same in the project's own `.git`.
+    fs::remove_dir_all(sub_git.join(".git")).expect("rm");
+    fs::create_dir_all(root.join(".git/.git")).expect("dir");
+    let e = Repository::open(&root).expect_err("a .git inside .git");
+    assert!(e.to_string().contains(".git holds a .git"), "{e}");
+}

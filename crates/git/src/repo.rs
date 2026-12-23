@@ -362,13 +362,27 @@ impl Repository {
             return Err(GitError::NotARepository);
         }
         check_git_dir(root)?;
-        let git = Git2::open(root).map_err(|e| {
+        // Open exactly `root/.git`. `Git2::open(root)` would try `root`
+        // itself as the Git folder when `root/.git` is not a repository, and
+        // read `HEAD`, `config` and `logs` from the project folder, where
+        // none of the checks above apply.
+        let dot_git = root.join(".git");
+        let git = Git2::open_ext(
+            &dot_git,
+            git2::RepositoryOpenFlags::NO_SEARCH | git2::RepositoryOpenFlags::NO_DOTGIT,
+            std::iter::empty::<&std::ffi::OsStr>(),
+        )
+        .map_err(|e| {
             if e.code() == git2::ErrorCode::NotFound {
                 GitError::NotARepository
             } else {
                 e.into()
             }
         })?;
+        let canonical = |p: &Path| std::fs::canonicalize(p).ok();
+        if canonical(git.path()).is_none() || canonical(git.path()) != canonical(&dot_git) {
+            return Err(GitError::NotARepository);
+        }
         if git.is_bare() {
             return Err(GitError::Invalid(
                 "a bare repository has no working folder".into(),

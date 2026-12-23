@@ -100,6 +100,15 @@ fn check_repo_files(root: &Path, git: &Path, worktree_ok: &dyn Fn(&str) -> bool)
             }
         }
     }
+    // libgit2 tries `<folder>/.git` before the folder itself when it opens
+    // a submodule's repository: a repository hidden there would escape the
+    // checks below. A real Git folder never holds a `.git`.
+    if std::fs::symlink_metadata(git.join(".git")).is_ok() {
+        return Err(refused(&format!(
+            "{} holds a .git of its own, which Git would use instead",
+            shown(git)
+        )));
+    }
     if std::fs::symlink_metadata(git.join("commondir")).is_ok() {
         return Err(refused(&format!(
             "{} has a commondir file, which makes Git use another repository's files",
