@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::diff::{FileDiff, diff_contents};
 use crate::error::{GitError, GitResult};
 use crate::scan::{Finding, scan_file};
-use crate::shared::{check_git_dir, link_error};
+use crate::shared::{check_git_dir, check_gitmodules_text, check_nested_repo, link_error};
 use crate::transport::{SyncAccess, with_sync};
 
 /// What a new repository ignores. Written only when the project has no
@@ -384,10 +384,49 @@ impl Repository {
                     .into(),
             ));
         }
-        Ok(Self {
+        let repo = Self {
             git,
             root: root.to_path_buf(),
-        })
+        };
+        repo.check_submodules()?;
+        Ok(repo)
+    }
+
+    /// libgit2 opens the repository of every submodule (a gitlink in the
+    /// index or in HEAD) for status, diffs and checkouts, and reads
+    /// `.gitmodules` as configuration. Both come from the shared folder too,
+    /// so they get the checks of the project's own `.git` first.
+    fn check_submodules(&self) -> GitResult<()> {
+        let mut links = BTreeSet::new();
+        let index = self.git.index()?;
+        for e in index.iter() {
+            if e.mode == 0o160000 {
+                links.insert(PathBuf::from(String::from_utf8_lossy(&e.path).into_owned()));
+            }
+        }
+        if let Some(e) = index.get_path(Path::new(".gitmodules"), 0) {
+            check_gitmodules_text(self.git.find_blob(e.id)?.content())?;
+        }
+        if let Some(tree) = self.head_tree() {
+            if let Some(e) = tree.get_name(".gitmodules")
+                && let Ok(blob) = self.git.find_blob(e.id())
+            {
+                check_gitmodules_text(blob.content())?;
+            }
+            tree.walk(git2::TreeWalkMode::PreOrder, |dir, e| {
+                if e.filemode() == 0o160000 {
+                    links.insert(PathBuf::from(format!(
+                        "{dir}{}",
+                        String::from_utf8_lossy(e.name_bytes())
+                    )));
+                }
+                git2::TreeWalkResult::Ok
+            })?;
+        }
+        for rel in &links {
+            check_nested_repo(&self.root, rel)?;
+        }
+        Ok(())
     }
 
     pub fn is_repository(root: &Path) -> bool {
@@ -558,7 +597,10 @@ impl Repository {
         opts.include_untracked(true)
             .recurse_untracked_dirs(true)
             .renames_head_to_index(true)
-            .include_ignored(false);
+            .include_ignored(false)
+            // Submodules are not shown: their repositories are only checked
+            // at open (see `check_submodules`), never followed further.
+            .exclude_submodules(true);
         let statuses = self.git.statuses(Some(&mut opts))?;
         let mut out = Vec::new();
         for e in statuses.iter() {
@@ -678,6 +720,8 @@ impl Repository {
                     break;
                 }
             }
+            // A repository planted where the target has a submodule.
+            check_nested_repo(&self.root, rel)?;
         }
         Ok(())
     }
@@ -692,6 +736,15 @@ impl Repository {
         let diff = self.git.diff_tree_to_tree(old, new, None)?;
         let mut out = BTreeSet::new();
         for d in diff.deltas() {
+            // A `.gitmodules` that the operation writes is read by libgit2
+            // as configuration right away.
+            let n = d.new_file();
+            if n.exists()
+                && n.path() == Some(Path::new(".gitmodules"))
+                && let Ok(blob) = self.git.find_blob(n.id())
+            {
+                check_gitmodules_text(blob.content())?;
+            }
             for f in [d.old_file(), d.new_file()] {
                 if let Some(p) = f.path() {
                     out.insert(p.to_path_buf());

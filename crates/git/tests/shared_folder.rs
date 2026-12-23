@@ -698,3 +698,295 @@ fn applying_a_stash_never_writes_through_an_ignored_link() {
             .contains("symbolic link")
     );
 }
+
+// ---- F35 (review): core.worktree and nested repositories ------------------------------
+
+/// A named pipe at `path`, and a thread that records whether anything opens
+/// it for reading before [`Tripwire::release`]. libgit2 opening a file that a
+/// shared configuration names (on Windows, a network share that receives the
+/// person's sign-in hash) is what these tests must rule out.
+#[cfg(unix)]
+struct Tripwire {
+    path: PathBuf,
+    releasing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<bool>>,
+}
+
+#[cfg(unix)]
+impl Tripwire {
+    fn new(path: PathBuf) -> Self {
+        use std::sync::atomic::Ordering;
+        let status = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .expect("mkfifo");
+        assert!(status.success());
+        let releasing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = releasing.clone();
+        let p = path.clone();
+        let thread = std::thread::spawn(move || {
+            use std::io::Write;
+            let mut touched = false;
+            loop {
+                // Blocks until someone opens the pipe for reading.
+                let mut f = fs::OpenOptions::new()
+                    .write(true)
+                    .open(&p)
+                    .expect("open fifo");
+                if flag.load(Ordering::SeqCst) {
+                    return touched;
+                }
+                touched = true;
+                let _ = f.write_all(b"\n");
+            }
+        });
+        Self {
+            path,
+            releasing,
+            thread: Some(thread),
+        }
+    }
+
+    /// True when something other than this call opened the pipe.
+    fn release(mut self) -> bool {
+        use std::io::Read;
+        self.releasing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        // Opening for reading pairs with a writer still waiting; when the
+        // writer is already done this would block, so open non-blocking.
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Ok(mut f) = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0o4000) // O_NONBLOCK
+            .open(&self.path)
+        {
+            let mut buf = Vec::new();
+            let _ = f.read_to_end(&mut buf);
+        }
+        self.thread.take().expect("thread").join().expect("join")
+    }
+}
+
+/// Record `sub` (a repository with one commit) as a gitlink in `root`'s
+/// index and commit it, as `git submodule add` would.
+fn add_gitlink(root: &Path, repo: &Repository) -> String {
+    let sub_root = root.join("sub");
+    fs::create_dir_all(&sub_root).expect("dir");
+    write(&sub_root, "a.txt", "a\n");
+    let sub = Repository::init(&sub_root, "main").expect("init sub");
+    sub.set_identity("Ada", "ada@example.com")
+        .expect("identity");
+    commit_all(&sub, "Sub");
+    let id = sub.head().expect("head").commit.expect("commit");
+    let g = git2::Repository::open(root).expect("git2");
+    let mut index = g.index().expect("index");
+    index
+        .add(&git2::IndexEntry {
+            ctime: git2::IndexTime::new(0, 0),
+            mtime: git2::IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o160000,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id: git2::Oid::from_str(&id).expect("oid"),
+            flags: 0,
+            flags_extended: 0,
+            path: b"sub".to_vec(),
+        })
+        .expect("add gitlink");
+    index.write().expect("write index");
+    let tree = g
+        .find_tree(index.write_tree().expect("tree"))
+        .expect("tree");
+    let parent = g.head().expect("head").peel_to_commit().expect("parent");
+    let sig = git2::Signature::now("Ada", "ada@example.com").expect("sig");
+    g.commit(Some("HEAD"), &sig, &sig, "Add sub", &tree, &[&parent])
+        .expect("commit");
+    let _ = repo;
+    id
+}
+
+#[test]
+fn a_shared_core_worktree_is_refused_before_git_reads_it() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, _) = project(dir.path());
+    let original = fs::read(root.join(".git/config")).expect("read");
+    let other = outside.to_string_lossy().to_string();
+    for value in [
+        other.as_str(),
+        "\\\\\\\\attacker\\\\share",
+        "//attacker/share",
+        "../../outside",
+        "",
+    ] {
+        let mut text = original.clone();
+        text.extend_from_slice(format!("[core]\n\tworktree = {value}\n").as_bytes());
+        fs::write(root.join(".git/config"), &text).expect("write");
+        let e = Repository::open(&root).expect_err(value);
+        // Refused by the text check, before libgit2 resolves the path.
+        assert!(e.to_string().contains("sets core.worktree"), "{value}: {e}");
+    }
+    // The project folder itself, relative to `.git` or absolute, is fine.
+    for value in ["..", root.to_string_lossy().as_ref()] {
+        let mut text = original.clone();
+        text.extend_from_slice(format!("[core]\n\tworktree = {value}\n").as_bytes());
+        fs::write(root.join(".git/config"), &text).expect("write");
+        Repository::open(&root).expect(value);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_nested_repository_cannot_make_git_read_files_elsewhere() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, repo) = project(dir.path());
+    add_gitlink(&root, &repo);
+    let sub_config = root.join("sub/.git/config");
+    let clean = fs::read(&sub_config).expect("read");
+    Repository::open(&root)
+        .expect("a plain submodule opens")
+        .status()
+        .expect("status");
+
+    // 1. The nested repository's configuration includes another file.
+    let wire = Tripwire::new(outside.join("include-pipe"));
+    let mut text = clean.clone();
+    text.extend_from_slice(format!("[include]\n\tpath = {}\n", wire.path.display()).as_bytes());
+    fs::write(&sub_config, &text).expect("write");
+    // Touch a file so that status has to look into the submodule.
+    write(&root, "sub/a.txt", "changed\n");
+    let r = Repository::open(&root).and_then(|r| r.status());
+    let touched = wire.release();
+    assert!(
+        !touched,
+        "libgit2 read the file the nested configuration names"
+    );
+    let e = r.expect_err("nested include");
+    assert!(e.to_string().contains("sub/.git/config"), "{e}");
+    fs::write(&sub_config, &clean).expect("restore");
+
+    // 2. A nested core.worktree elsewhere.
+    let mut text = clean.clone();
+    text.extend_from_slice(format!("[core]\n\tworktree = {}\n", outside.display()).as_bytes());
+    fs::write(&sub_config, &text).expect("write");
+    let e = Repository::open(&root).expect_err("nested worktree");
+    assert!(e.to_string().contains("core.worktree"), "{e}");
+    fs::write(&sub_config, &clean).expect("restore");
+
+    // 3. A `.git` file that points the submodule at a folder elsewhere.
+    fs::rename(root.join("sub/.git"), outside.join("subgit")).expect("move");
+    let wire = Tripwire::new(outside.join("gitdir-pipe"));
+    let mut text = clean.clone();
+    text.extend_from_slice(format!("[include]\n\tpath = {}\n", wire.path.display()).as_bytes());
+    fs::write(outside.join("subgit/config"), &text).expect("write");
+    for pointer in [
+        format!("gitdir: {}\n", outside.join("subgit").display()),
+        "gitdir: ../../outside/subgit\n".to_string(),
+        "gitdir: \\\\attacker\\share\\x\n".to_string(),
+    ] {
+        fs::write(root.join("sub/.git"), &pointer).expect("write");
+        let r = Repository::open(&root).and_then(|r| r.status());
+        assert!(r.is_err(), "{pointer}");
+    }
+    assert!(!wire.release(), "libgit2 followed the .git file");
+    fs::remove_file(root.join("sub/.git")).expect("rm");
+
+    // 4. A symbolic link at the submodule path or its `.git`.
+    std::os::unix::fs::symlink(outside.join("subgit"), root.join("sub/.git")).expect("link");
+    assert!(Repository::open(&root).is_err());
+    fs::remove_file(root.join("sub/.git")).expect("rm");
+    fs::remove_dir_all(root.join("sub")).expect("rm");
+    fs::create_dir_all(outside.join("subdir")).expect("dir");
+    fs::rename(outside.join("subgit"), outside.join("subdir/.git")).expect("move");
+    std::os::unix::fs::symlink(outside.join("subdir"), root.join("sub")).expect("link");
+    assert!(Repository::open(&root).is_err());
+    fs::remove_file(root.join("sub")).expect("rm");
+}
+
+#[cfg(unix)]
+#[test]
+fn submodules_kept_inside_git_modules_are_checked_too() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, repo) = project(dir.path());
+    add_gitlink(&root, &repo);
+    // As `git submodule absorbgitdirs` leaves it.
+    fs::create_dir_all(root.join(".git/modules")).expect("dir");
+    fs::rename(root.join("sub/.git"), root.join(".git/modules/sub")).expect("move");
+    fs::write(root.join("sub/.git"), "gitdir: ../.git/modules/sub\n").expect("write");
+    let module_config = root.join(".git/modules/sub/config");
+    let mut clean = fs::read(&module_config).expect("read");
+    clean.extend_from_slice(b"[core]\n\tworktree = ../../../sub\n");
+    fs::write(&module_config, &clean).expect("write");
+    write(&root, "sub/a.txt", "changed\n");
+    let status = Repository::open(&root)
+        .expect("an absorbed submodule opens")
+        .status()
+        .expect("status");
+    assert!(status.iter().all(|s| s.path != "sub/a.txt"), "{status:?}");
+
+    let wire = Tripwire::new(outside.join("modules-pipe"));
+    let mut text = clean.clone();
+    text.extend_from_slice(format!("[include]\n\tpath = {}\n", wire.path.display()).as_bytes());
+    fs::write(&module_config, &text).expect("write");
+    let r = Repository::open(&root).and_then(|r| r.status());
+    assert!(
+        !wire.release(),
+        "libgit2 read the file .git/modules/sub/config names"
+    );
+    let e = r.expect_err("module include");
+    assert!(e.to_string().contains(".git/modules/sub/config"), "{e}");
+
+    let mut text = clean.clone();
+    text.extend_from_slice(format!("[core]\n\tworktree = {}\n", outside.display()).as_bytes());
+    fs::write(&module_config, &text).expect("write");
+    assert!(Repository::open(&root).is_err());
+    fs::write(&module_config, &clean).expect("restore");
+
+    // `.gitmodules` is read as configuration as well.
+    let wire = Tripwire::new(outside.join("gitmodules-pipe"));
+    write(
+        &root,
+        ".gitmodules",
+        &format!(
+            "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n[include]\n\tpath = {}\n",
+            wire.path.display()
+        ),
+    );
+    let r = Repository::open(&root).and_then(|r| r.status());
+    assert!(!wire.release(), "libgit2 read the file .gitmodules names");
+    assert!(r.is_err());
+    fs::remove_file(root.join(".gitmodules")).expect("rm");
+    Repository::open(&root).expect("opens again");
+}
+
+#[cfg(unix)]
+#[test]
+fn switching_to_a_branch_with_a_planted_nested_repository_is_refused() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, repo) = project(dir.path());
+    repo.create_branch("review", None, true).expect("branch");
+    add_gitlink(&root, &repo);
+    repo.checkout("main").expect("back to main");
+    // An untracked nested repository at `sub` on main, planted by someone
+    // else, where the review branch has a gitlink.
+    let _ = fs::remove_dir_all(root.join("sub"));
+    fs::create_dir_all(root.join("sub")).expect("dir");
+    Repository::init(&root.join("sub"), "main").expect("init");
+    let sub_config = root.join("sub/.git/config");
+    let wire = Tripwire::new(outside.join("checkout-pipe"));
+    let mut text = fs::read(&sub_config).expect("read");
+    text.extend_from_slice(format!("[include]\n\tpath = {}\n", wire.path.display()).as_bytes());
+    fs::write(&sub_config, &text).expect("write");
+    let r = Repository::open(&root).and_then(|r| {
+        r.status()?;
+        r.checkout("review")
+    });
+    assert!(
+        !wire.release(),
+        "libgit2 read the file the nested configuration names"
+    );
+    let e = r.expect_err("checkout");
+    assert!(e.to_string().contains("sub/.git/config"), "{e}");
+}
