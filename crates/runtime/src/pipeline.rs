@@ -61,6 +61,59 @@ impl Pipeline {
         }
     }
 
+    /// Whether the document carries anything only a schedule sets when it
+    /// pins its inputs (ADR-0037): an embedded child pipeline, a recipe
+    /// digest, a notebook or script fingerprint, or a source commit.
+    pub fn has_pins(&self) -> bool {
+        !self.source_commit.is_empty()
+            || self.activities.iter().any(|a| match &a.kind {
+                ActivityKind::RunRecipe { recipe_sha256, .. } => !recipe_sha256.is_empty(),
+                ActivityKind::Notebook {
+                    notebook_fingerprint,
+                    ..
+                } => !notebook_fingerprint.is_empty(),
+                ActivityKind::Python {
+                    script_fingerprint,
+                    ..
+                }
+                | ActivityKind::Spark {
+                    script_fingerprint,
+                    ..
+                } => !script_fingerprint.is_empty(),
+                kind => kind.pinned_child().is_some(),
+            })
+    }
+
+    /// Drop everything only a schedule may set (see [`Pipeline::has_pins`]).
+    /// A pipeline read from the working folder, or sent by the editor, is
+    /// cleared this way, so a shared file cannot bring an embedded child
+    /// that runs in place of the reviewed child file (F4).
+    pub fn clear_pins(&mut self) {
+        self.source_commit.clear();
+        for a in &mut self.activities {
+            match &mut a.kind {
+                ActivityKind::RunRecipe { recipe_sha256, .. } => recipe_sha256.clear(),
+                ActivityKind::Notebook {
+                    notebook_fingerprint,
+                    ..
+                } => notebook_fingerprint.clear(),
+                ActivityKind::Python {
+                    script_fingerprint,
+                    ..
+                }
+                | ActivityKind::Spark {
+                    script_fingerprint,
+                    ..
+                } => script_fingerprint.clear(),
+                kind => {
+                    if let Some((_, copy)) = kind.pinned_child_mut() {
+                        *copy = None;
+                    }
+                }
+            }
+        }
+    }
+
     pub fn activity(&self, id: &str) -> Option<&Activity> {
         self.activities.iter().find(|a| a.id == id)
     }

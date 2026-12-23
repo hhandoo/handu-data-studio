@@ -1555,3 +1555,131 @@ fn python_rules_run_only_as_approved_and_count_rows() {
     assert_eq!(o.status, Status::Error);
     assert!(o.message.contains("NameError"), "{}", o.message);
 }
+
+/// F24: an approval is for the check as it was reviewed: its kind, its
+/// table and its code. The same text approved as read-only SQL is not an
+/// approval of Python code (a polyglot that is both), and an approval does
+/// not follow the rule to another table.
+#[test]
+fn an_approval_binds_the_kind_and_the_table_of_the_check() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (p, _files) = project(&dir);
+    let db = p.database();
+    let text = "--1;\"\"\"\nSELECT * FROM orders WHERE amount < 0\n--\"\"\";print('x')";
+    let mut sql_rule = Rule::new(
+        "warehouse:sales/main/orders",
+        "neg",
+        Check::CustomSql { sql: text.into() },
+    );
+    sql_rule.id = "neg".into();
+    store::approve(db, &sql_rule.id, text, Utc::now()).expect("approve");
+    assert!(
+        store::approved_rules(db, std::slice::from_ref(&sql_rule))
+            .expect("read")
+            .contains("neg")
+    );
+
+    let mut as_python = sql_rule.clone();
+    as_python.check = Ok(Check::CustomPython { code: text.into() });
+    assert!(
+        store::approved_rules(db, std::slice::from_ref(&as_python))
+            .expect("read")
+            .is_empty(),
+        "approved SQL is not approved Python"
+    );
+    let mut elsewhere = sql_rule.clone();
+    elsewhere.asset = "warehouse:finance/main/orders".into();
+    assert!(
+        store::approved_rules(db, std::slice::from_ref(&elsewhere))
+            .expect("read")
+            .is_empty(),
+        "an approval does not follow the rule to another table"
+    );
+}
+
+/// F64: data-quality triggers act only on runs this computer recorded. Runs
+/// written into the project database by anyone else (a `metadata.sqlite`
+/// from a pull or a shared folder), or recorded runs whose times, origin or
+/// results were changed afterwards, are not acted on.
+#[test]
+fn triggers_ignore_quality_runs_this_computer_did_not_record() {
+    use hds_governance::quality::ProjectQualityRuns;
+    use hds_runtime::QualityRuns;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (p, files) = project(&dir);
+    let wh = WarehouseStore::new(dir.path().join("warehouses"))
+        .create("w")
+        .expect("warehouse");
+    wh.query(
+        "CREATE TABLE orders (id INTEGER); INSERT INTO orders VALUES (1), (1)",
+        1,
+    )
+    .expect("fixture");
+    let orders = "warehouse:w/main/orders";
+    let unique = files
+        .save_rule(
+            &Rule::new(
+                orders,
+                "id unique",
+                Check::Unique {
+                    columns: vec!["id".into()],
+                },
+            ),
+            SqlDialect::Duckdb,
+            Utc::now(),
+        )
+        .expect("save");
+    let mut open = Open {
+        warehouse: Some(WarehouseSource { warehouse: &wh }),
+        connection: None,
+    };
+    let before = Utc::now() - Duration::seconds(1);
+    let real = run_rules(
+        std::slice::from_ref(&unique),
+        &mut open,
+        p.database(),
+        "app",
+        &|| false,
+    )
+    .expect("run");
+
+    // Forged runs: one failing run per id, inside any window wanted.
+    let db = p.database();
+    let soon = (Utc::now() + Duration::seconds(5)).to_rfc3339();
+    for id in 1000..1005 {
+        db.execute(
+            "INSERT INTO quality_runs (id, started_at, finished_at, started_by, rules) \
+             VALUES (?1, ?2, ?2, '', 1)",
+            rusqlite::params![id, soon],
+        )
+        .expect("forge run");
+        db.execute(
+            "INSERT INTO quality_results (run_id, rule_id, asset, kind, severity, status, at) \
+             VALUES (?1, 'x', ?2, 'unique', 'failure', 'failed', ?3)",
+            rusqlite::params![id, orders, soon],
+        )
+        .expect("forge result");
+    }
+    let runs = ProjectQualityRuns
+        .finished_since(p.root(), before, 100)
+        .expect("read");
+    assert_eq!(
+        runs.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![real.run_id],
+        "only the run recorded here"
+    );
+
+    // A recorded run whose origin is changed afterwards is not acted on.
+    db.execute(
+        "UPDATE quality_runs SET started_by = 'pipeline:7:nightly' WHERE id = ?1",
+        [real.run_id],
+    )
+    .expect("tamper");
+    assert!(
+        ProjectQualityRuns
+            .finished_since(p.root(), before, 100)
+            .expect("read")
+            .is_empty()
+    );
+}

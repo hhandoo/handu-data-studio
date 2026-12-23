@@ -603,15 +603,41 @@ fn execute_pipeline_runs_a_child_with_parameters() {
         assert!(msg.ends_with(expected), "{msg}");
     }
 
-    // A pinned copy is run instead of the host's current file.
+    // In a scheduled run a pinned copy is run instead of the host's current
+    // file.
     let mut pinned = call("run_load", "load", json!({}));
     if let ActivityKind::ExecutePipeline { pinned: copy, .. } = &mut pinned.kind {
         *copy = Some(Box::new(named("load", vec![sql("pinned_step")])));
     }
     lib.ran.lock().clear();
-    let out = go(&named("nightly", vec![pinned]));
+    let out = execute(
+        &named("nightly", vec![pinned.clone()]),
+        lib.clone(),
+        Arc::new(FakeSleeper::default()),
+        Arc::new(NoObserver),
+        &CancelToken::new(),
+        RunOptions {
+            scheduled: true,
+            ..RunOptions::default()
+        },
+    )
+    .expect("valid");
     assert_eq!(out.status, RunStatus::Succeeded);
     assert_eq!(lib.ran.lock()[0].0, "pinned_step");
+
+    // Any other run (from the editor) never runs an embedded copy that a
+    // shared file could carry in place of the reviewed child file (F4).
+    lib.ran.lock().clear();
+    let out = go(&named("nightly", vec![pinned]));
+    assert_eq!(out.status, RunStatus::Failed);
+    assert!(lib.ran.lock().is_empty(), "{:?}", lib.ran.lock());
+    assert!(
+        out.activities["run_load"]
+            .message
+            .contains("only a schedule"),
+        "{}",
+        out.activities["run_load"].message
+    );
 
     // Validation.
     let p = named(

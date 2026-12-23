@@ -474,6 +474,48 @@ mod tests {
         assert_ne!(nb.code_fingerprint(), with);
     }
 
+    /// F27/F48: the notebook's default warehouse and Python environment
+    /// decide where trusted code reads and writes and which interpreter
+    /// runs it, so a change to them needs review again (and breaks a
+    /// schedule's pin). A notebook without them keeps the fingerprint
+    /// earlier versions recorded, so its trust and pins stay valid.
+    #[test]
+    fn fingerprint_covers_the_warehouse_and_the_environment() {
+        let mut nb = Notebook::parse(OLD).expect("parse");
+        // What earlier versions computed for this notebook, without and
+        // with parameters.
+        assert_eq!(
+            nb.code_fingerprint(),
+            "03562c22c59704c00ffa18bb63069a3a7e095a575733ab0779710072b7c5b509"
+        );
+        nb.metadata
+            .insert("hds".into(), json!({"parameters": {"days": 7}}));
+        assert_eq!(
+            nb.code_fingerprint(),
+            "6d416eb2ebcc409103a26c706e1301b0bddf10df1c293c125419cced4709ec01"
+        );
+        let base = nb.code_fingerprint();
+        let mut seen = std::collections::BTreeSet::from([base.clone()]);
+        for hds in [
+            json!({"parameters": {"days": 7}, "warehouse": "scratch"}),
+            json!({"parameters": {"days": 7}, "warehouse": "prod"}),
+            json!({"parameters": {"days": 7}, "environment": "analytics"}),
+            json!({"parameters": {"days": 7}, "environment": "other"}),
+            json!({"parameters": {"days": 7}, "warehouse": "prod", "environment": "other"}),
+            // The same words in another field are another notebook.
+            json!({"parameters": {"days": 7}, "warehouse": "other"}),
+        ] {
+            nb.metadata.insert("hds".into(), hds.clone());
+            assert!(seen.insert(nb.code_fingerprint()), "{hds} has its own fingerprint");
+        }
+        // Other `hds` metadata still does not count.
+        nb.metadata.insert(
+            "hds".into(),
+            json!({"parameters": {"days": 7}, "layout": "wide"}),
+        );
+        assert_eq!(nb.code_fingerprint(), base);
+    }
+
     #[test]
     fn writes_atomically() {
         let dir = tempfile::tempdir().expect("tempdir");

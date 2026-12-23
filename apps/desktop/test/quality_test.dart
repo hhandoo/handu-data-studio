@@ -195,6 +195,26 @@ void main() {
     expect(inRule('no-negatives', find.text('Passed')), findsOneWidget);
   });
 
+  testWidgets('turning a shared rule off and on approves none of its code (C8)', (WidgetTester tester) async {
+    final engine = withCatalog();
+    engine.qualityRuleMap['shared'] = rule(
+      'shared',
+      ordersKey,
+      'Shared check',
+      'custom_python',
+      code: 'def check(df):\n    import os\n    return 0\n',
+    );
+    await pumpQuality(tester, engine);
+    expect(find.byKey(key('q-approve-shared')), findsOneWidget);
+    for (final _ in <int>[0, 1]) {
+      await ruleAction(tester, 'shared', 'toggle');
+    }
+    expect(engine.qualityRuleMap['shared']!.enabled, isTrue);
+    expect(engine.qualityApprovedSql, isNot(contains('shared')), reason: 'toggling is not a review');
+    expect(engine.calls.where((String c) => c.startsWith('qualitySaveRule:')), isEmpty);
+    expect(find.byKey(key('q-approve-shared')), findsOneWidget);
+  });
+
   testWidgets('a Python rule is written, saved as approved, and re-approved after a change elsewhere', (WidgetTester tester) async {
     final engine = withCatalog();
     await pumpQuality(tester, engine);

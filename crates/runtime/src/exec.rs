@@ -247,6 +247,11 @@ pub struct RunOptions {
     /// How long a timed-out or cancelled attempt may take to stop before it
     /// is given up on. Defaults to 5 seconds.
     pub grace: Option<Duration>,
+    /// A run a schedule started: only then may an Execute pipeline, For
+    /// each or Until activity run the child copy the schedule pinned when
+    /// it was saved. Any other run refuses a document that carries one
+    /// (F4).
+    pub scheduled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
