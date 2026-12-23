@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:handu_forge/src/engine/engine.dart';
-import 'package:sql_editor/sql_editor.dart' show sqlChangeKinds;
 
 /// In-memory [Engine] for widget tests. It models a single CSV-like dataset
 /// with [rowCount] rows so paging, sorting and search requests can be
@@ -776,7 +775,7 @@ class FakeEngine implements Engine {
 
   /// What [destructiveStatementKinds] reports for a text, standing in for
   /// the engine's reading with every dialect. Texts not listed fall back to
-  /// the editor's own reading ([sqlChangeKinds]).
+  /// a simple keyword reading ([_engineChangeKeyword]).
   final Map<String, List<String>> destructiveKinds = <String, List<String>>{};
 
   @override
@@ -785,7 +784,8 @@ class FakeEngine implements Engine {
     if (known != null) {
       return known;
     }
-    return sqlChangeKinds(sql).toList()..sort();
+    final k = _engineChangeKeyword(sql);
+    return k == null ? const <String>[] : <String>[k];
   }
 
   /// When set, [executeOnConnection] waits for it (a long-running query).
@@ -4351,4 +4351,38 @@ class FakeQualityOutcome {
   final String observed;
   final String message;
   final QualitySampleDto? sample;
+}
+
+/// The fake engine's reading of a statement: the keyword of a statement
+/// that drops, empties or changes data or structure, or null. Like the real
+/// engine check it reports only what it knows changes data; leading
+/// comments end at a line feed or a carriage return.
+String? _engineChangeKeyword(String sql) {
+  const words = <String>{'DELETE', 'DROP', 'TRUNCATE', 'ALTER', 'UPDATE', 'RENAME', 'GRANT', 'REVOKE', 'MERGE', 'REPLACE'};
+  var s = sql;
+  for (;;) {
+    s = s.trimLeft();
+    if (s.startsWith('--') || s.startsWith('#')) {
+      final nl = s.indexOf(RegExp('[\r\n]'));
+      s = nl < 0 ? '' : s.substring(nl + 1);
+    } else if (s.startsWith('/*')) {
+      final end = s.indexOf('*/', 2);
+      s = end < 0 ? '' : s.substring(end + 2);
+    } else {
+      break;
+    }
+  }
+  final first = RegExp(r'^[A-Za-z]+').stringMatch(s)?.toUpperCase();
+  if (first == null) {
+    return null;
+  }
+  if (words.contains(first)) {
+    return first;
+  }
+  if (first == 'WITH') {
+    for (final m in RegExp(r'\b(DELETE|UPDATE|MERGE)\b', caseSensitive: false).allMatches(s)) {
+      return m.group(1)!.toUpperCase();
+    }
+  }
+  return null;
 }

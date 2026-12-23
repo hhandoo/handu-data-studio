@@ -284,19 +284,29 @@ class SqlStudioTab extends ChangeNotifier {
   };
 
   /// The kinds of the statements in [statements] that need confirmation on
-  /// this target. Both the editor's reading (for the tab's dialect) and the
-  /// engine's, which follows every engine's lexical rules, count: a
-  /// statement the editor takes for a comment or a string (a `--` comment
-  /// ended by a carriage return, a MySQL backslash escape) is still found.
-  Future<Set<String>> _changeKinds(List<(String, int)> statements) async {
+  /// this target, as the editor reads them for the tab's dialect.
+  Set<String> _editorKinds(List<(String, int)> statements) {
     final kinds = <String>{for (final s in statements) ...sqlChangeKinds(s.$1, dialect: dialect)};
-    for (final s in statements) {
-      kinds.addAll(await _engine.destructiveStatementKinds(s.$1));
-    }
     return switch (_target) {
       LocalTarget() => kinds.intersection(_localFileKinds),
-      ConnectionTarget() => (session?.readOnly ?? true) ? const <String>{} : kinds,
+      ConnectionTarget() => (session?.readOnly ?? true) ? <String>{} : kinds,
     };
+  }
+
+  /// [_editorKinds] and, on a server connection, the engine's reading too,
+  /// which follows every engine's lexical rules: a statement the editor
+  /// takes for a comment or a string (a `--` comment ended by a carriage
+  /// return, a MySQL backslash escape) is still found. The engine reports
+  /// only statements that change data or structure, never the file and
+  /// extension statements Local DuckDB asks about, so it is not asked there.
+  Future<Set<String>> _changeKinds(List<(String, int)> statements) async {
+    final kinds = _editorKinds(statements);
+    if (_target is ConnectionTarget) {
+      for (final s in statements) {
+        kinds.addAll(await _engine.destructiveStatementKinds(s.$1));
+      }
+    }
+    return kinds;
   }
 
   Future<bool> _confirmChanges(List<(String, int)> statements, Set<String> kinds) async {
@@ -352,7 +362,7 @@ class SqlStudioTab extends ChangeNotifier {
       _owner.app.notify(reason, isError: true);
       return;
     }
-    if (!plan && _confirmsChanges) {
+    if (!plan && _confirmsChanges && !(_target is LocalTarget && _editorKinds(statements).isEmpty)) {
       // A second run cannot start while this one is being checked.
       _checking = true;
       try {
