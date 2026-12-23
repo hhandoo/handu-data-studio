@@ -198,10 +198,29 @@ fn a_shared_repository_configuration_cannot_name_files_elsewhere() {
             format!("[core]\n\tattributesFile = {ign}\n"),
             "attributesFile",
         ),
+        // A value continued with a trailing backslash swallows the next
+        // line, so "[alias]" below is part of a core value and the key after
+        // it is still a core key (review of F35).
         (
-            "[core]\n\thooksPath = //attacker/share\n".into(),
-            "hooksPath",
+            format!("[core]\n\tfoo = a\\\n[alias]\n\texcludesFile = {ign}\n"),
+            "excludesFile",
         ),
+        (
+            format!("[core]\n\tfoo = \"a ; \\\n[alias] b\"\n\tattributesFile = {ign}\n"),
+            "attributesFile",
+        ),
+        (
+            format!("[core]\n\tfoo = a\\\n# comment\n\n[alias]\n\texcludesFile = {ign}\n"),
+            "excludesFile",
+        ),
+        // A second header on the same line.
+        (
+            format!("[alias] [core] excludesFile = {ign}\n"),
+            "excludesFile",
+        ),
+        // Relative to the app's working folder, not the project.
+        ("[core]\n\texcludesFile = ignore\n".into(), "excludesFile"),
+        ("[core]\n\texcludesFile = ~/ignore\n".into(), "excludesFile"),
         (
             "[core]\n\tbare = false\n\texcludesFile = \\\\\\\\attacker\\\\share\\\\x\n".into(),
             "excludesFile",
@@ -220,6 +239,25 @@ fn a_shared_repository_configuration_cannot_name_files_elsewhere() {
     }
     fs::write(root.join(".git/config"), &original).expect("restore");
     Repository::open(&root).expect("plain config opens");
+
+    // libgit2 itself reads the continued forms above as core settings, so
+    // these are real ways around a line-by-line check, not only odd text.
+    for extra in [
+        format!("[core]\n\tfoo = a\\\n[alias]\n\texcludesFile = {ign}\n"),
+        format!("[core]\n\tfoo = \"a ; \\\n[alias] b\"\n\texcludesFile = {ign}\n"),
+        format!("[alias] [core] excludesFile = {ign}\n"),
+    ] {
+        let file = outside.join("probe-config");
+        fs::write(&file, &extra).expect("write");
+        let cfg = git2::Config::open(&file).expect("libgit2 parses it");
+        assert_eq!(
+            cfg.get_string("core.excludesfile")
+                .expect("core key")
+                .as_str(),
+            ign.as_ref(),
+            "{extra}"
+        );
+    }
 
     // Alternates (another object store) and commondir (another .git).
     let alternates = root.join(".git/objects/info/alternates");
@@ -248,6 +286,53 @@ fn values_and_other_sections_do_not_trip_the_configuration_check() {
     );
     let repo = Repository::open(&root).expect("open");
     assert!(repo.status().is_ok());
+}
+
+/// A person's own repository keeps opening with settings that name nothing
+/// outside the project: hook tools write `core.hooksPath` (which libgit2
+/// never reads), an ignore or attributes file may sit inside the project,
+/// and aliases may run over several lines.
+#[test]
+fn settings_that_stay_inside_the_project_still_open() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (root, outside, _) = project(dir.path());
+    write(&root, "secret.txt", "s\n");
+    write(&root, "tools/ignore", "secret.txt\n");
+    let ign = root.join("tools/ignore");
+    append_raw_config(
+        &root,
+        format!(
+            "[core]\n\thooksPath = .husky\n\texcludesFile = {}\n\tattributesFile = {}\n             [alias]\n\tlg = log \\\n\t\t--oneline\n",
+            ign.display(),
+            root.join("tools/attributes").display()
+        )
+        .as_bytes(),
+    );
+    let repo = Repository::open(&root).expect("open");
+    let status = repo.status().expect("status");
+    assert!(
+        !status.iter().any(|f| f.path == "secret.txt"),
+        "the ignore file inside the project is used: {status:?}"
+    );
+
+    // The same file reached through a linked folder in the project is not.
+    #[cfg(unix)]
+    {
+        let original = fs::read(root.join(".git/config")).expect("read");
+        fs::write(outside.join("ignore"), "secret.txt\n").expect("write");
+        std::os::unix::fs::symlink(&outside, root.join("linked")).expect("link");
+        let mut text = original.clone();
+        text.extend_from_slice(
+            format!(
+                "[core]\n\texcludesFile = {}\n",
+                root.join("linked/ignore").display()
+            )
+            .as_bytes(),
+        );
+        fs::write(root.join(".git/config"), &text).expect("write");
+        let e = Repository::open(&root).expect_err("linked");
+        assert!(e.to_string().contains("excludesFile"), "{e}");
+    }
 }
 
 /// Windows-only network paths, checked as text on every platform.
@@ -823,6 +908,18 @@ fn a_shared_core_worktree_is_refused_before_git_reads_it() {
         let e = Repository::open(&root).expect_err(value);
         // Refused by the text check, before libgit2 resolves the path.
         assert!(e.to_string().contains("sets core.worktree"), "{value}: {e}");
+    }
+    // Hidden behind a continued value or a second header on one line.
+    for extra in [
+        format!("[core]\n\tfoo = a\\\n[alias]\n\tworktree = {other}\n"),
+        format!("[alias] [core] worktree = {other}\n"),
+        "[core]\n\tworktree = ..\\\n/../outside\n".to_string(),
+    ] {
+        let mut text = original.clone();
+        text.extend_from_slice(extra.as_bytes());
+        fs::write(root.join(".git/config"), &text).expect("write");
+        let e = Repository::open(&root).expect_err(&extra);
+        assert!(e.to_string().contains("sets core.worktree"), "{extra}: {e}");
     }
     // The project folder itself, relative to `.git` or absolute, is fine.
     for value in ["..", root.to_string_lossy().as_ref()] {

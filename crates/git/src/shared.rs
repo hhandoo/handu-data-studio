@@ -55,7 +55,14 @@ pub(crate) fn check_git_dir(root: &Path) -> GitResult<()> {
 /// not include other files. Its other settings name submodule paths and
 /// addresses, which the app never uses to fetch.
 pub(crate) fn check_gitmodules_text(text: &[u8]) -> GitResult<()> {
-    check_config_text(".gitmodules", text, &|_| false)
+    check_config_text(
+        ".gitmodules",
+        text,
+        &ConfigRules {
+            worktree_ok: &|_| false,
+            file_ok: &|_| false,
+        },
+    )
 }
 
 /// The checks of [`check_git_dir`] on one repository folder `git` (the
@@ -111,7 +118,14 @@ fn check_repo_files(root: &Path, git: &Path, worktree_ok: &dyn Fn(&str) -> bool)
     for name in ["config", "config.worktree"] {
         let file = git.join(name);
         match std::fs::read(&file) {
-            Ok(text) => check_config_text(&shown(&file), &text, worktree_ok)?,
+            Ok(text) => check_config_text(
+                &shown(&file),
+                &text,
+                &ConfigRules {
+                    worktree_ok,
+                    file_ok: &|v| file_inside(root, v),
+                },
+            )?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(GitError::io(&file, e)),
         }
@@ -288,73 +302,204 @@ fn worktree_is(git: &Path, value: &str, folder: &Path, exact: bool) -> bool {
 }
 
 /// Settings in a repository's own configuration that make libgit2 read a
-/// file the setting names: an absolute path, which may be anywhere or (on
-/// Windows) a network share that receives the person's sign-in hash.
+/// file the setting names. libgit2 uses the value as it is: an absolute path
+/// may be anywhere or (on Windows) a network share that receives the
+/// person's sign-in hash, and a relative one is relative to the app's own
+/// working folder, not the project. Only an absolute path inside the project
+/// is accepted (see [`file_inside`]). `core.hooksPath` is not here: libgit2
+/// never reads it, and hook tools such as husky set it in people's own
+/// repositories.
 const PATH_KEYS: &[(&str, &str)] = &[
     ("excludesfile", "core.excludesFile"),
     ("attributesfile", "core.attributesFile"),
-    ("hookspath", "core.hooksPath"),
 ];
 
+/// Whether `value` (of `core.excludesFile` or `core.attributesFile`) is an
+/// absolute path inside `root`, worked out as text, with no symbolic link
+/// between `root` and the file. Network and device paths never are.
+pub(crate) fn file_inside(root: &Path, value: &str) -> bool {
+    if crate::repo::is_network_or_device_path(value) || value.contains('\\') {
+        return false;
+    }
+    let p = Path::new(value);
+    if !p.is_absolute() {
+        return false;
+    }
+    let (Some(file), Some(root)) = (lexical(p), lexical(root)) else {
+        return false;
+    };
+    let Ok(rel) = file.strip_prefix(&root) else {
+        return false;
+    };
+    if rel.as_os_str().is_empty() {
+        return false;
+    }
+    let mut cur = root.clone();
+    for c in rel.components() {
+        cur.push(c);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => return false,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    true
+}
+
+/// Which values of the checked `core` settings a configuration may hold.
+pub(crate) struct ConfigRules<'a> {
+    /// `core.worktree` (libgit2 resolves it while it opens the repository).
+    pub worktree_ok: &'a dyn Fn(&str) -> bool,
+    /// `core.excludesFile` and `core.attributesFile`.
+    pub file_ok: &'a dyn Fn(&str) -> bool,
+}
+
+/// Git's white space (`git__isspace`).
+fn git_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')
+}
+
+/// libgit2's `strip_comments`: `line` up to a `;` or `#` that is outside
+/// quotes and not escaped, without trailing white space, and the number of
+/// quotes counted (starting from `in_quotes`) the way libgit2 counts them.
+fn strip_comments(line: &str, in_quotes: usize) -> (&str, usize) {
+    let mut quotes = in_quotes;
+    let mut backslashes = 0usize;
+    let mut prev: Option<char> = None;
+    let mut end = line.len();
+    for (i, c) in line.char_indices() {
+        if c == '"' && prev != Some('\\') {
+            quotes += 1;
+        }
+        if matches!(c, ';' | '#') && quotes.is_multiple_of(2) && backslashes.is_multiple_of(2) {
+            end = i;
+            break;
+        }
+        if c == '\\' {
+            backslashes += 1;
+        } else {
+            backslashes = 0;
+        }
+        prev = Some(c);
+    }
+    (line[..end].trim_end_matches(git_space), quotes)
+}
+
+/// Whether libgit2 continues a value that ends with `stripped` on the next
+/// line: it ends with an odd number of backslashes.
+fn continues(stripped: &str) -> bool {
+    stripped.chars().rev().take_while(|c| *c == '\\').count() % 2 == 1
+}
+
 /// Refuse a configuration file that includes other files (`[include]`,
-/// `[includeIf]`), sets one of [`PATH_KEYS`], or sets `core.worktree` to a
-/// value `worktree_ok` does not accept (libgit2 resolves that path while it
-/// opens the repository). The text is read line by line, more strictly than
-/// Git does: a line that only looks like one of these (in a continued value,
-/// say) is refused too, never the other way round.
-pub(crate) fn check_config_text(
-    name: &str,
-    text: &[u8],
-    worktree_ok: &dyn Fn(&str) -> bool,
-) -> GitResult<()> {
+/// `[includeIf]`), or sets `core.worktree`, `core.excludesFile` or
+/// `core.attributesFile` to a value that `rules` does not accept.
+///
+/// The text is read as libgit2 1.9 reads it, including a value continued on
+/// the next line by a trailing backslash (the next line is then part of the
+/// value, even when it looks like a section header) and several headers or
+/// a setting on one line. Where a reading could differ, the check is the
+/// stricter one: once any value may continue onto the next line, every line
+/// after it is also read as if it stood on its own, and a checked key on it
+/// is checked whatever section it seems to be in. A file with a NUL byte
+/// (libgit2 stops reading the line there) is refused.
+pub(crate) fn check_config_text(name: &str, text: &[u8], rules: &ConfigRules<'_>) -> GitResult<()> {
+    if text.contains(&0) {
+        return Err(refused(&format!("{name} contains a NUL byte")));
+    }
     let text = String::from_utf8_lossy(text);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let mut section = String::new();
+    // Some(quotes) while libgit2 reads a continued value.
+    let mut continued: Option<usize> = None;
+    // Once set, keys are checked in every section and on continued lines.
+    let mut strict = false;
     for line in text.lines() {
-        let mut rest = line.trim_start();
-        if let Some(header) = rest.strip_prefix('[') {
-            let header = header.trim_start();
-            let base: String = header
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
-                .collect::<String>()
-                .to_ascii_lowercase();
-            if base == "include" || base == "includeif" {
-                return Err(refused(&format!(
-                    "{name} includes other configuration files ([include] or [includeIf])"
-                )));
+        if let Some(quotes) = continued {
+            let (stripped, quotes) = strip_comments(line, quotes);
+            if !stripped.is_empty() {
+                continued = continues(stripped).then_some(quotes % 2);
+            } else {
+                continued = Some(quotes % 2);
             }
-            section = base;
-            // A setting may follow the header on the same line.
-            rest = after_header(header);
+            // The same line read on its own, without changing the section.
+            let mut ignored = section.clone();
+            check_line(name, line, &mut ignored, true, rules)?;
+        } else if let Some(quotes) = check_line(name, line, &mut section, strict, rules)? {
+            continued = Some(quotes);
+            strict = true;
         }
-        let key: String = rest
+    }
+    Ok(())
+}
+
+/// One line that starts a new statement for libgit2: any number of section
+/// headers, then a comment, a setting or nothing. Returns `Some(quotes)` when
+/// the setting's value continues on the next line.
+fn check_line(
+    name: &str,
+    line: &str,
+    section: &mut String,
+    strict: bool,
+    rules: &ConfigRules<'_>,
+) -> GitResult<Option<usize>> {
+    let mut rest = line;
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() || rest.starts_with([';', '#']) {
+            return Ok(None);
+        }
+        let Some(header) = rest.strip_prefix('[') else {
+            break;
+        };
+        let header = header.trim_start();
+        let base: String = header
             .chars()
             .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
             .collect::<String>()
             .to_ascii_lowercase();
-        if section != "core" {
-            continue;
-        }
-        if let Some((_, shown)) = PATH_KEYS.iter().find(|(k, _)| *k == key) {
+        if base == "include" || base == "includeif" {
             return Err(refused(&format!(
-                "{name} sets {shown}, which names a file outside the project"
+                "{name} includes other configuration files ([include] or [includeIf])"
             )));
         }
-        if key == "worktree" {
-            let value = rest[key.len()..]
-                .trim_start()
-                .strip_prefix('=')
-                .map(str::trim)
-                .filter(|v| !v.is_empty() && !v.chars().any(|c| matches!(c, '"' | ';' | '#')));
-            if !value.is_some_and(worktree_ok) {
-                return Err(refused(&format!(
-                    "{name} sets core.worktree to a folder that is not the project folder"
-                )));
-            }
-        }
+        *section = base;
+        rest = after_header(header);
     }
-    Ok(())
+    // A setting: a name, then nothing or `=` and a value.
+    let (stripped, quotes) = strip_comments(rest, 0);
+    let more = continues(stripped).then_some(quotes % 2);
+    let key: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if section != "core" && !strict {
+        return Ok(more);
+    }
+    let value = || {
+        rest[key.len()..]
+            .trim_start()
+            .strip_prefix('=')
+            .map(|v| v.trim_matches(git_space))
+            .filter(|v| {
+                more.is_none() && !v.is_empty() && !v.chars().any(|c| matches!(c, '"' | ';' | '#'))
+            })
+    };
+    if let Some((_, shown)) = PATH_KEYS.iter().find(|(k, _)| *k == key)
+        && !value().is_some_and(rules.file_ok)
+    {
+        return Err(refused(&format!(
+            "{name} sets {shown} to a file that is not inside the project (only an absolute \
+             path inside the project folder is accepted)"
+        )));
+    }
+    if key == "worktree" && !value().is_some_and(rules.worktree_ok) {
+        return Err(refused(&format!(
+            "{name} sets core.worktree to a folder that is not the project folder"
+        )));
+    }
+    Ok(more)
 }
 
 /// What follows the `]` that closes a section header (outside quotes).
@@ -390,7 +535,11 @@ mod tests {
     use super::*;
 
     fn ok(t: &str) -> bool {
-        check_config_text("config", t.as_bytes(), &|v| v == "..").is_ok()
+        let rules = ConfigRules {
+            worktree_ok: &|v| v == "..",
+            file_ok: &|v| v == "/p/ignore",
+        };
+        check_config_text("config", t.as_bytes(), &rules).is_ok()
     }
 
     #[test]
@@ -403,7 +552,17 @@ mod tests {
             "[core]\nexcludesFile = /x",
             "[core]\n\tbare = false\n\tEXCLUDESFILE=//h/s",
             "[core \"x\"] attributesfile = a",
-            "[core] hooksPath = \\\\h\\s",
+            "[core]\n\tfoo = a\\\n[alias]\n\texcludesFile = /x",
+            "[core]\n\tfoo = \"a ; \\\n[alias] b\"\n\tattributesFile = /x",
+            "[core]\n\tfoo = a \\ ; c\n[alias]\n\texcludesFile = /x",
+            "[core]\n\tfoo = a\\\n\n# c\n[alias]\n\texcludesFile = /x",
+            "[alias]\n\tx = a\\\n[include]\n",
+            "[alias] [core] excludesFile = /x",
+            "[core]\n\tworktree = ..\\\n/x",
+            "[core]\n\texcludesFile = /p/ignore\\\n2",
+            "[core]\n\texcludesFile = \"/p/ignore\"",
+            "[core]\n\texcludesFile = ignore",
+            "[core]\n\tbare = false\0\n[core]excludesfile=/x",
             "[remote \"a]b\"] url = x\n[core]excludesfile=y",
             "\u{feff}[include]",
         ] {
@@ -415,6 +574,11 @@ mod tests {
             "[alias]\n\tx = \"[include]\"",
             "# [include]\n; [core] excludesFile = x",
             "[user]\n\texcludesfile = not core",
+            "[core]\n\thooksPath = .husky",
+            "[core] hooksPath = \\\\h\\s",
+            "[core]\n\texcludesFile = /p/ignore\n\tattributesfile=/p/ignore ",
+            "[alias]\n\tlg = log \\\n\t\t--oneline\n[user]\n\tname = A",
+            "[core]\n\tfoo = a\\\\\n[alias]\n\texcludesFile = /x",
             "[remote \"origin\"]\n\turl = /srv/r.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*",
         ] {
             assert!(ok(t), "{t}");
