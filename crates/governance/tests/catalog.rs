@@ -408,6 +408,14 @@ impl hds_connectors::Connector for CannotDescribe {
     ) -> hds_connectors::ConnectorResult<u64> {
         self.inner.stream_query(database, sql, sink)
     }
+    fn stream_query_read_only(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn hds_connectors::RowSink,
+    ) -> hds_connectors::ConnectorResult<u64> {
+        self.inner.stream_query_read_only(database, sql, sink)
+    }
     fn cancel_handle(&self) -> Arc<dyn hds_connectors::CancelHandle> {
         self.inner.cancel_handle()
     }

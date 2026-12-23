@@ -112,6 +112,7 @@ class GatedEngine extends FakeEngine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
     final gate = datasetExportGate;
     if (gate != null) {
@@ -127,6 +128,7 @@ class GatedEngine extends FakeEngine {
       dest: dest,
       format: format,
       overwrite: overwrite,
+      neutraliseFormulas: neutraliseFormulas,
     );
   }
 
@@ -139,13 +141,14 @@ class GatedEngine extends FakeEngine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
     final gate = sqlExportGate;
     if (gate != null) {
       await gate.future;
       throw Exception('INTERRUPT Error: Interrupted!');
     }
-    return super.exportSql(session, sql, dest: dest, format: format, overwrite: overwrite);
+    return super.exportSql(session, sql, dest: dest, format: format, overwrite: overwrite, neutraliseFormulas: neutraliseFormulas);
   }
 
   @override
