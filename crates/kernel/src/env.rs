@@ -203,9 +203,12 @@ pub fn normalise_requirements(text: &str) -> KernelResult<String> {
             return Err(bad(n, "unexpected characters"));
         }
         let lower = requirement.to_ascii_lowercase();
-        if [".whl", ".zip", ".tar.gz", ".tgz"]
-            .iter()
-            .any(|e| lower.contains(e))
+        if [
+            ".whl", ".zip", ".tar.gz", ".tgz", ".tar.", ".tbz", ".txz", ".tlz",
+        ]
+        .iter()
+        .any(|e| lower.contains(e))
+            || names_an_archive(&lower)
         {
             return Err(bad(
                 n,
@@ -220,6 +223,39 @@ pub fn normalise_requirements(text: &str) -> KernelResult<String> {
         out.push('\n');
     }
     Ok(out)
+}
+
+/// pip's archive suffixes (`pip._internal.utils.filetypes.ARCHIVE_EXTENSIONS`).
+const ARCHIVE_SUFFIXES: [&str; 12] = [
+    ".zip",
+    ".whl",
+    ".tar.bz2",
+    ".tbz",
+    ".tar.xz",
+    ".txz",
+    ".tlz",
+    ".tar.lz",
+    ".tar.lzma",
+    ".tar.gz",
+    ".tgz",
+    ".tar",
+];
+
+/// Whether pip would read the (lower-case) requirement as a local archive
+/// file: pip's `parse_req_from_line` drops the markers (from the first
+/// `;`), strips white space and trailing `[extras]`, and `is_archive_file`
+/// then looks at the suffix. Trailing dots and spaces are dropped too,
+/// because Windows drops them from file names (`os.path.abspath`).
+fn names_an_archive(requirement: &str) -> bool {
+    let mut s = requirement.split(';').next().unwrap_or("");
+    loop {
+        s = s.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+        match (s.strip_suffix(']'), s.rfind('[')) {
+            (Some(_), Some(i)) => s = &s[..i],
+            _ => break,
+        }
+    }
+    ARCHIVE_SUFFIXES.iter().any(|e| s.ends_with(e))
 }
 
 /// Where a pip comment starts: `#` at the start of the line or after
@@ -380,7 +416,22 @@ impl EnvStore {
             }
         }
         let py = self.interpreter(name)?;
+        // pip reads local paths relative to its working folder, so it runs
+        // in an empty private one, never in the app's own (a project folder
+        // or the home folder); the paths given to it are made absolute.
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("hds-pip-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let workdir = builder
+            .tempdir()
+            .map_err(|e| KernelError::io(&self.root, e))?;
+        let absolute = |p: &Path| std::path::absolute(p).map_err(|e| KernelError::io(p, e));
         let mut cmd = pip(&py);
+        cmd.current_dir(workdir.path());
         cmd.args(["install", "--no-index", "--only-binary", ":all:"]);
         for d in find_links {
             if !d.is_dir() {
@@ -389,9 +440,13 @@ impl EnvStore {
                     d.display()
                 )));
             }
-            cmd.arg("--find-links").arg(d);
+            cmd.arg("--find-links").arg(absolute(d)?);
         }
-        for w in wheels {
+        let wheels = wheels
+            .iter()
+            .map(|w| absolute(w))
+            .collect::<KernelResult<Vec<_>>>()?;
+        for w in &wheels {
             if let Some(parent) = w.parent() {
                 cmd.arg("--find-links").arg(parent);
             }
@@ -418,8 +473,9 @@ impl EnvStore {
             }
             cmd.arg("-r").arg(file.path());
         }
-        cmd.args(wheels);
+        cmd.args(&wheels);
         let out = process::run(cmd, Duration::from_secs(600), "pip install")?;
+        drop(workdir);
         if !out.success() {
             return Err(KernelError::Python(format!(
                 "pip could not install them offline: {}",
@@ -517,6 +573,50 @@ mod tests {
         assert!(s.interpreter("x").is_err());
         assert!(s.retire("x").is_err());
     }
+
+    /// Security review (F17, archive names): pip resolves local paths
+    /// against its working folder, so it never runs in the app's own
+    /// (a project folder, or the home folder), but in an empty private one.
+    #[cfg(unix)]
+    #[test]
+    fn pip_runs_in_an_empty_private_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = EnvStore::new(dir.path().join("envs"));
+        let bin = dir.path().join("envs").join("work").join("bin");
+        fs::create_dir_all(&bin).expect("bin");
+        // A stand-in interpreter that records where it was started.
+        let record = dir.path().join("record");
+        let fake = bin.join("python3");
+        fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\n{{ pwd -P; ls -A; stat -c %a .; }} > '{}'\necho done\n",
+                record.display()
+            ),
+        )
+        .expect("fake");
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let req = dir.path().join("requirements.txt");
+        fs::write(&req, "pandas==2.2.3\n").expect("req");
+        store
+            .install_offline("work", &[], Some(&req), &[])
+            .expect("install");
+        let seen = fs::read_to_string(&record).expect("record");
+        let mut lines = seen.lines();
+        let cwd = PathBuf::from(lines.next().expect("pwd"));
+        let app_cwd = std::env::current_dir()
+            .and_then(|d| d.canonicalize())
+            .expect("cwd");
+        assert_ne!(cwd, app_cwd, "pip ran in the app's working folder");
+        assert_eq!(
+            lines.next(),
+            Some("700"),
+            "not an empty private folder: {seen}"
+        );
+        assert_eq!(lines.next(), None, "not empty: {seen}");
+        assert!(!cwd.exists(), "the folder is removed after pip");
+    }
 }
 
 #[cfg(test)]
@@ -597,6 +697,52 @@ mod requirement_tests {
             "pandas==2.2 # x\x07",
         ] {
             assert!(check_requirements(bad).is_err(), "accepted {bad:?}");
+        }
+    }
+
+    /// Security review (F17, archive names): pip reads a requirement whose
+    /// name ends in any of its archive suffixes as a local file and builds
+    /// it, so every one of them is refused, whatever the letter case and
+    /// with extras, markers or trailing dots (Windows drops those).
+    #[test]
+    fn requirements_named_like_archives_are_refused() {
+        for bad in [
+            "evil.tar",
+            "evil.tar.bz2",
+            "evil.tbz",
+            "evil.tar.xz",
+            "evil.txz",
+            "evil.tlz",
+            "evil.tar.lz",
+            "evil.tar.lzma",
+            "evil.tar.gz",
+            "evil.tgz",
+            "evil.zip",
+            "evil.whl",
+            "EVIL.TAR.BZ2",
+            "evil.Tar",
+            "evil.tar[extra]",
+            "evil.tar.bz2 [a,b]",
+            "evil.tar ; python_version >= \"3\"",
+            "evil.tar;python_version>=\"3\"",
+            "evil.tar.",
+            "evil.tar. .",
+            "evil.tar[x].",
+            "evil.tar.bz2 --hash=sha256:00",
+        ] {
+            assert!(check_requirements(bad).is_err(), "accepted {bad:?}");
+        }
+        // Real package names that only look a little like archives.
+        for ok in [
+            "backports.tarfile==1.2.0",
+            "tarsafe",
+            "tar==1.0",
+            "py-tar",
+            "zipp>=3.20",
+            "vendor",
+            "tlz",
+        ] {
+            check_requirements(ok).unwrap_or_else(|e| panic!("refused {ok:?}: {e}"));
         }
     }
 
