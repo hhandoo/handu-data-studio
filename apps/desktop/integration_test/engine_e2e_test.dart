@@ -616,6 +616,13 @@ void main() {
     expect(await pipes.create('Nightly'), isTrue);
     scope.app.setWorkspace(Workspace.pipelines);
     await tester.pumpAndSettle();
+    // The DROP on a writable connection and the file outside the project
+    // need the person's approval, asked once (security scan F37, C15).
+    final asked = <String>[];
+    pipes.confirmReview = (String title, String message) async {
+      asked.add(message);
+      return true;
+    };
     final out = '${tmp.path}/summary.csv';
     pipes
       ..addActivity('sql')
@@ -636,6 +643,8 @@ void main() {
     await pipes.startRun();
     expect(pipes.issues, isEmpty);
     final first = await waitForRun();
+    expect(asked, hasLength(1));
+    expect(asked.single, allOf(contains('changes the database (CREATE, DROP)'), contains('outside the project folder')));
     expect(first.status, 'failed');
     expect(first.message, contains('stop here'));
     expect(File(out).readAsLinesSync(), <String>['region,total', 'north,15.0', 'south,20.0']);
@@ -664,6 +673,7 @@ void main() {
     // A fresh run stops at the copy: the file exists and Replace is off.
     await pipes.startRun();
     final third = await waitForRun();
+    expect(asked, hasLength(1), reason: 'approved activities are not asked about again');
     expect(third.status, 'failed');
     expect(third.message, contains('already exists'));
     expect(pipes.runs.map((PipelineRunDto r) => r.id), <int>[third.id, second.id, first.id]);
@@ -1866,6 +1876,11 @@ void main() {
     ];
     await engine.savePipeline(jsonEncode(check));
     expect(await engine.validatePipeline(jsonEncode(check)), isEmpty);
+    // The fix's Local DuckDB copy to a file outside the project is approved
+    // before it is scheduled (security scan C3, C15).
+    final toApprove = await engine.schedulerReviewPipeline(fix['id']! as String);
+    expect(toApprove.map((RunReviewItemDto i) => i.activityId), <String>['note']);
+    await engine.approvePipelineActivities(<String>[for (final i in toApprove) i.fingerprint]);
     final triggerId = await engine.schedulerSaveTrigger(
       name: 'Fix bad emails',
       definitionJson: ScheduleDraft(kind: ScheduleKind.qualityResult, qualityAsset: customersKey).toJson(),

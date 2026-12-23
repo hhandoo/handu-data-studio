@@ -411,7 +411,9 @@ fn schedule_review_of(
     pipeline: &hds_runtime::Pipeline,
 ) -> Result<Vec<RunReviewItemDto>> {
     // Pinned children are part of the pipeline; nothing is read from disk.
-    let load = |id: &str| Err(format!("pipeline {id} is not pinned"));
+    let load = |id: &str| -> Result<hds_runtime::Pipeline, String> {
+        Err(format!("pipeline {id} is not pinned"))
+    };
     crate::api::pipelines::unapproved(hds_service::review::review(pipeline, Some(root), &load))
 }
 

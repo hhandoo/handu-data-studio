@@ -40,7 +40,8 @@ Design tables and relationships, check them, generate DDL, and import a schema f
 - A relationship's **parent** is the referenced ("one") side. The **child** holds the foreign key.
 - Many-to-many relationships have no column pairs. They are allowed in logical models and must be resolved into a bridge table before DDL can be generated. Resolving creates a `<parent>_<child>` table with role `bridge`, a composite primary key, and two one-to-many relationships with `ON DELETE CASCADE`.
 - `kind` is `logical` or `physical`. `role` is `table`, `fact`, `dimension` or `bridge`.
-- Column types are portable names (`integer`, `bigint`, `smallint`, `decimal(p,s)`, `real`, `double`, `varchar(n)`, `char(n)`, `text`, `boolean`, `date`, `time`, `timestamp`, `timestamptz`, `uuid`, `json`, `blob`). Each dialect spells them its own way, see `crates/modeler/src/types.rs`. Any other type is passed through after a syntax check.
+- Column types are portable names (`integer`, `bigint`, `smallint`, `decimal(p,s)`, `real`, `double`, `varchar(n)`, `char(n)`, `text`, `boolean`, `date`, `time`, `timestamp`, `timestamptz`, `uuid`, `json`, `blob`). Each dialect spells them its own way, see `crates/modeler/src/types.rs`. Any other type is passed through after a syntax check: letters, digits, underscores and spaces with optional numeric arguments, and none of the words that start a clause of a column definition (`USING`, `DEFAULT`, `NOT`, `NULL`, `PRIMARY`, `KEY`, `REFERENCES`, `COLLATE`, …), so a type cannot carry SQL such as DuckDB's `ALTER COLUMN … TYPE … USING other_column`.
+- Defaults and calculated-column expressions are pasted into DDL as written, so they must be one expression: no `;`, comments, backslashes, `$`, `E'…'`, comma outside parentheses, or unbalanced `[…]`, and every quote and quoted name must be closed as each of DuckDB, PostgreSQL, MySQL and SQLite reads it (SQLite reads `[x` as the start of a name that would run into the next column's definition).
 
 History lives in `models/.history/<id>/`. It holds "save version" snapshots, each named by a timestamp and carrying its label, and deleted models. Restoring a version loads it into the editor as an undoable edit.
 
@@ -91,6 +92,8 @@ Never automated, so always reported in `manual`:
 - `NOT NULL` columns added without a default;
 - key columns added to existing tables;
 - calculated columns added to existing tables.
+
+A type change may lose data (and is marked so) when the family changes, or within a family when the new type is smaller: fewer integer bytes or a change of sign (`bigint` → `integer`), `double` → `real`, `timestamp` → `date` or `timestamptz` → `timestamp`, fewer digits before or after the decimal point, or a shorter length (MySQL's `VARCHAR` without a length is 255, its `DECIMAL` is `DECIMAL(10,0)`; DuckDB's is `DECIMAL(18,3)`). Only `date` → `timestamp`, `date`/`timestamp` → `timestamptz` (not on MySQL, whose `TIMESTAMP` holds 1970–2038 only) and larger sizes count as safe.
 
 The UI shows the plan, marks steps that may lose data, and offers to copy the script. It runs the steps on the chosen non-read-only connection only after a confirmation that counts the risky statements and recommends a backup. A failure stops the script, and the statements already run stay applied.
 

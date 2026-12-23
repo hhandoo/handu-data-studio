@@ -7,7 +7,9 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `cancel_runtime_runs`, `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `poke_local`, `poke_scheduler`, `raise_event_from`, `scheduler_delete_trigger_unaudited`, `scheduler_raise_event_unaudited`, `scheduler_run_now_unaudited`, `scheduler_save_trigger_unaudited`, `scheduler_set_enabled_unaudited`, `service`, `status_dto`, `time`
+import 'pipelines.dart';
+
+// These functions are ignored because they are not marked as `pub`: `cancel_runtime_runs`, `cancel_scheduled_run`, `local_timezone`, `occurrence_dto`, `parse_definition`, `pinned_pipeline`, `poke_local`, `poke_scheduler`, `raise_event_from`, `schedule_review_of`, `scheduler_delete_trigger_unaudited`, `scheduler_raise_event_unaudited`, `scheduler_run_now_unaudited`, `scheduler_save_trigger_unaudited`, `scheduler_set_enabled_unaudited`, `service`, `status_dto`, `time`
 
 /// Start running schedules in this app (requests a previous run of the app
 /// left in progress are marked failed first).
@@ -43,6 +45,17 @@ Future<String> schedulerSaveTrigger({
   enabled: enabled,
   pipelineId: pipelineId,
   maxConcurrent: maxConcurrent,
+  sourceCommit: sourceCommit,
+);
+
+/// What the person must approve before a schedule of pipeline `pipeline_id`
+/// (as the working folder holds it, or as `source_commit` does) can be
+/// saved; empty when nothing.
+Future<List<RunReviewItemDto>> schedulerReviewPipeline({
+  required String pipelineId,
+  required String sourceCommit,
+}) => RustLib.instance.api.crateApiSchedulerSchedulerReviewPipeline(
+  pipelineId: pipelineId,
   sourceCommit: sourceCommit,
 );
 

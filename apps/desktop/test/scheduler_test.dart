@@ -10,7 +10,7 @@ import 'package:handu_forge/src/app/app.dart';
 import 'package:handu_forge/src/app/app_controller.dart';
 import 'package:handu_forge/src/app/scope.dart';
 import 'package:handu_forge/src/app/shutdown.dart';
-import 'package:handu_forge/src/engine/engine.dart' show CalendarEntryDto;
+import 'package:handu_forge/src/engine/engine.dart' show CalendarEntryDto, RunReviewItemDto;
 import 'package:handu_forge/src/pipelines/pipeline_doc.dart' show qualityTableLabel;
 import 'package:handu_forge/src/scheduler/schedule_draft.dart';
 import 'package:handu_forge/src/scheduler/scheduler_page.dart';
@@ -777,6 +777,43 @@ void main() {
     expect(engine.calls, contains('schedulerSaveTrigger:t1:Morning load:p1:2:true'));
     expect(find.text('Nightly load · version 2'), findsOneWidget);
     expect(find.text('run up to 5, oldest first'), findsOneWidget);
+    await leave(tester, scope);
+  });
+
+  testWidgets('a schedule is saved only once what it would run unasked is approved', (WidgetTester tester) async {
+    // Security scan F37 / C3: scheduled runs carry out the pinned pipeline
+    // without asking, so saving the schedule asks first.
+    final engine = withPipeline();
+    final fp = 'a' * 64;
+    engine.pipelineReviewItems['p1'] = <RunReviewItemDto>[
+      RunReviewItemDto(
+        pipelineId: 'p1',
+        activityId: 'load',
+        activityName: 'Load',
+        target: 'Sales',
+        message: 'changes the database (DELETE)',
+        fingerprint: fp,
+      ),
+    ];
+    final scope = await pumpSchedules(tester, engine);
+    await createWeekdayTrigger(tester);
+    expect(find.text('Schedule these activities?'), findsOneWidget);
+    expect(find.textContaining('Load (p1, Sales): changes the database (DELETE)'), findsOneWidget);
+    // The approval dialog sits over the trigger editor; cancel it.
+    await tester.tap(find.text('Cancel').last);
+    await settle(tester);
+    expect(engine.calls.where((String c) => c.startsWith('schedulerSaveTrigger')), isEmpty);
+    expect(find.text('The schedule was not saved: what the pipeline does was not approved.'), findsOneWidget);
+
+    await tester.tap(find.byKey(key('sch-save')));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve and save'));
+    await settle(tester);
+    expect(engine.approvedActivities, <String>{fp});
+    expect(
+      engine.calls.indexOf('approvePipelineActivities:$fp'),
+      lessThan(engine.calls.indexOf('schedulerSaveTrigger:t1:Morning load:p1:1:true')),
+    );
     await leave(tester, scope);
   });
 

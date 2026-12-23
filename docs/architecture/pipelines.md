@@ -78,6 +78,18 @@ The **Pipelines** workspace (Ctrl+6) lists the project's pipelines (`pipelines/<
 
 SQL and Copy activities on a connection need that connection open in the Connection Manager; the run does not connect on its own. Local DuckDB activities run in a session that belongs to the run. Output files are not replaced unless Replace is on.
 
+### What needs approval
+
+A pipeline file can come from someone else (a Git pull, an imported file), so these activities run only once the person approved them (security scan F37, C3, C15), as SQL Studio asks before data-changing SQL (HDS-081):
+
+- a SQL activity on a writable connection whose statements change data or structure: any statement a read-only connection refuses (`DROP`, `DELETE`, `INSERT`, `CREATE`, `SET`, …), and any statement with `INSERT`, `UPDATE`, `DELETE`, `MERGE` or `INTO` in it (a data-modifying `WITH`, `EXPLAIN ANALYZE DELETE`, `SELECT … INTO`);
+- a SQL or Copy activity on Local DuckDB, which can read and write any of the person's files;
+- a Copy or Run recipe activity whose destination is outside the project folder, relative, or in its `.git` folder.
+
+**Run** lists what in the pipeline, and in the pipelines it runs, still needs approval, with its target and what it does, and asks once. An approval names the activity exactly as shown (a SHA-256 of its whole definition: SQL, connection, database, destination, format), so any change asks again; approvals are kept in `approved-pipeline-activities.json` in the app's data folder (at most 5000, oldest dropped). The host refuses, at run time, an activity that needs approval and was not approved (`activity … was not approved: run the pipeline from the editor and confirm it`). Saving a schedule asks the same about the pipeline it pins, because a scheduled run carries out the pinned copy without asking; schedules saved by earlier versions keep running as saved.
+
+Whatever was approved, every run refuses a Copy or Run recipe destination, or a Load to warehouse source, that is a network share, device path or URL (`\\host\share`, `//host/share`, `\\?\UNC\…`, `\\.\…`, `\??\UNC\…`, `smb://…`): opening a share makes Windows send the person's sign-in hash to that server. A Copy activity on a connection runs only a query that reads: one with `INSERT`, `UPDATE`, `DELETE`, `MERGE` or `INTO` in it is refused, since a data-modifying `WITH` passes the read-only check that looks only at the first word (C45). Functions with side effects called by a reading query are not detected.
+
 ### Run pipeline activities
 
 Decision record: [ADR-0037](../adr/0037-execute-pipeline.md). `{ "type": "execute_pipeline", "pipeline_id": "p1a2b3c4d5e6f", "parameters": {"day": "2026-12-20"} }`.
