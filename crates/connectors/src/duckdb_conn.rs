@@ -554,6 +554,10 @@ mod tests {
         std::fs::write(&csv, "a\n1\n").expect("write");
         let local = csv.display().to_string().replace('\'', "''");
         let net = format!("/{local}");
+        // The same file named as a qualified table: DuckDB joins every part
+        // of a name it cannot find with '.' and reads that as a file.
+        std::fs::write(d.path().join("x.c.csv"), "a\n1\n").expect("write");
+        let stem = net.strip_suffix(".csv").expect("csv").to_string();
         let p = d.path().join("shared.duckdb");
         {
             let c = Connection::open(&p).expect("create");
@@ -576,7 +580,10 @@ mod tests {
                  CREATE MACRO tm() AS TABLE SELECT * FROM read_text('{net}');
                  CREATE VIEW via_table_macro AS SELECT * FROM tm();
                  CREATE MACRO harmless(x) AS x + 1;
-                 CREATE VIEW via_any_macro AS SELECT harmless(a) AS b FROM t;"
+                 CREATE VIEW via_any_macro AS SELECT harmless(a) AS b FROM t;
+                 CREATE VIEW qualified AS SELECT * FROM \"{stem}\".csv;
+                 CREATE VIEW qualified_quoted AS SELECT * FROM \"{stem}\".\"csv\";
+                 CREATE VIEW three_part AS SELECT * FROM \"{stem}\".c.csv;"
             ))
             .expect("fixture");
         }
@@ -604,6 +611,9 @@ mod tests {
             "via_macro_arg",
             "via_table_macro",
             "via_any_macro",
+            "qualified",
+            "qualified_quoted",
+            "three_part",
         ] {
             let e = c.preview(&view(bad), 10).expect_err(bad);
             assert!(e.to_string().contains("not previewed"), "{bad}: {e}");

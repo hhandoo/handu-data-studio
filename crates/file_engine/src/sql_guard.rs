@@ -14,8 +14,11 @@
 //! (`json_serialize_sql`, which parses and does not bind: no file is
 //! touched) and refuses it when:
 //!
-//! - a table name (which DuckDB may read as a file, `FROM 'x.csv'`) or a
-//!   string literal given to a table function is not a local path
+//! - a table name (which DuckDB may read as a file, `FROM 'x.csv'`), any
+//!   part of a qualified name or dot-joined run of its parts (DuckDB joins
+//!   the parts of a name it cannot find with `.` and reads that as a file:
+//!   `"//h/s/x".csv` is `//h/s/x.csv`), or a string literal given to a
+//!   table function is not a local path
 //!   ([`hds_core::local_path`]); with [`Literals::All`] every string
 //!   literal is checked;
 //! - a table function's positional argument is not a literal (or a list of
@@ -350,6 +353,57 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// A table reference (`BASE_TABLE`, `SHOW_REF`). When DuckDB cannot find
+    /// a name in its catalogue it joins every part of it with `.` and reads
+    /// the result as a file (`ReplacementScan::GetFullPath`): `"//h/s/x".csv`
+    /// opens `//h/s/x.csv`. So every part, and every dot-joined run of
+    /// parts, must be a local path; a part that is not plain text cannot be
+    /// checked and is refused.
+    fn table_ref(&mut self, m: &serde_json::Map<String, Value>) {
+        let mut parts: Vec<&str> = Vec::new();
+        match m.get("qualified_name").map(|q| &q["path"]) {
+            Some(Value::Array(path)) => {
+                for part in path {
+                    match part.as_str() {
+                        Some(p) => parts.push(p),
+                        None => {
+                            return self
+                                .fail("names a table in a form that cannot be checked".into());
+                        }
+                    }
+                }
+            }
+            Some(Value::Null) | None => {}
+            Some(_) => return self.fail("names a table in a form that cannot be checked".into()),
+        }
+        if parts.is_empty() {
+            for key in ["catalog_name", "schema_name", "table_name"] {
+                match m.get(key) {
+                    Some(Value::String(p)) => parts.push(p),
+                    Some(Value::Null) | None => {}
+                    Some(_) => {
+                        return self.fail("names a table in a form that cannot be checked".into());
+                    }
+                }
+            }
+        }
+        let parts: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+        for start in 0..parts.len() {
+            for end in start + 1..=parts.len() {
+                self.path(&parts[start..end].join("."));
+            }
+        }
+        // The fields DuckDB binds from, in case they ever differ from the path.
+        for key in ["catalog_name", "schema_name"] {
+            if let Some(p) = m.get(key).and_then(Value::as_str).filter(|p| !p.is_empty()) {
+                self.path(p);
+            }
+        }
+        if let Some(t) = m.get("table_name").and_then(Value::as_str) {
+            self.table(t);
+        }
+    }
+
     fn value(&mut self, v: &Value) {
         match v {
             Value::Object(m) => {
@@ -367,11 +421,7 @@ impl<'a> Walk<'a> {
                         }
                         return;
                     }
-                    Some("BASE_TABLE") | Some("SHOW_REF") => {
-                        if let Some(t) = m.get("table_name").and_then(Value::as_str) {
-                            self.table(t);
-                        }
-                    }
+                    Some("BASE_TABLE") | Some("SHOW_REF") => self.table_ref(m),
                     _ => {}
                 }
                 match m.get("class").and_then(Value::as_str) {
@@ -518,6 +568,32 @@ mod tests {
                     "{sql}: {e}"
                 );
             }
+            // DuckDB joins every part of a table name it cannot find with
+            // '.' and reads the result as a file (ReplacementScan::GetFullPath):
+            // `"//h/s/x".csv` opens //h/s/x.csv.
+            let Some(stem) = p.strip_suffix(".csv") else {
+                continue;
+            };
+            let id = format!("\"{}\"", stem.replace('"', "\"\""));
+            for sql in [
+                format!("SELECT * FROM {id}.csv"),
+                format!("SELECT * FROM {id}.\"csv\""),
+                format!("SELECT * FROM {id}.c.csv"),
+                format!("SELECT * FROM memory.{id}.csv"),
+                format!("SELECT * FROM a.b.{id}.csv"),
+                format!("SELECT * FROM t, {id}.parquet"),
+                format!("SELECT * FROM {id}.json"),
+                format!("SUMMARIZE {id}.csv"),
+                format!("DESCRIBE {id}.csv"),
+                format!("SHOW {id}.csv"),
+                format!("SELECT * FROM t WHERE a IN (SELECT 1 FROM {id}.csv)"),
+            ] {
+                let e = check_query(&c, &sql, Literals::PathsOnly).expect_err(&sql);
+                assert!(
+                    e.0.contains("only files on this computer's own disks"),
+                    "{sql}: {e}"
+                );
+            }
         }
         for sql in [
             "SELECT * FROM read_text(concat('//attacker', '/x'))",
@@ -539,6 +615,11 @@ mod tests {
         }
         for ok in [
             "SELECT * FROM t",
+            "SELECT * FROM main.t",
+            "SELECT * FROM memory.main.t",
+            r#"SELECT * FROM "memory"."main"."t""#,
+            "SELECT * FROM data.csv",
+            r#"SELECT * FROM "C:\data\x".csv"#,
             "SELECT * FROM read_csv_auto('data/x.csv', delim = ',')",
             r"SELECT * FROM read_csv_auto(['C:\data\a.csv', 'C:/data/b.csv'])",
             "SELECT * FROM 'local.parquet'",

@@ -1435,6 +1435,14 @@ fn network_paths_in_recipe_sql_are_refused_before_duckdb_sees_them() {
         "read_text('//attacker/share/' || 'x')".to_string(),
         "query_table('t')".to_string(),
         "query('SELECT 1')".to_string(),
+        // A qualified name DuckDB cannot find is joined with '.' and read
+        // as a file: `"//attacker/share/x".csv` is //attacker/share/x.csv.
+        r#""//attacker/share/x".csv"#.to_string(),
+        r#""\\attacker\share\x".csv"#.to_string(),
+        r#""//attacker/share/x"."csv""#.to_string(),
+        r#""//attacker/share/x".c.csv"#.to_string(),
+        r#"memory."//attacker/share/x".csv"#.to_string(),
+        r#""//attacker".share.x.parquet"#.to_string(),
     ];
     let s = session();
     for reader in &readers {
