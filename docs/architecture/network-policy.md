@@ -69,7 +69,7 @@ What the test does:
 
 What the script checks:
 - While offline mode is on, every destination must be a Unix socket, netlink, or loopback (the app's connection to its kernels).
-- A connect the Python network block refused (EACCES) is listed apart.
+- A connect the Python network block refused is listed apart: EPERM from the seccomp filter, which refuses every internet socket, or EACCES from Landlock, the second layer.
 - Anything else fails the run.
 
 ## Git
