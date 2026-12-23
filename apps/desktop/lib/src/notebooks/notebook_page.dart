@@ -368,7 +368,7 @@ class _PythonPanel extends StatelessWidget {
         content: const SizedBox(
           width: 460,
           child: Text(
-            'Choose a Python 3.9+ interpreter (python3, or python.exe on Windows) that has ipykernel installed; '
+            'Choose a Python 3.11+ interpreter (python3, or python.exe on Windows) that has ipykernel installed; '
             'pyarrow and pandas are needed for hds.table and hds.write. The app does not search your computer '
             'for Python and does not download packages.',
           ),

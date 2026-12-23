@@ -1,5 +1,6 @@
 //! Python for notebooks (ADR-0025): interpreter discovery, offline
-//! virtual environments, Jupyter kernels over ZeroMQ on loopback with
+//! virtual environments, Jupyter kernels over ZeroMQ (private Unix
+//! sockets, or loopback TCP on Windows) with
 //! signed messages, cell outputs, `.ipynb` files, notebook trust, the
 //! `hds` Python SDK, and the bundled JRE and Spark (ADR-0053).
 
