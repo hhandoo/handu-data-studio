@@ -425,7 +425,7 @@ class _ShellState extends State<Shell> {
               bottomNavigationBar: narrow ? const _BottomNav() : null,
             );
             if (Platform.isMacOS) {
-              return PlatformMenuBar(menus: _platformMenus(commands), child: body);
+              return PlatformMenuBar(menus: platformMenus(commands), child: body);
             }
             return body;
           },
@@ -466,27 +466,29 @@ class _ShellState extends State<Shell> {
     Workspace.scheduler => const SchedulerPage(),
     Workspace.catalog => const CatalogPage(),
   };
+}
 
-  List<PlatformMenuItem> _platformMenus(List<AppCommand> commands) {
-    PlatformMenu menu(String label, String category) => PlatformMenu(
-      label: label,
-      menus: <PlatformMenuItem>[
-        for (final c in commands.where((AppCommand c) => c.category == category))
-          PlatformMenuItem(label: c.label, shortcut: c.shortcut, onSelected: c.enabled ? c.run : null),
-      ],
-    );
-    return <PlatformMenuItem>[
-      const PlatformMenu(
-        label: 'handuFORGE',
-        menus: <PlatformMenuItem>[PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.quit)],
-      ),
-      menu('File', 'File'),
-      menu('Project', 'Project'),
-      menu('View', 'View'),
-      menu('Network', 'Network'),
-      menu('Help', 'Help'),
-    ];
-  }
+/// The macOS menu bar: the app menu, then one menu per command category,
+/// Network (Offline Mode) included.
+List<PlatformMenuItem> platformMenus(List<AppCommand> commands) {
+  PlatformMenu menu(String label, String category) => PlatformMenu(
+    label: label,
+    menus: <PlatformMenuItem>[
+      for (final c in commands.where((AppCommand c) => c.category == category))
+        PlatformMenuItem(label: c.label, shortcut: c.shortcut, onSelected: c.enabled ? c.run : null),
+    ],
+  );
+  return <PlatformMenuItem>[
+    const PlatformMenu(
+      label: 'handuFORGE',
+      menus: <PlatformMenuItem>[PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.quit)],
+    ),
+    menu('File', 'File'),
+    menu('Project', 'Project'),
+    menu('View', 'View'),
+    menu('Network', 'Network'),
+    menu('Help', 'Help'),
+  ];
 }
 
 /// The window's title bar: product mark, menus (except on macOS, which uses
