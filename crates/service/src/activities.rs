@@ -285,11 +285,7 @@ impl ActivityHost for RunHost {
                 let out = watched(
                     ctx,
                     move || interrupt.interrupt(),
-                    || {
-                        let analytics = local.analytics.lock();
-                        analytics.check_unconfined(sql)?;
-                        analytics.run(sql, 1)
-                    },
+                    || local.analytics.lock().run_unconfined(sql, 1),
                 )
                 .map_err(|e| e.to_string())?;
                 Ok(serde_json::json!({ "statements": out.statements_executed }))

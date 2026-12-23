@@ -297,6 +297,26 @@ impl AnalyticsSession {
     /// Execute a script. Every statement runs in order; rows of the last
     /// statement are returned.
     pub fn run(&self, sql: &str, max_rows: usize) -> FileEngineResult<QueryOutcome> {
+        self.run_checked(sql, max_rows, false)
+    }
+
+    /// [`AnalyticsSession::run`] for a script that may come from someone
+    /// else but runs with this session's full file access, such as a
+    /// pipeline's local SQL: every statement is checked with
+    /// [`crate::sql_guard::check_unconfined_statement`] before any runs, and
+    /// again just before it runs, against the catalogue as the statements
+    /// before it left it (a statement can attach a database or create a
+    /// view or macro that a later one reads).
+    pub fn run_unconfined(&self, sql: &str, max_rows: usize) -> FileEngineResult<QueryOutcome> {
+        self.run_checked(sql, max_rows, true)
+    }
+
+    fn run_checked(
+        &self,
+        sql: &str,
+        max_rows: usize,
+        unconfined: bool,
+    ) -> FileEngineResult<QueryOutcome> {
         let started = Instant::now();
         let statements = split_statements(sql);
         let Some((last, rest)) = statements.split_last() else {
@@ -307,9 +327,18 @@ impl AnalyticsSession {
             if self.is_confined() {
                 crate::sql_guard::check(&self.conn, s)?;
             }
+            if unconfined {
+                crate::sql_guard::check_unconfined_statement(&self.conn, s)?;
+            }
         }
         for s in rest {
+            if unconfined {
+                crate::sql_guard::check_unconfined_statement(&self.conn, s)?;
+            }
             execute_one(&self.conn, s)?;
+        }
+        if unconfined {
+            crate::sql_guard::check_unconfined_statement(&self.conn, last)?;
         }
         let (result, truncated) = collect(&self.conn, last, max_rows.max(1))?;
         Ok(QueryOutcome {

@@ -188,3 +188,120 @@ fn pipeline_sql_and_destinations_naming_network_paths_are_refused() {
     assert!(!dir.path().join("net-out.csv").exists());
     host.close();
 }
+
+/// Paths a pipeline's SQL builds where a check of each literal on its own
+/// cannot see them: in a setting, from adjacent literals (DuckDB joins
+/// `'/'` and `'/h/x'` across a line break), in parts of a statement that
+/// DuckDB cannot read as a query on their own (`RETURNING`, `USING`,
+/// `CALL`, `PIVOT`), in a database's path operand, in a view of a database
+/// the script attaches, or in SQL files a script imports. On Linux
+/// `//tmp/...` is the local `/tmp`, so each of these read or wrote the real
+/// file before the fix.
+#[test]
+fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let d = dir.path().display().to_string().replace('\'', "''");
+    assert!(d.starts_with('/'), "{d}");
+    std::fs::write(dir.path().join("x.csv"), "a\n1\n").expect("csv");
+    std::fs::write(dir.path().join("x.txt"), "secret\n").expect("txt");
+    // A DuckDB file in the shared project whose view reads `//<dir>/x.csv`.
+    let evil = dir.path().join("evil.duckdb");
+    {
+        let c = duckdb::Connection::open(&evil).expect("evil");
+        c.execute_batch(&format!(
+            "CREATE VIEW v AS SELECT * FROM read_csv('/{d}/x.csv');"
+        ))
+        .expect("evil view");
+    }
+    // An exported database whose load script reads `//<dir>/x.csv`.
+    let exp = dir.path().join("exp");
+    std::fs::create_dir(&exp).expect("exp");
+    std::fs::write(exp.join("schema.sql"), "CREATE TABLE imp(a VARCHAR);\n").expect("schema");
+    std::fs::write(
+        exp.join("load.sql"),
+        format!("COPY imp FROM '/{d}/x.csv' (HEADER);\n"),
+    )
+    .expect("load");
+
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).expect("project");
+    let (store, _) =
+        AppStore::open(&dir.path().join("app.sqlite"), &dir.path().join("b")).expect("store");
+    let host = RunHost::new(
+        Arc::new(UnattendedConnections::new(
+            Arc::new(Mutex::new(store)),
+            Arc::new(SessionVault::default()),
+        )),
+        Arc::new(RunWarehouses::new(dir.path().join("warehouses"))),
+        Ok(project),
+    );
+    host.run(&local_sql("CREATE TABLE k AS SELECT 1 AS a"), &ctx())
+        .expect("fixture");
+
+    let cases = [
+        format!("SET file_search_path = '/' || '{d}'; CREATE TABLE z1 AS SELECT * FROM 'x.csv'"),
+        format!(
+            "SET home_directory = '/' || '{d}'; CREATE TABLE z2 AS SELECT * FROM read_csv('~/x.csv')"
+        ),
+        format!("SET file_search_path = '{d},//attacker/share'"),
+        format!("COPY (SELECT 1) TO '/'\n'{d}/o1.csv'"),
+        format!("ATTACH '/'\n'{d}/a1.duckdb' AS a1"),
+        format!("COPY k FROM '/' -- joined\n'{d}/x.csv'"),
+        format!("ATTACH '/' || '{d}/a2.duckdb' AS a2"),
+        format!("ATTACH ('/' || '{d}/a3.duckdb') AS a3"),
+        format!("COPY (SELECT 1) TO ('/' || '{d}/o2.csv')"),
+        format!("INSERT INTO k SELECT * FROM read_csv('/' || '{d}/x.csv') RETURNING *"),
+        format!("DELETE FROM k USING read_csv('/' || '{d}/x.csv') r WHERE true"),
+        format!("CALL read_text('/' || '{d}/x.txt')"),
+        format!("PIVOT read_csv('/' || '{d}/x.csv') ON a"),
+        format!(
+            "ATTACH '{d}/evil.duckdb' AS e1 (READ_ONLY); CREATE TABLE z3 AS SELECT * FROM e1.v"
+        ),
+        format!("ATTACH '{d}/evil.duckdb' AS e2 (READ_ONLY); COPY e2.v TO '{d}/o3.csv'"),
+        format!("ATTACH '{d}/evil.duckdb' AS e3 (READ_ONLY); PRAGMA table_info('e3.v')"),
+        "CREATE MACRO mm() AS TABLE SELECT 1 AS a; CREATE TABLE z4 AS SELECT * FROM mm()"
+            .to_string(),
+        format!("IMPORT DATABASE '{d}/exp'"),
+        format!("PRAGMA import_database('{d}/exp')"),
+    ];
+    let mut not_refused = Vec::new();
+    for sql in &cases {
+        match host.run(&local_sql(sql), &ctx()) {
+            Err(e) if e.contains("A pipeline's SQL may come from someone else") => {
+                assert!(!e.contains("secret"), "{sql}: {e}");
+            }
+            other => not_refused.push(format!("{sql} => {other:?}")),
+        }
+    }
+    assert!(
+        not_refused.is_empty(),
+        "not refused by the check:\n{}",
+        not_refused.join("\n")
+    );
+    for f in [
+        "o1.csv",
+        "o2.csv",
+        "o3.csv",
+        "a1.duckdb",
+        "a2.duckdb",
+        "a3.duckdb",
+    ] {
+        assert!(!dir.path().join(f).exists(), "{f}");
+    }
+    // The same forms with local paths still run. (`SET` is refused by
+    // DuckDB itself here: the session's configuration is locked.)
+    for ok in [
+        format!("COPY (SELECT 1) TO '{d}/ok.csv'"),
+        format!("ATTACH '{d}/evil.duckdb' AS e4 (READ_ONLY); DETACH e4"),
+        format!("INSERT INTO k SELECT * FROM read_csv('{d}/x.csv') RETURNING *"),
+        format!("DELETE FROM k USING read_csv('{d}/x.csv') r WHERE r.a = 2"),
+        format!("CALL read_text('{d}/x.txt')"),
+        format!("PIVOT read_csv('{d}/x.csv') ON a"),
+        "UPDATE k SET a = a + 1 WHERE a > 100".to_string(),
+    ] {
+        host.run(&local_sql(&ok), &ctx())
+            .unwrap_or_else(|e| panic!("{ok}: {e}"));
+    }
+    assert!(dir.path().join("ok.csv").is_file());
+    host.close();
+}

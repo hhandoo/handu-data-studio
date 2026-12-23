@@ -47,6 +47,7 @@ signal-hook = { version = "0.3", default-features = false }
 tempfile.workspace = true
 hds-project.workspace = true
 rusqlite.workspace = true
+duckdb.workspace = true
 
 [lints]
 workspace = true

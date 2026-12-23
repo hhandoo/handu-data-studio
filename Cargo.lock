@@ -1938,6 +1938,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "directories",
+ "duckdb",
  "hds-connectors",
  "hds-core",
  "hds-credentials",
