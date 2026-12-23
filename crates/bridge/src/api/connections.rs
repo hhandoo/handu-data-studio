@@ -1286,6 +1286,15 @@ pub fn explain_sql(driver: String, statement: String) -> Option<String> {
     Driver::from_token(&driver)?.explain_sql(&statement)
 }
 
+/// The kinds (`DROP`, `DELETE`, …) of the statements in `sql` that drop,
+/// empty or change data or structure, read with the lexical rules of every
+/// engine, so none hides behind a comment or a quote that one reading sees
+/// and another does not. SQL Studio confirms them before they run on a
+/// writable connection.
+pub fn destructive_statement_kinds(sql: String) -> Vec<String> {
+    hds_connectors::destructive_kinds(&sql)
+}
+
 /// Cancel whatever the session is running.
 pub fn cancel_connection_work(id: String) -> Result<()> {
     let st = state::get()?;

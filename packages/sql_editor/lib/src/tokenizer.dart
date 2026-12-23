@@ -162,8 +162,12 @@ List<SqlToken> tokenizeSql(String s) {
       }
       out.add(SqlToken(SqlTokenKind.whitespace, start, i));
     } else if (c == 0x2D && i + 1 < n && s.codeUnitAt(i + 1) == 0x2D) {
-      final nl = s.indexOf('\n', i);
-      i = nl < 0 ? n : nl;
+      // DuckDB and PostgreSQL end the comment at a carriage return as well
+      // as a line feed; ending it at the first of either never hides a
+      // statement that one of them runs.
+      while (i < n && s.codeUnitAt(i) != 0x0A && s.codeUnitAt(i) != 0x0D) {
+        i++;
+      }
       out.add(SqlToken(SqlTokenKind.comment, start, i));
     } else if (c == 0x2F && i + 1 < n && s.codeUnitAt(i + 1) == 0x2A) {
       final end = s.indexOf('*/', i + 2);

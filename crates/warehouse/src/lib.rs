@@ -11,7 +11,7 @@
 //!   files;
 //! * `_hds.loads` keeps the history of every load and SCD2 run.
 //!
-//! Every connection gets [`hds_file_engine::analytics::SAFE_SETTINGS`], so
+//! Every connection gets [`hds_file_engine::analytics::safe_settings`], so
 //! SQL can never install or load an extension (no runtime downloads), and
 //! every identifier and literal the crate generates is quoted with
 //! [`hds_file_engine::sql_text`]. Loads run in one transaction: a failed load

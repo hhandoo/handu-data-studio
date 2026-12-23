@@ -257,17 +257,32 @@ class SqlStudioTab extends ChangeNotifier {
     return at == null ? const <(String, int)>[] : <(String, int)>[(at.text, at.start)];
   }
 
-  /// On a writable server connection, statements that drop, empty or change
-  /// data or structure are run only after the user confirms them. With no
-  /// page to ask (`confirmChanges` unset) they are refused.
-  bool _needsConfirmation(List<(String, int)> statements) =>
-      _target is ConnectionTarget && !(session?.readOnly ?? true) && statements.any(((String, int) s) => destructiveKeyword(s.$1) != null);
+  /// Statements of a run are being checked (and maybe confirmed).
+  bool _checking = false;
 
-  Future<bool> _confirmChanges(List<(String, int)> statements) async {
+  /// The target is a writable server connection. There, statements that
+  /// drop, empty or change data or structure run only after the user
+  /// confirms them; with no page to ask (`confirmChanges` unset) they are
+  /// refused.
+  bool get _confirmsChanges => _target is ConnectionTarget && !(session?.readOnly ?? true);
+
+  /// The kinds of the statements in [statements] that drop, empty or change
+  /// data or structure. Both the editor's reading and the engine's, which
+  /// follows every engine's lexical rules, count: a statement the editor
+  /// takes for a comment or a string (a `--` comment ended by a carriage
+  /// return, a MySQL backslash escape) is still found.
+  Future<Set<String>> _changeKinds(List<(String, int)> statements) async {
     final kinds = <String>{
       for (final s in statements)
         if (destructiveKeyword(s.$1) case final String k) k,
     };
+    for (final s in statements) {
+      kinds.addAll(await _engine.destructiveStatementKinds(s.$1));
+    }
+    return kinds;
+  }
+
+  Future<bool> _confirmChanges(List<(String, int)> statements, Set<String> kinds) async {
     final confirm = _owner.confirmChanges;
     if (confirm == null) {
       _owner.app.notify('Statements that change the database need confirmation; open SQL Studio to run them.', isError: true);
@@ -303,7 +318,7 @@ class SqlStudioTab extends ChangeNotifier {
   }
 
   Future<void> _execute(List<(String, int)> statements, {required bool plan}) async {
-    if (running || statements.isEmpty) {
+    if (running || _checking || statements.isEmpty) {
       return;
     }
     final reason = unavailableReason;
@@ -311,8 +326,25 @@ class SqlStudioTab extends ChangeNotifier {
       _owner.app.notify(reason, isError: true);
       return;
     }
-    if (!plan && _needsConfirmation(statements) && !await _confirmChanges(statements)) {
-      return;
+    if (!plan && _confirmsChanges) {
+      // A second run cannot start while this one is being checked.
+      _checking = true;
+      try {
+        final Set<String> kinds;
+        try {
+          kinds = await _changeKinds(statements);
+        } catch (e) {
+          if (!_closed) {
+            _owner.app.notify('The statements could not be checked before they run: ${describeError(e)}', isError: true);
+          }
+          return;
+        }
+        if (_closed || (kinds.isNotEmpty && !await _confirmChanges(statements, kinds))) {
+          return;
+        }
+      } finally {
+        _checking = false;
+      }
     }
     for (final r in runs) {
       r.dispose();
@@ -675,7 +707,8 @@ String? destructiveKeyword(String sql) {
   for (;;) {
     s = s.trimLeft();
     if (s.startsWith('--') || s.startsWith('#')) {
-      final nl = s.indexOf('\n');
+      // A line comment ends at a line feed or (DuckDB, PostgreSQL) a carriage return.
+      final nl = s.indexOf(RegExp('[\r\n]'));
       s = nl < 0 ? '' : s.substring(nl + 1);
     } else if (s.startsWith('/*')) {
       final end = s.indexOf('*/', 2);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:handu_forge/src/engine/engine.dart';
+import 'package:handu_forge/src/sql_studio/sql_studio_controller.dart' show destructiveKeyword;
 
 /// In-memory [Engine] for widget tests. It models a single CSV-like dataset
 /// with [rowCount] rows so paging, sorting and search requests can be
@@ -759,6 +760,21 @@ class FakeEngine implements Engine {
       statementsExecuted: 1,
       elapsedMs: 1,
     );
+  }
+
+  /// What [destructiveStatementKinds] reports for a text, standing in for
+  /// the engine's reading with every dialect. Texts not listed fall back to
+  /// the editor's own reading ([destructiveKeyword]).
+  final Map<String, List<String>> destructiveKinds = <String, List<String>>{};
+
+  @override
+  Future<List<String>> destructiveStatementKinds(String sql) async {
+    final known = destructiveKinds[sql];
+    if (known != null) {
+      return known;
+    }
+    final k = destructiveKeyword(sql);
+    return k == null ? const <String>[] : <String>[k];
   }
 
   /// When set, [executeOnConnection] waits for it (a long-running query).

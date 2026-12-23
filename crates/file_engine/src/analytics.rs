@@ -19,18 +19,48 @@ use std::time::Instant;
 
 pub use duckdb::InterruptHandle;
 
-/// Settings applied to every DuckDB connection the application creates.
+/// Settings applied to every DuckDB connection the application creates
+/// ([`safe_settings`] is the full text).
 ///
 /// Extension autoinstall/autoload are disabled so a query can never trigger
-/// a download, no extension repository can be added, and the configuration
-/// is then locked so SQL cannot turn them back on.
-pub const SAFE_SETTINGS: &str = "
+/// a download, no extension repository can be added, the extension folder
+/// points where no file can ever be (see [`no_extension_folder`]), and the
+/// configuration is then locked so SQL cannot turn any of them back on.
+pub fn safe_settings() -> String {
+    format!(
+        "
     SET autoinstall_known_extensions = false;
     SET autoload_known_extensions = false;
     SET allow_community_extensions = false;
     SET allow_extension_repositories = 'forbidden';
+    SET extension_directory = {};
     SET lock_configuration = true;
-";
+",
+        crate::sql_text::quote_literal(&no_extension_folder())
+    )
+}
+
+/// The extension folder DuckDB is given: a path below a file, which can
+/// never be a folder, so nothing is ever loaded from it.
+///
+/// `ATTACH … (TYPE sqlite|postgres|mysql)` loads its scanner extension
+/// explicitly, whatever the autoload settings say. With DuckDB's default
+/// folder (`~/.duckdb/extensions`) a scanner installed there by the DuckDB
+/// command-line tool would load, and shared SQL could then open connections
+/// outside the network policy. The path is below the running program's own
+/// file; where that is unknown, below `/dev/null` (a device, not a folder).
+pub fn no_extension_folder() -> String {
+    const NAME: &str = "handuforge-no-extensions";
+    let below_program = std::env::current_exe()
+        .ok()
+        .filter(|exe| exe.is_file())
+        .and_then(|exe| exe.join(NAME).to_str().map(str::to_owned));
+    match below_program {
+        Some(path) => path,
+        None if cfg!(windows) => format!(r"\\.\NUL\{NAME}"),
+        None => format!("/dev/null/{NAME}"),
+    }
+}
 
 /// Statements that manage DuckDB extensions. `INSTALL` downloads from the
 /// network, `LOAD` runs code from the extension folder, `UPDATE EXTENSIONS`
@@ -272,7 +302,7 @@ pub fn execute_one(conn: &Connection, stmt: &str) -> FileEngineResult<()> {
 /// Open an in-memory DuckDB with the safe settings applied.
 pub fn open_engine() -> FileEngineResult<Connection> {
     let conn = Connection::open_in_memory()?;
-    conn.execute_batch(SAFE_SETTINGS)?;
+    conn.execute_batch(&safe_settings())?;
     Ok(conn)
 }
 
@@ -625,6 +655,44 @@ mod tests {
             let r = s.run(sql, 1);
             assert!(r.is_err(), "{sql} must fail without network access");
         }
+    }
+
+    #[test]
+    fn attach_types_never_load_extensions_from_the_users_folder() {
+        // `ATTACH … (TYPE sqlite|postgres|mysql)` loads the scanner
+        // extension explicitly, even with autoload off. With DuckDB's default
+        // folder (~/.duckdb) a scanner installed by the DuckDB CLI would load
+        // and could connect outside the network policy, so the folder points
+        // where no file can ever be.
+        let s = AnalyticsSession::new().expect("session");
+        let folder = s
+            .run("SELECT current_setting('extension_directory') AS d", 1)
+            .expect("setting")
+            .result
+            .rows[0][0]
+            .clone()
+            .unwrap_or_default();
+        assert!(!folder.is_empty(), "the extension folder must be set");
+        assert!(!folder.contains(".duckdb"), "{folder}");
+        assert_eq!(folder, no_extension_folder());
+        let below_a_file = std::path::Path::new(&folder)
+            .ancestors()
+            .skip(1)
+            .any(std::path::Path::is_file);
+        assert!(below_a_file, "{folder} must lie below a file");
+        for sql in [
+            "ATTACH '/x/x.db' AS q (TYPE sqlite)",
+            "ATTACH 'host=localhost dbname=x' AS p (TYPE postgres)",
+            "ATTACH 'host=localhost' AS m (TYPE mysql)",
+        ] {
+            let e = s.run(sql, 1).expect_err(sql).to_string();
+            // DuckDB names the file it looked for: it is in that folder.
+            assert!(e.contains(&folder), "{sql}: {e}");
+            assert!(!e.contains(".duckdb/extensions"), "{sql}: {e}");
+        }
+        // SQL cannot point it back.
+        assert!(s.run("SET extension_directory = '/tmp'", 1).is_err());
+        assert!(s.run("RESET extension_directory", 1).is_err());
     }
 
     #[test]

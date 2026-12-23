@@ -69,7 +69,8 @@ pub(crate) fn redact_url(url: &str) -> String {
 }
 
 /// The kinds of data- or structure-changing statements in `sql`, sorted and
-/// without repeats, or empty when it only reads. Only keywords are kept.
+/// without repeats, or empty when it only reads. Only keywords from a fixed
+/// list are kept.
 ///
 /// The text is read with the lexical rules of every engine (DuckDB,
 /// PostgreSQL, MySQL/MariaDB, SQLite), and the kinds of all readings are
@@ -78,7 +79,82 @@ pub(crate) fn redact_url(url: &str) -> String {
 /// as reading only when its first keyword is known to read and nothing in it
 /// changes data (a data-changing `WITH`, `EXPLAIN ANALYZE`, `SELECT … INTO`);
 /// every other statement is recorded by its first keyword (inside MySQL's
-/// `/*!…*/` code too), or as `OTHER`.
+/// `/*!…*/` code too) when that is one of [`STATEMENT_KEYWORDS`], and as
+/// `OTHER` otherwise, so a word that is not a keyword (text pasted by
+/// mistake) never reaches the log.
+/// First keywords of statements that change data, structure, settings or
+/// state, across DuckDB, PostgreSQL, MySQL/MariaDB and SQLite: the only
+/// words [`changing_kinds`] writes to the log as they are.
+const STATEMENT_KEYWORDS: &[&str] = &[
+    "alter",
+    "analyse",
+    "analyze",
+    "attach",
+    "backup",
+    "binlog",
+    "cache",
+    "call",
+    "change",
+    "checkpoint",
+    "checksum",
+    "close",
+    "cluster",
+    "comment",
+    "copy",
+    "create",
+    "deallocate",
+    "declare",
+    "delete",
+    "detach",
+    "discard",
+    "do",
+    "drop",
+    "execute",
+    "export",
+    "fetch",
+    "flush",
+    "force",
+    "get",
+    "grant",
+    "handler",
+    "import",
+    "insert",
+    "install",
+    "kill",
+    "listen",
+    "load",
+    "lock",
+    "merge",
+    "move",
+    "notify",
+    "optimize",
+    "pragma",
+    "prepare",
+    "purge",
+    "reassign",
+    "refresh",
+    "reindex",
+    "rename",
+    "repair",
+    "replace",
+    "reset",
+    "restart",
+    "revoke",
+    "security",
+    "set",
+    "shutdown",
+    "signal",
+    "resignal",
+    "truncate",
+    "uninstall",
+    "unlisten",
+    "unlock",
+    "update",
+    "upsert",
+    "vacuum",
+    "xa",
+];
+
 pub(crate) fn changing_kinds(sql: &str) -> String {
     use hds_file_engine::sql_text::{leading_keyword_in, split_statements_in, words_in, Dialect};
     const READS: &[&str] = &[
@@ -113,19 +189,26 @@ pub(crate) fn changing_kinds(sql: &str) -> String {
         for stmt in split_statements_in(sql, dialect) {
             let kw = leading_keyword_in(&stmt, dialect);
             let words = words_in(&stmt, dialect);
+            let named = |w: &str| {
+                let w = w.to_ascii_lowercase();
+                if STATEMENT_KEYWORDS.contains(&w.as_str()) || READS.contains(&w.as_str()) {
+                    w.to_ascii_uppercase()
+                } else {
+                    "OTHER".to_string()
+                }
+            };
             let kind = match kw.as_str() {
                 // MySQL's `/*!…*/` code: its first word, if it has one.
                 "" => words
                     .first()
-                    .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_alphabetic()))
-                    .map_or_else(|| "OTHER".to_string(), |w| w.to_ascii_uppercase()),
+                    .map_or_else(|| "OTHER".to_string(), |w| named(w)),
                 "with" if words.iter().any(|w| CHANGES.contains(&w.as_str())) => "WITH".into(),
                 "explain" if words.iter().any(|w| w == "analyze" || w == "analyse") => {
                     "EXPLAIN ANALYZE".into()
                 }
                 "select" if words.iter().any(|w| w == "into") => "SELECT INTO".into(),
                 k if READS.contains(&k) => continue,
-                k => k.to_ascii_uppercase(),
+                k => named(k),
             };
             kinds.push(kind);
         }
@@ -155,6 +238,30 @@ mod tests {
         assert_eq!(
             changing_kinds("delete from t where secret = 'x'; DROP TABLE u; delete from v"),
             "DELETE, DROP"
+        );
+        // A leading word that is not a statement keyword (text pasted by
+        // mistake, a word inside `/*!…*/`) is never logged.
+        for sql in [
+            "Hunter2 is the password",
+            "/*!hunter2 */",
+            "/*!50000 Hunter2 */",
+            "customers_2026; DROP TABLE t",
+        ] {
+            let kinds = changing_kinds(sql);
+            assert!(
+                !kinds.to_ascii_lowercase().contains("hunter"),
+                "{sql}: {kinds}"
+            );
+            assert!(
+                !kinds.to_ascii_lowercase().contains("customers"),
+                "{sql}: {kinds}"
+            );
+            assert!(kinds.split(", ").any(|k| k == "OTHER"), "{sql}: {kinds}");
+        }
+        assert_eq!(changing_kinds("Hunter2 is the password"), "OTHER");
+        assert_eq!(
+            changing_kinds("vacuum; grant all on t to u"),
+            "GRANT, VACUUM"
         );
     }
 
