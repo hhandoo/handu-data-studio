@@ -27,6 +27,16 @@ fn wait_for_end(pipeline_id: &str, run_id: i64) -> pipelines::PipelineRunDto {
     }
 }
 
+/// Approve what a run of `json` needs approved, as the person does when the
+/// app asks; the ids of the activities listed.
+fn approve(json: &str) -> Vec<String> {
+    let items = pipelines::pipeline_run_review(json.to_string()).expect("review");
+    let ids = items.iter().map(|i| i.activity_id.clone()).collect();
+    pipelines::approve_pipeline_activities(items.into_iter().map(|i| i.fingerprint).collect())
+        .expect("approve");
+    ids
+}
+
 #[test]
 fn debug_runs_execute_local_activities_and_record_history() {
     let dir = tempfile::tempdir().expect("tmp");
@@ -69,6 +79,28 @@ fn debug_runs_execute_local_activities_and_record_history() {
         .is_empty());
     pipelines::save_pipeline(json.clone()).expect("save");
     assert_eq!(pipelines::list_pipelines().expect("list")[0].activities, 5);
+
+    // Local DuckDB SQL and files outside the project run only once
+    // approved (security scan F37, C3, C15).
+    let refused = pipelines::start_pipeline_run(json.clone(), None).expect("start");
+    let run = wait_for_end(&id, refused);
+    assert_eq!(run.status, "failed");
+    let attempts = pipelines::pipeline_run_attempts(refused).expect("attempts");
+    let make = attempts
+        .iter()
+        .find(|x| x.activity_id == "make")
+        .expect("make");
+    assert!(
+        make.message.contains("was not approved"),
+        "{}",
+        make.message
+    );
+    assert!(!out_csv.exists() && !out_recipe.exists());
+    assert_eq!(approve(&json), ["make", "copy", "recipe", "broken"]);
+    assert!(
+        approve(&json).is_empty(),
+        "approved activities are not listed again"
+    );
 
     let run_id = pipelines::start_pipeline_run(json.clone(), None).expect("start");
     let run = wait_for_end(&id, run_id);
@@ -115,6 +147,11 @@ fn debug_runs_execute_local_activities_and_record_history() {
 
     // Resume after allowing the copy to replace its file: make is reused.
     p["activities"][1]["overwrite"] = json!(true);
+    assert_eq!(
+        approve(&p.to_string()),
+        ["copy"],
+        "a changed activity is asked about again"
+    );
     let resumed = pipelines::start_pipeline_run(p.to_string(), Some(again)).expect("resume");
     let run = wait_for_end(&id, resumed);
     assert_eq!(run.version, 2);

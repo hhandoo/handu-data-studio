@@ -9,6 +9,16 @@ use std::time::{Duration, Instant};
 use hds_bridge::api::{app, pipelines, prep, projects, scheduler as sch};
 use serde_json::json;
 
+/// Approve what a schedule of the pipeline would run unasked, as the person
+/// does when the app asks before saving it (security scan F37, C3, C15).
+fn approve_schedule(pipeline_id: &str, source_commit: &str) {
+    let items =
+        sch::scheduler_review_pipeline(pipeline_id.into(), source_commit.into()).expect("review");
+    pipelines::approve_pipeline_activities(items.into_iter().map(|i| i.fingerprint).collect())
+        .expect("approve");
+}
+
+#[track_caller]
 fn wait_for_runs(trigger: &str, n: usize) -> Vec<sch::OccurrenceDto> {
     let start = Instant::now();
     loop {
@@ -27,7 +37,10 @@ fn wait_for_runs(trigger: &str, n: usize) -> Vec<sch::OccurrenceDto> {
         }
         assert!(
             start.elapsed() < Duration::from_secs(60),
-            "the runs did not finish"
+            "the runs did not finish: {:?}",
+            h.iter()
+                .map(|o| (&o.reason, &o.request_state, &o.run_message))
+                .collect::<Vec<_>>()
         );
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -86,6 +99,25 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
             .to_string();
     assert!(sch::scheduler_preview(bad_cron, 3).is_err());
 
+    // Saving asks first: the Local DuckDB copy and the files outside the
+    // project need approval.
+    let e = sch::scheduler_save_trigger(
+        None,
+        "Hourly load".into(),
+        hourly.clone(),
+        true,
+        pid.clone(),
+        1,
+        String::new(),
+    )
+    .expect_err("not approved");
+    assert!(
+        e.to_string()
+            .contains("approve what the pipeline does before scheduling it"),
+        "{e}"
+    );
+    assert!(sch::scheduler_triggers().expect("triggers").is_empty());
+    approve_schedule(&pid, "");
     let id = sch::scheduler_save_trigger(
         None,
         "Hourly load".into(),
@@ -157,6 +189,7 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
         String::new()
     )
     .is_err());
+    approve_schedule(&after_pid, "");
     let after = sch::scheduler_save_trigger(
         None,
         "After load".into(),
@@ -168,6 +201,18 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
     )
     .expect("save after");
     // A debug run of the first pipeline counts (include_manual) and wakes the scheduler.
+    // It is approved on its own: the schedule approved the pipeline with its
+    // recipe pinned, which is a different definition.
+    let review = pipelines::pipeline_run_review(p.to_string()).expect("review");
+    assert_eq!(
+        review
+            .iter()
+            .map(|i| i.activity_id.as_str())
+            .collect::<Vec<_>>(),
+        ["recipe"]
+    );
+    pipelines::approve_pipeline_activities(review.into_iter().map(|i| i.fingerprint).collect())
+        .expect("approve");
     pipelines::start_pipeline_run(p.to_string(), None).expect("debug run");
     let h = wait_for_runs(&after, 1);
     assert_eq!(
@@ -192,6 +237,7 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
     let on_file = json!({ "schedule": { "type": "file_arrival",
         "folder": inbox.display().to_string(), "pattern": "*.csv", "stable_secs": 0 } })
     .to_string();
+    approve_schedule(&inbox_pid, "");
     let watcher = sch::scheduler_save_trigger(
         None,
         "Inbox".into(),

@@ -7,6 +7,15 @@ use std::time::{Duration, Instant};
 use hds_bridge::api::{app, git, pipelines, projects, scheduler as sch};
 use serde_json::json;
 
+/// Approve what a schedule of the pipeline would run unasked, as the person
+/// does when the app asks before saving it (security scan F37, C3, C15).
+fn approve_schedule(pipeline_id: &str, source_commit: &str) {
+    let items =
+        sch::scheduler_review_pipeline(pipeline_id.into(), source_commit.into()).expect("review");
+    pipelines::approve_pipeline_activities(items.into_iter().map(|i| i.fingerprint).collect())
+        .expect("approve");
+}
+
 fn wait_for_runs(trigger: &str, n: usize) -> Vec<sch::OccurrenceDto> {
     let start = Instant::now();
     loop {
@@ -91,6 +100,7 @@ fn a_schedule_runs_the_pipeline_its_commit_holds() {
     .expect_err("unknown commit");
     assert!(e.to_string().contains("no commit nope"), "{e}");
 
+    approve_schedule(&pid, &c.short_id);
     let pinned = sch::scheduler_save_trigger(
         None,
         "Nightly".into(),
@@ -101,6 +111,7 @@ fn a_schedule_runs_the_pipeline_its_commit_holds() {
         c.short_id.clone(),
     )
     .expect("pinned to the commit");
+    approve_schedule(&pid, "");
     let working = sch::scheduler_save_trigger(
         None,
         "Working".into(),
