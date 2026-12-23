@@ -195,13 +195,33 @@ const PRAGMAS_WRITING_WITHOUT_ARGUMENT: [&str; 3] =
 /// not read its argument), or it is one that writes anyway
 /// ([`PRAGMAS_WRITING_WITHOUT_ARGUMENT`]). Anything not understood counts
 /// as a change. False for statements that are not PRAGMAs.
+///
+/// A leading `EXPLAIN` or `EXPLAIN QUERY PLAN` is skipped: SQLite applies
+/// flag PRAGMAs (`foreign_keys`, `ignore_check_constraints`,
+/// `writable_schema`, `query_only`, …) while it compiles the statement, so
+/// explaining one changes the session as running it does. A bare `EXPLAIN`
+/// with nothing after it counts as a change, as anything not understood.
 pub fn pragma_changes(statement: &str, dialect: Dialect) -> bool {
-    let tokens: Vec<_> = tokenize(statement, dialect)
+    let all: Vec<_> = tokenize(statement, dialect)
         .into_iter()
         .filter(|t| !t.is_trivia())
         .collect();
+    let is_word = |i: usize, w: &str| {
+        all.get(i)
+            .is_some_and(|t| t.kind == TokenKind::Word && t.text(statement).eq_ignore_ascii_case(w))
+    };
+    let mut start = 0;
+    let mut explained = false;
+    while is_word(start, "explain") {
+        explained = true;
+        start += 1;
+        if is_word(start, "query") && is_word(start + 1, "plan") {
+            start += 2;
+        }
+    }
+    let tokens = &all[start..];
     let Some(first) = tokens.first() else {
-        return false;
+        return explained;
     };
     if first.kind != TokenKind::Word || !first.text(statement).eq_ignore_ascii_case("pragma") {
         return false;
@@ -618,6 +638,13 @@ mod tests {
             "PRAGMA optimize",
             "PRAGMA",
             "SELECT 1; PRAGMA user_version = 7",
+            "EXPLAIN PRAGMA foreign_keys=OFF",
+            "EXPLAIN QUERY PLAN PRAGMA ignore_check_constraints=ON",
+            "EXPLAIN PRAGMA writable_schema=ON",
+            "EXPLAIN PRAGMA query_only=1",
+            "explain -- x\n query /* y */ plan pragma main.foreign_keys(0)",
+            "EXPLAIN",
+            "EXPLAIN QUERY PLAN",
         ] {
             let kinds = data_changes(text, &[Driver::Sqlite]);
             assert_eq!(kinds, ["PRAGMA"], "{text}");
@@ -631,6 +658,10 @@ mod tests {
             "PRAGMA integrity_check",
             "PRAGMA quick_check(10)",
             "SELECT 'PRAGMA user_version = 7'",
+            "EXPLAIN PRAGMA user_version",
+            "EXPLAIN QUERY PLAN PRAGMA table_info(users)",
+            "EXPLAIN SELECT 1",
+            "EXPLAIN QUERY PLAN SELECT * FROM users",
         ] {
             assert!(data_changes(text, &[Driver::Sqlite]).is_empty(), "{text}");
         }

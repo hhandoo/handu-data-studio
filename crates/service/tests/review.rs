@@ -200,6 +200,45 @@ fn sqlite_pragmas_that_change_the_file_need_approval() {
     h.close();
 }
 
+/// F37 (review): SQLite applies flag PRAGMAs while it compiles a
+/// statement, so `EXPLAIN PRAGMA …` and `EXPLAIN QUERY PLAN PRAGMA …` change
+/// the session as the PRAGMA itself does, and need approval too.
+#[test]
+fn explained_pragmas_need_approval() {
+    let f = fixture();
+    rusqlite::Connection::open(&f.db)
+        .and_then(|c| c.execute_batch("CREATE TABLE checked (x INTEGER CHECK (x > 0))"))
+        .expect("table");
+    let bad_row = sql(&f.conn, "INSERT INTO checked VALUES (-1)");
+    let h = f.host(listed(&bad_row));
+    for text in [
+        "EXPLAIN QUERY PLAN PRAGMA ignore_check_constraints=ON",
+        "EXPLAIN PRAGMA ignore_check_constraints = 1",
+        "explain /* x */ query plan pragma main.ignore_check_constraints(1)",
+        "EXPLAIN PRAGMA foreign_keys=OFF",
+        "EXPLAIN PRAGMA writable_schema=ON",
+        "EXPLAIN PRAGMA query_only=1",
+        "SELECT 1; EXPLAIN PRAGMA ignore_check_constraints=ON",
+    ] {
+        let e = h.run(&sql(&f.conn, text), &ctx()).expect_err(text);
+        assert!(
+            e.contains("was not approved") && e.contains("PRAGMA"),
+            "{text}: {e}"
+        );
+    }
+    // The session still enforces CHECK constraints.
+    let e = h.run(&bad_row, &ctx()).expect_err("CHECK still enforced");
+    assert!(e.contains("CHECK"), "{e}");
+    for text in [
+        "EXPLAIN PRAGMA user_version",
+        "EXPLAIN QUERY PLAN PRAGMA table_info(users)",
+        "EXPLAIN SELECT * FROM users",
+    ] {
+        h.run(&sql(&f.conn, text), &ctx()).expect(text);
+    }
+    h.close();
+}
+
 /// C3: SQL on Local DuckDB (which can read and write any file) from a run
 /// of the editor needs approval.
 #[test]
