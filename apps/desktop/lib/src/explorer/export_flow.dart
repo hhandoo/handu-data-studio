@@ -12,8 +12,12 @@ import 'explorer_tabs.dart' show ExportCancelled;
 /// nothing when the destination exists and reports `alreadyExists`. With
 /// `neutraliseFormulas`, CSV text cells that start like a spreadsheet formula
 /// get a leading `'`.
-typedef ExportAttempt =
-    Future<ExportResultDto> Function(String dest, ExportFormatDto format, {required bool overwrite, required bool neutraliseFormulas});
+typedef ExportAttempt = Future<ExportResultDto> Function(
+  String dest,
+  ExportFormatDto format, {
+  required bool overwrite,
+  required bool neutraliseFormulas,
+});
 
 /// Label of the export option that protects CSV files from formulas.
 const String neutraliseFormulasLabel = 'Mark text that starts like a formula (CSV)';

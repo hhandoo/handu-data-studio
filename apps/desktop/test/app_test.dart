@@ -5,6 +5,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_forge/src/app/app.dart';
 import 'package:handu_forge/src/app/app_controller.dart';
+import 'package:handu_forge/src/app/layout_prefs.dart';
 import 'package:handu_forge/src/app/scope.dart';
 import 'package:handu_forge/src/engine/engine.dart';
 import 'package:handu_forge/src/explorer/explorer_tabs.dart';
@@ -151,6 +152,49 @@ void main() {
     await exportCsv();
     expect(find.text('Replace existing file?'), findsNothing);
     expect(engine.written['/out/fresh.csv'], 500);
+  });
+
+  testWidgets('CSV exports mark formulas by default; the export menu turns it off and remembers it', (WidgetTester tester) async {
+    final engine = FakeEngine(rowCount: 5);
+    final dialogs = FakeDialogs('/out/people.csv');
+    final scope = await pumpApp(tester, engine, dialogs: dialogs);
+    scope.app.setWorkspace(Workspace.explorer);
+    await scope.explorer.openFile('/data/people.csv');
+    await tester.pumpAndSettle();
+    expect(scope.app.layout.neutraliseCsvFormulas, isTrue);
+
+    Future<void> exportCsv() async {
+      await tester.tap(find.byTooltip('Export rows'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export as CSV…'));
+      await tester.pumpAndSettle();
+    }
+
+    await exportCsv();
+    expect(engine.exportNeutralise, <bool>[true]);
+
+    // The option is in the export menu, checked.
+    await tester.tap(find.byTooltip('Export rows'));
+    await tester.pumpAndSettle();
+    final option = find.widgetWithText(CheckboxMenuButton, 'Mark text that starts like a formula (CSV)');
+    expect(tester.widget<CheckboxMenuButton>(option).value, isTrue);
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    expect(scope.app.layout.neutraliseCsvFormulas, isFalse);
+    expect(LayoutPrefs.fromJson(engine.layout).neutraliseCsvFormulas, isFalse, reason: 'remembered');
+    if (find.text('Export as CSV…').evaluate().isEmpty) {
+      await tester.tap(find.byTooltip('Export rows'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Export as CSV…'));
+    await tester.pumpAndSettle();
+    expect(engine.exportNeutralise, <bool>[true, false]);
+  });
+
+  test('layout preferences written before the option existed keep formulas marked', () {
+    expect(LayoutPrefs.fromJson('{"navCollapsed": true}').neutraliseCsvFormulas, isTrue);
+    expect(LayoutPrefs.fromJson('{"neutraliseCsvFormulas": false}').neutraliseCsvFormulas, isFalse);
+    expect(const LayoutPrefs().neutraliseCsvFormulas, isTrue);
   });
 
   testWidgets('database files list tables and open them read-only', (WidgetTester tester) async {

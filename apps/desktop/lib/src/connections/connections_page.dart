@@ -301,7 +301,10 @@ class _ImportReviewDialogState extends State<_ImportReviewDialog> {
                               text: e.name,
                               style: const TextStyle(fontWeight: FontWeight.w600),
                             ),
-                            TextSpan(text: '  ${e.driver} · ${e.host.isEmpty ? e.filePath : '${e.host}:${e.port}'}${e.readOnly ? ' · read-only' : ''}'),
+                            TextSpan(
+                              text:
+                                  '  ${e.driver} · ${e.host.isEmpty ? e.filePath : '${e.host}:${e.port}'}${e.readOnly ? ' · read-only' : ''}',
+                            ),
                             if (tlsWarning(e) case final String w)
                               TextSpan(
                                 text: '  · TLS ${e.tlsMode.name}: $w',

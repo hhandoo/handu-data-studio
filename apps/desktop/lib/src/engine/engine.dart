@@ -186,6 +186,7 @@ abstract interface class Engine {
   Future<void> cancelConnectionWork(String id);
   Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite});
   Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path);
+
   /// Passwords of an older export (not tied to their connection settings,
   /// see `ConnectionsFileSummaryDto.passwordsBound`) are only imported with
   /// [acceptUnboundPasswords].
@@ -725,7 +726,8 @@ class BridgeEngine implements Engine {
     required ExportFormatDto format,
     required bool overwrite,
     required bool neutraliseFormulas,
-  }) => rust.exportSql(session: session, sql: sql, dest: dest, format: format, overwrite: overwrite, neutraliseFormulas: neutraliseFormulas);
+  }) =>
+      rust.exportSql(session: session, sql: sql, dest: dest, format: format, overwrite: overwrite, neutraliseFormulas: neutraliseFormulas);
   @override
   Future<ExportResultDto> exportFromConnection(
     String id,

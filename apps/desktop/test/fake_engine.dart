@@ -822,7 +822,11 @@ class FakeEngine implements Engine {
       throw Exception('this export was made by an older version');
     }
     final withPasswords = passphrase != null && connectionsFileSummary.hasPasswords;
-    return ImportReportDto(connections: connectionsFileSummary.connections, folders: connectionsFileSummary.folders, passwords: withPasswords ? 1 : 0);
+    return ImportReportDto(
+      connections: connectionsFileSummary.connections,
+      folders: connectionsFileSummary.folders,
+      passwords: withPasswords ? 1 : 0,
+    );
   }
 
   // ---- Data Modeler -------------------------------------------------------------

@@ -253,6 +253,7 @@ void main() {
       dest: itemsCsv,
       format: ExportFormatDto.csv,
       overwrite: false,
+      neutraliseFormulas: true,
     );
     expect(itemsExport.rows, 2);
     expect(File(itemsCsv).readAsStringSync(), 'id,name\n1,pen\n2,ink\n');
@@ -264,6 +265,7 @@ void main() {
         dest: '${tmp.path}/x.csv',
         format: ExportFormatDto.csv,
         overwrite: false,
+        neutraliseFormulas: true,
       ),
       throwsA(anything),
     );
@@ -530,7 +532,14 @@ void main() {
     expect((await engine.prepPreview(session, json, -1, 100)).result.rows, hasLength(4));
 
     // A run writes every row of the copy.
-    final out = await engine.prepRunToFile(session, json, dest: '${tmp.path}/sales.csv', format: ExportFormatDto.csv, overwrite: false);
+    final out = await engine.prepRunToFile(
+      session,
+      json,
+      dest: '${tmp.path}/sales.csv',
+      format: ExportFormatDto.csv,
+      overwrite: false,
+      neutraliseFormulas: true,
+    );
     expect(out.written, isTrue);
     expect(out.rows, 4);
     expect(File('${tmp.path}/sales.csv').readAsLinesSync(), hasLength(5));
