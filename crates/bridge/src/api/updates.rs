@@ -169,6 +169,24 @@ fn status(state: UpdateState, message: impl Into<String>) -> UpdateStatus {
     }
 }
 
+/// The target this build can install an update on, or what to tell the user
+/// on a platform where it cannot.
+fn in_app_update_target(target: Option<InstallTarget>) -> Result<InstallTarget, Box<UpdateStatus>> {
+    match target {
+        None => Err(Box::new(status(
+            UpdateState::NotConfigured,
+            "Updates for this platform are delivered by the platform's app store.",
+        ))),
+        // The APK handoff to Android's package installer is not implemented, so
+        // an offer could be downloaded but never installed.
+        Some(t) if t.kind == PackageKind::Apk => Err(Box::new(status(
+            UpdateState::NotConfigured,
+            "In-app updates are not available on Android yet. Download new versions from the releases page.",
+        ))),
+        Some(t) => Ok(t),
+    }
+}
+
 /// Check GitHub Releases. `manual` bypasses the schedule (but never offline
 /// mode). Automatic checks that are not due return `Disabled` quietly.
 pub fn check_updates(manual: bool) -> Result<UpdateStatus> {
@@ -180,20 +198,10 @@ pub fn check_updates(manual: bool) -> Result<UpdateStatus> {
             "This build has no update source configured.",
         ));
     }
-    let Some(target) = InstallTarget::detect() else {
-        return Ok(status(
-            UpdateState::NotConfigured,
-            "Updates for this platform are delivered by the platform's app store.",
-        ));
+    let target = match in_app_update_target(InstallTarget::detect()) {
+        Ok(t) => t,
+        Err(not_here) => return Ok(*not_here),
     };
-    if target.kind == PackageKind::Apk {
-        // The APK handoff to Android's package installer is not implemented, so
-        // an offer could be downloaded but never installed.
-        return Ok(status(
-            UpdateState::NotConfigured,
-            "In-app updates are not available on Android yet. Download new versions from the releases page.",
-        ));
-    }
     let p = prefs()?;
     let now = Utc::now();
     if !manual && !p.automatic_check_due(now, last_check()?) {
@@ -414,4 +422,49 @@ pub fn release_history() -> Result<Vec<ReleaseHistoryEntry>> {
             prerelease: r.prerelease,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hds_updater::artifact::{Arch, Os};
+
+    /// HDS-022: on Android no update is offered (its APK could be downloaded
+    /// but not installed); the user is pointed at the releases page instead.
+    #[test]
+    fn android_reports_no_in_app_updates_and_points_at_the_releases_page() {
+        let android = InstallTarget {
+            os: Os::from_rust("android").expect("android"),
+            arch: Arch::Arm64,
+            kind: PackageKind::Apk,
+        };
+        let Err(s) = in_app_update_target(Some(android)) else {
+            panic!("Android must not get an update offer");
+        };
+        assert!(matches!(s.state, UpdateState::NotConfigured));
+        assert!(s.message.contains("releases page"), "{}", s.message);
+        assert_eq!(
+            (s.release_url.as_deref(), s.artifact_name.as_deref()),
+            (None, None)
+        );
+
+        let Err(s) = in_app_update_target(None) else {
+            panic!("no target, no offer");
+        };
+        assert!(matches!(s.state, UpdateState::NotConfigured));
+
+        for kind in [
+            PackageKind::Deb,
+            PackageKind::AppImage,
+            PackageKind::WindowsSetupExe,
+            PackageKind::Dmg,
+        ] {
+            let t = InstallTarget {
+                os: Os::Linux,
+                arch: Arch::X64,
+                kind,
+            };
+            assert!(in_app_update_target(Some(t)).is_ok(), "{kind:?}");
+        }
+    }
 }
