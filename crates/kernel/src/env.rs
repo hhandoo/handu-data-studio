@@ -317,6 +317,8 @@ impl EnvStore {
         if dir.exists() {
             return Err(KernelError::Exists(format!("environment {name:?}")));
         }
+        // A base too old for kernels makes no environment at all.
+        python::probe(base)?;
         fs::create_dir_all(&self.root).map_err(|e| KernelError::io(&self.root, e))?;
         let mut cmd = Command::new(base);
         cmd.args(["-I", "-m", "venv"]);

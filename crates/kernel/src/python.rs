@@ -59,7 +59,10 @@ struct Probe {
     pandas: Option<String>,
 }
 
-/// Run `executable` and describe it. Fails if it is not a working Python 3.9+.
+/// Run `executable` and describe it. Fails if it is not a working Python
+/// 3.11 or newer: older ones cannot keep a notebook's folder off the import
+/// path of the Pythons a kernel starts (HDS-116), and are past their end of
+/// life.
 pub fn probe(executable: &Path) -> KernelResult<PythonInfo> {
     if !executable.is_file() {
         return Err(KernelError::NoPython(format!(
@@ -89,9 +92,9 @@ pub fn probe(executable: &Path) -> KernelResult<PythonInfo> {
         .take(2)
         .map(|s| s.parse::<u32>().unwrap_or(0))
         .collect::<Vec<_>>();
-    if minor_ok.first() != Some(&3) || minor_ok.get(1).copied().unwrap_or(0) < 9 {
+    if minor_ok.first() != Some(&3) || minor_ok.get(1).copied().unwrap_or(0) < 11 {
         return Err(KernelError::NoPython(format!(
-            "Python {} is too old; notebooks need Python 3.9 or newer",
+            "Python {} is too old; notebooks need Python 3.11 or newer",
             p.version
         )));
     }

@@ -780,3 +780,202 @@ fn spark_sql_cells_run_in_local_spark_within_the_kernel_limits() {
         k.shutdown(Duration::from_secs(5));
     }
 }
+
+/// Inodes of the internet sockets listening on this machine.
+#[cfg(target_os = "linux")]
+fn listening_inet_inodes() -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        let Ok(text) = std::fs::read_to_string(table) else {
+            continue;
+        };
+        for row in text.lines().skip(1) {
+            let cols: Vec<&str> = row.split_whitespace().collect();
+            if cols.get(3) == Some(&"0A")
+                && let Some(inode) = cols.get(9)
+            {
+                out.insert(inode.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Security scan 2026-12-22 (F43, HDS-071; C80): on Unix the kernel's
+/// channels are local sockets in a folder only this user can open, not
+/// loopback TCP ports that any local user can connect to (and take first).
+#[cfg(unix)]
+#[test]
+fn kernel_channels_are_private_local_sockets() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(py) = python_or_skip() else { return };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let k = Kernel::start(spec(&py, dir.path())).expect("start");
+    let conn = std::fs::read_dir(dir.path().join("runtime"))
+        .expect("runtime")
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|x| x == "json"))
+        .expect("connection file");
+    let info: Value =
+        serde_json::from_str(&std::fs::read_to_string(&conn).expect("read")).expect("json");
+    assert_eq!(info["transport"], "ipc", "{info}");
+    let prefix = PathBuf::from(info["ip"].as_str().expect("ip"));
+    let folder = prefix.parent().expect("folder");
+    let mode = std::fs::metadata(folder)
+        .expect("folder")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700, "{}", folder.display());
+    for key in [
+        "shell_port",
+        "iopub_port",
+        "stdin_port",
+        "control_port",
+        "hb_port",
+    ] {
+        let port = info[key].as_u64().expect("port");
+        let socket = PathBuf::from(format!("{}-{port}", prefix.display()));
+        let meta = std::fs::symlink_metadata(&socket).expect("socket file");
+        use std::os::unix::fs::FileTypeExt;
+        assert!(meta.file_type().is_socket(), "{}", socket.display());
+    }
+    // None of the five channels is an internet port. The one loopback port
+    // the kernel may still listen on is ipykernel's own pipe for output of
+    // forked child processes: a PULL socket that sends nothing and drops
+    // messages without the kernel's random token. (Before, all five
+    // channels listened there too.)
+    #[cfg(target_os = "linux")]
+    {
+        let listening = listening_inet_inodes();
+        let fds = std::fs::read_dir(format!("/proc/{}/fd", k.pid())).expect("fds");
+        let inet = fds
+            .filter_map(Result::ok)
+            .filter_map(|fd| std::fs::read_link(fd.path()).ok())
+            .filter_map(|t| {
+                t.display()
+                    .to_string()
+                    .strip_prefix("socket:[")
+                    .and_then(|t| t.strip_suffix(']'))
+                    .map(str::to_string)
+            })
+            .filter(|inode| listening.contains(inode))
+            .count();
+        assert!(inet <= 1, "the kernel listens on {inet} internet ports");
+    }
+    let mut h = Collect::new();
+    k.execute("6 * 7", &mut h).expect("run");
+    assert_eq!(h.text(), "42");
+    assert!(k.heartbeat(Duration::from_secs(5)));
+    k.shutdown(Duration::from_secs(5));
+    let left = std::fs::read_dir(folder)
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .filter(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with(&*prefix.file_name().expect("name").to_string_lossy())
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(left, 0, "the kernel's sockets are removed");
+}
+
+/// Security scan 2026-12-22 (F28): with the network blocked, kernel code
+/// cannot listen for, or accept, connections either. `listen()` on a socket
+/// that was never bound picks a port itself, which a bind rule never sees.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kernel_without_network_access_cannot_listen_for_connections() {
+    let Some(py) = python_or_skip() else { return };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut s = spec(&py, dir.path());
+    s.limits.block_network = true;
+    let k = match Kernel::start(s) {
+        Ok(k) => k,
+        Err(e) if e.to_string().contains("Linux 6.7") => {
+            eprintln!("skipped: {e}");
+            return;
+        }
+        Err(e) => panic!("start: {e}"),
+    };
+    let probe = r#"import socket, subprocess, sys
+def attempt(f):
+    try:
+        f()
+        return "allowed"
+    except OSError as e:
+        return "blocked"
+def serve(family):
+    s = socket.socket(family, socket.SOCK_STREAM)
+    s.listen()
+    print("port", s.getsockname(), file=sys.stderr)
+print("listen", attempt(lambda: serve(socket.AF_INET)))
+print("listen6", attempt(lambda: serve(socket.AF_INET6)))
+print("tcp", attempt(lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM)))
+child = subprocess.run([sys.executable, "-c", "import socket; s = socket.socket(); s.listen()"], capture_output=True, text=True)
+print("child", "blocked" if child.returncode != 0 and "PermissionError" in child.stderr else "allowed")
+"#;
+    let mut h = Collect::new();
+    k.execute(probe, &mut h).expect("run");
+    assert_eq!(
+        h.text_where(|o| o.get("name").and_then(Value::as_str) != Some("stderr"))
+            .trim(),
+        "listen blocked\nlisten6 blocked\ntcp blocked\nchild blocked",
+        "{:?}",
+        h.outputs.outputs()
+    );
+    let mut h = Collect::new();
+    k.execute("21 * 2", &mut h).expect("run");
+    assert_eq!(h.text(), "42");
+    k.shutdown(Duration::from_secs(5));
+}
+
+/// HDS-116 residual: Python 3.9 and 3.10 have no `PYTHONSAFEPATH`, so a
+/// child interpreter a notebook starts from its folder (multiprocessing,
+/// `%pip`, Spark workers) would import modules planted beside it. Kernels
+/// need Python 3.11 or newer, and say so. Set `HDS_TEST_OLD_PYTHON` to a
+/// Python 3.9 or 3.10.
+#[test]
+fn kernels_on_python_older_than_3_11_are_refused() {
+    let Some(old) = std::env::var_os("HDS_TEST_OLD_PYTHON").filter(|p| !p.is_empty()) else {
+        eprintln!("skipped: set HDS_TEST_OLD_PYTHON to a Python 3.9 or 3.10");
+        return;
+    };
+    let old = PathBuf::from(old);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let marker = dir.path().join("planted-ran");
+    std::fs::write(
+        dir.path().join("ipykernel_launcher.py"),
+        format!(
+            "open({:?}, 'a').write('ran')\n",
+            marker.display().to_string()
+        ),
+    )
+    .expect("plant");
+    let e = Kernel::start(spec(&old, dir.path()))
+        .err()
+        .expect("refused");
+    assert!(e.to_string().contains("Python 3.11 or newer"), "{e}");
+    assert!(!marker.exists());
+    // The Python panel says so before a kernel is tried.
+    let e = python::probe(&old).expect_err("too old");
+    assert!(e.to_string().contains("Python 3.11 or newer"), "{e}");
+}
+
+/// An environment is not made from a Python too old for kernels.
+#[test]
+fn environments_are_not_made_from_python_older_than_3_11() {
+    let Some(old) = std::env::var_os("HDS_TEST_OLD_PYTHON").filter(|p| !p.is_empty()) else {
+        eprintln!("skipped: set HDS_TEST_OLD_PYTHON to a Python 3.9 or 3.10");
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = EnvStore::new(dir.path().join("envs"));
+    let e = store
+        .create("old", Path::new(&old), false)
+        .expect_err("too old");
+    assert!(e.to_string().contains("Python 3.11 or newer"), "{e}");
+    assert!(!dir.path().join("envs").join("old").exists());
+}
