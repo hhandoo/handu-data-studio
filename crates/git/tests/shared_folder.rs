@@ -1281,10 +1281,85 @@ fn symbolic_links_anywhere_in_a_git_folder_are_refused() {
         root.join(".git/hooks/pre-commit"),
     )
     .expect("link");
-    Repository::open(&root)
-        .expect("a linked hook still opens")
-        .status()
-        .expect("status");
+    // A linked hook is refused too: the shared `HEAD` (or any symbolic
+    // ref) may name `hooks/<name>` as its branch, and libgit2 then writes
+    // the new commit id through the link. `core.hooksPath` is the way to
+    // keep hooks in the project.
+    let e = Repository::open(&root).expect_err("a linked hook");
+    assert!(
+        e.to_string()
+            .contains(".git/hooks/pre-commit is a symbolic link"),
+        "{e}"
+    );
+    assert!(e.to_string().contains("core.hooksPath"), "{e}");
+}
+
+/// A symbolic link in any folder named `hooks` is a place where libgit2
+/// writes when a ref names it: a shared `HEAD` of `ref: refs/heads/hooks/x`
+/// (with a decoy `HEAD` file next to that `hooks` folder), or of
+/// `ref: hooks/x` in the real hooks folder, made a commit write the commit
+/// id and the reflog line through the links, outside the project.
+#[cfg(unix)]
+#[test]
+fn a_ref_named_like_a_hook_cannot_write_through_a_link() {
+    use std::os::unix::fs::symlink;
+    type Layout = fn(&Path, &Path);
+    let layouts: [(&str, Layout); 4] = [
+        ("refs/heads/hooks with decoy HEAD files", |root, outside| {
+            let g = root.join(".git");
+            fs::create_dir_all(g.join("refs/heads/hooks")).expect("dir");
+            fs::create_dir_all(g.join("logs/refs/heads/hooks")).expect("dir");
+            fs::write(g.join("refs/heads/HEAD"), "ref: refs/heads/main\n").expect("decoy");
+            fs::write(g.join("logs/refs/heads/HEAD"), "").expect("decoy");
+            symlink(outside.join("ref"), g.join("refs/heads/hooks/x")).expect("link");
+            symlink(outside.join("log"), g.join("logs/refs/heads/hooks/x")).expect("link");
+            fs::write(g.join("HEAD"), "ref: refs/heads/hooks/x\n").expect("head");
+        }),
+        ("the real hooks folder", |root, outside| {
+            let g = root.join(".git");
+            fs::create_dir_all(g.join("hooks")).expect("dir");
+            symlink(outside.join("ref"), g.join("hooks/x")).expect("link");
+            fs::write(g.join("HEAD"), "ref: hooks/x\n").expect("head");
+        }),
+        (
+            "the real hooks folder, through a branch",
+            |root, outside| {
+                let g = root.join(".git");
+                fs::create_dir_all(g.join("hooks")).expect("dir");
+                symlink(outside.join("ref"), g.join("hooks/x")).expect("link");
+                fs::write(g.join("refs/heads/main"), "ref: hooks/x\n").expect("ref");
+            },
+        ),
+        ("a module repository's hooks folder", |root, outside| {
+            let m = root.join(".git/modules/m");
+            fs::create_dir_all(m.join("refs/heads/hooks")).expect("dir");
+            fs::create_dir_all(m.join("objects")).expect("dir");
+            fs::write(m.join("HEAD"), "ref: refs/heads/hooks/x\n").expect("head");
+            fs::write(m.join("refs/heads/HEAD"), "").expect("decoy");
+            symlink(outside.join("ref"), m.join("refs/heads/hooks/x")).expect("link");
+        }),
+    ];
+    for (what, plant) in layouts {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (root, outside, repo) = project(dir.path());
+        drop(repo);
+        let head = fs::read_to_string(root.join(".git/refs/heads/main")).expect("main");
+        fs::write(outside.join("ref"), &head).expect("write");
+        fs::write(outside.join("log"), "").expect("write");
+        plant(&root, &outside);
+        write(&root, "b.txt", "b\n");
+        let r = Repository::open(&root).and_then(|r| {
+            r.status()?;
+            r.stage_all()?;
+            r.commit("Second", false)
+        });
+        let after_ref = fs::read_to_string(outside.join("ref")).expect("read");
+        let after_log = fs::read_to_string(outside.join("log")).expect("read");
+        assert_eq!(after_ref, head, "{what}: commit id written outside ({r:?})");
+        assert_eq!(after_log, "", "{what}: reflog written outside ({r:?})");
+        let e = r.expect_err(what);
+        assert!(e.to_string().contains("is a symbolic link"), "{what}: {e}");
+    }
 }
 
 /// A submodule's `.git` file may point into `.git/modules`, but not through a
