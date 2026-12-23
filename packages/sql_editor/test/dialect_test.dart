@@ -242,5 +242,75 @@ void main() {
       // unless a statement starts with a data-changing keyword.
       expect(kinds('SELECT 1 # delete old rows later', SqlDialect.mysql), isEmpty);
     });
+
+    test('EXPLAIN with a quoted or unknown option asks (PostgreSQL reads "analyze" as ANALYZE)', () {
+      for (final sql in <String>[
+        'EXPLAIN ("analyze") DELETE FROM orders',
+        'EXPLAIN ("ANALYZE" true) DELETE FROM orders',
+        'EXPLAIN (VERBOSE, "analyse") DELETE FROM orders',
+        r'EXPLAIN (U&"\0061nalyze") DELETE FROM orders',
+        'EXPLAIN (some_new_option) DELETE FROM orders',
+      ]) {
+        expect(kinds(sql), isNotEmpty, reason: sql);
+      }
+      expect(kinds('EXPLAIN ("analyze") DELETE FROM orders'), contains('EXPLAIN ANALYZE'));
+      // Read as MySQL "analyze" is a string; the PostgreSQL reading still asks.
+      expect(kinds('EXPLAIN ("analyze") DELETE FROM orders', SqlDialect.mysql), contains('EXPLAIN ANALYZE'));
+      for (final sql in <String>[
+        'EXPLAIN (VERBOSE, COSTS OFF, FORMAT JSON) SELECT 1',
+        'EXPLAIN (FORMAT YAML, BUFFERS false, SETTINGS on) DELETE FROM t',
+        'EXPLAIN SELECT "analyze" FROM t',
+      ]) {
+        expect(kinds(sql), isEmpty, reason: sql);
+      }
+    });
+
+    test('SQLite pragmas set with a parenthesised value ask', () {
+      for (final sql in <String>[
+        'PRAGMA user_version(5)',
+        'PRAGMA main.journal_mode(OFF)',
+        'PRAGMA journal_mode(OFF)',
+        'PRAGMA foreign_keys(0)',
+        'PRAGMA schema_version(7)',
+        'PRAGMA page_size(4096)',
+        "PRAGMA encoding('UTF-16')",
+        'PRAGMA main.user_version = 5',
+        'PRAGMA user_version = 5',
+      ]) {
+        expect(kinds(sql, SqlDialect.sqlite), <String>{'PRAGMA'}, reason: sql);
+      }
+      for (final sql in <String>[
+        'PRAGMA user_version',
+        'PRAGMA main.journal_mode',
+        'PRAGMA foreign_keys',
+        'PRAGMA table_info(t)',
+        'PRAGMA main.table_info(t)',
+        'PRAGMA integrity_check(10)',
+        'PRAGMA foreign_key_check(t)',
+      ]) {
+        expect(kinds(sql, SqlDialect.sqlite), isEmpty, reason: sql);
+      }
+      expect(kinds("PRAGMA storage_info('t')", SqlDialect.duckdb), isEmpty);
+    });
+
+    test('a change hidden by a server string-escape setting is found past the first word', () {
+      // PostgreSQL with standard_conforming_strings = off reads '\'' as a quote.
+      expect(kinds(r"SELECT '\''; WITH d AS (DELETE FROM t RETURNING 1) SELECT 1; -- '"), contains('DELETE'));
+      expect(kinds(r"WITH x AS (SELECT '\''), d AS (DELETE FROM t RETURNING 1) SELECT 1 -- '"), contains('DELETE'));
+      // MySQL with NO_BACKSLASH_ESCAPES reads 'a\' as a whole string.
+      expect(kinds(r"SELECT 'a\'; SELECT * FROM t INTO OUTFILE '/tmp/x'; -- '", SqlDialect.mysql), contains('SELECT INTO'));
+      expect(kinds(r"SELECT 'a\'; INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a=1; -- '", SqlDialect.mysql), contains('UPDATE'));
+      // Ordinary strings with backslashes still pass.
+      expect(kinds(r"SELECT 'C:\path\' FROM t"), isEmpty);
+      expect(kinds(r"INSERT INTO notes VALUES ('don\'t; worry')", SqlDialect.mysql), isEmpty);
+      expect(kinds(r"SELECT 'it\'s; fine' FROM t # note", SqlDialect.mysql), isEmpty);
+    });
+
+    test('CREATE SCHEMA with schema elements asks', () {
+      expect(kinds('CREATE SCHEMA s GRANT SELECT ON t TO PUBLIC'), isNotEmpty);
+      expect(kinds('CREATE SCHEMA s CREATE TABLE t (a int) CREATE TRIGGER tr AFTER INSERT ON t EXECUTE FUNCTION f()'), isNotEmpty);
+      expect(kinds('CREATE SCHEMA s'), isEmpty);
+      expect(kinds('CREATE SCHEMA IF NOT EXISTS s AUTHORIZATION u'), isEmpty);
+    });
   });
 }

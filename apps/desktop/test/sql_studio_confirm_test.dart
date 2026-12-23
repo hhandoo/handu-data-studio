@@ -84,6 +84,17 @@ void main() {
     ('F57 MySQL # comment', 'mysql', "SELECT 1 # ';\n; DELETE FROM t; -- '", 'DELETE'),
     ('C76 PostgreSQL nested comment', 'postgres', "SELECT /* /* */ 'x */; DROP TABLE t; --'", 'DROP'),
     ('C76 DuckDB nested comment', 'duckdb', "SELECT /* /* */ 'x */; DROP TABLE t; --'", 'DROP'),
+    ('F13 EXPLAIN with a quoted ANALYZE option', 'postgres', 'EXPLAIN ("analyze") DELETE FROM orders', 'EXPLAIN ANALYZE'),
+    ('F13 PRAGMA set with (value)', 'sqlite', 'PRAGMA user_version(5)', 'PRAGMA'),
+    ('F13 PRAGMA journal_mode(OFF)', 'sqlite', 'PRAGMA main.journal_mode(OFF)', 'PRAGMA'),
+    ('F13 CREATE SCHEMA with a GRANT', 'postgres', 'CREATE SCHEMA s GRANT SELECT ON t TO PUBLIC', 'CREATE SCHEMA'),
+    (
+      'F25 PostgreSQL standard_conforming_strings off, change past the first word',
+      'postgres',
+      r"SELECT '\''; WITH d AS (DELETE FROM t RETURNING 1) SELECT 1; -- '",
+      'DELETE',
+    ),
+    ('F25 MySQL NO_BACKSLASH_ESCAPES, INTO OUTFILE', 'mysql', r"SELECT 'a\'; SELECT * FROM t INTO OUTFILE '/tmp/x'; -- '", 'SELECT INTO'),
     ('unknown statement kind asks', 'postgres', 'VACUUM FULL orders', 'VACUUM'),
     ('unterminated quote asks', 'postgres', "SELECT 'open", 'unterminated'),
   ];
@@ -142,6 +153,62 @@ void main() {
     final (scope, tab) = await connectedTab(tester, engine, 'mysql');
     await expectNoConfirmation(tester, engine, tab, scope, r"SELECT 'it\'s; fine', `odd;name` FROM t # trailing");
     expect(engine.executed.last.$3, r"SELECT 'it\'s; fine', `odd;name` FROM t # trailing", reason: 'one statement, sent whole');
+  });
+
+  group('Local DuckDB', () {
+    Future<(AppScope, SqlStudioTab)> localTab(WidgetTester tester, FakeEngine engine) async {
+      final scope = await pumpStudio(tester, engine);
+      final tab = scope.sqlStudio.newTab(target: const LocalTarget());
+      await tester.pumpAndSettle();
+      return (scope, tab);
+    }
+
+    int localRuns(FakeEngine engine) => engine.calls.where((String c) => c.startsWith('sql:')).length;
+
+    testWidgets('F7: a hidden COPY … TO a file asks first', (WidgetTester tester) async {
+      final engine = FakeEngine();
+      final (scope, tab) = await localTab(tester, engine);
+      for (final sql in <String>[
+        r"SELECT E'\''; COPY (SELECT 1) TO '/tmp/x.csv'; -- '",
+        "COPY (SELECT 1) TO '/tmp/x.csv'",
+        "ATTACH '/tmp/other.duckdb' AS o",
+        "EXPORT DATABASE '/tmp/dump'",
+        'INSTALL httpfs',
+      ]) {
+        final sent = localRuns(engine);
+        await typeSql(tester, scope, sql);
+        unawaited(tab.run(RunScope.script));
+        await tester.pumpAndSettle();
+        expect(find.text('Use files on this computer?'), findsOneWidget, reason: 'no confirmation for: $sql');
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(localRuns(engine), sent, reason: 'cancelled: nothing runs for: $sql');
+      }
+    });
+
+    testWidgets('ordinary local statements run without asking', (WidgetTester tester) async {
+      final engine = FakeEngine();
+      final (scope, tab) = await localTab(tester, engine);
+      for (final sql in <String>['SELECT 1', 'CREATE TABLE t AS SELECT 1 AS a', 'DROP TABLE t', "SELECT * FROM read_csv('a.csv')"]) {
+        final sent = localRuns(engine);
+        await typeSql(tester, scope, sql);
+        unawaited(tab.run(RunScope.script));
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsNothing, reason: 'unexpected confirmation for: $sql');
+        expect(localRuns(engine), greaterThan(sent), reason: 'runs without asking: $sql');
+      }
+    });
+
+    testWidgets('a confirmed local COPY runs', (WidgetTester tester) async {
+      final engine = FakeEngine();
+      final (scope, tab) = await localTab(tester, engine);
+      await typeSql(tester, scope, "COPY (SELECT 1) TO '/tmp/x.csv'");
+      unawaited(tab.run(RunScope.script));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('Run')));
+      await tester.pumpAndSettle();
+      expect(engine.calls, contains("sql:COPY (SELECT 1) TO '/tmp/x.csv'"));
+    });
   });
 
   testWidgets('the editor highlights and formats with the target database\'s rules', (WidgetTester tester) async {

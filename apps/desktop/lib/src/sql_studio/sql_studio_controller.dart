@@ -264,29 +264,47 @@ class SqlStudioTab extends ChangeNotifier {
     return at == null ? const <(String, int)>[] : <(String, int)>[(at.text, at.start)];
   }
 
+  /// Statement kinds that, on the tab's own in-memory DuckDB session, read
+  /// or write files on this computer or fetch and load extensions.
+  static const Set<String> _localFileKinds = <String>{'COPY', 'EXPORT', 'IMPORT', 'ATTACH', 'INSTALL', 'LOAD'};
+
   /// On a writable server connection, statements that may drop, empty or
   /// change data or structure are run only after the user confirms them;
-  /// when the check cannot tell, it asks ([sqlChangeKinds]). With no page
-  /// to ask (`confirmChanges` unset) they are refused.
-  bool _needsConfirmation(List<(String, int)> statements) =>
-      _target is ConnectionTarget && !(session?.readOnly ?? true) && _changeKinds(statements).isNotEmpty;
+  /// when the check cannot tell, it asks ([sqlChangeKinds]). On Local
+  /// DuckDB (an in-memory database) only statements that use files or
+  /// extensions ([_localFileKinds]) ask. With no page to ask
+  /// (`confirmChanges` unset) they are refused.
+  bool _needsConfirmation(List<(String, int)> statements) => _confirmKinds(statements).isNotEmpty;
 
-  Set<String> _changeKinds(List<(String, int)> statements) => <String>{
-    for (final s in statements) ...sqlChangeKinds(s.$1, dialect: dialect),
-  };
+  Set<String> _confirmKinds(List<(String, int)> statements) {
+    final kinds = <String>{for (final s in statements) ...sqlChangeKinds(s.$1, dialect: dialect)};
+    return switch (_target) {
+      LocalTarget() => kinds.intersection(_localFileKinds),
+      ConnectionTarget() => (session?.readOnly ?? true) ? const <String>{} : kinds,
+    };
+  }
 
   Future<bool> _confirmChanges(List<(String, int)> statements) async {
-    final kinds = _changeKinds(statements);
+    final kinds = _confirmKinds(statements);
     final confirm = _owner.confirmChanges;
+    final local = _target is LocalTarget;
     if (confirm == null) {
-      _owner.app.notify('Statements that change the database need confirmation; open SQL Studio to run them.', isError: true);
+      _owner.app.notify(
+        local
+            ? 'Statements that use files need confirmation; open SQL Studio to run them.'
+            : 'Statements that change the database need confirmation; open SQL Studio to run them.',
+        isError: true,
+      );
       return false;
     }
     final n = statements.length;
+    final what =
+        '${n == 1 ? 'This statement' : 'These $n statements'} will run on $targetLabel and include ${(kinds.toList()..sort()).join(', ')}.';
     final ok = await confirm(
-      'Change the database?',
-      '${n == 1 ? 'This statement' : 'These $n statements'} will run on $targetLabel and include ${(kinds.toList()..sort()).join(', ')}. '
-          'This cannot be undone from here.',
+      local ? 'Use files on this computer?' : 'Change the database?',
+      local
+          ? '$what They can read or write files on this computer, or fetch and load extensions.'
+          : '$what This cannot be undone from here.',
     );
     return ok && !_closed;
   }

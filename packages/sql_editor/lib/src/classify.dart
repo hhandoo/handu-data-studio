@@ -15,11 +15,18 @@ import 'tokenizer.dart';
 /// comment — is asked about.
 ///
 /// The statement is read with [dialect]'s rules (the target database), and
-/// then also with every other dialect's: when another reading splits off a
-/// statement that starts with a data-changing keyword (through a different
-/// quoting or comment rule, an executable comment, …), that counts too, so
-/// a lexical difference between this app and the server (or a server
-/// setting such as MySQL's `NO_BACKSLASH_ESCAPES`) cannot hide a change.
+/// then twice more:
+///
+/// - On PostgreSQL, MySQL and generic text, with the other backslash rule
+///   for plain strings, as a server setting may read them (MySQL
+///   `NO_BACKSLASH_ESCAPES`, PostgreSQL `standard_conforming_strings =
+///   off`). Every check applies to that reading, except that an unknown
+///   statement kind or an unterminated quote there does not count.
+/// - With every other dialect's rules. There, only a statement that starts
+///   with a data-changing keyword (or is `EXPLAIN ANALYZE` or `CREATE OR
+///   REPLACE`) counts, so that comment text another dialect would read as
+///   code does not raise a question. A change past the first word of a
+///   statement that only another dialect splits off is not seen.
 ///
 /// Returns the kinds found (upper case, such as `DELETE` or
 /// `EXPLAIN ANALYZE`); empty when the statement only reads.
@@ -28,10 +35,20 @@ import 'tokenizer.dart';
 /// they cannot be told apart from reading functions here.
 Set<String> sqlChangeKinds(String statement, {SqlDialect dialect = SqlDialect.generic}) {
   final kinds = <String>{};
+  void add(String? kind) {
+    if (kind != null) {
+      kinds.add(kind);
+    }
+  }
+
   for (final piece in splitSqlStatements(statement, dialect: dialect)) {
-    final k = _classify(piece.text, dialect, strict: true);
-    if (k != null) {
-      kinds.add(k);
+    add(_classify(piece.text, dialect, _Reading.strict));
+  }
+  // Servers whose string escapes depend on a setting.
+  if (dialect == SqlDialect.postgres || dialect == SqlDialect.mysql || dialect == SqlDialect.generic) {
+    final flipped = dialect != SqlDialect.mysql;
+    for (final piece in splitSqlStatements(statement, dialect: dialect, backslashEscapes: flipped)) {
+      add(_classify(piece.text, dialect, _Reading.escapeSetting, backslashEscapes: flipped));
     }
   }
   for (final other in SqlDialect.values) {
@@ -39,13 +56,25 @@ Set<String> sqlChangeKinds(String statement, {SqlDialect dialect = SqlDialect.ge
       continue;
     }
     for (final piece in splitSqlStatements(statement, dialect: other)) {
-      final k = _classify(piece.text, other, strict: false);
-      if (k != null) {
-        kinds.add(k);
-      }
+      add(_classify(piece.text, other, _Reading.otherDialect));
     }
   }
   return kinds;
+}
+
+/// How a statement is read by [_classify].
+enum _Reading {
+  /// The target dialect: every check applies.
+  strict,
+
+  /// The target dialect with the other string-escape rule: every check
+  /// applies, but unknown statement kinds and unterminated quotes or
+  /// comments do not count (an ordinary string with a backslash reads as
+  /// such).
+  escapeSetting,
+
+  /// Another dialect: only the leading keyword counts.
+  otherDialect,
 }
 
 /// Kinds that read only, and that also need the checks below to pass.
@@ -183,7 +212,12 @@ const Set<String> _sessionSettings = <String>{
   'TRANSACTION',
 };
 
-/// SQLite pragmas that only read (when used without `=`).
+/// SQLite pragmas that read the value of a setting when used without an
+/// argument, and set it with `= value` or `(value)`.
+const Set<String> _settablePragmas = <String>{'PAGE_SIZE', 'ENCODING', 'USER_VERSION', 'SCHEMA_VERSION', 'FOREIGN_KEYS', 'JOURNAL_MODE'};
+
+/// SQLite and DuckDB pragmas that only read, with or without a `(name)`
+/// argument (when used without `=`).
 const Set<String> _readPragmas = <String>{
   'TABLE_INFO',
   'TABLE_XINFO',
@@ -202,12 +236,6 @@ const Set<String> _readPragmas = <String>{
   'INTEGRITY_CHECK',
   'QUICK_CHECK',
   'PAGE_COUNT',
-  'PAGE_SIZE',
-  'ENCODING',
-  'USER_VERSION',
-  'SCHEMA_VERSION',
-  'FOREIGN_KEYS',
-  'JOURNAL_MODE',
   'VERSION', // DuckDB
   'SHOW_TABLES', // DuckDB
   'SHOW_TABLES_EXPANDED', // DuckDB
@@ -215,25 +243,72 @@ const Set<String> _readPragmas = <String>{
   'STORAGE_INFO', // DuckDB
 };
 
+/// Words allowed in a PostgreSQL `EXPLAIN (…)` option list without asking
+/// (`ANALYZE` runs the statement and is checked separately).
+const Set<String> _explainOptionWords = <String>{
+  'VERBOSE',
+  'COSTS',
+  'SETTINGS',
+  'GENERIC_PLAN',
+  'BUFFERS',
+  'SERIALIZE',
+  'WAL',
+  'TIMING',
+  'SUMMARY',
+  'MEMORY',
+  'FORMAT',
+  'TEXT',
+  'XML',
+  'JSON',
+  'YAML',
+  'NONE',
+  'BINARY',
+  'TRUE',
+  'FALSE',
+  'ON',
+  'OFF',
+};
+
 class _Code {
-  _Code(this.kind, this.text);
+  _Code(this.kind, this.text, {this.name = ''});
 
   final SqlTokenKind kind;
 
-  /// Upper case for words.
+  /// Upper case for words; empty for strings and quoted identifiers.
   final String text;
+
+  /// For a quoted identifier, its name in upper case (`"an""a"` is
+  /// `AN"A`); empty otherwise.
+  final String name;
 
   bool get isWord => kind == SqlTokenKind.keyword || kind == SqlTokenKind.identifier || kind == SqlTokenKind.function;
 }
 
-/// The change kind of one statement read with [dialect], or null when it
-/// only reads. With [strict] false (another dialect's reading) only a
-/// leading data-changing keyword counts: unknown kinds, unterminated quotes
-/// and words further in are not reported.
-String? _classify(String sql, SqlDialect dialect, {required bool strict}) {
-  final tokens = tokenizeSql(sql, dialect: dialect);
-  if (strict && tokens.any((SqlToken t) => !t.closed)) {
-    return 'an unterminated quote or comment';
+/// The unquoted name of a quoted identifier token, in upper case.
+String _quotedName(String raw) {
+  if (raw.length < 2) {
+    return '';
+  }
+  final q = raw[0];
+  final close = q == '[' ? ']' : q;
+  final inner = raw.endsWith(close) ? raw.substring(1, raw.length - 1) : raw.substring(1);
+  return (q == '[' ? inner : inner.replaceAll('$q$q', q)).toUpperCase();
+}
+
+/// The change kind of one statement read with [dialect] (and
+/// [backslashEscapes], see [tokenizeSql]), or null when it only reads. See
+/// [_Reading] for what counts in each reading.
+String? _classify(String sql, SqlDialect dialect, _Reading reading, {bool? backslashEscapes}) {
+  final strict = reading == _Reading.strict;
+  final tokens = tokenizeSql(sql, dialect: dialect, backslashEscapes: backslashEscapes);
+  if (tokens.any((SqlToken t) => !t.closed)) {
+    if (strict) {
+      return 'an unterminated quote or comment';
+    }
+    if (reading == _Reading.escapeSetting) {
+      // An ordinary string with a backslash, read with the other rule.
+      return null;
+    }
   }
   final code = <_Code>[
     for (final t in tokens)
@@ -241,6 +316,7 @@ String? _classify(String sql, SqlDialect dialect, {required bool strict}) {
         _Code(
           t.kind,
           t.kind == SqlTokenKind.string || t.kind == SqlTokenKind.quotedIdentifier ? '' : sql.substring(t.start, t.end).toUpperCase(),
+          name: t.kind == SqlTokenKind.quotedIdentifier ? _quotedName(sql.substring(t.start, t.end)) : '',
         ),
   ];
   // Skip opening parentheses: `(SELECT 1) UNION …`.
@@ -290,12 +366,41 @@ String? _classify(String sql, SqlDialect dialect, {required bool strict}) {
     return false;
   }
 
-  if (!strict) {
+  /// Whether an `EXPLAIN` runs its statement. PostgreSQL also reads a
+  /// quoted option name (`EXPLAIN ("analyze")`), so an option list asks
+  /// unless it holds only known plain options and their values.
+  String? explain() {
+    if (hasWord('ANALYZE') || hasWord('ANALYSE')) {
+      return 'EXPLAIN ANALYZE';
+    }
+    if (first + 1 >= code.length || code[first + 1].text != '(') {
+      return null;
+    }
+    final head = word(first + 2);
+    if (head != null && const <String>{'SELECT', 'WITH', 'VALUES', 'TABLE'}.contains(head)) {
+      return null; // MySQL: EXPLAIN (SELECT …)
+    }
+    for (var i = first + 2; i < code.length && code[i].text != ')'; i++) {
+      final c = code[i];
+      if (c.kind == SqlTokenKind.quotedIdentifier) {
+        return c.name == 'ANALYZE' || c.name == 'ANALYSE' ? 'EXPLAIN ANALYZE' : 'EXPLAIN with an unknown option';
+      }
+      final allowed = c.isWord
+          ? _explainOptionWords.contains(c.text)
+          : c.text == ',' || c.kind == SqlTokenKind.number || c.kind == SqlTokenKind.string;
+      if (!allowed) {
+        return 'EXPLAIN with an unknown option';
+      }
+    }
+    return null;
+  }
+
+  if (reading == _Reading.otherDialect) {
     if (_changeKinds.contains(w)) {
       return w;
     }
-    if (w == 'EXPLAIN' && (hasWord('ANALYZE') || hasWord('ANALYSE'))) {
-      return 'EXPLAIN ANALYZE';
+    if (w == 'EXPLAIN') {
+      return explain();
     }
     if (w == 'CREATE' && word(first + 1) == 'OR' && word(first + 2) == 'REPLACE') {
       return 'CREATE OR REPLACE';
@@ -310,7 +415,7 @@ String? _classify(String sql, SqlDialect dialect, {required bool strict}) {
   }
   if (w == 'EXPLAIN') {
     // EXPLAIN shows a plan; with ANALYZE it runs the statement.
-    return hasWord('ANALYZE') || hasWord('ANALYSE') ? 'EXPLAIN ANALYZE' : null;
+    return explain();
   }
   if (w == 'INSERT') {
     if (word(first + 1) == 'OR' && word(first + 2) == 'REPLACE') {
@@ -337,6 +442,15 @@ String? _classify(String sql, SqlDialect dialect, {required bool strict}) {
     if (object == null || !_additiveCreate.contains(object)) {
       return object == null ? 'CREATE' : 'CREATE $object';
     }
+    // PostgreSQL: CREATE SCHEMA s CREATE TRIGGER … / GRANT … (schema
+    // elements may change rights or add triggers).
+    if (object == 'SCHEMA') {
+      for (var j = i + 1; j < code.length; j++) {
+        if (code[j].isWord && (code[j].text == 'CREATE' || code[j].text == 'GRANT')) {
+          return 'CREATE SCHEMA';
+        }
+      }
+    }
     return verb();
   }
   if (const <String>{'BEGIN', 'START', 'COMMIT', 'END', 'ROLLBACK', 'ABORT', 'SAVEPOINT', 'RELEASE'}.contains(w)) {
@@ -362,16 +476,25 @@ String? _classify(String sql, SqlDialect dialect, {required bool strict}) {
     return 'SET';
   }
   if (w == 'PRAGMA') {
-    final name = word(first + 1);
+    // PRAGMA [schema.]name [= value | (value)]. SQLite reads `name(value)`
+    // like `name = value`.
     final tail = code.skip(first + 2).toList();
-    // PRAGMA name, PRAGMA name(arg), PRAGMA schema.name: no `=`.
-    final assigns = tail.any((_Code c) => c.text == '=');
     final dotted = tail.isNotEmpty && tail.first.text == '.';
-    final pragma = dotted && tail.length > 1 ? tail[1].text : name;
-    if (!assigns && pragma != null && _readPragmas.contains(pragma)) {
+    final pragma = dotted ? (tail.length > 1 && tail[1].isWord ? tail[1].text : null) : word(first + 1);
+    final args = dotted ? tail.skip(2).toList() : tail;
+    if (pragma == null) {
+      return 'PRAGMA';
+    }
+    if (_settablePragmas.contains(pragma)) {
+      return args.isEmpty ? null : 'PRAGMA';
+    }
+    if (_readPragmas.contains(pragma) && !args.any((_Code c) => c.text == '=')) {
       return null;
     }
     return 'PRAGMA';
+  }
+  if (reading == _Reading.escapeSetting && !_changeKinds.contains(w)) {
+    return null; // an unknown kind, as text read with the other escape rule
   }
   return w;
 }

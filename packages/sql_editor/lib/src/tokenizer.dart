@@ -224,10 +224,17 @@ int _dollarTagEnd(String s, int i) {
 
 /// Tokenize SQL with [dialect]'s lexical rules. Never throws; unterminated
 /// strings and comments run to the end and are marked `closed: false`.
-List<SqlToken> tokenizeSql(String s, {SqlDialect dialect = SqlDialect.generic}) {
+///
+/// [backslashEscapes], when given, overrides whether `\` escapes the next
+/// character in plain `'…'` strings (and MySQL `"…"` strings): by default
+/// only MySQL's do. This models server settings that change it (MySQL
+/// `NO_BACKSLASH_ESCAPES`, PostgreSQL `standard_conforming_strings = off`).
+/// `E'…'` strings always take backslash escapes.
+List<SqlToken> tokenizeSql(String s, {SqlDialect dialect = SqlDialect.generic, bool? backslashEscapes}) {
   final out = <SqlToken>[];
   final n = s.length;
   final mysql = dialect == SqlDialect.mysql;
+  final backslash = backslashEscapes ?? mysql;
   final pgLike = dialect._pgLike;
   final nested = pgLike;
   final crEndsLineComment = pgLike || dialect == SqlDialect.generic;
@@ -287,7 +294,7 @@ List<SqlToken> tokenizeSql(String s, {SqlDialect dialect = SqlDialect.generic}) 
       i += 2;
       out.add(SqlToken(SqlTokenKind.comment, start, i));
     } else if (c == 0x27 || (c == 0x22 && mysql)) {
-      final (end, closed) = _scanQuoted(s, i, c, backslash: mysql);
+      final (end, closed) = _scanQuoted(s, i, c, backslash: backslash);
       i = end;
       out.add(SqlToken(SqlTokenKind.string, start, i, closed: closed));
     } else if (c == 0x22 || (c == 0x60 && !pgLike)) {
