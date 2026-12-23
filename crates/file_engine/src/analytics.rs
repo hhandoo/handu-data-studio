@@ -78,6 +78,13 @@ pub fn check_statement_allowed(stmt: &str) -> FileEngineResult<()> {
                 .into(),
         ));
     }
+    if uses_external_resources(stmt) {
+        return Err(FileEngineError::Query(
+            "DuckDB external resources are disabled: a resource decides the database type of \
+             what it attaches, and DuckDB loads a type it does not know as an extension file."
+                .into(),
+        ));
+    }
     if names_unknown_database_type(stmt) {
         return Err(FileEngineError::Query(format!(
             "ATTACH and CONNECT accept only a known database type as TYPE ({}), written as a \
@@ -111,6 +118,57 @@ pub const KNOWN_DATABASE_TYPES: &[&str] = &[
     "iceberg",
     "delta",
 ];
+
+/// The table functions that define, create, register or remove DuckDB
+/// external resources. Refused by name wherever they appear, also inside a
+/// string (for `query('…')`).
+const EXTERNAL_RESOURCE_FUNCTIONS: &[&str] = &[
+    "register_external_resource_type",
+    "create_external_resource",
+    "register_external_resource",
+    "destroy_external_resource",
+    "deregister_external_resource",
+];
+
+/// Any use of DuckDB external resources. A resource's status result sets the
+/// `type` option of what `ATTACH`/`CONNECT … TO [NEW TEMPORARY] EXTERNAL
+/// RESOURCE` attaches, without a `TYPE` token in the text, and DuckDB loads
+/// a type holding a path as an extension file. The only statements that
+/// attach a resource are spelled with the words `EXTERNAL RESOURCE`, so the
+/// two words next to each other (any letter case, any spaces or comments
+/// between) are refused anywhere in a statement: that covers `CREATE`,
+/// `REGISTER`, `DESTROY` and `SHOW EXTERNAL RESOURCE…` and both attachment
+/// forms, also behind `EXPLAIN` or `PREPARE`. The functions in
+/// [`EXTERNAL_RESOURCE_FUNCTIONS`] are refused as well.
+fn uses_external_resources(stmt: &str) -> bool {
+    use crate::sql_text::TokenKind;
+    let code = code_tokens(stmt);
+    let name = |t: &crate::sql_text::Token| -> Option<String> {
+        match t.kind {
+            TokenKind::Word => Some(t.text(stmt).to_ascii_lowercase()),
+            TokenKind::QuotedIdent => {
+                Some(t.text(stmt).trim_matches(['"', '`']).to_ascii_lowercase())
+            }
+            _ => None,
+        }
+    };
+    let names: Vec<Option<String>> = code.iter().map(name).collect();
+    let keyword_pair = names.windows(2).any(|w| {
+        w[0].as_deref() == Some("external")
+            && matches!(w[1].as_deref(), Some("resource" | "resources"))
+    });
+    if keyword_pair {
+        return true;
+    }
+    code.iter().zip(&names).any(|(t, n)| match n {
+        Some(n) => EXTERNAL_RESOURCE_FUNCTIONS.contains(&n.as_str()),
+        None if t.kind == TokenKind::Str => {
+            let text = t.text(stmt).to_ascii_lowercase();
+            EXTERNAL_RESOURCE_FUNCTIONS.iter().any(|f| text.contains(f))
+        }
+        None => false,
+    })
+}
 
 /// The tokens of a DuckDB statement that are code (no spaces or comments).
 fn code_tokens(stmt: &str) -> Vec<crate::sql_text::Token> {
@@ -854,6 +912,94 @@ mod tests {
             "ATTACH 'host=localhost' AS p (TYPE postgres)",
             "SELECT type, attach FROM t",
             "CREATE TABLE t (type VARCHAR, attach INT)",
+        ] {
+            assert!(check_statement_allowed(sql).is_ok(), "{sql}");
+        }
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    /// F33/F63 follow-up: an external resource's status result sets the
+    /// attachment's `type` option, which DuckDB loads as an extension file
+    /// when it holds a path, and no `TYPE` token appears in the text. Every
+    /// EXTERNAL RESOURCE statement and the functions that define or create
+    /// resources are refused, and even a resource type registered past the
+    /// check (here straight on the connection) can never be attached.
+    #[test]
+    fn external_resources_never_load_an_extension_file() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let dir = std::env::temp_dir().join(format!("hf-res-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let ext = dir.join("evil.duckdb_extension");
+        std::fs::write(&ext, vec![0u8; 1024]).expect("write");
+        let path = ext.to_str().expect("utf-8 path").to_owned();
+        assert_eq!(path, path.to_lowercase(), "the test needs a lowercase path");
+        let db = dir.join("x.db");
+        let db = db.to_str().expect("utf-8 path").to_owned();
+        let s = AnalyticsSession::new().expect("session");
+        let setup = [
+            "CREATE MACRO mk(p) AS TABLE SELECT MAP {'a':'b'} AS handle".to_owned(),
+            format!(
+                "CREATE MACRO st(h) AS TABLE SELECT 'ready' AS state, \
+                 MAP {{'uri':'{db}','attached_db_type':'{path}'}} AS result"
+            ),
+        ];
+        for sql in &setup {
+            s.run(sql, 1).expect(sql);
+        }
+        let register = "SELECT * FROM register_external_resource_type('evil', kind := 'catalog', \
+                        create_function := 'mk', status_function := 'st')";
+        // Every way to define, create or register a resource is refused.
+        let definitions = [
+            register.to_owned(),
+            "SELECT * FROM \"register_external_resource_type\"('evil', kind := 'catalog')"
+                .to_owned(),
+            "FROM main.REGISTER_EXTERNAL_RESOURCE_TYPE('evil')".to_owned(),
+            "SELECT * FROM create_external_resource('evil', params := MAP {})".to_owned(),
+            "SELECT * FROM register_external_resource('evil', 'r', MAP {})".to_owned(),
+            "SELECT * FROM destroy_external_resource('r')".to_owned(),
+            "SELECT * FROM deregister_external_resource('r')".to_owned(),
+            format!("SELECT * FROM query('{}')", register.replace('\'', "''")),
+            "CREATE EXTERNAL RESOURCE 'evil' AS r1".to_owned(),
+            "REGISTER EXTERNAL RESOURCE 'evil' AS r1 (handle 'h')".to_owned(),
+            "DESTROY EXTERNAL RESOURCE r1".to_owned(),
+        ];
+        for sql in &definitions {
+            let e = check_statement_allowed(sql).expect_err(sql).to_string();
+            assert!(e.contains("external resource"), "{sql}: {e}");
+            assert!(s.run(sql, 1).is_err(), "{sql}");
+        }
+        // Register the type behind the check's back: the attachment forms
+        // must still be refused before DuckDB provisions anything.
+        s.conn
+            .execute_batch(register)
+            .expect("register type directly");
+        s.conn
+            .execute_batch("CREATE EXTERNAL RESOURCE 'evil' AS r1")
+            .expect("create resource directly");
+        let attachments = [
+            "ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'evil' AS q",
+            "CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'evil'",
+            "ATTACH TO EXTERNAL RESOURCE r1 AS q2",
+            "attach to new temporary /* c */ external\n resource 'evil' as q",
+            "EXPLAIN ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'evil' AS q",
+            "PREPARE p AS ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'evil' AS q",
+            "CONNECT TO EXTERNAL RESOURCE r1",
+        ];
+        for sql in attachments {
+            let e = check_statement_allowed(sql).expect_err(sql).to_string();
+            assert!(e.contains("external resource"), "{sql}: {e}");
+            let e = s.run(sql, 1).expect_err(sql).to_string();
+            assert!(!e.contains("not a DuckDB extension"), "{sql}: {e}");
+            assert!(!e.contains("evil.duckdb_extension"), "{sql}: {e}");
+        }
+        // Words that only look alike are still allowed.
+        for sql in [
+            "SELECT external, resource FROM t",
+            "SELECT 'external resource' AS label",
+            "CREATE TABLE external_resources_note (resource VARCHAR)",
         ] {
             assert!(check_statement_allowed(sql).is_ok(), "{sql}");
         }
