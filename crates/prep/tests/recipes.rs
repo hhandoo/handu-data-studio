@@ -1338,3 +1338,54 @@ fn a_sheet_longer_than_one_page_is_read_whole() {
     let loaded = stage_sources(&s, &r, &mut FakeTables { reads: 0 }, false).unwrap();
     assert_eq!(loaded[0].rows, 25_000, "every row of the sheet is staged");
 }
+
+/// F62: a recipe from a shared project that names its format (so `detect`
+/// is skipped) and points at a FIFO or a link to a device must be refused
+/// before DuckDB is asked to read it; otherwise opening the recipe blocks
+/// the worker for ever.
+#[cfg(unix)]
+#[test]
+fn sources_that_are_pipes_or_devices_are_refused_without_blocking() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let f = fixture();
+    let fifo = f.root.join("piped.csv");
+    let ok = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo")
+        .success();
+    assert!(ok, "mkfifo failed");
+    let mut targets = vec![("FIFO", fifo.display().to_string())];
+    if Path::new("/dev/ptmx").exists() {
+        let link = f.root.join("device.csv");
+        std::os::unix::fs::symlink("/dev/ptmx", &link).expect("symlink");
+        targets.push(("link to /dev/ptmx", link.display().to_string()));
+    }
+    for (what, path) in targets {
+        for format in ["csv", "tsv", "parquet", "json", "jsonl"] {
+            let mut input = source("in", "orders", &path);
+            input.format = format.into();
+            let r = Recipe::new("r1", "Orders", input);
+            assert!(
+                compile(&r, None).is_err(),
+                "{what} with format {format}: compile refuses it"
+            );
+            let (tx, rx) = mpsc::channel();
+            let recipe = r.clone();
+            std::thread::spawn(move || {
+                let s = session();
+                let _ = tx.send(analyze(&s, &recipe));
+            });
+            let states = rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("{what} with format {format}: analyze blocked"));
+            let error = states[0].error.clone().unwrap_or_default();
+            assert!(
+                error.contains("not a regular file"),
+                "{what} with format {format}: {error}"
+            );
+        }
+    }
+}

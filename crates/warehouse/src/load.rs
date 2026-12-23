@@ -75,10 +75,10 @@ pub enum LoadSource {
 }
 
 impl LoadSource {
-    fn select(&self) -> WarehouseResult<String> {
+    fn select(&self, conn: &Connection) -> WarehouseResult<String> {
         match self {
             LoadSource::File { path, format } => {
-                check_local_location(path.trim())?;
+                check_local_location(conn, path.trim())?;
                 Ok(format!(
                     "SELECT * FROM {}",
                     format.reader(path.trim(), false)
@@ -330,8 +330,8 @@ impl Warehouse {
         let started = Instant::now();
         validate_object_name("table", &req.table)?;
         check_user_schema(&req.schema)?;
-        let select = req.source.select()?;
         let conn = self.writable()?;
+        let select = req.source.select(conn)?;
         let exists = match self.kind_of(&req.schema, &req.table)? {
             Some(ObjectKind::Table) => true,
             Some(_) => {
@@ -409,8 +409,8 @@ impl Warehouse {
                 "choose at least one key column".into(),
             ));
         }
-        let select = req.source.select()?;
         let conn = self.writable()?;
+        let select = req.source.select(conn)?;
         let exists = match self.kind_of(&req.schema, &req.table)? {
             Some(ObjectKind::Table) => true,
             Some(_) => {

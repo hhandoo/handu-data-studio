@@ -556,8 +556,8 @@ impl Warehouse {
         validate_object_name("external table", &req.name)?;
         check_user_schema(&req.schema)?;
         let location = req.location.trim();
-        check_local_location(location)?;
         let conn = self.writable()?;
+        check_local_location(conn, location)?;
         if self.kind_of(&req.schema, &req.name)?.is_some() {
             return Err(WarehouseError::Exists(qualified(&req.schema, &req.name)));
         }
@@ -681,7 +681,12 @@ pub(crate) fn single_query(sql: &str) -> WarehouseResult<String> {
     Ok(stmt.trim().trim_end_matches(';').to_string())
 }
 
-pub(crate) fn check_local_location(location: &str) -> WarehouseResult<()> {
+/// Check a load or external-table location before DuckDB reads it: local
+/// only, and every file it names (each match of a glob) is a regular file
+/// or a folder. A FIFO, a device or a link to one (a path that came from a
+/// shared project's pipeline, for example) is refused, because DuckDB would
+/// block for ever reading it (F62).
+pub(crate) fn check_local_location(conn: &Connection, location: &str) -> WarehouseResult<()> {
     if location.is_empty() {
         return Err(WarehouseError::Invalid("choose a file or folder".into()));
     }
@@ -696,10 +701,32 @@ pub(crate) fn check_local_location(location: &str) -> WarehouseResult<()> {
         ));
     }
     let globbed = location.contains(['*', '?', '[']);
-    if !globbed && !Path::new(location).exists() {
-        return Err(WarehouseError::NotFound(location.to_string()));
+    if !globbed {
+        if !Path::new(location).exists() {
+            return Err(WarehouseError::NotFound(location.to_string()));
+        }
+        return check_readable_kind(location);
     }
-    Ok(())
+    // The matches as DuckDB itself will expand the pattern. DuckDB lists
+    // only regular files today; checking each match keeps that true if it
+    // ever changes.
+    let mut stmt = conn.prepare("SELECT file FROM glob(?)")?;
+    let files = stmt
+        .query_map(params![location], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    files.iter().try_for_each(|f| check_readable_kind(f))
+}
+
+/// `path` (links followed) is a regular file or a folder. `metadata` only
+/// stats the path, so it never blocks on a FIFO.
+fn check_readable_kind(path: &str) -> WarehouseResult<()> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() || m.is_dir() => Ok(()),
+        Ok(_) => Err(WarehouseError::Invalid(format!(
+            "{path} is not a regular file (a pipe, a device or a link to one); only files can be loaded"
+        ))),
+        Err(_) => Err(WarehouseError::NotFound(path.to_string())),
+    }
 }
 
 pub(crate) fn columns_of(
