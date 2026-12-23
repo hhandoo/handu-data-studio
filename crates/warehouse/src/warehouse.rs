@@ -783,6 +783,7 @@ mod local_location_tests {
     /// same lookup of `//host/share` signs in to `host` over SMB.
     #[test]
     fn network_and_device_locations_are_refused_before_any_lookup() {
+        let conn = Connection::open_in_memory().expect("duckdb");
         for bad in [
             "//tmp",
             r"\\attacker.example\s\sales.csv",
@@ -791,7 +792,7 @@ mod local_location_tests {
             r"\\.\pipe\x",
             "//attacker.example/s/*.csv",
         ] {
-            match check_local_location(bad) {
+            match check_local_location(&conn, bad) {
                 Err(WarehouseError::Invalid(m)) => {
                     assert!(m.contains("only files on this computer"), "{bad}: {m}")
                 }
@@ -801,10 +802,11 @@ mod local_location_tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = dir.path().join("a.csv");
         std::fs::write(&file, "x\n1\n").expect("write");
-        check_local_location(&file.display().to_string()).expect("local file");
-        check_local_location(&format!("{}/*.csv", dir.path().display())).expect("local glob");
+        check_local_location(&conn, &file.display().to_string()).expect("local file");
+        check_local_location(&conn, &format!("{}/*.csv", dir.path().display()))
+            .expect("local glob");
         assert!(matches!(
-            check_local_location("s3://bucket/x.parquet"),
+            check_local_location(&conn, "s3://bucket/x.parquet"),
             Err(WarehouseError::Invalid(_))
         ));
     }
