@@ -67,7 +67,7 @@ pub fn open(
     let scratch = tempfile::Builder::new()
         .prefix("hds-duckdb-")
         .tempdir()
-        .map_err(|e| FileEngineError::io(&std::env::temp_dir(), e))?;
+        .map_err(|e| FileEngineError::io(std::env::temp_dir(), e))?;
     let spill = scratch.path().join("spill");
     std::fs::create_dir(&spill).map_err(|e| FileEngineError::io(&spill, e))?;
     let conn = Connection::open_in_memory()?;

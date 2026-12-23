@@ -3,7 +3,9 @@
 //! Connections get the same hardening as the Data Explorer's engine:
 //! extension autoinstall/autoload off and the configuration locked, and
 //! `INSTALL`/`LOAD` statements refused, so nothing is ever downloaded.
-//! The file must already exist.
+//! The file must already exist and be on this computer's own disks.
+//! A view is previewed only after [`crate::duckdb_views`] checked what its
+//! stored SQL reads.
 
 use crate::{
     CancelHandle, ColumnInfo, ConnectionConfig, Connector, ConnectorError, ConnectorResult,
@@ -293,6 +295,13 @@ impl Connector for DuckDbConnector {
     }
 
     fn preview(&mut self, object: &ObjectPath, limit: usize) -> ConnectorResult<RowSet> {
+        // A view's stored SQL runs here: check what it reads first (C100).
+        crate::duckdb_views::check_preview(
+            &self.conn,
+            &object.database,
+            object.schema.as_deref().unwrap_or("main"),
+            &object.name,
+        )?;
         let sql = format!("SELECT * FROM {} LIMIT {limit}", Self::qualified(object));
         Ok(collect(&self.conn, &sql, limit.max(1))?.0)
     }
@@ -531,5 +540,61 @@ mod tests {
         missing.file_path = d.path().join("nope.duckdb").display().to_string();
         assert!(connect(&missing, &Password::none(), &NetworkPolicy::default()).is_err());
         assert!(!d.path().join("nope.duckdb").exists());
+    }
+
+    /// C100: previewing a view of a DuckDB connection file runs the view's
+    /// stored SQL. A view from someone else's file that names a network
+    /// share (on Windows an SMB sign-in that sends the user's hash), builds
+    /// its path at run time, or runs SQL text is not previewed. `//<dir>` is
+    /// a real folder on Linux, so before the check the preview read it.
+    #[test]
+    fn views_that_reach_network_paths_are_not_previewed() {
+        let d = tempfile::tempdir().expect("tmp");
+        let csv = d.path().join("x.csv");
+        std::fs::write(&csv, "a\n1\n").expect("write");
+        let local = csv.display().to_string().replace('\'', "''");
+        let net = format!("/{local}");
+        let p = d.path().join("shared.duckdb");
+        {
+            let c = Connection::open(&p).expect("create");
+            c.execute_batch(&format!(
+                "CREATE TABLE t AS SELECT 1 AS a;
+                 CREATE VIEW plain AS SELECT * FROM t;
+                 CREATE VIEW local_file AS SELECT * FROM read_csv_auto('{local}');
+                 CREATE VIEW local_scan AS SELECT * FROM '{local}';
+                 CREATE VIEW unc_reader AS SELECT * FROM read_csv_auto('{net}', header = true);
+                 CREATE VIEW unc_scan AS SELECT * FROM '{net}';
+                 CREATE VIEW unc_list AS SELECT * FROM read_csv_auto(['{local}', '{net}']);
+                 CREATE VIEW computed AS SELECT * FROM read_csv_auto(concat('/', '{local}'));
+                 CREATE VIEW sql_text AS SELECT * FROM query('SELECT * FROM read_csv_auto(''{net}'')');
+                 CREATE VIEW \"odd AS name\" AS SELECT * FROM unc_reader;
+                 CREATE VIEW nested AS SELECT * FROM plain WHERE a IN (SELECT a FROM \"odd AS name\");"
+            ))
+            .expect("fixture");
+        }
+        let mut cfg = ConnectionConfig::new(Driver::DuckDb);
+        cfg.file_path = p.display().to_string();
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        let view = |name: &str| ObjectPath {
+            database: "shared".into(),
+            schema: Some("main".into()),
+            name: name.into(),
+        };
+        for ok in ["t", "plain", "local_file", "local_scan"] {
+            c.preview(&view(ok), 10)
+                .unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+        for bad in [
+            "unc_reader",
+            "unc_scan",
+            "unc_list",
+            "computed",
+            "sql_text",
+            "odd AS name",
+            "nested",
+        ] {
+            let e = c.preview(&view(bad), 10).expect_err(bad);
+            assert!(e.to_string().contains("not previewed"), "{bad}: {e}");
+        }
     }
 }

@@ -19,6 +19,7 @@
 //!   allowlist ([`check_read_only`]).
 
 mod duckdb_conn;
+mod duckdb_views;
 mod mysql_conn;
 mod postgres_conn;
 pub mod profiles;

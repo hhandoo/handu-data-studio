@@ -249,7 +249,7 @@ pub fn project(root: &Path, datasets: &[Dataset]) -> Harvest {
         // The path comes from the project's metadata, which a shared
         // project carries: a network path is not looked up, since on
         // Windows the lookup signs in to that server (HDS-088).
-        if hds_core::local_path::check(p).is_err() {
+        if hds_file_engine::check_local_path(p).is_err() {
             detail.push_str(" · not on this computer (network share, device or URL): not opened");
         } else if !p.exists() {
             detail.push_str(" · file not found");

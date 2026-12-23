@@ -551,7 +551,7 @@ mod tests {
         let s = AnalyticsSession::new().expect("session");
         assert!(!s.is_confined());
         {
-            let c = s.confined(&[a.clone()]).expect("confined");
+            let c = s.confined(std::slice::from_ref(&a)).expect("confined");
             assert!(c.is_confined());
             assert!(c.run(&read(&a), 1).is_ok());
             assert!(c.run(&read(&b), 1).is_err());
@@ -563,7 +563,7 @@ mod tests {
             assert!(c.run("SELECT * FROM kept", 1).is_ok(), "reused");
         }
         {
-            let c = s.confined(&[b.clone()]).expect("other files");
+            let c = s.confined(std::slice::from_ref(&b)).expect("other files");
             assert!(c.run("SELECT * FROM kept", 1).is_err(), "replaced");
             assert!(c.run(&read(&b), 1).is_ok());
             assert!(c.run(&read(&a), 1).is_err());
@@ -575,7 +575,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(200));
             h.interrupt();
         });
-        let c = s.confined(&[b.clone()]).expect("confined");
+        let c = s.confined(std::slice::from_ref(&b)).expect("confined");
         let r = c.run(
             "SELECT count(*) FROM range(100000000000) a WHERE a % 7 = 3",
             10,
