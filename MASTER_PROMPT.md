@@ -60,7 +60,7 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
 ## 5. What is left, in order
 
 1. **0.2.0:** done (2026-12-24).
-2. **0.2.1, Windows x64 and macOS Apple Silicon.** Follow `docs/plans/windows-macos-0.2.1.md`. The owner's decisions are final:
+2. **0.2.1, Windows x64 and macOS Apple Silicon.** The local part is done (ADR-0060): next are the pull request, with the owner's go-ahead, and its CI rounds. Background: Follow `docs/plans/windows-macos-0.2.1.md`. The owner's decisions are final:
    - No bundled Python, Java or Spark, and no background runtime, on Windows/macOS; show them as "planned".
    - Unsigned installers, ad-hoc signed on macOS.
    - Fix HDS-123 (UNC/network paths in SQL can leak the NTLM hash on Windows) before release.

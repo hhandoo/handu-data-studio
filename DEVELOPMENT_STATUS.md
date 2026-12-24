@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-24 · version 0.2.0_
+_Last updated: 2026-12-24 · version 0.2.1 (not released)_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
@@ -12,7 +12,7 @@ A new Claude session knows only what is in this repository. MASTER_PROMPT.md is 
 
 Where things stand (2026-12-24):
 - 0.2.0, the first stable release (Linux only), was published on 2026-12-24 from pull request #25; the published files were checked (TEST_REPORT.md, "Release 0.2.0").
-- 0.2.1 (Windows and macOS) is planned in `docs/plans/windows-macos-0.2.1.md` and not started.
+- 0.2.1 (Windows x64 and macOS Apple Silicon, ADR-0060) is written on `dev`: code, packaging scripts, CI jobs and release workflow. The Windows and macOS builds have not run yet; the `dev` → `main` pull request is their first run, and the plan expects 3 to 5 rounds.
 - WSL builds and tests the Linux version only. A Windows build needs native Windows, and a macOS build needs a Mac or GitHub's macOS runners.
 
 ## Next steps (handoff, 2026-12-24)

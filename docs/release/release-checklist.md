@@ -10,7 +10,7 @@
 
 ## How releases are cut
 
-Linux only for now, on GitHub's hosted runners (ADR-0056): each release publishes an AppImage, a `.deb`, the SBOM and `SHA256SUMS`, with a build provenance attestation for each file. Windows and macOS are not built or released.
+On GitHub's hosted runners (ADR-0056, ADR-0060): each release publishes an AppImage, a `.deb`, a Windows x64 installer, a macOS Apple Silicon disk image, the SBOM and `SHA256SUMS`, with a build provenance attestation for each file. The Windows and macOS packages are not signed by a known developer.
 
 There are two long-lived branches:
 
@@ -20,7 +20,7 @@ There are two long-lived branches:
 The cycle:
 
 1. Run the checks locally, bump the version on `dev` (both files, plus CHANGELOG), push.
-2. Open a pull request `dev` → `main`. CI (`.github/workflows/ci.yml`) runs on it: the `rust` job (version, format, clippy, tests, connectors against real servers, MSRV), then the `app` job (Dart checks and tests, licence policy, the end-to-end tests through the release-built engine, the release build of the app and the background runtime, a smoke test of that bundle, which also checks the versions `handu_forge --print-components` lists against the bundle's files). It keeps the tested bundle for 30 days. A newer push to the pull request cancels the older run.
+2. Open a pull request `dev` → `main`. CI (`.github/workflows/ci.yml`) runs on it: the `rust` job (version, format, clippy, tests, connectors against real servers, MSRV), then the `app` job (Dart checks and tests, licence policy, the end-to-end tests through the release-built engine, the release build of the app and the background runtime, a smoke test of that bundle, which also checks the versions `handu_forge --print-components` lists against the bundle's files). Then the `windows` and `macos` jobs run the Rust tests, build and package the app, and check the installed app. The run keeps the tested files for 30 days. A newer push to the pull request cancels the older run.
 3. Merge only when CI has passed. The push to `main` runs `.github/workflows/release.yml`: `prepare` checks the version and finds CI's passed run of the merged pull request (it stops if there is none, and publishes nothing); `package` packages that run's tested bundle without building or testing again, then installs the `.deb` and extracts the AppImage on the runner and smoke tests both; `publish` writes `SHA256SUMS`, signs it when configured, attests provenance, uploads to a draft release, checks the uploaded files, and only then publishes `v<version>` on the merged commit.
 
 Versions with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. If the version already has a release, nothing is released. Without the signing key the release is still published, but without `SHA256SUMS.sig`, and the in-app updater will not install it.

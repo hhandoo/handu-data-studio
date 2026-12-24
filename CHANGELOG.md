@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.1] - Unreleased
+
+Windows x64 and macOS (Apple Silicon) are back, next to Linux (ADR-0060).
+
+### Added
+
+- A Windows x64 installer and a macOS Apple Silicon disk image. They are not signed by a known developer, so the system warns before the first start. They carry no Python, Java, Spark or background runtime: notebooks use a Python you choose, and Spark scripts and the background runtime are shown as planned.
+- macOS: the data of a 0.1.0 alpha is copied to the new app's folder at the first start; the original stays where it was. Users of the 0.1.0 alphas on Windows and macOS have to install this version by hand.
+
+### Changed
+
+- macOS: the app no longer runs in the App Sandbox, so projects can be reopened after a restart and your own Python can be used. The hardened runtime is on.
+
+### Security
+
+- Windows: a pipeline's local SQL runs only queries and a fixed list of other statement forms that can be checked completely, so SQL from a shared project cannot make Windows send your sign-in to another computer (HDS-123). `MERGE`, `CREATE MACRO`, `COPY FROM DATABASE` and settings that hold a path, among others, are refused there. Linux and macOS are unchanged.
+
+### Fixed
+
+- Linux: the packages no longer contain `libdartjni.so`, an unused Android helper library (HDS-142).
+
 ## [0.2.0] - 2026-12-24
 
 First stable release, on Linux (x64 AppImage and .deb). It contains everything in 0.2.0-alpha.1 to 0.2.0-alpha.3 (see their sections in CHANGELOG.md) plus the changes below. Windows and macOS builds are paused (ADR-0056).
