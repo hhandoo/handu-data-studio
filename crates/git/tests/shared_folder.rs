@@ -295,7 +295,7 @@ fn values_and_other_sections_do_not_trip_the_configuration_check() {
 #[test]
 fn settings_that_stay_inside_the_project_still_open() {
     let dir = tempfile::tempdir().expect("tmp");
-    let (root, outside, _) = project(dir.path());
+    let (root, _outside, _) = project(dir.path());
     write(&root, "secret.txt", "s\n");
     write(&root, "tools/ignore", "secret.txt\n");
     let ign = root.join("tools/ignore");
@@ -319,8 +319,8 @@ fn settings_that_stay_inside_the_project_still_open() {
     #[cfg(unix)]
     {
         let original = fs::read(root.join(".git/config")).expect("read");
-        fs::write(outside.join("ignore"), "secret.txt\n").expect("write");
-        std::os::unix::fs::symlink(&outside, root.join("linked")).expect("link");
+        fs::write(_outside.join("ignore"), "secret.txt\n").expect("write");
+        std::os::unix::fs::symlink(&_outside, root.join("linked")).expect("link");
         let mut text = original.clone();
         text.extend_from_slice(
             format!(
@@ -428,6 +428,7 @@ fn symbolic_links_inside_git_are_refused() {
 // ---- F14: conflict resolution ---------------------------------------------------------
 
 /// A conflict on `d/x.txt` between `main` and `feature`.
+#[cfg(unix)]
 fn conflicted(
     dir: &Path,
     ours: Option<&str>,
@@ -850,6 +851,7 @@ impl Tripwire {
 
 /// Record `sub` (a repository with one commit) as a gitlink in `root`'s
 /// index and commit it, as `git submodule add` would.
+#[cfg(unix)]
 fn add_gitlink(root: &Path, repo: &Repository) -> String {
     let sub_root = root.join("sub");
     fs::create_dir_all(&sub_root).expect("dir");

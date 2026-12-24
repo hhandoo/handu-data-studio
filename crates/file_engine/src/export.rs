@@ -213,19 +213,15 @@ impl PrivateFile {
         let Ok(on_disk) = std::fs::symlink_metadata(self.path()) else {
             return false;
         };
-        if !on_disk.file_type().is_file() {
-            return false;
-        }
         #[cfg(unix)]
-        {
-            let Ok(held) = self.0.as_file().metadata() else {
-                return false;
-            };
-            if !same_file(&on_disk, &held) {
-                return false;
-            }
-        }
-        true
+        let same = self
+            .0
+            .as_file()
+            .metadata()
+            .is_ok_and(|held| same_file(&on_disk, &held));
+        #[cfg(not(unix))]
+        let same = true;
+        on_disk.file_type().is_file() && same
     }
 }
 

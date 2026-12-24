@@ -285,7 +285,9 @@ fn adapter() -> Option<hds_service::SystemdUser> {
 }
 
 pub fn background_runtime_status() -> Result<BackgroundRuntimeDto> {
-    let supported = cfg!(unix);
+    // Only Linux has a start-up adapter; the packages for Windows and macOS
+    // do not carry the runtime (ADR-0060).
+    let supported = cfg!(target_os = "linux");
     let mut dto = BackgroundRuntimeDto {
         supported,
         binary_path: binary().map(|p| p.display().to_string()),
