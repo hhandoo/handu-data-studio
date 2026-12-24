@@ -2289,7 +2289,7 @@ The fixes for the 2026-12-22 security scan (HDS-119 to HDS-122) were made in ten
 | `scripts/check_version.sh` | pass |
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
-| `cargo test --workspace --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 636 passed, 0 failed, 18 ignored (the live-server tests, run below) |
+| `cargo test --workspace --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 620 passed, 0 failed, 18 ignored (corrected 2026-12-24: this row first said 636, which added the 16 live-server tests run below) |
 | Connectors and modeler migrations against PostgreSQL 16 with TLS (`--include-ignored`, `postgres`) | pass: 9 passed |
 | Connectors and modeler migrations against MariaDB (`--include-ignored`, `mysql`) | pass: 7 passed |
 | `cargo +1.89 check --workspace --locked` (MSRV) | pass |
@@ -2365,3 +2365,16 @@ Build: `cd apps/desktop && CARGOKIT_RUST_RELEASE=1 CARGOKIT_TOOLCHAIN=1.100.1 CA
 | App: `dart format -l 140`, `flutter analyze`, `flutter test` | pass: no issues; 331 tests passed (1 new: `--print-components prints the list …`) |
 
 Not covered: building the AppImage and `.deb` themselves with `scripts/package/linux.sh` (it downloads the runtimes again; the copied folders are the ones those scripts made), the Copy button in the real app (covered by the widget test only), Windows and macOS.
+
+## Test counts explained (2026-12-24)
+
+The components branch counted 631 passed tests and the 0.2.0-alpha.3 report 636. There is no missing test:
+- The 0.2.0-alpha.3 workspace step passed 620 tests. Its row said 636 because the 16 live-server tests (9 PostgreSQL, 7 MariaDB) had been added in; that row is now corrected.
+- The components work added 11 tests, so 620 + 11 = 631.
+- A rerun on dev at 0bea6cc (`cargo test --workspace --locked --no-fail-fast` with `HDS_TEST_PYTHON`) passed 631, failed 0 and ignored 18, across 87 test binaries.
+
+Several tests return early and report "ok" when their environment variable is unset:
+- `HDS_TEST_PG` and `HDS_TEST_MYSQL`: the governance quality and catalogue tests and the service runtime and scenario A tests. verify.sh's database steps do not run these against a server.
+- `HDS_TEST_BUNDLE`, `HDS_RUNTIME_BIN`, `HDS_TEST_SPARK_BUNDLE` and `HDS_TEST_OLD_PYTHON`.
+
+These are recorded as open in ISSUE_REGISTER (HDS-138). The components list itself is checked against a real bundle by `scripts/ci/smoke-bundle.sh`.
