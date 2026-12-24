@@ -2291,7 +2291,7 @@ The fixes for the 2026-12-22 security scan (HDS-119 to HDS-122) were made in ten
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
 | `cargo test --workspace --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 636 passed, 0 failed, 18 ignored (the live-server tests, run below) |
 | Connectors and modeler migrations against PostgreSQL 16 with TLS (`--include-ignored`, `postgres`) | pass: 9 passed |
-| Connectors and modeler migrations against MariaDB (`--include-ignored`, `mysql`) | pass: 7 passed. MySQL 8 is not installed here; CI runs it |
+| Connectors and modeler migrations against MariaDB (`--include-ignored`, `mysql`) | pass: 7 passed |
 | `cargo +1.89 check --workspace --locked` (MSRV) | pass |
 | Dart format, analyze and tests | pass: design_system 38, data_grid 10, sql_editor 51, app 326 |
 | `cargo fetch --locked` and `python3 scripts/release/test_third_party.py` | pass |
@@ -2308,4 +2308,9 @@ The first full run, on `2a18981`, found four failures, each fixed before the run
 
 A later end-to-end run found a timing race in the data-quality test: the quality-result trigger can run the fix pipeline, and its re-check, before the test reads the rule's history. The test now finds the pipeline's own check by its quality run id. It also waits for the second trigger's save.
 
-Not covered here: Windows and macOS behaviour (Windows network-path handling, junctions, ACLs; see ISSUE_REGISTER), MySQL 8, and the release workflow change (C96), which first runs with this release.
+The first CI run on pull request #24 (run 51494811180) failed in "Connectors against PostgreSQL and MySQL 8". `mysql_conn::tests::read_only_export_on_a_writable_connection` could not create its fixture function: ERROR 1418, because MySQL 8 has binary logging on and the test user has no SUPER privilege. The local MariaDB had binary logging off. The same error was reproduced locally on MariaDB with `--log-bin`. CI's setup step now sets `log_bin_trust_function_creators = 1` on both servers. CI's own images, run here in Docker with that setup, then passed:
+
+- MySQL 8.4.13 (binary logging on): `cargo test -p hds-connectors --locked -- --include-ignored` passed 42, and `--test migrate` in hds-modeler passed 4.
+- MariaDB 11.4.14: the `mysql` filter passed 6, and `migrate mysql` passed 1.
+
+Not covered here: Windows and macOS behaviour (Windows network-path handling, junctions, ACLs; see ISSUE_REGISTER), and the release workflow change (C96), which first runs with this release.
