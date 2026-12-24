@@ -43,6 +43,8 @@ use duckdb::Connection;
 use serde_json::Value;
 use std::collections::HashSet;
 
+mod forms;
+
 /// Views are followed this deep before the check gives up (and refuses).
 const MAX_VIEWS: usize = 256;
 
@@ -250,8 +252,22 @@ pub fn check_unconfined(conn: &Connection, sql: &str) -> crate::FileEngineResult
 /// - it calls a table function (one that is not also a scalar function)
 ///   outside every part that was checked as a query, or any macro;
 /// - a name or string in it names a view that fails the check of views.
+///
+/// On Windows, where a path this misses would send the user's sign-in to
+/// another computer, a statement that is not a query must also fit one of
+/// the forms in [`forms`] completely; every other form is refused (HDS-123).
 pub fn check_unconfined_statement(conn: &Connection, stmt: &str) -> crate::FileEngineResult<()> {
-    unconfined(conn, stmt).map_err(|r| {
+    check_statement(conn, stmt, cfg!(windows))
+}
+
+/// [`check_unconfined_statement`], with the Windows rule (`known_forms`) as
+/// an argument so that it is tested on every platform.
+fn check_statement(
+    conn: &Connection,
+    stmt: &str,
+    known_forms: bool,
+) -> crate::FileEngineResult<()> {
+    unconfined(conn, stmt, known_forms).map_err(|r| {
         crate::FileEngineError::Query(format!(
             "not run: {r}. A pipeline's SQL may come from someone else (a shared project) and may \
              only read and write files on this computer, named as text"
@@ -265,7 +281,7 @@ type Tokens = Vec<crate::sql_text::Token>;
 /// it (its table functions are then refused).
 const MAX_PREFIX_TRIES: usize = 200;
 
-fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
+fn unconfined(conn: &Connection, stmt: &str, known_forms: bool) -> GuardResult<()> {
     use crate::sql_text::{Dialect, TokenKind, tokenize};
     let toks: Tokens = tokenize(stmt, Dialect::DuckDb)
         .into_iter()
@@ -313,7 +329,9 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
             let group = stmt
                 .get(toks[open].end..toks.get(i - 1).map_or(stmt.len(), |t| t.start))
                 .unwrap_or_default();
-            if depth != 0 || (!group.trim().is_empty() && unconfined(conn, group).is_err()) {
+            if depth != 0
+                || (!group.trim().is_empty() && unconfined(conn, group, known_forms).is_err())
+            {
                 return Err(Refusal("its EXPLAIN options could not be checked".into()));
             }
         }
@@ -322,7 +340,7 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
             return Err(Refusal("its EXPLAIN statement could not be checked".into()));
         }
         lexical_paths(stmt, &toks, false)?;
-        return unconfined(conn, inner);
+        return unconfined(conn, inner, known_forms);
     }
     if parse(conn, stmt).is_some() {
         return check_query(conn, stmt, Literals::PathsOnly);
@@ -489,6 +507,9 @@ fn unconfined(conn: &Connection, stmt: &str) -> GuardResult<()> {
                 "the statement calls {name} where its arguments cannot be checked"
             )));
         }
+    }
+    if known_forms {
+        forms::check(conn, stmt, &toks)?;
     }
     if matches!(kw.as_str(), "drop" | "detach") {
         return Ok(());
@@ -1364,6 +1385,14 @@ impl<'a> Walk<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rule of every platform; the Windows one is tested in `forms`.
+    fn check_unconfined(conn: &Connection, sql: &str) -> crate::FileEngineResult<()> {
+        for stmt in crate::sql_text::split_statements(sql) {
+            check_statement(conn, &stmt, false)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn view_queries_are_read_from_duckdb_create_text() {
