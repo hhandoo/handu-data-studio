@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:design_system/design_system.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,8 +9,28 @@ import '../engine/engine.dart';
 import 'explorer_tabs.dart' show ExportCancelled;
 
 /// Performs one export attempt. With `overwrite: false` the engine writes
-/// nothing when the destination exists and reports `alreadyExists`.
-typedef ExportAttempt = Future<ExportResultDto> Function(String dest, ExportFormatDto format, {required bool overwrite});
+/// nothing when the destination exists and reports `alreadyExists`. With
+/// `neutraliseFormulas`, CSV text cells that start like a spreadsheet formula
+/// get a leading `'`.
+typedef ExportAttempt = Future<ExportResultDto> Function(
+  String dest,
+  ExportFormatDto format, {
+  required bool overwrite,
+  required bool neutraliseFormulas,
+});
+
+/// Label of the export option that protects CSV files from formulas.
+const String neutraliseFormulasLabel = 'Mark text that starts like a formula (CSV)';
+
+/// Explains [neutraliseFormulasLabel].
+const String neutraliseFormulasHint =
+    'Puts \' before CSV text that starts with = + - @, a tab or a carriage return, so Excel or LibreOffice show it as text '
+    'instead of running it as a formula. Numbers are not changed. Turn it off only for files read by programs.';
+
+/// Turn the CSV formula protection on or off for every export (remembered).
+void setNeutraliseCsvFormulas(AppController app, bool on) {
+  unawaited(app.updateLayout(app.layout.copyWith(neutraliseCsvFormulas: on)));
+}
 
 extension ExportFormatLabels on ExportFormatDto {
   String get label => switch (this) {
@@ -42,8 +64,9 @@ Future<void> runExport(
     return;
   }
   final dest = _withExtension(picked, format.extension);
+  final neutralise = scope.app.layout.neutraliseCsvFormulas;
   try {
-    var result = await attempt(dest, format, overwrite: false);
+    var result = await attempt(dest, format, overwrite: false, neutraliseFormulas: neutralise);
     if (result.alreadyExists) {
       if (!context.mounted) {
         return;
@@ -53,7 +76,7 @@ Future<void> runExport(
         scope.app.notify('Export cancelled. $dest was left unchanged.');
         return;
       }
-      result = await attempt(dest, format, overwrite: true);
+      result = await attempt(dest, format, overwrite: true, neutraliseFormulas: neutralise);
     }
     if (result.written) {
       scope.app.notify('Exported ${result.rows} rows to ${result.path}');
@@ -129,8 +152,23 @@ class ExportMenuButton extends StatelessWidget {
         ],
       );
     }
+    final app = AppScope.of(context).app;
     return MenuAnchor(
-      menuChildren: <Widget>[for (final f in formats) MenuItemButton(onPressed: () => onSelected(f), child: Text('Export as ${f.label}…'))],
+      menuChildren: <Widget>[
+        for (final f in formats) MenuItemButton(onPressed: () => onSelected(f), child: Text('Export as ${f.label}…')),
+        if (formats.contains(ExportFormatDto.csv)) ...<Widget>[
+          const Divider(height: 1),
+          Tooltip(
+            message: neutraliseFormulasHint,
+            child: CheckboxMenuButton(
+              key: const Key('export.neutraliseFormulas'),
+              value: app.layout.neutraliseCsvFormulas,
+              onChanged: (bool? v) => setNeutraliseCsvFormulas(app, v ?? true),
+              child: const Text(neutraliseFormulasLabel),
+            ),
+          ),
+        ],
+      ],
       builder: (BuildContext context, MenuController m, _) => ToolbarIconButton(
         icon: Icons.file_download_outlined,
         tooltip: tooltip ?? 'Export',

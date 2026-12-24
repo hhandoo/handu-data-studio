@@ -9,6 +9,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+hds-core.workspace = true
 hds-project.workspace = true
 hds-warehouse.workspace = true
 hds-connectors.workspace = true
@@ -29,7 +30,6 @@ tempfile.workspace = true
 regex.workspace = true
 
 [dev-dependencies]
-hds-core.workspace = true
 hds-scheduler.workspace = true
 
 [lints]

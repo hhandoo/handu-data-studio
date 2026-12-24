@@ -376,6 +376,38 @@ mod tests {
         assert!(generate(&m).is_err());
     }
 
+    /// Security scan F9: SQLite reads `[` up to the next `]` as a name, so
+    /// a default of `[x` used to swallow the next column's quotes and let a
+    /// column name end the statement and start another.
+    #[test]
+    fn sqlite_bracket_default_cannot_open_a_name() {
+        let mut m = shop();
+        m.entities[1].columns[2].default_value = Some("[x".into());
+        m.entities[1]
+            .columns
+            .push(Column::new("c9", "]);DROP TABLE users;--", "integer"));
+        match generate(&m) {
+            Err(issues) => assert!(
+                issues.iter().any(|i| i.code == "invalid_default"),
+                "{issues:?}"
+            ),
+            Ok(ddl) => {
+                let db = rusqlite::Connection::open_in_memory().expect("db");
+                db.execute_batch("CREATE TABLE users (id INTEGER)")
+                    .expect("users");
+                let ran = db.execute_batch(&ddl);
+                let left: i64 = db
+                    .query_row(
+                        "SELECT count(*) FROM sqlite_master WHERE name = 'users'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .expect("count");
+                panic!("DDL generated ({ran:?}; users tables left: {left}):\n{ddl}");
+            }
+        }
+    }
+
     #[test]
     fn identifiers_are_quoted() {
         let mut m = shop();

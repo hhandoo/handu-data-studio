@@ -38,6 +38,11 @@ pub struct SyncAccess {
     /// configuration (`pushurl`, `insteadOf`) says.
     pub token_host: Option<String>,
     pub roots: Roots,
+    /// Remotes that are folders on this computer which the person added or
+    /// confirmed, as the URL text. A local remote that is not listed (for
+    /// example one a shared project's `.git/config` names) is not synced
+    /// with: it could be another of the person's repositories.
+    pub local_remotes: Vec<String>,
 }
 
 impl SyncAccess {
@@ -49,7 +54,14 @@ impl SyncAccess {
             token_host: token.as_ref().and_then(|_| url_host(url)),
             token,
             roots,
+            local_remotes: Vec::new(),
         }
+    }
+
+    /// Also allow syncing with the folder `url` (as the person confirmed it).
+    pub fn trust_local_remote(mut self, url: &str) -> Self {
+        self.local_remotes.push(url.trim().to_string());
+        self
     }
 }
 

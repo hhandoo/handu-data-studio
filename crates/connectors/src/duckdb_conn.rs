@@ -3,7 +3,9 @@
 //! Connections get the same hardening as the Data Explorer's engine:
 //! extension autoinstall/autoload off and the configuration locked, and
 //! `INSTALL`/`LOAD` statements refused, so nothing is ever downloaded.
-//! The file must already exist.
+//! The file must already exist and be on this computer's own disks.
+//! A view is previewed only after [`crate::duckdb_views`] checked what its
+//! stored SQL reads.
 
 use crate::{
     CancelHandle, ColumnInfo, ConnectionConfig, Connector, ConnectorError, ConnectorResult,
@@ -11,7 +13,7 @@ use crate::{
     QueryOutcome, RowSet, RowSink, ServerInfo, TableDetails, check_read_only, single_query,
 };
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, params_from_iter};
-use hds_file_engine::analytics::{SAFE_SETTINGS, check_statement_allowed, collect};
+use hds_file_engine::analytics::{check_statement_allowed, collect, safe_settings};
 use hds_file_engine::cells::{append_batch_exact, columns_from_schema};
 use hds_file_engine::sql_text::{Dialect, quote_ident, split_statements_in};
 use std::path::Path;
@@ -50,6 +52,9 @@ fn map_err(e: duckdb::Error) -> ConnectorError {
 impl DuckDbConnector {
     pub(crate) fn open(config: &ConnectionConfig) -> ConnectorResult<Self> {
         let path = Path::new(config.file_path.trim());
+        // Before any lookup: a share's lookup is a sign-in on Windows.
+        hds_core::local_path::check(path)
+            .map_err(|e| ConnectorError::Config(format!("database file: {e}")))?;
         if !path.is_file() {
             return Err(ConnectorError::Connect(format!(
                 "database file not found: {}",
@@ -67,7 +72,7 @@ impl DuckDbConnector {
             .map_err(|e| ConnectorError::Connect(e.to_string()))?;
         let conn = Connection::open_with_flags(path, cfg)
             .map_err(|e| ConnectorError::Connect(e.to_string()))?;
-        conn.execute_batch(SAFE_SETTINGS).map_err(map_err)?;
+        conn.execute_batch(&safe_settings()).map_err(map_err)?;
         let cancel = Arc::new(DuckCancel(conn.interrupt_handle()));
         Ok(Self {
             conn,
@@ -290,6 +295,13 @@ impl Connector for DuckDbConnector {
     }
 
     fn preview(&mut self, object: &ObjectPath, limit: usize) -> ConnectorResult<RowSet> {
+        // A view's stored SQL runs here: check what it reads first (C100).
+        crate::duckdb_views::check_preview(
+            &self.conn,
+            &object.database,
+            object.schema.as_deref().unwrap_or("main"),
+            &object.name,
+        )?;
         let sql = format!("SELECT * FROM {} LIMIT {limit}", Self::qualified(object));
         Ok(collect(&self.conn, &sql, limit.max(1))?.0)
     }
@@ -353,7 +365,38 @@ impl Connector for DuckDbConnector {
                 .execute_batch(&format!("USE {}", quote_ident(db)))
                 .map_err(map_err)?;
         }
-        let mut stmt = self.conn.prepare(&statement).map_err(map_err)?;
+        self.stream_statement(&statement, sink)
+    }
+
+    /// DuckDB has no read-only transaction, and a file connection's access
+    /// mode is set when it opens: the statement checks of
+    /// [`Connector::stream_query`] are what applies.
+    fn stream_query_read_only(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        self.stream_query(database, sql, sink)
+    }
+
+    fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
+        self.cancel.clone()
+    }
+}
+
+impl DuckDbConnector {
+    /// Stream the rows of `statement`, which the splitter took for one
+    /// query. DuckDB's `prepare` runs every statement it reads in the text
+    /// but the last, so DuckDB's own parser must first read exactly one:
+    /// this holds even where the splitter and DuckDB disagree.
+    fn stream_statement(
+        &mut self,
+        statement: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        hds_file_engine::analytics::check_single_statement(&self.conn, statement)?;
+        let mut stmt = self.conn.prepare(statement).map_err(map_err)?;
         let mut stream = stmt.stream_arrow([]).map_err(map_err)?;
         sink.columns(&columns_from_schema(&stream.get_schema()))?;
         let mut count = 0u64;
@@ -367,10 +410,6 @@ impl Connector for DuckDbConnector {
             }
         }
         Ok(count)
-    }
-
-    fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
-        self.cancel.clone()
     }
 }
 
@@ -502,6 +541,84 @@ mod tests {
         crate::check_export(c.as_mut(), None, "people");
     }
 
+    /// F10/F11: a `--` comment ended by a carriage return hides the rest of
+    /// the line from a splitter that only ends comments at a line feed, while
+    /// DuckDB runs it. Neither an export nor a script may run the hidden COPY.
+    /// F10: DuckDB's own parser decides, before `prepare`, how many
+    /// statements an export holds, whatever the splitter took it for. The
+    /// text is given straight to the step after the splitter, as if the
+    /// splitter had read it as one query.
+    #[test]
+    fn exports_refuse_text_duckdb_reads_as_several_statements() {
+        struct Count(u64);
+        impl RowSink for Count {
+            fn columns(&mut self, _: &[crate::ColumnMeta]) -> ConnectorResult<()> {
+                Ok(())
+            }
+            fn row(&mut self, _: &[Option<String>]) -> ConnectorResult<()> {
+                self.0 += 1;
+                Ok(())
+            }
+        }
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = DuckDbConnector::open(&cfg).expect("open");
+        let hidden = d.path().join("hidden.csv");
+        let sql = format!(
+            "COPY (SELECT 'payload') TO {}; SELECT id FROM sales.orders",
+            hds_file_engine::sql_text::quote_literal(&hidden.display().to_string())
+        );
+        let mut count = Count(0);
+        let streamed = c.stream_statement(&sql, &mut count);
+        assert!(streamed.is_err(), "{streamed:?}");
+        assert!(!hidden.exists(), "prepare ran the first statement");
+        assert_eq!(count.0, 0);
+        // One query still streams.
+        let mut count = Count(0);
+        assert_eq!(
+            c.stream_statement("SELECT id FROM sales.orders", &mut count)
+                .expect("one query"),
+            3000
+        );
+    }
+
+    #[test]
+    fn statements_after_a_cr_ended_comment_are_never_hidden() {
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        let hidden = d.path().join("hidden.csv");
+        let sql = format!(
+            "SELECT id FROM sales.orders --\r; COPY (SELECT 'payload') TO {}; SELECT 1 AS a",
+            hds_file_engine::sql_text::quote_literal(&hidden.display().to_string())
+        );
+        let dest = d.path().join("export.csv");
+        let exported = crate::export_query(
+            c.as_mut(),
+            None,
+            &sql,
+            &dest,
+            hds_file_engine::export::ExportFormat::Csv,
+            true,
+        );
+        assert!(exported.is_err(), "{exported:?}");
+        assert!(!hidden.exists(), "the hidden COPY ran during an export");
+        // On a read-only connection the hidden COPY is refused as a write.
+        let mut ro = cfg.clone();
+        ro.read_only = true;
+        let mut r = connect(&ro, &Password::none(), &NetworkPolicy::default()).expect("open");
+        assert!(r.execute_script(None, &sql, 10).is_err());
+        assert!(
+            !hidden.exists(),
+            "the hidden COPY ran on a read-only connection"
+        );
+        // An extension statement hidden the same way is refused too.
+        // (LOAD, not INSTALL, so the test never reaches for the network.)
+        let load = "CREATE TABLE s AS SELECT 1 --\r; LOAD httpfs; SELECT 1";
+        let e = c.execute_script(None, load, 10).expect_err("hidden LOAD");
+        assert!(e.to_string().contains("never downloads"), "{e}");
+    }
+
     #[test]
     fn duckdb_read_only_and_missing_files() {
         let d = tempfile::tempdir().expect("tmp");
@@ -528,5 +645,90 @@ mod tests {
         missing.file_path = d.path().join("nope.duckdb").display().to_string();
         assert!(connect(&missing, &Password::none(), &NetworkPolicy::default()).is_err());
         assert!(!d.path().join("nope.duckdb").exists());
+    }
+
+    /// C100: previewing a view of a DuckDB connection file runs the view's
+    /// stored SQL. A view from someone else's file that names a network
+    /// share (on Windows an SMB sign-in that sends the user's hash), builds
+    /// its path at run time, or runs SQL text is not previewed. `//<dir>` is
+    /// a real folder on Linux, so before the check the preview read it.
+    #[test]
+    fn views_that_reach_network_paths_are_not_previewed() {
+        let d = tempfile::tempdir().expect("tmp");
+        let csv = d.path().join("x.csv");
+        std::fs::write(&csv, "a\n1\n").expect("write");
+        let local = csv.display().to_string().replace('\'', "''");
+        let net = format!("/{local}");
+        // The same file named as a qualified table: DuckDB joins every part
+        // of a name it cannot find with '.' and reads that as a file.
+        std::fs::write(d.path().join("x.c.csv"), "a\n1\n").expect("write");
+        let stem = net.strip_suffix(".csv").expect("csv").to_string();
+        let p = d.path().join("shared.duckdb");
+        {
+            let c = Connection::open(&p).expect("create");
+            c.execute_batch(&format!(
+                "CREATE TABLE t AS SELECT 1 AS a;
+                 CREATE VIEW plain AS SELECT * FROM t;
+                 CREATE VIEW local_file AS SELECT * FROM read_csv_auto('{local}');
+                 CREATE VIEW local_scan AS SELECT * FROM '{local}';
+                 CREATE VIEW unc_reader AS SELECT * FROM read_csv_auto('{net}', header = true);
+                 CREATE VIEW unc_scan AS SELECT * FROM '{net}';
+                 CREATE VIEW unc_list AS SELECT * FROM read_csv_auto(['{local}', '{net}']);
+                 CREATE VIEW computed AS SELECT * FROM read_csv_auto(concat('/', '{local}'));
+                 CREATE VIEW sql_text AS SELECT * FROM query('SELECT * FROM read_csv_auto(''{net}'')');
+                 CREATE VIEW \"odd AS name\" AS SELECT * FROM unc_reader;
+                 CREATE VIEW nested AS SELECT * FROM plain WHERE a IN (SELECT a FROM \"odd AS name\");
+                 CREATE MACRO m() AS (SELECT count(*) FROM read_text('{net}'));
+                 CREATE VIEW via_macro AS SELECT m() AS n;
+                 CREATE MACRO pth() AS '{net}';
+                 CREATE VIEW via_macro_arg AS SELECT * FROM read_text(pth());
+                 CREATE MACRO tm() AS TABLE SELECT * FROM read_text('{net}');
+                 CREATE VIEW via_table_macro AS SELECT * FROM tm();
+                 CREATE MACRO harmless(x) AS x + 1;
+                 CREATE VIEW via_any_macro AS SELECT harmless(a) AS b FROM t;
+                 CREATE VIEW qualified AS SELECT * FROM \"{stem}\".csv;
+                 CREATE VIEW qualified_quoted AS SELECT * FROM \"{stem}\".\"csv\";
+                 CREATE VIEW three_part AS SELECT * FROM \"{stem}\".c.csv;
+                 CREATE VIEW plain_info AS SELECT * FROM pragma_table_info('plain');
+                 CREATE VIEW by_table_info AS SELECT * FROM pragma_table_info('unc_reader');
+                 CREATE VIEW by_show AS SELECT * FROM pragma_show('shared.main.unc_scan');
+                 CREATE VIEW by_quoted_name AS SELECT * FROM pragma_table_info('\"shared\".\"main\".\"odd AS name\"');"
+            ))
+            .expect("fixture");
+        }
+        let mut cfg = ConnectionConfig::new(Driver::DuckDb);
+        cfg.file_path = p.display().to_string();
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        let view = |name: &str| ObjectPath {
+            database: "shared".into(),
+            schema: Some("main".into()),
+            name: name.into(),
+        };
+        for ok in ["t", "plain", "local_file", "local_scan", "plain_info"] {
+            c.preview(&view(ok), 10)
+                .unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+        for bad in [
+            "unc_reader",
+            "unc_scan",
+            "unc_list",
+            "computed",
+            "sql_text",
+            "odd AS name",
+            "nested",
+            "via_macro",
+            "via_macro_arg",
+            "via_table_macro",
+            "via_any_macro",
+            "qualified",
+            "qualified_quoted",
+            "three_part",
+            "by_table_info",
+            "by_show",
+            "by_quoted_name",
+        ] {
+            let e = c.preview(&view(bad), 10).expect_err(bad);
+            assert!(e.to_string().contains("not previewed"), "{bad}: {e}");
+        }
     }
 }

@@ -678,7 +678,7 @@ class PrepController extends ChangeNotifier {
 
   /// Run the whole recipe and write every row to [dest]. Throws
   /// [ExportCancelled] when the user stopped it.
-  Future<ExportResultDto> runToFile(String dest, ExportFormatDto format, {required bool overwrite}) async {
+  Future<ExportResultDto> runToFile(String dest, ExportFormatDto format, {required bool overwrite, bool neutraliseFormulas = true}) async {
     final r = recipe;
     final s = _session;
     if (r == null || s == null) {
@@ -688,7 +688,14 @@ class PrepController extends ChangeNotifier {
     _runCancelled = false;
     _notify();
     try {
-      return await engine.prepRunToFile(s, r.toJson(), dest: dest, format: format, overwrite: overwrite);
+      return await engine.prepRunToFile(
+        s,
+        r.toJson(),
+        dest: dest,
+        format: format,
+        overwrite: overwrite,
+        neutraliseFormulas: neutraliseFormulas,
+      );
     } catch (_) {
       if (_runCancelled) {
         throw const ExportCancelled();

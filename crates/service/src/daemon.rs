@@ -84,8 +84,14 @@ impl JobHost for RuntimeHosts {
             &self.store.lock(),
             std::env::current_exe().ok().as_deref(),
         );
+        // Only what was approved when the schedule was saved.
+        let approval = crate::review::RunApproval::recorded(
+            &crate::review::ApprovalStore::in_data_dir(&self.data_dir),
+        );
         let host = Arc::new(
-            RunHost::new(conns, self.warehouses.clone(), project).with_notebooks(notebooks),
+            RunHost::new(conns, self.warehouses.clone(), project)
+                .with_notebooks(notebooks)
+                .with_approval(approval),
         );
         self.runs.lock().insert(run_id, host.clone());
         host

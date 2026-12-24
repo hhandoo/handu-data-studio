@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
+use hds_core::fs_guard;
 
 use crate::pipeline::{PIPELINE_FORMAT_VERSION, Pipeline};
 
@@ -64,28 +65,20 @@ pub fn pipeline_path(dir: &Path, id: &str) -> FileResult<PathBuf> {
     Ok(dir.join(format!("{id}{EXTENSION}")))
 }
 
-/// Read at most `max` bytes of a regular file (`None` when it is larger).
-/// A symlink to a device or a pipe (`/dev/zero`, a FIFO) in a shared project
-/// is refused instead of read without end.
-fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
-    use std::io::Read;
-    if !fs::metadata(path)?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(max.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= max).then_some(bytes))
+/// The folder a pipelines folder is checked against: its parent, the
+/// project root. `pipelines/`, `.history` and everything below must be real
+/// folders, never links out of the project (F49).
+fn base_of(dir: &Path) -> &Path {
+    dir.parent().unwrap_or(dir)
 }
 
 pub fn load_pipeline(path: &Path) -> FileResult<Pipeline> {
-    let bytes = read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(FileError::TooLarge)?;
-    let p: Pipeline =
+    let bytes = fs_guard::read_regular_bounded(path, MAX_FILE_BYTES)?.ok_or(FileError::TooLarge)?;
+    let mut p: Pipeline =
         serde_json::from_slice(&bytes).map_err(|e| FileError::Format(e.to_string()))?;
+    // Only a schedule pins inputs, when it is saved; a file (from a Git
+    // pull, a shared folder or an import) never brings them (F4).
+    p.clear_pins();
     if p.format > PIPELINE_FORMAT_VERSION {
         return Err(FileError::TooNew(p.format));
     }
@@ -95,11 +88,19 @@ pub fn load_pipeline(path: &Path) -> FileResult<Pipeline> {
     Ok(p)
 }
 
-fn write_atomic(path: &Path, p: &Pipeline) -> FileResult<()> {
+/// With a `base`, the folders from it down to `path` are created and
+/// checked without following links.
+fn write_atomic(base: Option<&Path>, path: &Path, p: &Pipeline) -> FileResult<()> {
     let dir = path
         .parent()
         .ok_or_else(|| FileError::Format("no parent directory".into()))?;
-    fs::create_dir_all(dir)?;
+    match base {
+        Some(base) => {
+            fs_guard::create_dir_all_within(base, dir)?;
+            fs_guard::check_within(base, path)?;
+        }
+        None => fs::create_dir_all(dir)?,
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer_pretty(&mut tmp, p).map_err(|e| FileError::Format(e.to_string()))?;
     tmp.write_all(b"\n")?;
@@ -110,7 +111,7 @@ fn write_atomic(path: &Path, p: &Pipeline) -> FileResult<()> {
 
 pub fn save_pipeline(dir: &Path, p: &Pipeline) -> FileResult<PathBuf> {
     let path = pipeline_path(dir, &p.id)?;
-    write_atomic(&path, p)?;
+    write_atomic(Some(base_of(dir)), &path, p)?;
     Ok(path)
 }
 
@@ -172,12 +173,11 @@ pub fn delete_pipeline(dir: &Path, id: &str) -> FileResult<PathBuf> {
         return Err(FileError::NotFound(id.into()));
     }
     let hdir = dir.join(HISTORY).join(id);
-    fs::create_dir_all(&hdir)?;
     let dest = hdir.join(format!(
         "deleted-{}{EXTENSION}",
         Utc::now().format("%Y%m%dT%H%M%S%.3fZ")
     ));
-    fs::rename(&path, &dest)?;
+    fs_guard::rename_within(base_of(dir), &path, &dest)?;
     Ok(dest)
 }
 
@@ -200,7 +200,8 @@ pub fn export_pipeline(p: &Pipeline, dest: &Path) -> FileResult<()> {
     if dest.exists() {
         return Err(FileError::Exists);
     }
-    write_atomic(dest, p)
+    // An export goes where the user chose.
+    write_atomic(None, dest, p)
 }
 
 #[cfg(test)]
@@ -213,6 +214,42 @@ mod tests {
         p.activities
             .push(Activity::new("w", ActivityKind::Wait { seconds: 1 }));
         p
+    }
+
+    /// F49: deleting or saving a pipeline never follows a symlinked
+    /// `pipelines/`, `pipelines/.history` or `pipelines/.history/<id>` out
+    /// of the project.
+    #[cfg(unix)]
+    #[test]
+    fn pipeline_writes_never_follow_links_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect("tmp");
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&outside).expect("mkdir");
+        let empty = |what: &str| {
+            assert_eq!(fs::read_dir(&outside).expect("ls").count(), 0, "{what}");
+        };
+
+        let dir = tmp.path().join("a.hdw").join("pipelines");
+        let path = save_pipeline(&dir, &sample("p1", "Nightly")).expect("save");
+        fs::write(&path, "attacker bytes").expect("write");
+        fs::create_dir_all(dir.join(HISTORY)).expect("mkdir");
+        symlink(&outside, dir.join(HISTORY).join("p1")).expect("link");
+        assert!(delete_pipeline(&dir, "p1").is_err());
+        empty("delete through .history/<id>");
+        assert!(path.is_file(), "the pipeline stays");
+
+        let dir = tmp.path().join("b.hdw").join("pipelines");
+        save_pipeline(&dir, &sample("p1", "Nightly")).expect("save");
+        symlink(&outside, dir.join(HISTORY)).expect("link");
+        assert!(delete_pipeline(&dir, "p1").is_err());
+        empty("delete through .history");
+
+        let root = tmp.path().join("c.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        symlink(&outside, root.join("pipelines")).expect("link");
+        assert!(save_pipeline(&root.join("pipelines"), &sample("p1", "x")).is_err());
+        empty("save through pipelines/");
     }
 
     #[test]
@@ -265,5 +302,39 @@ mod tests {
         )
         .expect("write");
         assert!(matches!(load_pipeline(&newer), Err(FileError::TooNew(9))));
+    }
+
+    #[test]
+    fn a_pipeline_file_never_brings_schedule_pins() {
+        // F4: only the scheduler pins inputs, when a schedule is saved. A
+        // file from a Git pull or a shared folder that carries an embedded
+        // child pipeline or fingerprints loads without them.
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("nightly.hdp.json");
+        std::fs::write(
+            &path,
+            r#"{"format":1,"id":"nightly","name":"N","source_commit":"abc",
+                "activities":[
+                {"id":"c","name":"c","type":"execute_pipeline","pipeline_id":"cleanup",
+                 "pinned":{"format":1,"id":"cleanup","name":"cleanup","activities":[
+                   {"id":"x","name":"x","type":"sql","sql":"SELECT 1"}]}},
+                {"id":"r","name":"r","type":"run_recipe","recipe_id":"r1","dest":"o.csv",
+                 "format":"csv","recipe_sha256":"00"},
+                {"id":"n","name":"n","type":"notebook","notebook":"notebooks/a.ipynb",
+                 "notebook_fingerprint":"00"}]}"#,
+        )
+        .expect("write");
+        let p = load_pipeline(&path).expect("load");
+        assert!(!p.has_pins(), "{p:?}");
+        assert!(p.source_commit.is_empty());
+        let text = serde_json::to_string(&p).expect("json");
+        for key in [
+            "pinned",
+            "recipe_sha256",
+            "notebook_fingerprint",
+            "source_commit",
+        ] {
+            assert!(!text.contains(key), "{key} in {text}");
+        }
     }
 }

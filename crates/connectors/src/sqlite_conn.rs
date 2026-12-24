@@ -76,6 +76,9 @@ fn real_text(f: f64) -> String {
 impl SqliteConnector {
     pub(crate) fn open(config: &ConnectionConfig) -> ConnectorResult<Self> {
         let path = Path::new(config.file_path.trim());
+        // Before any lookup: a share's lookup is a sign-in on Windows.
+        hds_core::local_path::check(path)
+            .map_err(|e| ConnectorError::Config(format!("database file: {e}")))?;
         if !path.is_file() {
             return Err(ConnectorError::Connect(format!(
                 "database file not found: {}",
@@ -427,6 +430,31 @@ impl Connector for SqliteConnector {
         Ok(count)
     }
 
+    /// `PRAGMA query_only` for the query, which a transaction the person
+    /// has open keeps.
+    fn stream_query_read_only(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn RowSink,
+    ) -> ConnectorResult<u64> {
+        if self.read_only {
+            return self.stream_query(database, sql, sink);
+        }
+        self.conn
+            .execute_batch("PRAGMA query_only = ON")
+            .map_err(map_err)?;
+        let out = self.stream_query(database, sql, sink);
+        self.conn
+            .execute_batch("PRAGMA query_only = OFF")
+            .map_err(|e| {
+                ConnectorError::Query(format!(
+                    "the connection could not be made writable again ({e}); reconnect it"
+                ))
+            })?;
+        out
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -578,6 +606,58 @@ mod tests {
         )
         .expect("create");
         crate::check_export(c.as_mut(), None, "people");
+    }
+
+    /// Review of scan C45: a read-only export on a writable connection
+    /// cannot change data, even with a statement that passes the first-word
+    /// check (`WITH … DELETE … RETURNING`), and leaves the connection, and a
+    /// transaction the person has open, as they were.
+    #[test]
+    fn sqlite_read_only_export_cannot_write() {
+        let d = tempfile::tempdir().expect("tmp");
+        let cfg = fixture(d.path());
+        let mut c = connect(&cfg, &Password::none(), &NetworkPolicy::default()).expect("open");
+        let count = |c: &mut Box<dyn Connector>| {
+            c.execute_script(None, "SELECT count(*) FROM customers", 1)
+                .expect("count")
+                .result
+                .rows[0][0]
+                .clone()
+        };
+        let out = d.path().join("out.csv");
+        let bad = "WITH x AS (SELECT 1) DELETE FROM customers RETURNING id";
+        let e = crate::export_query_read_only(
+            c.as_mut(),
+            None,
+            bad,
+            &out,
+            crate::ExportFormat::Csv,
+            true,
+        )
+        .expect_err("writes");
+        assert!(
+            matches!(e, ConnectorError::ReadOnly(_) | ConnectorError::Query(_)),
+            "{e}"
+        );
+        assert_eq!(count(&mut c).as_deref(), Some("500"), "rows were deleted");
+        assert!(!out.exists());
+
+        // An open transaction is kept, and writes work again afterwards.
+        c.execute_script(None, "BEGIN; DELETE FROM customers WHERE id = 1", 1)
+            .expect("begin");
+        let ok = crate::export_query_read_only(
+            c.as_mut(),
+            None,
+            "SELECT id FROM customers",
+            &out,
+            crate::ExportFormat::Csv,
+            true,
+        )
+        .expect("reads");
+        assert_eq!(ok.rows, 499);
+        c.execute_script(None, "DELETE FROM customers WHERE id = 2; COMMIT", 1)
+            .expect("still writable");
+        assert_eq!(count(&mut c).as_deref(), Some("498"));
     }
 
     #[test]

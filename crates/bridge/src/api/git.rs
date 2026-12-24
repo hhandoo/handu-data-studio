@@ -24,6 +24,42 @@ use crate::state::{self, AppState};
 /// Preference key: HTTPS host → where its token is kept.
 const PREF_GIT_TOKENS: &str = "git_tokens";
 
+/// Preference key: project folder → remotes that are folders on this
+/// computer which the person added or cloned from in the app. Only those are
+/// synced with: a local remote that a shared project's own `.git/config`
+/// names could be another of the person's repositories (F31).
+const PREF_GIT_LOCAL_REMOTES: &str = "git_local_remotes";
+
+fn project_key(root: &std::path::Path) -> String {
+    std::fs::canonicalize(root)
+        .unwrap_or_else(|_| root.to_path_buf())
+        .display()
+        .to_string()
+}
+
+fn local_remotes(st: &AppState) -> Result<BTreeMap<String, std::collections::BTreeSet<String>>> {
+    Ok(st
+        .store
+        .lock()
+        .get_pref(PREF_GIT_LOCAL_REMOTES)?
+        .unwrap_or_default())
+}
+
+/// Remember that the person chose the folder `url` as a remote of the
+/// project in `root`.
+fn trust_local_remote(root: &std::path::Path, url: &str) -> Result<()> {
+    if !hds_git::is_local_url(url) {
+        return Ok(());
+    }
+    let st = state::get()?;
+    let mut all = local_remotes(st)?;
+    all.entry(project_key(root))
+        .or_default()
+        .insert(url.trim().to_string());
+    st.store.lock().set_pref(PREF_GIT_LOCAL_REMOTES, &all)?;
+    Ok(())
+}
+
 pub struct GitStatusDto {
     /// The open project's folder is a Git repository.
     pub is_repository: bool,
@@ -395,6 +431,16 @@ fn access_for(url: &str) -> Result<SyncAccess> {
     ))
 }
 
+/// [`access_for`] for a remote of the open project, with the folders on
+/// this computer the person chose as its remotes.
+fn project_access_for(r: &Repository, url: &str) -> Result<SyncAccess> {
+    let mut access = access_for(url)?;
+    if let Some(trusted) = local_remotes(state::get()?)?.remove(&project_key(r.root())) {
+        access.local_remotes.extend(trusted);
+    }
+    Ok(access)
+}
+
 fn remote_url(r: &Repository, remote: &str) -> Result<String> {
     r.remotes()
         .map_err(err)?
@@ -746,7 +792,9 @@ fn git_stash_drop_unaudited(index: u32) -> Result<()> {
 
 /// Add a remote: an `https://` address or a folder on this computer.
 pub fn git_add_remote(name: String, url: String) -> Result<()> {
-    repo()?.add_remote(&name, &url).map_err(err)
+    let r = repo()?;
+    r.add_remote(&name, &url).map_err(err)?;
+    trust_local_remote(r.root(), &url)
 }
 
 pub fn git_remove_remote(name: String) -> Result<()> {
@@ -846,14 +894,15 @@ pub fn git_clone(url: String, dest: String) -> Result<String> {
 fn git_clone_unaudited(url: String, dest: String) -> Result<String> {
     let access = access_for(&url)?;
     let dest = PathBuf::from(dest);
-    Repository::clone_from(&url, &dest, &access).map_err(err)?;
+    let cloned = Repository::clone_from(&url, &dest, &access).map_err(err)?;
+    trust_local_remote(cloned.root(), &url)?;
     tracing::info!("a repository was cloned");
     Ok(dest.display().to_string())
 }
 
 pub fn git_fetch(remote: String) -> Result<()> {
     let r = repo()?;
-    let access = access_for(&remote_url(&r, &remote)?)?;
+    let access = project_access_for(&r, &remote_url(&r, &remote)?)?;
     r.fetch(&remote, &access).map_err(err)
 }
 
@@ -864,7 +913,7 @@ pub fn git_pull(remote: String) -> Result<GitMergeDto> {
 
 fn git_pull_unaudited(remote: String) -> Result<GitMergeDto> {
     let r = repo()?;
-    let access = access_for(&remote_url(&r, &remote)?)?;
+    let access = project_access_for(&r, &remote_url(&r, &remote)?)?;
     let out = r.pull(&remote, &access).map_err(err)?;
     Ok(merge_dto(out.merge))
 }
@@ -920,7 +969,7 @@ fn git_push_unaudited(
     let r = repo()?;
     // The token is chosen by where the push goes, which can differ from
     // where fetches go (`pushurl`, `pushInsteadOf`).
-    let access = access_for(&r.push_url(&remote).map_err(err)?)?;
+    let access = project_access_for(&r, &r.push_url(&remote).map_err(err)?)?;
     match r.push(&remote, &branch, accept_warnings, &access) {
         Ok(()) => {
             tracing::info!("a Git push finished");

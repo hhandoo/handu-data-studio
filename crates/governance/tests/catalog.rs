@@ -343,6 +343,153 @@ fn a_connection_scan_reads_tables_and_views_up_to_its_limit() {
     );
 }
 
+/// A connector that cannot describe one table (permissions, a broken view)
+/// but reads everything else through a real connection.
+struct CannotDescribe {
+    inner: Box<dyn hds_connectors::Connector>,
+    table: &'static str,
+}
+
+impl hds_connectors::Connector for CannotDescribe {
+    fn driver(&self) -> Driver {
+        self.inner.driver()
+    }
+    fn server_info(&mut self) -> hds_connectors::ConnectorResult<hds_connectors::ServerInfo> {
+        self.inner.server_info()
+    }
+    fn ping(&mut self) -> hds_connectors::ConnectorResult<()> {
+        self.inner.ping()
+    }
+    fn list_databases(&mut self) -> hds_connectors::ConnectorResult<Vec<String>> {
+        self.inner.list_databases()
+    }
+    fn list_schemas(&mut self, database: &str) -> hds_connectors::ConnectorResult<Vec<String>> {
+        self.inner.list_schemas(database)
+    }
+    fn list_objects(
+        &mut self,
+        database: &str,
+        schema: Option<&str>,
+    ) -> hds_connectors::ConnectorResult<Vec<hds_connectors::DbObject>> {
+        self.inner.list_objects(database, schema)
+    }
+    fn describe(
+        &mut self,
+        object: &hds_connectors::ObjectPath,
+    ) -> hds_connectors::ConnectorResult<hds_connectors::TableDetails> {
+        if object.name == self.table {
+            return Err(hds_connectors::ConnectorError::Query(format!(
+                "permission denied for table {}",
+                object.name
+            )));
+        }
+        self.inner.describe(object)
+    }
+    fn preview(
+        &mut self,
+        object: &hds_connectors::ObjectPath,
+        limit: usize,
+    ) -> hds_connectors::ConnectorResult<hds_connectors::RowSet> {
+        self.inner.preview(object, limit)
+    }
+    fn execute_script(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        max_rows: usize,
+    ) -> hds_connectors::ConnectorResult<hds_connectors::QueryOutcome> {
+        self.inner.execute_script(database, sql, max_rows)
+    }
+    fn stream_query(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn hds_connectors::RowSink,
+    ) -> hds_connectors::ConnectorResult<u64> {
+        self.inner.stream_query(database, sql, sink)
+    }
+    fn stream_query_read_only(
+        &mut self,
+        database: Option<&str>,
+        sql: &str,
+        sink: &mut dyn hds_connectors::RowSink,
+    ) -> hds_connectors::ConnectorResult<u64> {
+        self.inner.stream_query_read_only(database, sql, sink)
+    }
+    fn cancel_handle(&self) -> Arc<dyn hds_connectors::CancelHandle> {
+        self.inner.cancel_handle()
+    }
+}
+
+/// HDS-051: a table whose columns cannot be read is left out of the scan
+/// and its source is recorded as read partly, so nothing is marked missing
+/// or changed because of it, and the next good read reports no drift.
+#[test]
+fn a_table_that_cannot_be_described_is_neither_missing_nor_drifted() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = Project::create(&dir.path().join("p"), "P").expect("project");
+    let db = dir.path().join("shop.sqlite");
+    {
+        let c = rusqlite::Connection::open(&db).expect("sqlite");
+        c.execute_batch(
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL);
+             CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total REAL);",
+        )
+        .expect("schema");
+    }
+    let mut cfg = ConnectionConfig::new(Driver::Sqlite);
+    cfg.file_path = db.display().to_string();
+    let policy = NetworkPolicy::new(NetworkSettings::default());
+    let conn = hds_connectors::connect(&cfg, &Password::none(), &policy).expect("connect");
+    let mut conn = CannotDescribe {
+        inner: conn,
+        table: "",
+    };
+    let inv = Inventory::new(project.database());
+    let orders = keys::connection("Shop", "main", "", "orders");
+
+    let h = harvest::connection("Shop", &mut conn, "main", 100);
+    assert!(h.sources[0].complete, "{:?}", h.sources[0].error);
+    inv.apply_scan(&h.sources, &h.assets, at(0)).expect("scan");
+    let before = inv.entry(&orders).expect("entry").expect("orders");
+    assert_eq!(before.asset.columns.len(), 3);
+
+    // `orders` is listed but cannot be described.
+    conn.table = "orders";
+    let h = harvest::connection("Shop", &mut conn, "main", 100);
+    assert!(!h.sources[0].complete, "a partial read is not complete");
+    let error = h.sources[0].error.clone().unwrap_or_default();
+    assert!(
+        error.contains("1 object(s) could not be described") && error.contains("orders"),
+        "{error}"
+    );
+    assert!(
+        h.assets.iter().all(|a| a.key != orders),
+        "it is not recorded without columns"
+    );
+    let r = inv.apply_scan(&h.sources, &h.assets, at(1)).expect("scan");
+    assert!(r.missing.is_empty(), "{:?}", r.missing);
+    assert!(r.drifted.is_empty(), "{:?}", r.drifted);
+    let kept = inv.entry(&orders).expect("entry").expect("orders");
+    assert_eq!(
+        kept.asset.columns, before.asset.columns,
+        "its columns are kept"
+    );
+    assert_eq!(kept.missing_since, None);
+    assert!(inv.drift(&orders, 10).expect("drift").is_empty());
+
+    // The next good read: nothing added, changed or missing.
+    conn.table = "";
+    let h = harvest::connection("Shop", &mut conn, "main", 100);
+    assert!(h.sources[0].complete);
+    let r = inv.apply_scan(&h.sources, &h.assets, at(2)).expect("scan");
+    assert!(
+        r.drifted.is_empty() && r.missing.is_empty() && r.added.is_empty(),
+        "{r:?}"
+    );
+    assert!(inv.drift(&orders, 10).expect("drift").is_empty());
+}
+
 #[test]
 fn annotations_and_the_glossary_live_in_the_project() {
     let dir = tempfile::tempdir().expect("tempdir");

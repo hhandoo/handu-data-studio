@@ -9,7 +9,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
-use crate::error::GovernanceResult;
+use crate::error::{GovernanceError, GovernanceResult};
 use crate::quality::check::{RuleRun, Status};
 use crate::quality::rules::{Check, Rule, Severity};
 
@@ -87,6 +87,11 @@ pub fn record_run(
             ])?;
         }
     }
+    let mark = run_mark(&tx, run_id)?;
+    tx.execute(
+        "UPDATE quality_runs SET mark = ?1 WHERE id = ?2",
+        params![mark, run_id],
+    )?;
     tx.execute(
         "DELETE FROM quality_results WHERE run_id IN \
          (SELECT id FROM quality_runs ORDER BY id DESC LIMIT -1 OFFSET ?1)",
@@ -220,11 +225,11 @@ fn approval_key() -> &'static [u8; 32] {
     })
 }
 
-/// The stored mark of an approval: an HMAC, under this computer's key, of
-/// the project's database path, the rule and its SQL. A `metadata.sqlite`
-/// that arrives with a project (a copy, an old commit) carries marks made
-/// under another key or for another place, which never match here.
-fn sql_hash(db: &Connection, rule_id: &str, sql: &str) -> String {
+/// An HMAC, under this computer's key, of the project's database path and
+/// `parts`, each with its length. A `metadata.sqlite` that arrives with a
+/// project (a copy, an old commit, a pull) carries marks made under another
+/// key or for another place, which never match here.
+fn mac(db: &Connection, parts: &[&str]) -> String {
     use hmac::{KeyInit, Mac};
     let place = db
         .path()
@@ -238,53 +243,143 @@ fn sql_hash(db: &Connection, rule_id: &str, sql: &str) -> String {
     // the 32-byte key, without a fallible constructor.
     let mut block = [0u8; 64];
     block[..32].copy_from_slice(approval_key());
-    let mut mac = <hmac::Hmac<Sha256> as KeyInit>::new(&block.into());
-    for part in [place.as_str(), rule_id, sql.trim()] {
-        mac.update(&(part.len() as u64).to_le_bytes());
-        mac.update(part.as_bytes());
+    let mut m = <hmac::Hmac<Sha256> as KeyInit>::new(&block.into());
+    for part in std::iter::once(place.as_str()).chain(parts.iter().copied()) {
+        m.update(&(part.len() as u64).to_le_bytes());
+        m.update(part.as_bytes());
     }
-    format!("v2:{}", hex::encode(mac.finalize().into_bytes()))
+    hex::encode(m.finalize().into_bytes())
 }
 
-/// Approves the custom SQL `sql` of rule `rule_id` on this computer.
-pub fn approve(
-    db: &Connection,
-    rule_id: &str,
-    sql: &str,
-    now: DateTime<Utc>,
-) -> GovernanceResult<()> {
+/// The stored mark of an approval: an HMAC ([`mac`]) of the rule's id and
+/// of the check as it was reviewed: its kind, its table and its code (F24).
+/// The same text approved as SQL is not approved as Python, and an
+/// approval does not follow the rule to another table. Marks written by
+/// earlier versions (`v2:`, of the id and the text only) no longer count:
+/// such a rule asks for approval once more.
+fn approval_mark(db: &Connection, rule: &Rule, code: &str) -> String {
+    let kind = rule.kind();
+    let parts = [
+        "quality approval",
+        rule.id.as_str(),
+        kind.as_str(),
+        rule.asset.as_str(),
+        code.trim(),
+    ];
+    format!("v3:{}", mac(db, &parts))
+}
+
+/// Approves the custom SQL or Python of `rule`, as the rule is now, on
+/// this computer.
+pub fn approve(db: &Connection, rule: &Rule, now: DateTime<Utc>) -> GovernanceResult<()> {
+    let Some(code) = rule.check.as_ref().ok().and_then(Check::custom_code) else {
+        return Err(GovernanceError::Invalid(
+            "only custom SQL and Python rules need approving".into(),
+        ));
+    };
     db.execute(
         "INSERT INTO quality_approvals (rule_id, sql_sha256, approved_at) VALUES (?1, ?2, ?3) \
          ON CONFLICT (rule_id) DO UPDATE SET sql_sha256 = excluded.sql_sha256, approved_at = excluded.approved_at",
-        params![rule_id, sql_hash(db, rule_id, sql), now.to_rfc3339_opts(SecondsFormat::Secs, true)],
+        params![rule.id, approval_mark(db, rule, code), now.to_rfc3339_opts(SecondsFormat::Secs, true)],
     )?;
     Ok(())
 }
 
-/// Whether exactly this SQL was approved for the rule on this computer.
-pub fn is_approved(db: &Connection, rule_id: &str, sql: &str) -> GovernanceResult<bool> {
+/// What a person reviewed before choosing Approve: the check's kind, its
+/// table and its code, as they were shown.
+#[derive(Debug, Clone, Copy)]
+pub struct Reviewed<'a> {
+    pub kind: &'a str,
+    pub asset: &'a str,
+    pub code: &'a str,
+}
+
+/// Approves `rule` (as read from the project now) only if it is what was
+/// reviewed (F38): a change that arrived after the rule was shown (a pull,
+/// a synced folder) is not approved unseen.
+pub fn approve_reviewed(
+    db: &Connection,
+    rule: &Rule,
+    reviewed: Reviewed<'_>,
+    now: DateTime<Utc>,
+) -> GovernanceResult<()> {
+    let Some(code) = rule.check.as_ref().ok().and_then(Check::custom_code) else {
+        return Err(GovernanceError::Invalid(
+            "only custom SQL and Python rules need approving".into(),
+        ));
+    };
+    if rule.kind() != reviewed.kind || rule.asset != reviewed.asset || code != reviewed.code {
+        return Err(GovernanceError::Invalid(
+            "the rule changed in the project since it was shown: read it again and review it \
+             before approving it"
+                .into(),
+        ));
+    }
+    approve(db, rule, now)
+}
+
+/// Whether the custom SQL or Python of `rule`, as the rule is now, was
+/// approved on this computer.
+pub fn is_approved(db: &Connection, rule: &Rule) -> GovernanceResult<bool> {
+    let Some(code) = rule.check.as_ref().ok().and_then(Check::custom_code) else {
+        return Ok(false);
+    };
     let stored: Option<String> = db
         .query_row(
             "SELECT sql_sha256 FROM quality_approvals WHERE rule_id = ?1",
-            [rule_id],
+            [&rule.id],
             |r| r.get(0),
         )
         .optional()?;
-    Ok(stored.is_some_and(|h| h == sql_hash(db, rule_id, sql)))
+    Ok(stored.is_some_and(|h| h == approval_mark(db, rule, code)))
 }
 
-/// The ids of the custom SQL rules among `rules` whose SQL, as it is now,
-/// was approved on this computer.
+/// The ids of the custom SQL and Python rules among `rules` that, as they
+/// are now, were approved on this computer.
 pub fn approved_rules(db: &Connection, rules: &[Rule]) -> GovernanceResult<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for rule in rules {
-        if let Some(code) = rule.check.as_ref().ok().and_then(Check::custom_code)
-            && is_approved(db, &rule.id, code)?
-        {
+        if is_approved(db, rule)? {
             out.insert(rule.id.clone());
         }
     }
     Ok(out)
+}
+
+/// The tables whose rules failed or warned in run `run_id`, with how
+/// (each pair once, in order).
+pub(crate) fn broken_in_run(
+    db: &Connection,
+    run_id: i64,
+) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut stmt = db.prepare_cached(
+        "SELECT DISTINCT asset, status FROM quality_results \
+         WHERE run_id = ?1 AND status IN ('failed', 'warning') ORDER BY asset, status",
+    )?;
+    let rows = stmt.query_map(params![run_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// The mark of a quality run recorded here (F64): an HMAC ([`mac`]) of
+/// the run as recorded (its id, times, origin and rule count) and of the
+/// tables that broke in it. Data-quality triggers act only on runs whose
+/// mark matches, so runs written into the project database elsewhere (a
+/// `metadata.sqlite` from a pull or a shared folder), or changed since,
+/// start nothing.
+pub(crate) fn run_mark(db: &Connection, run_id: i64) -> rusqlite::Result<String> {
+    let (started, finished, by, rules): (String, String, String, i64) = db.query_row(
+        "SELECT started_at, finished_at, started_by, rules FROM quality_runs WHERE id = ?1",
+        [run_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    let broken = broken_in_run(db, run_id)?;
+    let (id, rules) = (run_id.to_string(), rules.to_string());
+    let mut parts: Vec<&str> = vec!["quality run", &id, &started, &finished, &by, &rules];
+    for (asset, status) in &broken {
+        parts.push(asset);
+        parts.push(status);
+    }
+    Ok(format!("v1:{}", mac(db, &parts)))
 }
 
 /// Removes what this computer recorded about a removed rule: its results

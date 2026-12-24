@@ -403,7 +403,8 @@ class _RecipeEditorState extends State<_RecipeEditor> {
       context,
       baseName: r.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'),
       format: format,
-      attempt: (String dest, ExportFormatDto f, {required bool overwrite}) => _ctl.runToFile(dest, f, overwrite: overwrite),
+      attempt: (String dest, ExportFormatDto f, {required bool overwrite, required bool neutraliseFormulas}) =>
+          _ctl.runToFile(dest, f, overwrite: overwrite, neutraliseFormulas: neutraliseFormulas),
     );
   }
 
@@ -513,6 +514,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
 
   Widget _toolbar(BuildContext context, RecipeDoc r) {
     final c = context.hds;
+    final scope = AppScope.of(context);
     final ctl = _ctl;
     final busy = ctl.busy || ctl.running;
     final status = ctl.saveError != null
@@ -573,6 +575,13 @@ class _RecipeEditorState extends State<_RecipeEditor> {
           onSelected: _run,
           itemBuilder: (_) => <PopupMenuEntry<ExportFormatDto>>[
             for (final f in ExportFormatDto.values) PopupMenuItem<ExportFormatDto>(value: f, child: Text('Run to ${f.label} file…')),
+            const PopupMenuDivider(),
+            CheckedPopupMenuItem<ExportFormatDto>(
+              key: const Key('export.neutraliseFormulas'),
+              checked: scope.app.layout.neutraliseCsvFormulas,
+              onTap: () => setNeutraliseCsvFormulas(scope.app, !scope.app.layout.neutraliseCsvFormulas),
+              child: const Tooltip(message: neutraliseFormulasHint, child: Text(neutraliseFormulasLabel)),
+            ),
           ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: HdsSpace.sm),

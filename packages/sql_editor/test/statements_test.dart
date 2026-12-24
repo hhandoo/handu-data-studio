@@ -28,6 +28,19 @@ SELECT $1;''';
     expect(st[3].text, r'SELECT $1');
   });
 
+  test('a -- comment ends at a carriage return, as DuckDB and PostgreSQL read it', () {
+    const sql = 'SELECT count(*) FROM orders -- totals\r; DROP TABLE orders';
+    final st = splitSqlStatements(sql);
+    expect(st.map((SqlStatement s) => s.text).toList(), <String>['SELECT count(*) FROM orders -- totals', 'DROP TABLE orders']);
+    final comment = tokenizeSql(sql).firstWhere((SqlToken t) => t.kind == SqlTokenKind.comment);
+    expect(sql.substring(comment.start, comment.end), '-- totals');
+    // Windows line endings keep the comment to its line.
+    expect(splitSqlStatements('SELECT 1 -- a; b\r\n; SELECT 2').map((SqlStatement s) => s.text).toList(), <String>[
+      'SELECT 1 -- a; b',
+      'SELECT 2',
+    ]);
+  });
+
   test('comment-only and empty statements are dropped', () {
     expect(splitSqlStatements(';; -- only a comment\n; /* x */ ;'), isEmpty);
     expect(splitSqlStatements(''), isEmpty);

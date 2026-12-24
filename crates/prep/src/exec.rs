@@ -4,11 +4,24 @@
 //! Every function compiles the recipe with [`crate::compile`] and runs the
 //! resulting single query. A preview and a full run of the same step run
 //! the same text; the preview only adds `LIMIT`.
+//!
+//! A recipe may come from someone else (a pulled project, a shared folder),
+//! and its SQL steps and calculated columns are SQL its author wrote. So
+//! the query never runs in the caller's session itself but in that
+//! session's confined session ([`AnalyticsSession::confined`]), whose
+//! DuckDB can open only the recipe's own file sources: a step that reads
+//! any other file is refused by DuckDB. Before DuckDB binds the query the
+//! confined session checks it ([`hds_file_engine::sql_guard`]): a network
+//! share, device path or URL, a path built when the query runs, `query()`
+//! and macros are refused with this app's message, because DuckDB would
+//! look such a path up (on Windows an SMB sign-in) before refusing it
+//! (HDS-088).
+//! Sheets and database tables are loaded into that same confined session.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use hds_file_engine::analytics::{AnalyticsSession, QueryOutcome};
-use hds_file_engine::export::{ExportFormat, ExportOutcome};
+use hds_file_engine::analytics::{AnalyticsSession, ConfinedSession, QueryOutcome};
+use hds_file_engine::export::{ExportFormat, ExportOptions, ExportOutcome};
 use serde::{Deserialize, Serialize};
 
 use crate::compile::{
@@ -193,6 +206,23 @@ fn used_sources(recipe: &Recipe) -> Vec<&Source> {
     out
 }
 
+/// The files the recipe names as sources: the only files its query may open.
+pub fn recipe_files(recipe: &Recipe) -> Vec<PathBuf> {
+    std::iter::once(&recipe.input)
+        .chain(&recipe.sources)
+        .filter(|s| s.table.is_none() && !s.path.is_empty())
+        .map(|s| PathBuf::from(&s.path))
+        .collect()
+}
+
+/// The confined session of `session` for `recipe` (see the module notes).
+fn confined<'a>(
+    session: &'a AnalyticsSession,
+    recipe: &Recipe,
+) -> Result<ConfinedSession<'a>, PrepError> {
+    Ok(session.confined(&recipe_files(recipe))?)
+}
+
 /// Load the spreadsheet sheets and database tables the recipe uses into
 /// `session`, unless they are loaded already. A sheet is loaded again when
 /// its file changed. A database table is a copy taken when it is first
@@ -203,6 +233,7 @@ pub fn stage_sources(
     tables: &mut dyn TableReader,
     reload_tables: bool,
 ) -> Result<Vec<StagedSource>, PrepError> {
+    let session = &*confined(session, recipe)?;
     let mut loaded = Vec::new();
     for source in used_sources(recipe) {
         let key = stage_key(recipe, source);
@@ -339,6 +370,11 @@ pub fn source_failed(recipe: &Recipe, message: String) -> Vec<StepState> {
 /// Check every step and report the columns after each, without reading
 /// any rows (DuckDB only binds the query). Index 0 is the source.
 pub fn analyze(session: &AnalyticsSession, recipe: &Recipe) -> Vec<StepState> {
+    let session = match confined(session, recipe) {
+        Ok(s) => s,
+        Err(e) => return source_failed(recipe, e.to_string()),
+    };
+    let session = &*session;
     let mut out = Vec::with_capacity(recipe.steps.len() + 1);
     let source = plan(recipe, At::Source)
         .map_err(PrepError::from)
@@ -421,6 +457,7 @@ pub fn preview(
 ) -> Result<QueryOutcome, PrepError> {
     let limit = limit.max(1);
     let p = plan(recipe, at)?;
+    let session = confined(session, recipe)?;
     let mut out = session.run(&p.preview_sql(limit), limit)?;
     // `run` reports whether more rows existed beyond `limit`; with
     // `LIMIT limit + 1` that is exactly "the full result is longer".
@@ -431,7 +468,7 @@ pub fn preview(
 /// The number of rows at `at`, counting the full result.
 pub fn count_rows(session: &AnalyticsSession, recipe: &Recipe, at: At) -> Result<u64, PrepError> {
     let p = plan(recipe, at)?;
-    let out = session.run(&p.count_sql(), 1)?;
+    let out = confined(session, recipe)?.run(&p.count_sql(), 1)?;
     out.result
         .rows
         .first()
@@ -442,7 +479,8 @@ pub fn count_rows(session: &AnalyticsSession, recipe: &Recipe, at: At) -> Result
 }
 
 /// Run the whole recipe and write every row to `dest`. An existing file is
-/// only replaced when `overwrite` is true (see [`ExportOutcome`]).
+/// only replaced when `overwrite` is true (see [`ExportOutcome`]). Formulas
+/// in CSV text cells are neutralised (see [`run_to_file_with`]).
 pub fn run_to_file(
     session: &AnalyticsSession,
     recipe: &Recipe,
@@ -450,6 +488,25 @@ pub fn run_to_file(
     format: ExportFormat,
     overwrite: bool,
 ) -> Result<ExportOutcome, PrepError> {
+    run_to_file_with(
+        session,
+        recipe,
+        dest,
+        format,
+        overwrite,
+        ExportOptions::default(),
+    )
+}
+
+/// [`run_to_file`] with explicit [`ExportOptions`].
+pub fn run_to_file_with(
+    session: &AnalyticsSession,
+    recipe: &Recipe,
+    dest: &Path,
+    format: ExportFormat,
+    overwrite: bool,
+    options: ExportOptions,
+) -> Result<ExportOutcome, PrepError> {
     let p = plan(recipe, At::End)?;
-    Ok(session.export(&p.sql(), dest, format, overwrite)?)
+    Ok(confined(session, recipe)?.export_with(&p.sql(), dest, format, overwrite, options)?)
 }

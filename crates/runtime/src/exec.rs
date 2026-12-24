@@ -247,6 +247,11 @@ pub struct RunOptions {
     /// How long a timed-out or cancelled attempt may take to stop before it
     /// is given up on. Defaults to 5 seconds.
     pub grace: Option<Duration>,
+    /// A run a schedule started: only then may an Execute pipeline, For
+    /// each or Until activity run the child copy the schedule pinned when
+    /// it was saved. Any other run refuses a document that carries one
+    /// (F4).
+    pub scheduled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -276,6 +281,8 @@ struct Shared {
     /// The pipelines this run is inside of, outermost first, ending with
     /// this one: an Execute pipeline activity may not call one of them.
     chain: Vec<String>,
+    /// [`RunOptions::scheduled`].
+    scheduled: bool,
 }
 
 /// Run `pipeline` to the end. Refuses a pipeline with validation issues.
@@ -320,6 +327,7 @@ fn execute_in(
         pipeline_id: pipeline.id.clone(),
         run_id: options.run_id,
         chain,
+        scheduled: options.scheduled,
     });
     let mut variables = pipeline.variables.clone();
     for (k, v) in options.variables {
@@ -585,7 +593,17 @@ fn run_child(
         ));
     }
     let child = match pinned {
-        Some(p) => p.clone(),
+        Some(p) if shared.scheduled => p.clone(),
+        // An embedded copy outside a scheduled run came with the document
+        // (a shared or pulled file), not from a schedule: it is never run
+        // in place of the child file the person can review (F4).
+        Some(_) => {
+            return Err(format!(
+                "this pipeline carries an embedded copy of pipeline {id}, which only a schedule \
+                 may run; open the pipeline again (the copy is dropped when it is read) and run \
+                 it from there"
+            ));
+        }
         None => shared.host.pipeline(id)?,
     };
     if child.id != id {
@@ -603,6 +621,7 @@ fn run_child(
         run_id: shared.run_id,
         variables: parameters.clone().into_iter().collect(),
         grace: Some(shared.grace),
+        scheduled: shared.scheduled,
         ..RunOptions::default()
     };
     execute_in(

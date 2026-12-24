@@ -33,11 +33,29 @@ class _PipelinesPageState extends State<PipelinesPage> {
     super.didChangeDependencies();
     final ctl = AppScope.of(context).pipelines;
     if (!identical(ctl, _ctl)) {
-      _ctl = ctl;
+      if (_ctl?.confirmReview == _confirm) {
+        _ctl!.confirmReview = null;
+      }
+      _ctl = ctl..confirmReview = _confirm;
       if (!ctl.listLoaded && !ctl.loadingList) {
         unawaited(ctl.refresh());
       }
     }
+  }
+
+  Future<bool> _confirm(String title, String message) async {
+    if (!mounted) {
+      return false;
+    }
+    return confirmAction(context, title: title, message: message, confirm: 'Approve and run');
+  }
+
+  @override
+  void dispose() {
+    if (_ctl?.confirmReview == _confirm) {
+      _ctl!.confirmReview = null;
+    }
+    super.dispose();
   }
 
   @override

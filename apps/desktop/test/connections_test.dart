@@ -4,16 +4,27 @@ import 'package:handu_forge/src/app/app_controller.dart';
 import 'package:handu_forge/src/app/scope.dart';
 import 'package:handu_forge/src/connections/connections_controller.dart';
 import 'package:handu_forge/src/engine/engine.dart';
+import 'package:handu_forge/src/platform/file_dialogs.dart';
 import 'package:handu_forge/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_engine.dart';
 
-Future<AppScope> pumpConnections(WidgetTester tester, FakeEngine engine) async {
+/// Open dialog stand-in that always picks [path].
+class PickDialogs extends FileDialogs {
+  const PickDialogs(this.path);
+
+  final String path;
+
+  @override
+  Future<String?> openLocation({required String label, List<String> extensions = const <String>[]}) async => path;
+}
+
+Future<AppScope> pumpConnections(WidgetTester tester, FakeEngine engine, {FileDialogs dialogs = const FileDialogs()}) async {
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null));
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: dialogs));
   await tester.pumpAndSettle();
   final scope = AppScope.of(tester.element(find.byType(Shell)));
   scope.app.setWorkspace(Workspace.connections);
@@ -306,5 +317,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.calls, contains('disconnect:conn-0'));
     expect(find.text('1 connection(s) open'), findsNothing);
+  });
+
+  ConnectionsFileEntryDto entry(String name, String host, TlsModeDto tls) =>
+      ConnectionsFileEntryDto(name: name, driver: 'postgres', host: host, port: 5432, filePath: '', tlsMode: tls, readOnly: false);
+
+  Future<void> enterPassphrase(WidgetTester tester) async {
+    expect(find.text('Encrypted passwords'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'export-pass');
+    await tester.tap(find.widgetWithText(FilledButton, 'Import'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('an import shows where each connection goes before asking for the passphrase', (WidgetTester tester) async {
+    final engine = FakeEngine()
+      ..connectionsFileSummary = ConnectionsFileSummaryDto(
+        connections: 2,
+        folders: 0,
+        hasPasswords: true,
+        passwordsBound: true,
+        entries: <ConnectionsFileEntryDto>[entry('Prod', 'db.prod', TlsModeDto.verifyFull), entry('Old', 'db.old', TlsModeDto.disable)],
+      );
+    await pumpConnections(tester, engine, dialogs: const PickDialogs('/in/connections.json'));
+    await tester.tap(find.byTooltip('Import connections'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Import connections?'), findsOneWidget);
+    final prod = tester.widget<Text>(find.byKey(const ValueKey<String>('import.entry.Prod')));
+    expect(prod.textSpan!.toPlainText(), contains('db.prod:5432'));
+    expect(prod.textSpan!.toPlainText(), isNot(contains('TLS')));
+    final old = tester.widget<Text>(find.byKey(const ValueKey<String>('import.entry.Old')));
+    expect(old.textSpan!.toPlainText(), contains('db.old:5432'));
+    expect(old.textSpan!.toPlainText(), contains('not encrypted'));
+    expect(find.byKey(const Key('import.unboundWarning')), findsNothing, reason: 'the passwords are bound');
+
+    await tester.tap(find.byKey(const Key('import.confirm')));
+    await tester.pumpAndSettle();
+    await enterPassphrase(tester);
+    expect(engine.connectionImports, <(String?, bool)>[('export-pass', false)]);
+  });
+
+  testWidgets('passwords of an older export are imported only when the user confirms them', (WidgetTester tester) async {
+    final engine = FakeEngine()
+      ..connectionsFileSummary = ConnectionsFileSummaryDto(
+        connections: 1,
+        folders: 0,
+        hasPasswords: true,
+        passwordsBound: false,
+        entries: <ConnectionsFileEntryDto>[entry('Prod', 'db.prod', TlsModeDto.verifyFull)],
+      );
+    final scope = await pumpConnections(tester, engine, dialogs: const PickDialogs('/in/old.json'));
+
+    // By default the connections import without their passwords, and no
+    // passphrase is asked for.
+    await tester.tap(find.byTooltip('Import connections'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('import.unboundWarning')), findsOneWidget);
+    expect(find.text('Import without passwords'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('import.confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Encrypted passwords'), findsNothing);
+    expect(engine.connectionImports, <(String?, bool)>[(null, false)]);
+    expect(scope.app.notifications.records.first.notice.message, contains('0 password(s)'));
+
+    // Confirmed: the passphrase is asked for and the engine told.
+    await tester.tap(find.byTooltip('Import connections'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('import.acceptUnbound')));
+    await tester.pumpAndSettle();
+    expect(find.text('Continue'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('import.confirm')));
+    await tester.pumpAndSettle();
+    await enterPassphrase(tester);
+    expect(engine.connectionImports.last, ('export-pass', true));
+    expect(scope.app.notifications.records.first.notice.message, contains('1 password(s)'));
+
+    // Cancelling the review imports nothing.
+    await tester.tap(find.byTooltip('Import connections'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.connectionImports, hasLength(2));
   });
 }

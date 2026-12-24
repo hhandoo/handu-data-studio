@@ -132,7 +132,9 @@ class SqlStudioTab extends ChangeNotifier {
        // ignore: prefer_initializing_formals
        _target = target,
        editor = SqlEditingController(text: sql) {
-    editor.addListener(_onEdit);
+    editor
+      ..dialect = dialect
+      ..addListener(_onEdit);
   }
 
   final SqlStudioController _owner;
@@ -195,6 +197,10 @@ class SqlStudioTab extends ChangeNotifier {
   /// arguments (PostgreSQL).
   List<SqlFunctionSignature> get functions => <SqlFunctionSignature>[...builtinSqlFunctions(driver), ...catalog.functions];
 
+  /// The lexical rules of the target database: statements are split,
+  /// checked, formatted and highlighted as that database reads them.
+  SqlDialect get dialect => SqlDialect.forDriver(driver);
+
   SqlIdentifierQuote get quoteStyle =>
       driver == 'mysql' || driver == 'mariadb' ? SqlIdentifierQuote.backtick : SqlIdentifierQuote.doubleQuote;
 
@@ -224,6 +230,7 @@ class SqlStudioTab extends ChangeNotifier {
       return;
     }
     _target = t;
+    editor.dialect = dialect;
     catalog = SqlCatalog.empty;
     catalogError = null;
     notifyListeners();
@@ -246,10 +253,10 @@ class SqlStudioTab extends ChangeNotifier {
     final sel = editor.selection;
     if (sel.isValid && !sel.isCollapsed) {
       final start = sel.start;
-      final inner = splitSqlStatements(sel.textInside(text));
+      final inner = splitSqlStatements(sel.textInside(text), dialect: dialect);
       return inner.map((SqlStatement s) => (s.text, start + s.start)).toList();
     }
-    final all = splitSqlStatements(text);
+    final all = splitSqlStatements(text, dialect: dialect);
     if (scope == RunScope.script) {
       return all.map((SqlStatement s) => (s.text, s.start)).toList();
     }
@@ -257,27 +264,71 @@ class SqlStudioTab extends ChangeNotifier {
     return at == null ? const <(String, int)>[] : <(String, int)>[(at.text, at.start)];
   }
 
-  /// On a writable server connection, statements that drop, empty or change
-  /// data or structure are run only after the user confirms them. With no
-  /// page to ask (`confirmChanges` unset) they are refused.
-  bool _needsConfirmation(List<(String, int)> statements) =>
-      _target is ConnectionTarget && !(session?.readOnly ?? true) && statements.any(((String, int) s) => destructiveKeyword(s.$1) != null);
+  /// Statement kinds that, on the tab's own in-memory DuckDB session, read
+  /// or write files on this computer or fetch and load extensions.
+  static const Set<String> _localFileKinds = <String>{'COPY', 'EXPORT', 'IMPORT', 'ATTACH', 'INSTALL', 'LOAD'};
 
-  Future<bool> _confirmChanges(List<(String, int)> statements) async {
-    final kinds = <String>{
-      for (final s in statements)
-        if (destructiveKeyword(s.$1) case final String k) k,
+  /// Statements of a run are being checked (and maybe confirmed).
+  bool _checking = false;
+
+  /// Runs on this target are checked before they start. On a writable
+  /// server connection, statements that may drop, empty or change data or
+  /// structure run only after the user confirms them; when the check cannot
+  /// tell, it asks ([sqlChangeKinds]). On Local DuckDB (an in-memory
+  /// database) only statements that use files or extensions
+  /// ([_localFileKinds]) ask. With no page to ask (`confirmChanges` unset)
+  /// they are refused.
+  bool get _confirmsChanges => switch (_target) {
+    LocalTarget() => true,
+    ConnectionTarget() => !(session?.readOnly ?? true),
+  };
+
+  /// The kinds of the statements in [statements] that need confirmation on
+  /// this target, as the editor reads them for the tab's dialect.
+  Set<String> _editorKinds(List<(String, int)> statements) {
+    final kinds = <String>{for (final s in statements) ...sqlChangeKinds(s.$1, dialect: dialect)};
+    return switch (_target) {
+      LocalTarget() => kinds.intersection(_localFileKinds),
+      ConnectionTarget() => (session?.readOnly ?? true) ? <String>{} : kinds,
     };
+  }
+
+  /// [_editorKinds] and, on a server connection, the engine's reading too,
+  /// which follows every engine's lexical rules: a statement the editor
+  /// takes for a comment or a string (a `--` comment ended by a carriage
+  /// return, a MySQL backslash escape) is still found. The engine reports
+  /// only statements that change data or structure, never the file and
+  /// extension statements Local DuckDB asks about, so it is not asked there.
+  Future<Set<String>> _changeKinds(List<(String, int)> statements) async {
+    final kinds = _editorKinds(statements);
+    if (_target is ConnectionTarget) {
+      for (final s in statements) {
+        kinds.addAll(await _engine.destructiveStatementKinds(s.$1));
+      }
+    }
+    return kinds;
+  }
+
+  Future<bool> _confirmChanges(List<(String, int)> statements, Set<String> kinds) async {
     final confirm = _owner.confirmChanges;
+    final local = _target is LocalTarget;
     if (confirm == null) {
-      _owner.app.notify('Statements that change the database need confirmation; open SQL Studio to run them.', isError: true);
+      _owner.app.notify(
+        local
+            ? 'Statements that use files need confirmation; open SQL Studio to run them.'
+            : 'Statements that change the database need confirmation; open SQL Studio to run them.',
+        isError: true,
+      );
       return false;
     }
     final n = statements.length;
+    final what =
+        '${n == 1 ? 'This statement' : 'These $n statements'} will run on $targetLabel and include ${(kinds.toList()..sort()).join(', ')}.';
     final ok = await confirm(
-      'Change the database?',
-      '${n == 1 ? 'This statement' : 'These $n statements'} will run on $targetLabel and include ${(kinds.toList()..sort()).join(', ')}. '
-          'This cannot be undone from here.',
+      local ? 'Use files on this computer?' : 'Change the database?',
+      local
+          ? '$what They can read or write files on this computer, or fetch and load extensions.'
+          : '$what This cannot be undone from here.',
     );
     return ok && !_closed;
   }
@@ -303,7 +354,7 @@ class SqlStudioTab extends ChangeNotifier {
   }
 
   Future<void> _execute(List<(String, int)> statements, {required bool plan}) async {
-    if (running || statements.isEmpty) {
+    if (running || _checking || statements.isEmpty) {
       return;
     }
     final reason = unavailableReason;
@@ -311,8 +362,25 @@ class SqlStudioTab extends ChangeNotifier {
       _owner.app.notify(reason, isError: true);
       return;
     }
-    if (!plan && _needsConfirmation(statements) && !await _confirmChanges(statements)) {
-      return;
+    if (!plan && _confirmsChanges && !(_target is LocalTarget && _editorKinds(statements).isEmpty)) {
+      // A second run cannot start while this one is being checked.
+      _checking = true;
+      try {
+        final Set<String> kinds;
+        try {
+          kinds = await _changeKinds(statements);
+        } catch (e) {
+          if (!_closed) {
+            _owner.app.notify('The statements could not be checked before they run: ${describeError(e)}', isError: true);
+          }
+          return;
+        }
+        if (_closed || (kinds.isNotEmpty && !await _confirmChanges(statements, kinds))) {
+          return;
+        }
+      } finally {
+        _checking = false;
+      }
     }
     for (final r in runs) {
       r.dispose();
@@ -418,13 +486,13 @@ class SqlStudioTab extends ChangeNotifier {
     final text = editor.text;
     final sel = editor.selection;
     if (sel.isValid && !sel.isCollapsed) {
-      final formatted = formatSql(sel.textInside(text));
+      final formatted = formatSql(sel.textInside(text), dialect: dialect);
       editor.value = TextEditingValue(
         text: text.replaceRange(sel.start, sel.end, formatted),
         selection: TextSelection(baseOffset: sel.start, extentOffset: sel.start + formatted.length),
       );
     } else {
-      final formatted = formatSql(text);
+      final formatted = formatSql(text, dialect: dialect);
       editor.value = TextEditingValue(
         text: formatted,
         selection: TextSelection.collapsed(offset: formatted.length),
@@ -451,7 +519,7 @@ class SqlStudioTab extends ChangeNotifier {
       ? const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.parquet, ExportFormatDto.jsonLines]
       : const <ExportFormatDto>[ExportFormatDto.csv, ExportFormatDto.jsonLines];
 
-  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite}) async {
+  Future<ExportResultDto> export(String dest, ExportFormatDto format, {required bool overwrite, bool neutraliseFormulas = true}) async {
     final sql = exportableSql;
     if (sql == null) {
       throw StateError('Run a query that returns rows before exporting.');
@@ -463,7 +531,14 @@ class SqlStudioTab extends ChangeNotifier {
     notifyListeners();
     try {
       return await switch (target) {
-        LocalTarget() => _engine.exportSql(localSession, sql, dest: dest, format: format, overwrite: overwrite),
+        LocalTarget() => _engine.exportSql(
+          localSession,
+          sql,
+          dest: dest,
+          format: format,
+          overwrite: overwrite,
+          neutraliseFormulas: neutraliseFormulas,
+        ),
         ConnectionTarget(:final profileId) => _engine.exportFromConnection(
           profileId,
           session?.currentDatabase,
@@ -471,6 +546,7 @@ class SqlStudioTab extends ChangeNotifier {
           dest: dest,
           format: format,
           overwrite: overwrite,
+          neutraliseFormulas: neutraliseFormulas,
         ),
       };
     } catch (_) {
@@ -608,7 +684,7 @@ class SqlStudioTab extends ChangeNotifier {
     if (s == null) {
       return false;
     }
-    final stmt = statementAt(splitSqlStatements(editor.text), offset);
+    final stmt = statementAt(splitSqlStatements(editor.text, dialect: dialect), offset);
     if (stmt == null) {
       return false;
     }
@@ -666,37 +742,12 @@ class SqlStudioTab extends ChangeNotifier {
 
 /// SQL Studio: editor tabs against Local DuckDB or open connections, plus
 /// the project's query history and saved queries.
-/// The keyword of a statement that drops, empties or changes data or
-/// structure (`DELETE`, `DROP`…), or null. Leading comments are skipped; a
-/// `WITH` statement counts by the data-changing keyword it holds.
-String? destructiveKeyword(String sql) {
-  const words = <String>{'DELETE', 'DROP', 'TRUNCATE', 'ALTER', 'UPDATE', 'RENAME', 'GRANT', 'REVOKE', 'MERGE', 'REPLACE'};
-  var s = sql;
-  for (;;) {
-    s = s.trimLeft();
-    if (s.startsWith('--') || s.startsWith('#')) {
-      final nl = s.indexOf('\n');
-      s = nl < 0 ? '' : s.substring(nl + 1);
-    } else if (s.startsWith('/*')) {
-      final end = s.indexOf('*/', 2);
-      s = end < 0 ? '' : s.substring(end + 2);
-    } else {
-      break;
-    }
-  }
-  final first = RegExp(r'^[A-Za-z]+').stringMatch(s)?.toUpperCase();
-  if (first == null) {
-    return null;
-  }
-  if (words.contains(first)) {
-    return first;
-  }
-  if (first == 'WITH') {
-    for (final m in RegExp(r'\b(DELETE|UPDATE|MERGE)\b', caseSensitive: false).allMatches(s)) {
-      return m.group(1)!.toUpperCase();
-    }
-  }
-  return null;
+/// The kind of change a statement may make (`DELETE`, `DROP`,
+/// `EXPLAIN ANALYZE`…), or null when it only reads, as [sqlChangeKinds]
+/// reads it with [dialect]. Several kinds come back sorted and joined.
+String? destructiveKeyword(String sql, {SqlDialect dialect = SqlDialect.generic}) {
+  final kinds = sqlChangeKinds(sql, dialect: dialect).toList()..sort();
+  return kinds.isEmpty ? null : kinds.join(', ');
 }
 
 class SqlStudioController extends ChangeNotifier {
@@ -751,6 +802,9 @@ class SqlStudioController extends ChangeNotifier {
     final open = connections.sessions.keys.toSet();
     if (open.length != _openSessions.length || !open.containsAll(_openSessions)) {
       final opened = open.difference(_openSessions);
+      for (final t in tabs) {
+        t.editor.dialect = t.dialect;
+      }
       _openSessions = open;
       for (final t in tabs) {
         final target = t.target;

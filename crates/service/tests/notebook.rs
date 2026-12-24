@@ -257,6 +257,47 @@ fn only_trusted_unchanged_notebooks_of_the_project_run() {
 }
 
 #[test]
+fn a_pulled_warehouse_or_environment_is_not_trusted_or_pinned() {
+    let Some(py) = python() else { return };
+    let f = Fixture::new(py);
+    let host = f.writable();
+    let run = |a: Activity| host.run(&a, &ctx(CancelToken::new()));
+
+    // F48: a pulled edit that only points a trusted notebook at another
+    // warehouse, or another environment, is no longer trusted.
+    for (key, value) in [("warehouse", "elsewhere"), ("environment", "other-env")] {
+        let rel = format!("notebooks/moved-{key}.ipynb");
+        let nb = notebook(&["x = 1"], json!({}));
+        let path = f.save(&rel, &nb, true);
+        let mut pulled = nb.clone();
+        pulled.metadata["hds"][key] = json!(value);
+        pulled.write(&path).expect("write");
+        let err = run(activity(&rel, json!({}), "")).expect_err(key);
+        assert!(err.contains("is not trusted"), "{key}: {err}");
+    }
+
+    // A schedule's pin covers them too: the same edit, trusted again,
+    // is refused until the schedule is saved again.
+    let nb = notebook(&["x = 1"], json!({}));
+    let path = f.save("notebooks/pinned-env.ipynb", &nb, true);
+    let mut p = Pipeline::new("nightly", "Nightly");
+    p.activities
+        .push(activity("notebooks/pinned-env.ipynb", json!({}), ""));
+    let pinned = pin_inputs(&p, &f.project).expect("pin");
+    let mut pulled = nb.clone();
+    pulled.metadata["hds"]["warehouse"] = json!("elsewhere");
+    pulled.write(&path).expect("write");
+    TrustStore::new(f.data.join("trusted-notebooks.json"))
+        .trust(&path, &pulled)
+        .expect("trust");
+    let err = run(pinned.activities[0].clone()).expect_err("changed since pinned");
+    assert!(
+        err.contains("changed since this schedule was saved"),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_failing_cell_input_and_cancelling_end_the_run() {
     let Some(py) = python() else { return };
     let f = Fixture::new(py);
@@ -528,7 +569,7 @@ fn a_data_quality_activity_runs_python_rules() {
     assert!(e.contains("Small orders"), "{e}");
     assert!(e.contains("skipped"), "{e}");
 
-    store::approve(project.database(), &rule.id, code, chrono::Utc::now()).expect("approve");
+    store::approve(project.database(), &rule, chrono::Utc::now()).expect("approve");
     let e = host
         .run(&activity, &ctx(CancelToken::new()))
         .expect_err("2 of 3 rows break it");

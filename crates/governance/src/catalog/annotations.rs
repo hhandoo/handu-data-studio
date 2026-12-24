@@ -15,7 +15,7 @@
 //! kept as they were.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -40,6 +40,9 @@ const GLOSSARY_FORMAT: &str = "handuforge-glossary";
 const LEGACY_PREFIX: &str = "handu-data-studio-";
 const PREFIX: &str = "handuforge-";
 pub const FILE_VERSION: u32 = 1;
+/// Larger catalogue and quality files are refused rather than read into
+/// memory.
+pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 const MAX_DESCRIPTION: usize = 4000;
 const MAX_SHORT: usize = 200;
@@ -452,6 +455,11 @@ impl CatalogFiles {
         self.root.join(CATALOG_DIR)
     }
 
+    /// The project folder the catalogue files are checked against.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     fn assets_path(&self) -> PathBuf {
         self.dir().join(ASSETS_FILE)
     }
@@ -463,8 +471,13 @@ impl CatalogFiles {
     /// Holds the catalogue lock until dropped.
     pub(crate) fn lock(&self) -> GovernanceResult<File> {
         let dir = self.root.join("history");
-        fs::create_dir_all(&dir).map_err(|e| GovernanceError::io(&dir, e))?;
+        // A linked history/ or lock file from a shared project is not
+        // followed out of the project.
+        hds_core::fs_guard::create_dir_all_within(&self.root, &dir)
+            .map_err(|e| GovernanceError::io(&dir, e))?;
         let path = dir.join("catalog.lock");
+        hds_core::fs_guard::check_within(&self.root, &path)
+            .map_err(|e| GovernanceError::io(&path, e))?;
         let file = File::options()
             .create(true)
             .truncate(false)
@@ -556,7 +569,7 @@ impl CatalogFiles {
             Some(clean)
         };
         file.version = FILE_VERSION;
-        write_atomic(&self.assets_path(), &file)?;
+        write_atomic(&self.root, &self.assets_path(), &file)?;
         Ok(stored)
     }
 
@@ -593,7 +606,7 @@ impl CatalogFiles {
             )));
         };
         file.assets.insert(to.to_string(), ann);
-        write_atomic(&self.assets_path(), &file)
+        write_atomic(&self.root, &self.assets_path(), &file)
     }
 
     /// Adds a term (`id` `None`: the id comes from the name) or changes
@@ -668,7 +681,7 @@ impl CatalogFiles {
         };
         file.terms.insert(id.clone(), stored.clone());
         file.version = FILE_VERSION;
-        write_atomic(&self.glossary_path(), &file)?;
+        write_atomic(&self.root, &self.glossary_path(), &file)?;
         Ok((id, stored))
     }
 
@@ -694,16 +707,31 @@ impl CatalogFiles {
             });
         }
         file.terms.remove(id);
-        write_atomic(&self.glossary_path(), &file)
+        write_atomic(&self.root, &self.glossary_path(), &file)
     }
 }
 
+/// Only a regular file is read, and at most [`MAX_FILE_BYTES`] of it: a
+/// link to a device or a pipe in a shared project is refused (F45).
 pub(crate) fn read_file<T: DeserializeOwned>(path: &Path) -> GovernanceResult<Option<T>> {
-    let text = match fs::read_to_string(path) {
-        Ok(t) => t,
+    let bytes = match hds_core::fs_guard::read_regular_bounded(path, MAX_FILE_BYTES) {
+        Ok(Some(b)) => b,
+        Ok(None) => {
+            return Err(GovernanceError::Format {
+                file: display_name(path),
+                message: format!(
+                    "the file is larger than {} MB",
+                    MAX_FILE_BYTES / 1024 / 1024
+                ),
+            });
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(GovernanceError::io(path, e)),
     };
+    let text = String::from_utf8(bytes).map_err(|_| GovernanceError::Format {
+        file: display_name(path),
+        message: "the file is not UTF-8 text".into(),
+    })?;
     // Read the header first, so a newer file is reported as newer rather
     // than as broken.
     let header: Value = serde_json::from_str(&text).map_err(|e| GovernanceError::Format {
@@ -759,9 +787,18 @@ pub(crate) fn check_header(
 }
 
 /// A crash leaves either the old file or the new one, never a partial one.
-pub(crate) fn write_atomic<T: Serialize>(path: &Path, value: &T) -> GovernanceResult<()> {
+/// The folders from the project `root` down to `path` are created and
+/// checked without following links, so a linked `catalog/` from a shared
+/// project is refused rather than written through.
+pub(crate) fn write_atomic<T: Serialize>(
+    root: &Path,
+    path: &Path,
+    value: &T,
+) -> GovernanceResult<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(dir).map_err(|e| GovernanceError::io(dir, e))?;
+    hds_core::fs_guard::create_dir_all_within(root, dir)
+        .map_err(|e| GovernanceError::io(dir, e))?;
+    hds_core::fs_guard::check_within(root, path).map_err(|e| GovernanceError::io(path, e))?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| GovernanceError::io(dir, e))?;
     serde_json::to_writer_pretty(&mut tmp, value).map_err(|e| GovernanceError::Format {
         file: display_name(path),
@@ -780,6 +817,94 @@ pub(crate) fn write_atomic<T: Serialize>(path: &Path, value: &T) -> GovernanceRe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    #[cfg(unix)]
+    fn returns_in_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the read blocked instead of refusing a non-regular file")
+    }
+
+    #[cfg(unix)]
+    fn mkfifo(path: &Path) {
+        let ok = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo");
+        assert!(ok.success());
+    }
+
+    /// F45: catalogue and quality files that are pipes or links to a device
+    /// are refused, not read without end.
+    #[cfg(unix)]
+    #[test]
+    fn catalogue_files_that_are_not_regular_files_are_refused() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path().to_path_buf();
+        fs::create_dir_all(root.join(CATALOG_DIR)).expect("mkdir");
+        mkfifo(&root.join(CATALOG_DIR).join(GLOSSARY_FILE));
+        mkfifo(&root.join(CATALOG_DIR).join("quality.json"));
+        let r = root.clone();
+        assert!(returns_in_time(move || CatalogFiles::new(r)
+            .glossary()
+            .is_err()));
+        let r = root.clone();
+        assert!(returns_in_time(move || {
+            crate::quality::QualityFiles::new(r).rules().is_err()
+        }));
+        std::os::unix::fs::symlink("/dev/zero", root.join(CATALOG_DIR).join(ASSETS_FILE))
+            .expect("link");
+        let r = root.clone();
+        assert!(returns_in_time(move || CatalogFiles::new(r)
+            .annotations()
+            .is_err()));
+    }
+
+    /// Writes never follow a symlinked `catalog/` or `history/` folder out
+    /// of the project.
+    #[cfg(unix)]
+    #[test]
+    fn catalogue_writes_never_follow_links_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().expect("tmp");
+        let outside = dir.path().join("outside");
+        fs::create_dir(&outside).expect("mkdir");
+        let term = Term {
+            name: "Revenue".into(),
+            ..Default::default()
+        };
+
+        let root = dir.path().join("a.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        symlink(&outside, root.join(CATALOG_DIR)).expect("link");
+        assert!(
+            CatalogFiles::new(&root)
+                .save_term(None, &term, Utc::now())
+                .is_err()
+        );
+        assert_eq!(fs::read_dir(&outside).expect("ls").count(), 0);
+
+        let root = dir.path().join("b.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        symlink(&outside, root.join("history")).expect("link");
+        assert!(
+            CatalogFiles::new(&root)
+                .save_term(None, &term, Utc::now())
+                .is_err()
+        );
+        assert_eq!(fs::read_dir(&outside).expect("ls").count(), 0);
+
+        // A plain project still works.
+        let root = dir.path().join("c.hdw");
+        fs::create_dir(&root).expect("mkdir");
+        let files = CatalogFiles::new(&root);
+        files.save_term(None, &term, Utc::now()).expect("save");
+        assert_eq!(files.glossary().expect("read").len(), 1);
+    }
 
     #[test]
     fn term_ids_are_readable_slugs() {

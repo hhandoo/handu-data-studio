@@ -253,6 +253,7 @@ void main() {
       dest: itemsCsv,
       format: ExportFormatDto.csv,
       overwrite: false,
+      neutraliseFormulas: true,
     );
     expect(itemsExport.rows, 2);
     expect(File(itemsCsv).readAsStringSync(), 'id,name\n1,pen\n2,ink\n');
@@ -264,6 +265,7 @@ void main() {
         dest: '${tmp.path}/x.csv',
         format: ExportFormatDto.csv,
         overwrite: false,
+        neutraliseFormulas: true,
       ),
       throwsA(anything),
     );
@@ -530,7 +532,14 @@ void main() {
     expect((await engine.prepPreview(session, json, -1, 100)).result.rows, hasLength(4));
 
     // A run writes every row of the copy.
-    final out = await engine.prepRunToFile(session, json, dest: '${tmp.path}/sales.csv', format: ExportFormatDto.csv, overwrite: false);
+    final out = await engine.prepRunToFile(
+      session,
+      json,
+      dest: '${tmp.path}/sales.csv',
+      format: ExportFormatDto.csv,
+      overwrite: false,
+      neutraliseFormulas: true,
+    );
     expect(out.written, isTrue);
     expect(out.rows, 4);
     expect(File('${tmp.path}/sales.csv').readAsLinesSync(), hasLength(5));
@@ -616,6 +625,13 @@ void main() {
     expect(await pipes.create('Nightly'), isTrue);
     scope.app.setWorkspace(Workspace.pipelines);
     await tester.pumpAndSettle();
+    // The DROP on a writable connection and the file outside the project
+    // need the person's approval, asked once (security scan F37, C15).
+    final asked = <String>[];
+    pipes.confirmReview = (String title, String message) async {
+      asked.add(message);
+      return true;
+    };
     final out = '${tmp.path}/summary.csv';
     pipes
       ..addActivity('sql')
@@ -636,6 +652,8 @@ void main() {
     await pipes.startRun();
     expect(pipes.issues, isEmpty);
     final first = await waitForRun();
+    expect(asked, hasLength(1));
+    expect(asked.single, allOf(contains('changes the database (CREATE, DROP)'), contains('outside the project folder')));
     expect(first.status, 'failed');
     expect(first.message, contains('stop here'));
     expect(File(out).readAsLinesSync(), <String>['region,total', 'north,15.0', 'south,20.0']);
@@ -664,6 +682,7 @@ void main() {
     // A fresh run stops at the copy: the file exists and Replace is off.
     await pipes.startRun();
     final third = await waitForRun();
+    expect(asked, hasLength(1), reason: 'approved activities are not asked about again');
     expect(third.status, 'failed');
     expect(third.message, contains('already exists'));
     expect(pipes.runs.map((PipelineRunDto r) => r.id), <int>[third.id, second.id, first.id]);
@@ -733,6 +752,16 @@ void main() {
     expect(find.byKey(const ValueKey<String>('sch-preview-4')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('sch-save')));
     await tester.pumpAndSettle();
+    // A scheduled run carries out only what was approved: the copy to a file
+    // outside the project is asked about before the trigger is saved. The
+    // review is an engine call that pumpAndSettle does not wait for.
+    final approve = find.widgetWithText(FilledButton, 'Approve and save');
+    for (var i = 0; i < 50 && approve.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(approve, findsOneWidget);
+    await tester.tap(approve);
+    await tester.pumpAndSettle();
     // Saving is an engine call that pumpAndSettle does not wait for.
     for (var i = 0; i < 50 && find.byKey(const ValueKey<String>('sch-item-Morning export')).evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -783,7 +812,19 @@ void main() {
     expect(find.byKey(const ValueKey<String>('sch-event-note')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('sch-save')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('sch-item-Drop folder')), findsOneWidget);
+    // The review and the save are engine calls that pumpAndSettle does not
+    // wait for. What the first trigger approved is not asked about again;
+    // anything the review still lists is approved here.
+    final dropItem = find.byKey(const ValueKey<String>('sch-item-Drop folder'));
+    for (var i = 0; i < 100 && dropItem.evaluate().isEmpty; i++) {
+      if (approve.evaluate().isNotEmpty) {
+        await tester.tap(approve);
+        await tester.pumpAndSettle();
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(dropItem, findsOneWidget, reason: sched.error ?? '');
     final watcher = sched.current!;
     // pumpAndSettle does not wait for engine calls: wait until the page is idle.
     Future<void> idleDelete() async {
@@ -1866,6 +1907,11 @@ void main() {
     ];
     await engine.savePipeline(jsonEncode(check));
     expect(await engine.validatePipeline(jsonEncode(check)), isEmpty);
+    // The fix's Local DuckDB copy to a file outside the project is approved
+    // before it is scheduled (security scan C3, C15).
+    final toApprove = await engine.schedulerReviewPipeline(fix['id']! as String);
+    expect(toApprove.map((RunReviewItemDto i) => i.activityId), <String>['note']);
+    await engine.approvePipelineActivities(<String>[for (final i in toApprove) i.fingerprint]);
     final triggerId = await engine.schedulerSaveTrigger(
       name: 'Fix bad emails',
       definitionJson: ScheduleDraft(kind: ScheduleKind.qualityResult, qualityAsset: customersKey).toJson(),
@@ -1891,8 +1937,16 @@ void main() {
     final attempt = (await engine.pipelineRunAttempts(checked.id)).single;
     expect(attempt.status, 'failed');
     expect(attempt.message, startsWith('1 of 3 data-quality rules did not pass: "Emails present" failed (quality run '));
+    // The pipeline's check is recorded with the others, under the quality
+    // run its message names. The trigger may already have run the fix (and
+    // its re-check) by now, so the count is checked once the fix is done.
+    final runId = int.parse(RegExp(r'quality run (\d+)').firstMatch(attempt.message)!.group(1)!);
     final latest = await engine.qualityHistory('emails-present');
-    expect(latest.length, 2, reason: 'the pipeline recorded its checks with the others');
+    expect(
+      latest.where((QualityResultDto r) => r.runId.toInt() == runId && r.status == 'failed'),
+      hasLength(1),
+      reason: 'the pipeline recorded its checks with the others',
+    );
 
     // The trigger runs the fix; the fix's re-check is noted, not run.
     List<OccurrenceDto> events = <OccurrenceDto>[];
@@ -1913,6 +1967,10 @@ void main() {
     expect(fixed.startedBy, 'data quality: Fix bad emails');
     expect(fixOut.existsSync(), isTrue);
     expect((await engine.pipelineRuns(fix['id']! as String)).length, 1, reason: 'the fix did not start itself again');
+    // The rule's history: the first check, the pipeline's, the fix's re-check.
+    final all = await engine.qualityHistory('emails-present');
+    expect(all, hasLength(3));
+    expect(all.where((QualityResultDto r) => r.runId.toInt() == runId), hasLength(1));
     await engine.schedulerDeleteTrigger(triggerId);
 
     await scope.app.closeProject();

@@ -96,7 +96,8 @@ pub const MAX_UNPACKED_WORKBOOK_BYTES: u128 = 1024 * 1024 * 1024;
 /// declare more than [`MAX_UNPACKED_WORKBOOK_BYTES`]. Other formats (`.xls`)
 /// are not zip files and are left to the reader.
 fn check_unpacked_size(path: &Path) -> FileEngineResult<()> {
-    let file = std::fs::File::open(path).map_err(|e| FileEngineError::io(path, e))?;
+    // Only a regular file: a FIFO or a device would block or never end (F62).
+    let file = hds_core::fs_guard::open_regular(path).map_err(|e| FileEngineError::io(path, e))?;
     let Ok(mut archive) = zip::ZipArchive::new(file) else {
         return Ok(());
     };

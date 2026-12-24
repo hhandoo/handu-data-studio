@@ -155,6 +155,19 @@ pub static PROJECT_MIGRATIONS: MigrationSet = MigrationSet {
             );
         "#,
         },
+        Migration {
+            version: 5,
+            name: "quality runs marked by this computer",
+            // Owned by `hds-governance` (F64): an HMAC, under this computer's
+            // approval key, of each quality run recorded here. Data-quality
+            // triggers act only on runs whose mark matches, never on rows a
+            // `metadata.sqlite` brought from elsewhere. Runs recorded before
+            // keep an empty mark: they stay in the history and scorecards,
+            // but start no trigger.
+            sql: r#"
+            ALTER TABLE quality_runs ADD COLUMN mark TEXT NOT NULL DEFAULT '';
+        "#,
+        },
     ],
 };
 
@@ -172,7 +185,18 @@ pub struct Project {
 pub enum IntegrityIssue {
     MissingDirectory(String),
     DatabaseCorrupt(String),
-    MissingDatasetSource { dataset: String, path: String },
+    MissingDatasetSource {
+        dataset: String,
+        path: String,
+    },
+    /// The dataset's path names a network share, a device or a URL. It is
+    /// reported without being looked up: on Windows a lookup of
+    /// `\\host\share` signs in to `host` and sends the user's hash
+    /// (HDS-088), and the path may come from someone else's project.
+    NonLocalDatasetSource {
+        dataset: String,
+        path: String,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +212,17 @@ impl IntegrityReport {
 
 fn backups_dir(root: &Path) -> PathBuf {
     root.join("history").join("backups")
+}
+
+/// The project database and its migration backups must be the project's
+/// own: a shared project whose `metadata.sqlite`, `history` or
+/// `history/backups` is a symbolic link would have the app migrate another
+/// database, or write the backup copy outside the project (F46).
+fn check_own_files(root: &Path) -> ProjectResult<()> {
+    for p in [root.join(METADATA), backups_dir(root)] {
+        hds_core::fs_guard::check_within(root, &p).map_err(|e| ProjectError::io(&p, e))?;
+    }
+    Ok(())
 }
 
 impl Project {
@@ -239,6 +274,7 @@ impl Project {
             });
         }
         let manifest = ProjectManifest::read(&manifest_path)?;
+        check_own_files(path)?;
         for d in SUBDIRS {
             let p = path.join(d);
             if !p.exists() {
@@ -268,6 +304,7 @@ impl Project {
                 path: path.display().to_string(),
             });
         }
+        check_own_files(path)?;
         Ok(hds_metadata::open_current(
             &path.join(METADATA),
             &PROJECT_MIGRATIONS,
@@ -323,7 +360,14 @@ impl Project {
                 .push(IntegrityIssue::DatabaseCorrupt(e.to_string()));
         }
         for ds in self.datasets()? {
-            if !Path::new(&ds.source_path).exists() {
+            // The path comes from metadata.sqlite, which a shared project
+            // carries: check it before any filesystem call.
+            if hds_core::local_path::check_str(&ds.source_path).is_err() {
+                report.issues.push(IntegrityIssue::NonLocalDatasetSource {
+                    dataset: ds.name,
+                    path: ds.source_path,
+                });
+            } else if !Path::new(&ds.source_path).exists() {
                 report.issues.push(IntegrityIssue::MissingDatasetSource {
                     dataset: ds.name,
                     path: ds.source_path,
@@ -525,6 +569,63 @@ mod tests {
         assert_eq!(n, 0);
     }
 
+    /// F46: a shared project whose `history` or `history/backups` folder is
+    /// a symbolic link does not get its migration backup written through
+    /// it, outside the project; a linked `metadata.sqlite` is not migrated.
+    #[cfg(unix)]
+    #[test]
+    fn migration_backups_never_follow_links_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).expect("dir");
+        let v1 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..1],
+        };
+        let old_project = |name: &str| {
+            let root = dir.path().join(name);
+            std::fs::create_dir_all(&root).expect("dir");
+            ProjectManifest::new("Old")
+                .write(&root.join(MANIFEST))
+                .expect("manifest");
+            let elsewhere = dir.path().join(format!("{name}-unused-backups"));
+            drop(open_and_migrate(&root.join(METADATA), &v1, &elsewhere).expect("v1"));
+            root
+        };
+
+        let root = old_project("a.hdw");
+        symlink(&outside, root.join("history")).expect("link");
+        assert!(Project::open(&root).is_err());
+        assert_eq!(std::fs::read_dir(&outside).expect("ls").count(), 0);
+
+        let root = old_project("b.hdw");
+        std::fs::create_dir_all(root.join("history")).expect("dir");
+        symlink(&outside, backups_dir(&root)).expect("link");
+        assert!(Project::open(&root).is_err());
+        assert_eq!(std::fs::read_dir(&outside).expect("ls").count(), 0);
+
+        // metadata.sqlite itself a link to another project's database.
+        let other = old_project("other.hdw");
+        let root = dir.path().join("c.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("C")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        symlink(other.join(METADATA), root.join(METADATA)).expect("link");
+        assert!(Project::open(&root).is_err());
+        let version: u32 = Connection::open(other.join(METADATA))
+            .expect("db")
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(version, 1, "the other project's database was not migrated");
+
+        // The same old project without links opens and is backed up inside.
+        let root = old_project("d.hdw");
+        let p = Project::open(&root).expect("open");
+        assert!(p.migration_report().backup_path.is_some());
+    }
+
     /// The database alone opens only at this build's schema; an older
     /// project is left as it is, with no backup or migration.
     #[test]
@@ -631,7 +732,10 @@ mod tests {
         let p = Project::open(&root).expect("open and migrate");
         let report = p.migration_report();
         assert_eq!(report.from_version, 3);
-        assert_eq!(report.to_version, 4);
+        assert_eq!(
+            report.to_version,
+            PROJECT_MIGRATIONS.migrations.len() as u32
+        );
         assert!(report.backup_path.as_ref().expect("a backup").is_file());
         let count = |table: &str| -> i64 {
             p.database()
@@ -643,6 +747,57 @@ mod tests {
         assert_eq!(count("quality_runs"), 0);
         assert_eq!(count("quality_results"), 0);
         assert_eq!(count("quality_approvals"), 0);
+    }
+
+    /// Migration 5 (F64) on a project with quality runs: a backup is taken,
+    /// the runs and results are kept, and they carry no mark, so they start
+    /// no data-quality trigger.
+    #[test]
+    fn quality_runs_are_kept_unmarked_when_marks_are_added() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("q.hdw");
+        std::fs::create_dir_all(&root).expect("dir");
+        ProjectManifest::new("Q")
+            .write(&root.join(MANIFEST))
+            .expect("manifest");
+        let v4 = MigrationSet {
+            name: PROJECT_MIGRATIONS.name,
+            migrations: &PROJECT_MIGRATIONS.migrations[..4],
+        };
+        let (conn, _) =
+            open_and_migrate(&root.join(METADATA), &v4, &backups_dir(&root)).expect("version 4");
+        conn.execute_batch(
+            "INSERT INTO quality_runs (id, started_at, finished_at, started_by, rules)
+               VALUES (7, '2026-12-01T00:00:00Z', '2026-12-01T00:00:01Z', 'app', 1);
+             INSERT INTO quality_results (run_id, rule_id, asset, kind, severity, status, at)
+               VALUES (7, 'r', 'warehouse:w/main/t', 'unique', 'failure', 'failed', '2026-12-01T00:00:01Z');
+             INSERT INTO quality_approvals VALUES ('r', 'v2:00', '2026-12-01T00:00:00Z');",
+        )
+        .expect("data");
+        drop(conn);
+
+        let p = Project::open(&root).expect("open and migrate");
+        let report = p.migration_report();
+        assert_eq!(report.from_version, 4);
+        assert_eq!(report.to_version, 5);
+        assert!(report.backup_path.as_ref().expect("a backup").is_file());
+        let one = |sql: &str| -> String {
+            p.database()
+                .query_row(sql, [], |r| r.get::<_, String>(0))
+                .expect(sql)
+        };
+        assert_eq!(
+            one("SELECT started_by || ':' || mark FROM quality_runs WHERE id = 7"),
+            "app:"
+        );
+        assert_eq!(
+            one("SELECT status FROM quality_results WHERE run_id = 7"),
+            "failed"
+        );
+        assert_eq!(
+            one("SELECT sql_sha256 FROM quality_approvals WHERE rule_id = 'r'"),
+            "v2:00"
+        );
     }
 
     #[test]
@@ -662,5 +817,34 @@ mod tests {
         let sibling = dir.path().join("c-copy.hdw");
         p.copy_to(&sibling).expect("copy next to the project");
         Project::open(&sibling).expect("open copy");
+    }
+
+    /// F5: a dataset path from a shared project's metadata.sqlite that names
+    /// a network share is reported without being looked up. `//tmp` exists
+    /// on Linux (it is `/tmp`), so a lookup would find it and report
+    /// nothing: on Windows the same lookup of `//host/share` is an SMB
+    /// sign-in to `host`.
+    #[test]
+    fn integrity_check_never_probes_network_dataset_paths() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let p = Project::create(&dir.path().join("shared"), "Shared").expect("create");
+        let local = dir.path().join("orders.csv");
+        std::fs::write(&local, "a\n1\n").expect("write");
+        p.add_dataset("local", &local.display().to_string(), "csv")
+            .expect("add");
+        for bad in [
+            "//tmp",
+            r"\\attacker.example\s\orders.csv",
+            r"\??\UNC\attacker.example\s\orders.csv",
+        ] {
+            p.add_dataset(bad, bad, "csv").expect("add");
+        }
+        let report = p.check_integrity().expect("check");
+        let shown = format!("{:?}", report.issues);
+        assert_eq!(report.issues.len(), 3, "{shown}");
+        for issue in &report.issues {
+            let text = format!("{issue:?}");
+            assert!(text.contains("NonLocalDatasetSource"), "{text}");
+        }
     }
 }

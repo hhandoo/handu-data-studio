@@ -1,5 +1,6 @@
 //! A Jupyter kernel process (`python -m ipykernel_launcher -f conn.json`)
-//! and the client side of its five channels, on 127.0.0.1 ports only.
+//! and the client side of its five channels: Unix sockets in a private
+//! folder on Unix, 127.0.0.1 ports on Windows (see [`Transport`]).
 //!
 //! Each kernel has its own small Tokio runtime. Reader tasks decode and
 //! verify every message from the shell, iopub, stdin and control channels
@@ -7,13 +8,12 @@
 //! Public methods are blocking, for the bridge's worker threads.
 
 use std::fs;
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
@@ -66,8 +66,8 @@ pub struct KernelLimits {
     /// operating system stops the kernel.
     pub cpu_secs: Option<u64>,
     /// No network access: the kernel, and every process it starts, may not
-    /// open a TCP connection, bind any port but the kernel's own, or create
-    /// a UDP, raw or other internet socket. Local (Unix) sockets still work.
+    /// create any internet socket (TCP, UDP, raw or other), so it can neither
+    /// connect nor bind, listen or accept. Local (Unix) sockets still work.
     /// Enforced on Linux 6.7 or later with Landlock and a seccomp filter
     /// ([`NETWORK_BLOCK_AVAILABLE`]); where it cannot be enforced the kernel
     /// does not start.
@@ -91,24 +91,38 @@ pub const NETWORK_BLOCK_AVAILABLE: bool = cfg!(all(
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
 
-/// Sets the limits, then runs ipykernel as `python -m ipykernel_launcher`
-/// would. A limit that cannot be set stops the start: a kernel never runs
-/// without the limits it was given.
+/// Checks the Python version, sets the limits, then runs ipykernel as
+/// `python -m ipykernel_launcher` would. A limit that cannot be set stops
+/// the start: a kernel never runs without the limits it was given.
 ///
-/// Arguments: memory MiB, processor seconds (0: none), then `-` or the
-/// kernel's own ports, comma-separated, when the network is blocked.
+/// Arguments: memory MiB, processor seconds (0: none), then `block` when
+/// the network is blocked (`-` otherwise).
+///
+/// Python 3.11 or newer is required (HDS-116): only there does
+/// `PYTHONSAFEPATH` keep the working folder (the notebook's) off the import
+/// path of every Python the kernel starts, such as multiprocessing workers,
+/// `%pip` or Spark's Python workers. The check runs before anything but
+/// `sys` is imported.
 ///
 /// The network block (Linux, ADR-0047) is two layers, both inherited by
 /// every process the kernel starts and impossible to lift from inside:
-/// - Landlock handles TCP connect and bind; binding is allowed only on the
-///   kernel's own ports, so no TCP connection can be made at all, not even
-///   to this machine.
-/// - A seccomp filter allows only Unix, netlink and plain TCP sockets
-///   (no UDP, raw, SCTP or other families), refuses io_uring (which could
-///   create sockets past the filter), TCP Fast Open sends and system calls
-///   of another architecture.
-const LIMITS_BOOTSTRAP: &str = r#"import resource, runpy, sys
-def _hds_block_network(ports):
+/// - A seccomp filter allows only Unix and netlink sockets: no TCP, UDP,
+///   raw, SCTP or other internet socket can even be created, so none can
+///   connect, bind, listen or accept (F28: `listen()` on a socket that was
+///   never bound picks a port itself, which a bind rule never sees). It also
+///   refuses io_uring (which could create sockets past the filter), TCP Fast
+///   Open sends and system calls of another architecture. The kernel's own
+///   channels are Unix sockets (see [`Transport`]), so it needs no port.
+/// - Landlock handles TCP connect and bind with no port allowed, a second
+///   wall should a TCP socket ever be created.
+const BOOTSTRAP: &str = r#"import sys
+if sys.version_info < (3, 11) or not sys.flags.safe_path:
+    raise SystemExit("hds: notebooks need Python 3.11 or newer (this is Python %d.%d): "
+                     "only from 3.11 are files beside a notebook kept off the import path "
+                     "of the Pythons it starts; choose a newer Python in Notebooks > Python"
+                     % sys.version_info[:2])
+import runpy
+def _hds_block_network():
     import ctypes, os, platform, struct
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
@@ -127,22 +141,16 @@ def _hds_block_network(ports):
         fail("Landlock network rules need Linux 6.7 or later")
     class Ruleset(ctypes.Structure):
         _fields_ = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64)]
-    class PortRule(ctypes.Structure):
-        _fields_ = [("access", ctypes.c_uint64), ("port", ctypes.c_uint64)]
     ruleset = Ruleset(0, 3)
     fd = libc.syscall(444, ctypes.byref(ruleset), ctypes.c_size_t(ctypes.sizeof(ruleset)), 0)
     if fd < 0:
         fail("landlock_create_ruleset")
-    for port in ports:
-        rule = PortRule(1, port)
-        if libc.syscall(445, fd, 2, ctypes.byref(rule), 0) != 0:
-            fail("landlock_add_rule")
     if libc.prctl(38, 1, 0, 0, 0) != 0:
         fail("PR_SET_NO_NEW_PRIVS")
     if libc.syscall(446, fd, 0) != 0:
         fail("landlock_restrict_self")
     os.close(fd)
-    ALLOW, LD, JEQ, JGE, JSET, AND, RET = 0x7FFF0000, 0x20, 0x15, 0x35, 0x45, 0x54, 0x06
+    ALLOW, LD, JEQ, JGE, JSET, RET = 0x7FFF0000, 0x20, 0x15, 0x35, 0x45, 0x06
     EPERM, EAFNOSUPPORT = 0x00050001, 0x00050061
     prog, labels = [], {}
     def op(code, k=0, jt=0, jf=0):
@@ -157,11 +165,8 @@ def _hds_block_network(ports):
     op(RET, ALLOW)
     at("socket"); op(LD, 16)
     op(JEQ, 1, "allow"); op(JEQ, 16, "allow")
-    op(JEQ, 2, "inet"); op(JEQ, 10, "inet")
+    op(JEQ, 2, "eperm"); op(JEQ, 10, "eperm")
     op(RET, EAFNOSUPPORT)
-    at("inet"); op(LD, 24); op(AND, 0xF); op(JEQ, 1, 0, "family")
-    op(LD, 32); op(JEQ, 0, "allow"); op(JEQ, 6, "allow")
-    at("family"); op(RET, EAFNOSUPPORT)
     at("flags3"); op(LD, 40); op(JSET, 0x20000000, "eperm", "allow")
     at("flags2"); op(LD, 32); op(JSET, 0x20000000, "eperm", "allow")
     at("allow"); op(RET, ALLOW)
@@ -175,25 +180,54 @@ def _hds_block_network(ports):
     fprog = Fprog(len(prog), ctypes.addressof(buf))
     if libc.prctl(22, 2, ctypes.byref(fprog), 0, 0) != 0:
         fail("seccomp")
-def _hds_limit(kind, value):
+def _hds_limit(name, value):
+    import resource
+    kind = getattr(resource, name)
     soft, hard = resource.getrlimit(kind)
     if hard != resource.RLIM_INFINITY:
         value = min(value, hard)
     resource.setrlimit(kind, (value, value))
 _hds_mem, _hds_cpu, _hds_net = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 if _hds_mem:
-    _hds_limit(resource.RLIMIT_AS, _hds_mem * 1024 * 1024)
+    _hds_limit("RLIMIT_AS", _hds_mem * 1024 * 1024)
 if _hds_cpu:
-    _hds_limit(resource.RLIMIT_CPU, _hds_cpu)
+    _hds_limit("RLIMIT_CPU", _hds_cpu)
 if _hds_net != "-":
-    _hds_block_network([int(p) for p in _hds_net.split(",")])
+    _hds_block_network()
 sys.argv = ["ipykernel_launcher"] + sys.argv[4:]
 del _hds_limit, _hds_block_network, _hds_mem, _hds_cpu, _hds_net
 runpy.run_module("ipykernel_launcher", run_name="__main__", alter_sys=True)
 "#;
 
-#[derive(Debug, Clone, Serialize)]
+/// How the app and a kernel talk.
+///
+/// On Unix, ZeroMQ's `ipc` transport: Unix sockets in a folder only this
+/// user can open (F43, HDS-071), so no other local account can read the
+/// kernel's output, take over its channels, or take its ports first (C80).
+/// On Windows, loopback TCP, with ports ipykernel binds itself and writes
+/// back to the connection file, so no port is free between being chosen and
+/// being bound (C80). A Windows loopback port has no owner check: another
+/// account on the same computer can still connect to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Transport {
+    Ipc,
+    Tcp,
+}
+
+impl Transport {
+    pub(crate) fn platform() -> Self {
+        if cfg!(unix) { Self::Ipc } else { Self::Tcp }
+    }
+}
+
+/// The longest local socket path used, kept under the operating systems'
+/// limits (107 bytes on Linux, 103 on macOS).
+const MAX_SOCKET_PATH: usize = 100;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ConnectionInfo {
+    /// `127.0.0.1` for TCP; for `ipc`, the path the channels' socket files
+    /// start with (`<ip>-<port>`).
     ip: String,
     transport: String,
     signature_scheme: String,
@@ -203,7 +237,39 @@ struct ConnectionInfo {
     stdin_port: u16,
     control_port: u16,
     hb_port: u16,
+    #[serde(default)]
     kernel_name: String,
+}
+
+impl ConnectionInfo {
+    fn ports(&self) -> [u16; 5] {
+        [
+            self.shell_port,
+            self.iopub_port,
+            self.stdin_port,
+            self.control_port,
+            self.hb_port,
+        ]
+    }
+
+    fn endpoint(&self, port: u16) -> String {
+        if self.transport == "ipc" {
+            format!("ipc://{}-{port}", self.ip)
+        } else {
+            format!("tcp://{}:{port}", self.ip)
+        }
+    }
+
+    /// The socket files of an `ipc` kernel.
+    fn socket_files(&self) -> Vec<PathBuf> {
+        if self.transport != "ipc" {
+            return Vec::new();
+        }
+        self.ports()
+            .iter()
+            .map(|p| PathBuf::from(format!("{}-{p}", self.ip)))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,22 +310,82 @@ pub struct Kernel {
     exec_lock: parking_lot::Mutex<()>,
     refused: std::sync::Arc<AtomicU64>,
     info: Value,
+    /// The private folder of the socket files, when the runtime folder's
+    /// path is too long for them. Removed with the kernel.
+    _socket_dir: Option<tempfile::TempDir>,
 }
 
-fn free_ports(n: usize) -> KernelResult<Vec<u16>> {
-    // Hold every listener until all ports are chosen, so they differ.
-    let listeners = (0..n)
-        .map(|_| TcpListener::bind(("127.0.0.1", 0)))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| KernelError::Start(format!("no free local port: {e}")))?;
-    listeners
-        .iter()
-        .map(|l| {
-            l.local_addr()
-                .map(|a| a.port())
-                .map_err(|e| KernelError::Start(e.to_string()))
-        })
-        .collect()
+/// Where an `ipc` kernel's socket files go: `<runtime>/k-<id>-<n>`, in the
+/// app's private runtime folder, or, when that path is too long for a local
+/// socket, in a new private temporary folder.
+fn socket_prefix(
+    runtime_dir: &Path,
+    id: &str,
+) -> KernelResult<(String, Option<tempfile::TempDir>)> {
+    let name = format!("k-{}", &id[..12]);
+    let fits = |p: &Path| {
+        p.to_str()
+            .filter(|s| s.len() + 2 <= MAX_SOCKET_PATH)
+            .map(str::to_string)
+    };
+    if let Some(p) = fits(&runtime_dir.join(&name)) {
+        return Ok((p, None));
+    }
+    // Made readable by this user only (0700).
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("hds-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let dir = builder.tempdir().map_err(|e| {
+        KernelError::Start(format!("no private folder for the kernel's sockets: {e}"))
+    })?;
+    match fits(&dir.path().join(&name)) {
+        Some(p) => Ok((p, Some(dir))),
+        None => Err(KernelError::Start(format!(
+            "the folders for the kernel's sockets ({} and {}) have paths too long for local sockets",
+            runtime_dir.display(),
+            dir.path().display()
+        ))),
+    }
+}
+
+/// The connection file once ipykernel has bound its TCP ports and written
+/// them back (it does so before it answers any request).
+fn bound_ports(
+    conn_file: &Path,
+    child: &parking_lot::Mutex<Child>,
+    deadline: Instant,
+    log_path: &Path,
+) -> KernelResult<ConnectionInfo> {
+    loop {
+        // A file read while it is being written does not parse: read again.
+        if let Some(c) = fs::read_to_string(conn_file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<ConnectionInfo>(&t).ok())
+            .filter(|c| c.ports().iter().all(|&p| p != 0))
+        {
+            return Ok(c);
+        }
+        match child.lock().try_wait() {
+            Ok(Some(st)) => {
+                return Err(KernelError::Start(format!(
+                    "Python exited ({st}): {}",
+                    log_tail(log_path)
+                )));
+            }
+            Ok(None) => {}
+            Err(e) => return Err(KernelError::Start(e.to_string())),
+        }
+        if Instant::now() >= deadline {
+            return Err(KernelError::Timeout(
+                "waiting for the kernel to choose its ports".into(),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn write_private(path: &Path, text: &str) -> KernelResult<()> {
@@ -360,7 +486,11 @@ fn log_tail(path: &Path) -> String {
 
 impl Kernel {
     pub fn start(spec: KernelSpec) -> KernelResult<Kernel> {
-        if spec.limits.block_network && !NETWORK_BLOCK_AVAILABLE {
+        Self::start_with(spec, Transport::platform())
+    }
+
+    pub(crate) fn start_with(spec: KernelSpec, transport: Transport) -> KernelResult<Kernel> {
+        if spec.limits.block_network && (!NETWORK_BLOCK_AVAILABLE || transport != Transport::Ipc) {
             return Err(KernelError::Start(
                 "Python must not reach the network (offline mode or Notebooks > Python), \
                  and this operating system cannot enforce that yet: the kernel was not started"
@@ -372,10 +502,21 @@ impl Kernel {
         fs::create_dir_all(&startup).map_err(|e| KernelError::io(&startup, e))?;
         write_private(&startup.join("00-hds-workdir.py"), STARTUP_SCRIPT)?;
         let id = uuid::Uuid::new_v4().simple().to_string();
-        let ports = free_ports(5)?;
-        let conn = ConnectionInfo {
-            ip: "127.0.0.1".into(),
-            transport: "tcp".into(),
+        let (ip, ports, socket_dir) = match transport {
+            Transport::Ipc => {
+                let (prefix, dir) = socket_prefix(&spec.runtime_dir, &id)?;
+                (prefix, [1, 2, 3, 4, 5], dir)
+            }
+            // ipykernel binds free ports itself and writes them back.
+            Transport::Tcp => ("127.0.0.1".to_string(), [0; 5], None),
+        };
+        let mut conn = ConnectionInfo {
+            ip,
+            transport: match transport {
+                Transport::Ipc => "ipc",
+                Transport::Tcp => "tcp",
+            }
+            .into(),
             signature_scheme: "hmac-sha256".into(),
             key: format!(
                 "{}{}",
@@ -397,25 +538,17 @@ impl Kernel {
         let log_err = log.try_clone().map_err(|e| KernelError::io(&log_path, e))?;
 
         let mut cmd = Command::new(&spec.python);
-        if LIMITS_ENFORCED && !spec.limits.is_none() {
-            let net = if spec.limits.block_network {
-                ports
-                    .iter()
-                    .map(u16::to_string)
-                    .collect::<Vec<_>>()
-                    .join(",")
+        let enforced = |v: Option<u64>| if LIMITS_ENFORCED { v.unwrap_or(0) } else { 0 };
+        cmd.arg("-c")
+            .arg(BOOTSTRAP)
+            .arg(enforced(spec.limits.memory_mb).to_string())
+            .arg(enforced(spec.limits.cpu_secs).to_string())
+            .arg(if spec.limits.block_network {
+                "block"
             } else {
-                "-".to_string()
-            };
-            cmd.arg("-c")
-                .arg(LIMITS_BOOTSTRAP)
-                .arg(spec.limits.memory_mb.unwrap_or(0).to_string())
-                .arg(spec.limits.cpu_secs.unwrap_or(0).to_string())
-                .arg(net);
-        } else {
-            cmd.arg("-m").arg("ipykernel_launcher");
-        }
-        cmd.arg("-f")
+                "-"
+            })
+            .arg("-f")
             .arg(&conn_file)
             // Not the notebook's folder: see STARTUP_SCRIPT.
             .current_dir(&spec.runtime_dir)
@@ -429,7 +562,8 @@ impl Kernel {
             // IPython profile and startup scripts of the app's own, not ~/.ipython.
             .env("IPYTHONDIR", spec.runtime_dir.join("ipython"))
             .env("PYTHONUNBUFFERED", "1")
-            // Python 3.11+: not even the runtime folder goes on sys.path.
+            // Not even the runtime folder goes on sys.path, in the kernel
+            // or in any Python it starts (BOOTSTRAP checks it took effect).
             .env("PYTHONSAFEPATH", "1")
             .env("HDS_NOTEBOOK_DIR", &spec.cwd);
         let pythonpath = std::env::join_paths(&spec.pythonpath)
@@ -443,6 +577,24 @@ impl Kernel {
             KernelError::Start(format!("could not run {}: {e}", spec.python.display()))
         })?;
         let child = parking_lot::Mutex::new(child);
+        let deadline = Instant::now() + spec.startup_timeout;
+        let stop = |e: KernelError, child: &parking_lot::Mutex<Child>, conn: &ConnectionInfo| {
+            let mut c = child.lock();
+            // It may have exited already; either way it must not linger.
+            let _ = c.kill();
+            let _ = c.wait();
+            let _ = fs::remove_file(&conn_file);
+            for f in conn.socket_files() {
+                let _ = fs::remove_file(f);
+            }
+            e
+        };
+        if transport == Transport::Tcp {
+            conn = match bound_ports(&conn_file, &child, deadline, &log_path) {
+                Ok(c) => c,
+                Err(e) => return Err(stop(e, &child, &conn)),
+            };
+        }
 
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -453,7 +605,6 @@ impl Kernel {
         let signer = Signer::new(&conn.key);
         let session = uuid::Uuid::new_v4().simple().to_string();
         let refused = std::sync::Arc::new(AtomicU64::new(0));
-        let deadline = Instant::now() + spec.startup_timeout;
 
         let exited = |child: &parking_lot::Mutex<Child>| -> Option<String> {
             match child.lock().try_wait() {
@@ -480,7 +631,7 @@ impl Kernel {
                     o.peer_identity(identity.clone());
                     o
                 };
-                let ep = |p: u16| format!("tcp://127.0.0.1:{p}");
+                let ep = |p: u16| conn.endpoint(p);
                 let mut shell = DealerSocket::with_options(with_identity());
                 shell.connect(&ep(conn.shell_port)).await?;
                 let mut stdin = DealerSocket::with_options(with_identity());
@@ -518,17 +669,9 @@ impl Kernel {
                 code = watch => Err(KernelError::Start(format!("Python exited ({code}): {}", log_tail(&log_path)))),
             }
         });
-        let fail = |e: KernelError, child: &parking_lot::Mutex<Child>| {
-            let mut c = child.lock();
-            // It may have exited already; either way it must not linger.
-            let _ = c.kill();
-            let _ = c.wait();
-            let _ = fs::remove_file(&conn_file);
-            e
-        };
         let (shell, stdin, control, iopub) = match connected {
             Ok(s) => s,
-            Err(e) => return Err(fail(e, &child)),
+            Err(e) => return Err(stop(e, &child, &conn)),
         };
 
         let (tx, rx) = mpsc::unbounded_channel();
@@ -575,6 +718,7 @@ impl Kernel {
             exec_lock: parking_lot::Mutex::new(()),
             refused,
             info: Value::Null,
+            _socket_dir: socket_dir,
         };
         match kernel.handshake(deadline) {
             Ok(info) => {
@@ -799,13 +943,13 @@ impl Kernel {
         if !self.is_alive() {
             return false;
         }
-        let port = self.conn.hb_port;
+        let endpoint = self.conn.endpoint(self.conn.hb_port);
         self.rt().block_on(async move {
             let ping = async {
                 let mut opts = SocketOptions::default();
                 opts.connect_timeout(timeout);
                 let mut s = ReqSocket::with_options(opts);
-                s.connect(&format!("tcp://127.0.0.1:{port}")).await?;
+                s.connect(&endpoint).await?;
                 s.send(ZmqMessage::from("ping")).await?;
                 let back = s.recv().await?;
                 Ok::<_, KernelError>(back.get(0).map(|b| b.as_ref() == b"ping").unwrap_or(false))
@@ -837,11 +981,145 @@ impl Kernel {
         }
         let _ = c.wait();
         let _ = fs::remove_file(&self.conn_file);
+        // ipykernel removes its socket files when it exits, not when stopped.
+        for f in self.conn.socket_files() {
+            let _ = fs::remove_file(f);
+        }
     }
 }
 
 impl Drop for Kernel {
     fn drop(&mut self) {
         self.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Texts(String);
+
+    impl ExecuteHandler for Texts {
+        fn output(&mut self, output: Output) {
+            if let Output::Result { data, .. } = output
+                && let Some(t) = data.get("text/plain").and_then(Value::as_str)
+            {
+                self.0.push_str(t);
+            }
+        }
+        fn input(&mut self, _prompt: &str, _password: bool) -> String {
+            String::new()
+        }
+    }
+
+    fn spec_or_skip(dir: &Path) -> Option<KernelSpec> {
+        let python = std::env::var_os("HDS_TEST_PYTHON").filter(|p| !p.is_empty());
+        let Some(python) = python else {
+            eprintln!("skipped: set HDS_TEST_PYTHON to a Python with ipykernel");
+            return None;
+        };
+        Some(KernelSpec {
+            python: PathBuf::from(python),
+            cwd: dir.to_path_buf(),
+            runtime_dir: dir.join("runtime"),
+            env: vec![],
+            pythonpath: vec![],
+            startup_timeout: Duration::from_secs(60),
+            limits: KernelLimits::default(),
+        })
+    }
+
+    /// C80, the Windows transport: the app no longer picks ports and frees
+    /// them for ipykernel to bind (another local user could take one in
+    /// between); ipykernel binds free ports itself and the app reads them
+    /// back from the connection file.
+    #[test]
+    fn tcp_kernels_bind_their_own_ports_and_report_them() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let Some(spec) = spec_or_skip(dir.path()) else {
+            return;
+        };
+        let k = Kernel::start_with(spec, Transport::Tcp).expect("start");
+        assert_eq!(k.conn.transport, "tcp");
+        assert!(k.conn.ports().iter().all(|&p| p != 0), "{:?}", k.conn);
+        let written: ConnectionInfo =
+            serde_json::from_str(&fs::read_to_string(&k.conn_file).expect("connection file"))
+                .expect("json");
+        assert_eq!(written.ports(), k.conn.ports());
+        assert_eq!(written.key, k.conn.key, "the app's key is kept");
+        let mut h = Texts(String::new());
+        k.execute("6 * 7", &mut h).expect("run");
+        assert_eq!(h.0, "42");
+        assert!(k.heartbeat(Duration::from_secs(5)));
+        k.shutdown(Duration::from_secs(5));
+    }
+
+    /// A runtime folder too deep for local socket paths: the sockets go to
+    /// a private temporary folder, removed with the kernel.
+    #[cfg(unix)]
+    #[test]
+    fn ipc_kernels_in_a_deep_runtime_folder_still_start() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let Some(mut spec) = spec_or_skip(dir.path()) else {
+            return;
+        };
+        spec.runtime_dir = dir.path().join("r".repeat(60)).join("s".repeat(60));
+        let k = Kernel::start_with(spec, Transport::Ipc).expect("start");
+        let folder = k
+            ._socket_dir
+            .as_ref()
+            .expect("temporary folder")
+            .path()
+            .to_path_buf();
+        assert!(k.conn.ip.starts_with(&*folder.to_string_lossy()));
+        let mut h = Texts(String::new());
+        k.execute("6 * 7", &mut h).expect("run");
+        assert_eq!(h.0, "42");
+        k.shutdown(Duration::from_secs(5));
+        drop(k);
+        assert!(!folder.exists());
+    }
+
+    /// A network block needs the Unix-socket transport: it allows no port.
+    #[test]
+    fn a_network_block_is_refused_with_tcp_channels() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let spec = KernelSpec {
+            python: PathBuf::from("python3"),
+            cwd: dir.path().to_path_buf(),
+            runtime_dir: dir.path().join("runtime"),
+            env: vec![],
+            pythonpath: vec![],
+            startup_timeout: Duration::from_secs(5),
+            limits: KernelLimits {
+                block_network: true,
+                ..Default::default()
+            },
+        };
+        let e = Kernel::start_with(spec, Transport::Tcp)
+            .err()
+            .expect("refused");
+        assert!(e.to_string().contains("cannot enforce"), "{e}");
+    }
+
+    #[test]
+    fn socket_paths_stay_short_enough() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let id = "0123456789abcdef0123456789abcdef";
+        let (p, tmp) = socket_prefix(dir.path(), id).expect("short");
+        assert!(tmp.is_none());
+        assert!(p.ends_with("k-0123456789ab"), "{p}");
+        let long = dir.path().join("x".repeat(120));
+        let (p, tmp) = socket_prefix(&long, id).expect("elsewhere");
+        let tmp = tmp.expect("a private temporary folder");
+        assert!(p.starts_with(&*tmp.path().to_string_lossy()), "{p}");
+        assert!(p.len() + 2 <= MAX_SOCKET_PATH);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(tmp.path()).expect("dir").permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
     }
 }

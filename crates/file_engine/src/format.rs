@@ -199,41 +199,19 @@ fn by_magic(head: &[u8], ext_kind: FileKind) -> Option<FileKind> {
     None
 }
 
-/// Detect the kind of a file and the viewer to use.
 /// Refuse paths that would reach beyond this computer's own disks: Windows
-/// network shares (`\\server\share`, `//server/share`), device and
-/// verbatim paths (`\\?\`, `\\.\`) and URLs (`scheme://`). Opening a
-/// share makes Windows send the user's sign-in hash to that server, so a
-/// recipe or query pulled from someone else's repository must not be able to
-/// name one (HDS-088).
+/// network shares (`\\server\share`, `//server/share`), device, verbatim
+/// and NT paths (`\\?\`, `\\.\`, `\??\`) and URLs (`scheme://`, `file:`).
+/// Opening a share makes Windows send the user's sign-in hash to that
+/// server, so a recipe or query pulled from someone else's repository must
+/// not be able to name one (HDS-088). The rule itself is
+/// [`hds_core::local_path::check`], shared by every crate that opens a path
+/// named by shared content.
 pub fn check_local_path(path: &Path) -> FileEngineResult<()> {
-    let text = path.to_string_lossy();
-    let refuse = |what: &str| {
-        Err(FileEngineError::Unsupported(format!(
-            "{} is {what}; only files on this computer's own disks can be opened",
-            path.display()
-        )))
-    };
-    if text.starts_with("\\\\")
-        || text.starts_with("//")
-        || text.starts_with("\\/")
-        || text.starts_with("/\\")
-    {
-        return refuse("a network or device path");
-    }
-    if let Some((scheme, _)) = text.split_once("://") {
-        // One letter is a Windows drive (`C://data`), not a scheme.
-        if scheme.len() > 1
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
-        {
-            return refuse("a URL");
-        }
-    }
-    Ok(())
+    hds_core::local_path::check(path).map_err(|e| FileEngineError::Unsupported(e.to_string()))
 }
 
+/// Detect the kind of a file and the viewer to use.
 pub fn detect(path: &Path) -> FileEngineResult<Detection> {
     check_local_path(path)?;
     let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
@@ -246,8 +224,11 @@ pub fn detect(path: &Path) -> FileEngineResult<Detection> {
             path.display()
         )));
     }
+    // Opened without blocking and checked on the handle: a FIFO or a link
+    // to a device such as /dev/ptmx (from a shared project) would otherwise
+    // block this worker in open() or read() for ever (F62).
     let mut head = [0u8; 16];
-    let n = std::fs::File::open(path)
+    let n = hds_core::fs_guard::open_regular(path)
         .and_then(|mut f| f.read(&mut head))
         .map_err(|e| FileEngineError::io(path, e))?;
     let ext_kind = by_extension(path);
@@ -267,12 +248,59 @@ pub fn detect(path: &Path) -> FileEngineResult<Detection> {
 #[cfg(test)]
 mod tests {
 
+    #[cfg(unix)]
+    fn returns_in_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("blocked instead of refusing a file that is not a regular file")
+    }
+
+    /// F62: a FIFO, or a link to a terminal device such as `/dev/ptmx`, from
+    /// a shared project is refused at once instead of blocking a worker in
+    /// `open()` or `read()`; so are the text viewer and the workbook reader.
+    #[cfg(unix)]
+    #[test]
+    fn pipes_and_devices_are_refused_without_blocking() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let fifo = dir.path().join("orders.csv");
+        let ok = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo");
+        assert!(ok.success());
+        let ptmx = dir.path().join("events.csv");
+        std::os::unix::fs::symlink("/dev/ptmx", &ptmx).expect("link");
+        let xlsx = dir.path().join("book.xlsx");
+        std::os::unix::fs::symlink(&fifo, &xlsx).expect("link");
+        for p in [fifo.clone(), ptmx.clone()] {
+            let q = p.clone();
+            let r = returns_in_time(move || detect(&q));
+            let e = r.expect_err("not a regular file");
+            assert!(e.to_string().contains("not a regular file"), "{e}");
+            let q = p.clone();
+            assert!(returns_in_time(
+                move || crate::text::read_lines(&q, 0, 10).is_err()
+            ));
+        }
+        assert!(returns_in_time(move || crate::spreadsheet::Workbook::open(
+            &xlsx
+        )
+        .is_err()));
+    }
+
     #[test]
     fn only_local_paths_are_opened() {
         for bad in [
             r"\\attacker\share\orders.csv",
             r"\\?\C:\data\orders.csv",
             r"\\.\pipe\x",
+            r"\??\UNC\attacker\share\x.csv",
+            "/??/UNC/attacker/share/x.csv",
+            r"\\?\UNC\attacker\share\x.csv",
+            "file://attacker/share/x.csv",
             "//attacker/share/orders.csv",
             r"\/attacker/share",
             "http://example.com/orders.csv",

@@ -50,29 +50,37 @@ pub fn finished_since(
     limit: usize,
 ) -> rusqlite::Result<Vec<QualityRun>> {
     let since = since.to_rfc3339_opts(SecondsFormat::Millis, true);
+    // Only runs recorded on this computer count (F64): a run without this
+    // computer's mark came with the database file, or was changed since.
+    // Rows are read until `limit` marked ones are found, so forged rows
+    // cannot crowd the recorded ones out.
     let mut runs = db.prepare(
-        "SELECT id, finished_at, started_by FROM quality_runs WHERE finished_at > ?1
-         ORDER BY finished_at, id LIMIT ?2",
+        "SELECT id, finished_at, started_by, mark FROM quality_runs
+         WHERE finished_at > ?1 AND mark LIKE 'v1:%'
+         ORDER BY finished_at, id",
     )?;
-    let mut broken = db.prepare(
-        "SELECT DISTINCT asset, status FROM quality_results
-         WHERE run_id = ?1 AND status IN ('failed', 'warning') ORDER BY asset, status",
-    )?;
-    let rows: Vec<(i64, String, String)> = runs
-        .query_map(
-            params![since, i64::try_from(limit).unwrap_or(i64::MAX)],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut out = Vec::with_capacity(rows.len());
-    for (id, finished, by) in rows {
+    let rows = runs.query_map(params![since], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        if out.len() >= limit {
+            break;
+        }
+        let (id, finished, by, mark) = row?;
+        if store::run_mark(db, id)? != mark {
+            continue;
+        }
         // A time that cannot be read is skipped: it was not written here.
         let Ok(finished_at) = DateTime::parse_from_rfc3339(&finished) else {
             continue;
         };
-        let broken = broken
-            .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
+        let broken = store::broken_in_run(db, id)?;
         out.push(QualityRun {
             id,
             finished_at: finished_at.with_timezone(&Utc),

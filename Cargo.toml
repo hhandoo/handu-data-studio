@@ -21,7 +21,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -89,7 +89,7 @@ zeroize = "1"
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 similar = "2"
-zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport"] }
+zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport", "ipc-transport"] }
 hmac = "0.13"
 bytes = "1"
 

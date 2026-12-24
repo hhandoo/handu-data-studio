@@ -109,10 +109,13 @@ jobs:
             -v "$tls:/tls:ro" postgres:16 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
           for _ in $(seq 1 60); do docker exec hds-ci-pg pg_isready -U hds -d hds_test && exit 0; sleep 1; done
           docker logs hds-ci-pg; exit 1
-      - name: Allow KILL QUERY for the test user
+      - name: Allow KILL QUERY and test functions for the test user
+        # MySQL 8 logs binary changes by default, and then a user without
+        # SUPER may create a function that modifies data (a read-only export
+        # test fixture) only with log_bin_trust_function_creators.
         run: |
-          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot-test-pw -e "GRANT PROCESS ON *.* TO 'hds'@'%'"
-          docker exec ${{ job.services.mariadb.id }} mariadb -uroot -proot-test-pw -e "GRANT PROCESS ON *.* TO 'hds'@'%'"
+          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot-test-pw -e "GRANT PROCESS ON *.* TO 'hds'@'%'; SET GLOBAL log_bin_trust_function_creators = 1"
+          docker exec ${{ job.services.mariadb.id }} mariadb -uroot -proot-test-pw -e "GRANT PROCESS ON *.* TO 'hds'@'%'; SET GLOBAL log_bin_trust_function_creators = 1"
       - name: Connectors against PostgreSQL and MySQL 8
         env:
           HDS_TEST_PG: host=127.0.0.1 port=5432 user=hds password=hds-test-pw dbname=hds_test

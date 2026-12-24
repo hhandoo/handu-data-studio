@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-22 · version 0.2.0-alpha.2_
+_Last updated: 2026-12-24 · version 0.2.0-alpha.3_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
@@ -177,11 +177,26 @@ On Linux this is superseded by ADR-0057 (2026-12-22): the desktop draws the fram
 | Every workspace fits the minimum window, 800×560 (title bar and welcome header used to overflow) | ✅ | `test/minimum_window_test.dart` (13 tests) |
 | Licence review: inventory, risk register, AGPL Berkeley DB module no longer bundled, libgit2 licence recorded | ✅ engineering review; ⏳ counsel review | `docs/legal/licence-review-2026-12-22.md` |
 | Privacy notice and full threat model | ✅ | PRIVACY.md, `docs/architecture/threat-model.md` |
-| RustSec audit of Cargo.lock | ✅ no vulnerabilities; 3 unsound `git2` APIs not used; 6 unmaintained crates | `cargo audit`, TEST_REPORT.md |
+| RustSec audit of Cargo.lock | ✅ no vulnerabilities; 3 unsound `git2` APIs not used; 6 unmaintained crates; `saa` no longer yanked (5.6.9); `git2` 0.22 upgrade still to do (HDS-115) | `cargo audit`, TEST_REPORT.md |
+| Licence notices: libgit2 `COPYING` (L3) and the RE2, Zstandard and Parquet texts inside DuckDB (L5) | ✅ engineering, 2026-12-23; ⏳ counsel review | `scripts/release/test_third_party.py`; `docs/legal/licence-review-2026-12-22.md` |
+
+### Security scan fixes (unreleased, 2026-12-23)
+
+The scan of 2026-12-22 (`docs/security/scan-2026-12-22.md`) found 66 findings and 22 unverified leads. F1 to F3 were fixed on 2026-12-22 (HDS-116 to HDS-118); F4 to F66 and the 22 leads were worked on in ten groups and merged into `dev`. All are fixed except F3 (cached release build, HDS-117), F43, F59 and C45, which are partly fixed. Tests ran in the local verification of 2026-12-23 (TEST_REPORT.md, 0.2.0-alpha.3), on Linux only; Windows and macOS behaviour (network shares, junctions) is covered only by tests of the path rules.
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Symbolic links, pipes and devices in shared projects; trust and schedule pins cover everything that runs (HDS-119) | ✅ Linux | ISSUE_REGISTER HDS-119 |
+| Windows network paths refused before any file call (HDS-120) | ✅ Linux; ⏳ not run on Windows; pipeline SQL check not provably complete on Windows (HDS-123) | HDS-120, HDS-123 |
+| SQL read the way each database reads it: SQL Studio confirmation, read-only connections, DuckDB extension and import refusal, pipeline approvals (HDS-121) | ✅ Linux; 🟡 read-only PostgreSQL function list (HDS-124) and Copy read-only gaps (HDS-126); ⏳ F17's Windows name handling not run on Windows | HDS-121 |
+| Exports, connection exports, AppImage runtime, kernel sockets, Git configuration, release signing job (HDS-122) | ✅ Linux; 🟡 kernel channels on Windows (HDS-125); ⏳ release workflow change not run on GitHub | HDS-122 |
+| Older fixes without tests (HDS-002 to HDS-025, HDS-051) | ✅ 13 verified; 🟡 HDS-013, HDS-022, HDS-025 partly verified | ISSUE_REGISTER |
+| Behaviour changes users may notice | linked Git hooks refused, some pipeline SQL forms refused, network shares refused for pipelines and connection files, re-approval after upgrade, Python 3.11 minimum | HDS-136 to HDS-140, CHANGELOG |
+| Residuals found by the reviews | open | HDS-123 to HDS-135 |
 
 ### Security review (unreleased, 2026-12-20)
 
-A review of the whole app in five parts (TEST_REPORT.md, "Security review, parts 1–6"; ISSUE_REGISTER HDS-063 to HDS-095; `docs/architecture/security.md`): SQL statement boundaries, Git repositories from other people, notebooks and Python environments, connections, credentials and logs, content from other people, files and links, and the updater and release workflow (part 6). Open items are listed in HDS-091 and the rows marked open.
+A review of the whole app in five parts (TEST_REPORT.md, "Security review, parts 1–6"; ISSUE_REGISTER HDS-063 to HDS-095; `docs/architecture/security.md`): SQL statement boundaries, Git repositories from other people, notebooks and Python environments, connections, credentials and logs, content from other people, files and links, and the updater and release workflow (part 6). Open items are listed in HDS-091 and the rows marked open. The scan of 2026-12-22 and its fixes are summarised above (HDS-119 to HDS-140).
 
 ## Phases (IMPLEMENTATION_PLAN numbering)
 
@@ -249,17 +264,17 @@ No platform beyond Linux is claimed as supported until built and tested.
 - SQL Studio: connection results export as CSV or JSON Lines, not Parquet. Statements of a script run as separate calls in one session, so they share session state but not a transaction unless the script opens one. Completion knows names only, not types; signature help knows a curated list of built-ins, plus the database's own functions on PostgreSQL.
 - Connections: no SSH tunnelling or proxy support yet. Table data is preview-only (first 200 rows, no editing). PostgreSQL has no native DDL text. System schemas are hidden.
 - MySQL verify-full without a CA file uses the bundled Mozilla roots (webpki), not the OS store.
-- MySQL scripts are split on `;` outside quotes and comments; backslash escapes inside strings are not interpreted by the splitter.
+- MySQL scripts are split with MySQL's own rules (backslash escapes, `#` comments, executable comments; HDS-064, HDS-121). SQL Studio's confirmation can be slow for a large MySQL statement with many versioned comments (HDS-132).
 - MySQL 8 is tested only in CI (locally verified against MariaDB 10.11).
 - Update source is unconfigured until `HDS_GITHUB_OWNER`, `HDS_GITHUB_REPOSITORY` and `HDS_UPDATE_PUBLIC_KEY` are set at build time.
 - `.rpm`, `.msix` and `.apk` packaging are supported by the updater but not produced by the release workflow yet. On Android, in-app update checks are turned off and point to the releases page.
 - The Messages panel keeps notices for the current session only; they are not saved.
 - Restored tabs keep their text and targets but not results, filters, sort order or scroll position. A SQL Studio tab restored from a saved query is no longer linked to it. Restored tabs on a database connection wait until the user connects.
-- Data Preparation: previews show the first rows of a step, not a random sample; after unordered steps (remove duplicates, group, join) those rows can differ between runs, though counts and full runs agree. Sources are files only. A custom SQL step can read any local file the user can read, so treat custom SQL in a recipe from someone else like a query from them.
+- Data Preparation: previews show the first rows of a step, not a random sample; after unordered steps (remove duplicates, group, join) those rows can differ between runs, though counts and full runs agree. Sources are files only. A custom SQL step or calculated column can open only the recipe's own file sources (HDS-120).
 - Data Modeler: generated DDL only creates tables; changing existing tables goes through Compare with database. That diff does not detect renames (a drop plus an add), does not change primary keys, and leaves SQLite column changes for a manual table rebuild. DuckDB cannot alter tables that other tables' foreign keys refer to. MySQL `ON DELETE` rules are not imported by reverse engineering (the connector does not report them). Large models (hundreds of tables) are not yet benchmarked on the canvas.
 - Without the background runtime, schedules run only while the app is open; occurrences missed while it is closed follow each trigger's missed-run policy at the next launch. In the app, scheduled SQL and Copy activities on a database connection need that connection open. In the background runtime they need the connection allowed for runs without the app, with its password in the OS vault (the encrypted credential file cannot be unlocked there). The background runtime is Linux-only for now (systemd user unit; no launchd or Windows adapter, no Windows IPC), and `hds-runtime` is not yet shipped in the installers, so Settings reports "Not included in this build" in packaged builds. Event triggers cover app start, upstream pipeline completion, file arrival and data-quality results; folders are scanned every 5 seconds (no OS file-change notifications yet), and a file counts once its size and time stay unchanged for the trigger's settle time.
 - Catalogue: columns and schema changes come only from what this computer has read; another computer shows the project's notes at once but needs its own refresh, or its own connection reads, for the rest. Schema changes are recorded from the second read of an asset. Connections are read only on request, up to a limit (1,000 by default, at most 10,000), and their assets are keyed by the connection's name. Search runs in memory over the whole catalogue and was tested only with small projects. Retention periods are declared, never enforced.
-- Notebooks: you choose the Python (3.9+ with ipykernel; pyarrow and pandas for the `hds` data calls), because no Python is bundled yet. Kernel code runs with your permissions. In offline mode, or with Block network access for Python, it is cut off from the network on Linux 6.7+ and refused elsewhere (ADR-0047). Interrupt is unavailable on Windows (HDS-041). SQL cells run only in warehouses, show at most 1,000 rows, and table outputs show 200 rows.
+- Notebooks: you choose the Python (3.11+ with ipykernel; pyarrow and pandas for the `hds` data calls) where no Python is bundled. Kernel code runs with your permissions. On Windows the kernel channels use local network ports that another account on the same computer could read (HDS-125). In offline mode, or with Block network access for Python, it is cut off from the network on Linux 6.7+ and refused elsewhere (ADR-0047). Interrupt is unavailable on Windows (HDS-041). SQL cells run only in warehouses, show at most 1,000 rows, and table outputs show 200 rows.
 
 ## Next milestones
 

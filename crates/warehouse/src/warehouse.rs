@@ -4,7 +4,7 @@ use crate::error::{WarehouseError, WarehouseResult};
 use crate::store::{BACKUP_DIR, DB_FILE};
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, params};
 use hds_file_engine::FileEngineError;
-use hds_file_engine::analytics::{QueryOutcome, SAFE_SETTINGS, check_statement_allowed, collect};
+use hds_file_engine::analytics::{QueryOutcome, check_statement_allowed, collect, safe_settings};
 use hds_file_engine::cells::{RowSet, append_batch_exact, columns_from_schema};
 use hds_file_engine::sql_text::{
     is_row_returning, leading_keyword, quote_ident, quote_literal, split_statements,
@@ -129,7 +129,7 @@ impl Warehouse {
             .access_mode(mode)
             .and_then(|c| c.enable_autoload_extension(false))?;
         let conn = Connection::open_with_flags(self.db_path(), cfg)?;
-        conn.execute_batch(SAFE_SETTINGS)?;
+        conn.execute_batch(&safe_settings())?;
         if !self.read_only {
             init_internal(&conn)?;
         }
@@ -556,8 +556,8 @@ impl Warehouse {
         validate_object_name("external table", &req.name)?;
         check_user_schema(&req.schema)?;
         let location = req.location.trim();
-        check_local_location(location)?;
         let conn = self.writable()?;
+        check_local_location(conn, location)?;
         if self.kind_of(&req.schema, &req.name)?.is_some() {
             return Err(WarehouseError::Exists(qualified(&req.schema, &req.name)));
         }
@@ -681,25 +681,50 @@ pub(crate) fn single_query(sql: &str) -> WarehouseResult<String> {
     Ok(stmt.trim().trim_end_matches(';').to_string())
 }
 
-pub(crate) fn check_local_location(location: &str) -> WarehouseResult<()> {
+/// Check a load or external-table location before DuckDB reads it: local
+/// only, and every file it names (each match of a glob) is a regular file
+/// or a folder. A FIFO, a device or a link to one (a path that came from a
+/// shared project's pipeline, for example) is refused, because DuckDB would
+/// block for ever reading it (F62).
+pub(crate) fn check_local_location(conn: &Connection, location: &str) -> WarehouseResult<()> {
     if location.is_empty() {
         return Err(WarehouseError::Invalid("choose a file or folder".into()));
     }
-    if let Some((scheme, _)) = location.split_once("://")
-        && scheme.len() > 1
-        && scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '+')
-    {
-        return Err(WarehouseError::Invalid(
-            "only local files can be used: the warehouse never reads from the network".into(),
-        ));
+    // A location from a shared pipeline may name a network share; on
+    // Windows even the lookup below would sign in to it (HDS-088). Check
+    // the text before any filesystem call.
+    if let Err(e) = hds_file_engine::check_local_path(Path::new(location)) {
+        return Err(WarehouseError::Invalid(format!(
+            "{e}; the warehouse never reads from the network"
+        )));
     }
     let globbed = location.contains(['*', '?', '[']);
-    if !globbed && !Path::new(location).exists() {
-        return Err(WarehouseError::NotFound(location.to_string()));
+    if !globbed {
+        if !Path::new(location).exists() {
+            return Err(WarehouseError::NotFound(location.to_string()));
+        }
+        return check_readable_kind(location);
     }
-    Ok(())
+    // The matches as DuckDB itself will expand the pattern. DuckDB lists
+    // only regular files today; checking each match keeps that true if it
+    // ever changes.
+    let mut stmt = conn.prepare("SELECT file FROM glob(?)")?;
+    let files = stmt
+        .query_map(params![location], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    files.iter().try_for_each(|f| check_readable_kind(f))
+}
+
+/// `path` (links followed) is a regular file or a folder. `metadata` only
+/// stats the path, so it never blocks on a FIFO.
+fn check_readable_kind(path: &str) -> WarehouseResult<()> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() || m.is_dir() => Ok(()),
+        Ok(_) => Err(WarehouseError::Invalid(format!(
+            "{path} is not a regular file (a pipe, a device or a link to one); only files can be loaded"
+        ))),
+        Err(_) => Err(WarehouseError::NotFound(path.to_string())),
+    }
 }
 
 pub(crate) fn columns_of(
@@ -746,4 +771,43 @@ pub(crate) fn in_transaction<T>(
 
 pub(crate) fn lit(s: &str) -> String {
     quote_literal(s)
+}
+
+#[cfg(test)]
+mod local_location_tests {
+    use super::*;
+
+    /// F12: a load or external-table location from a shared pipeline that
+    /// names a network share is refused before any lookup. `//tmp` exists
+    /// on Linux (it is `/tmp`), so a lookup would accept it; on Windows the
+    /// same lookup of `//host/share` signs in to `host` over SMB.
+    #[test]
+    fn network_and_device_locations_are_refused_before_any_lookup() {
+        let conn = Connection::open_in_memory().expect("duckdb");
+        for bad in [
+            "//tmp",
+            r"\\attacker.example\s\sales.csv",
+            r"\\?\UNC\attacker.example\s\sales.csv",
+            r"\??\UNC\attacker.example\s\sales.csv",
+            r"\\.\pipe\x",
+            "//attacker.example/s/*.csv",
+        ] {
+            match check_local_location(&conn, bad) {
+                Err(WarehouseError::Invalid(m)) => {
+                    assert!(m.contains("only files on this computer"), "{bad}: {m}")
+                }
+                other => panic!("{bad}: {other:?}"),
+            }
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.csv");
+        std::fs::write(&file, "x\n1\n").expect("write");
+        check_local_location(&conn, &file.display().to_string()).expect("local file");
+        check_local_location(&conn, &format!("{}/*.csv", dir.path().display()))
+            .expect("local glob");
+        assert!(matches!(
+            check_local_location(&conn, "s3://bucket/x.parquet"),
+            Err(WarehouseError::Invalid(_))
+        ));
+    }
 }

@@ -9,7 +9,7 @@
 use crate::analytics::{InterruptHandle, collect, open_engine};
 use crate::cells::{ColumnMeta, RowSet};
 use crate::error::{FileEngineError, FileEngineResult};
-use crate::export::{ExportFormat, ExportOutcome, copy_select};
+use crate::export::{ExportFormat, ExportOptions, ExportOutcome, copy_select};
 use crate::format::{FileKind, detect};
 use crate::sql_text::{quote_ident, quote_literal};
 use duckdb::Connection;
@@ -93,11 +93,20 @@ pub struct ColumnProfile {
 pub struct TabularDataset {
     conn: Connection,
     info: DatasetInfo,
+    /// Set for a confined session (a DuckDB file's table or view): the only
+    /// folder its DuckDB may write to, used for exports.
+    scratch: Option<tempfile::TempDir>,
 }
 
 /// DuckDB table function expression that reads `path` as `kind`.
+///
+/// `path` must be a regular file (links are followed). A FIFO, a device or a
+/// link to one (for example from a shared project's recipe that names its
+/// format, so [`detect`] is skipped) is refused here, before DuckDB would
+/// block for ever reading it (F62).
 pub fn reader_sql(path: &Path, kind: FileKind) -> FileEngineResult<String> {
     crate::format::check_local_path(path)?;
+    hds_core::fs_guard::open_regular(path).map_err(|e| FileEngineError::io(path, e))?;
     let lit = quote_literal(&path.display().to_string());
     Ok(match kind {
         FileKind::Csv => format!("read_csv_auto({lit})"),
@@ -122,6 +131,7 @@ impl TabularDataset {
         let conn = open_engine()?;
         Self::from_source(
             conn,
+            None,
             source_sql,
             path.display().to_string(),
             kind,
@@ -139,15 +149,19 @@ impl TabularDataset {
                 db_path.display()
             )));
         }
-        let conn = crate::database::attach_duckdb_read_only(db_path)?;
+        let (conn, scratch) = crate::database::attach_duckdb_read_only(db_path)?;
         let source_sql = format!(
             "{}.{}.{}",
             crate::database::DUCKDB_ALIAS,
             quote_ident(schema),
             quote_ident(table)
         );
+        // A view of the file is SQL from its author: checked before DuckDB
+        // binds it (see `crate::sql_guard`).
+        crate::sql_guard::check(&conn, &format!("SELECT * FROM {source_sql}"))?;
         Self::from_source(
             conn,
+            Some(scratch),
             source_sql,
             format!("{} › {}.{}", db_path.display(), schema, table),
             FileKind::DuckDb,
@@ -157,6 +171,7 @@ impl TabularDataset {
 
     fn from_source(
         conn: Connection,
+        scratch: Option<tempfile::TempDir>,
         source_sql: String,
         display_path: String,
         kind: FileKind,
@@ -176,6 +191,7 @@ impl TabularDataset {
             conn.query_row(&format!("SELECT count(*) FROM {VIEW}"), [], |r| r.get(0))?;
         Ok(Self {
             conn,
+            scratch,
             info: DatasetInfo {
                 path: display_path,
                 kind,
@@ -196,7 +212,7 @@ impl TabularDataset {
     }
 
     pub fn interrupt_handle(&self) -> Arc<InterruptHandle> {
-        self.conn.interrupt_handle()
+        Arc::new(InterruptHandle::new(self.conn.interrupt_handle()))
     }
 
     fn check_column(&self, name: &str) -> FileEngineResult<String> {
@@ -308,6 +324,7 @@ impl TabularDataset {
 
     /// Export the rows matching `req` (filters, search and sort; offset and
     /// limit are ignored) with the given `columns` (all when empty).
+    /// Formulas in CSV are neutralised (see [`TabularDataset::export_with`]).
     pub fn export(
         &self,
         req: &PageRequest,
@@ -315,6 +332,26 @@ impl TabularDataset {
         dest: &Path,
         format: ExportFormat,
         overwrite: bool,
+    ) -> FileEngineResult<ExportOutcome> {
+        self.export_with(
+            req,
+            columns,
+            dest,
+            format,
+            overwrite,
+            ExportOptions::default(),
+        )
+    }
+
+    /// [`TabularDataset::export`] with explicit [`ExportOptions`].
+    pub fn export_with(
+        &self,
+        req: &PageRequest,
+        columns: &[String],
+        dest: &Path,
+        format: ExportFormat,
+        overwrite: bool,
+        options: ExportOptions,
     ) -> FileEngineResult<ExportOutcome> {
         let select_list = if columns.is_empty() {
             "*".to_string()
@@ -330,7 +367,18 @@ impl TabularDataset {
             self.where_clause(req)?,
             self.order_clause(req)?
         );
-        copy_select(&self.conn, &sql, dest, format, overwrite)
+        match &self.scratch {
+            Some(scratch) => crate::confined::export(
+                &self.conn,
+                scratch.path(),
+                &sql,
+                dest,
+                format,
+                overwrite,
+                options,
+            ),
+            None => copy_select(&self.conn, &sql, dest, format, overwrite, options),
+        }
     }
 
     /// Column statistics computed by DuckDB's `SUMMARIZE`.
@@ -361,6 +409,8 @@ impl TabularDataset {
     }
 
     /// Run SQL in this dataset's session; the file is available as `dataset`.
+    /// In a DuckDB file's session only queries run, after the check of
+    /// [`crate::sql_guard`].
     pub fn query(&self, sql: &str, max_rows: usize) -> FileEngineResult<(RowSet, bool)> {
         let stmts = crate::sql_text::split_statements(sql);
         let Some((last, rest)) = stmts.split_last() else {
@@ -368,6 +418,11 @@ impl TabularDataset {
         };
         for s in &stmts {
             crate::analytics::check_statement_allowed(s)?;
+            // A DuckDB file's session: its views and macros are SQL from
+            // the file's author, followed by `crate::sql_guard`.
+            if self.scratch.is_some() {
+                crate::sql_guard::check(&self.conn, s)?;
+            }
         }
         for s in rest {
             crate::analytics::execute_one(&self.conn, s)?;

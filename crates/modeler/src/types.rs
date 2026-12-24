@@ -64,8 +64,49 @@ pub fn split_type(data_type: &str) -> (String, Option<String>) {
     (name, args)
 }
 
+/// Words that start a clause of a column definition or of `ALTER COLUMN …
+/// TYPE` rather than name a type: a type such as `geometry USING other`
+/// would fill the column from another one when it is changed (security scan
+/// C103).
+const CLAUSE_WORDS: [&str; 33] = [
+    "add",
+    "after",
+    "alter",
+    "always",
+    "as",
+    "auto_increment",
+    "autoincrement",
+    "cascade",
+    "check",
+    "collate",
+    "comment",
+    "constraint",
+    "default",
+    "drop",
+    "first",
+    "foreign",
+    "generated",
+    "identity",
+    "index",
+    "key",
+    "not",
+    "null",
+    "on",
+    "primary",
+    "references",
+    "restrict",
+    "set",
+    "stored",
+    "unique",
+    "using",
+    "virtual",
+    "visible",
+    "invisible",
+];
+
 /// Whether `data_type` is safe to paste into DDL: a name made of letters,
-/// digits, underscores and spaces, optional numeric arguments, optional `[]`.
+/// digits, underscores and spaces (none of them a clause word such as
+/// `USING` or `DEFAULT`), optional numeric arguments, optional `[]`.
 pub fn is_valid_type(data_type: &str) -> bool {
     let t = data_type.trim();
     if t.is_empty() || t.len() > 80 {
@@ -83,7 +124,10 @@ pub fn is_valid_type(data_type: &str) -> bool {
     let name_ok = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ' ');
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ' ')
+        && !name
+            .split_whitespace()
+            .any(|w| CLAUSE_WORDS.contains(&w.to_ascii_lowercase().as_str()));
     let args_ok = args.is_none_or(|a| {
         !a.trim().is_empty()
             && a.chars()
@@ -204,8 +248,23 @@ mod tests {
             "x(abc)",
             "1int",
             "int -- c",
+            "geometry using name",
+            "integer DEFAULT 5",
+            "text not null",
+            "integer primary key",
+            "varchar collate nocase",
         ] {
             assert!(!is_valid_type(bad), "{bad}");
+        }
+        for ok in [
+            "double precision",
+            "timestamp with time zone",
+            "time without time zone",
+            "int unsigned",
+            "interval day to second",
+            "bit varying(8)",
+        ] {
+            assert!(is_valid_type(ok), "{ok}");
         }
     }
 

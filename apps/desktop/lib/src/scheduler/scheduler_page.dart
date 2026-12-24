@@ -28,14 +28,34 @@ class _SchedulerPageState extends State<SchedulerPage> {
     super.didChangeDependencies();
     final ctl = AppScope.of(context).scheduler;
     if (!identical(ctl, _ctl)) {
-      _ctl?.unwatch();
-      _ctl = ctl..watch();
+      _release();
+      _ctl = ctl
+        ..watch()
+        ..confirmReview = _confirm;
+    }
+  }
+
+  Future<bool> _confirm(String title, String message) async {
+    if (!mounted) {
+      return false;
+    }
+    return confirmAction(context, title: title, message: message, confirm: 'Approve and save');
+  }
+
+  void _release() {
+    final ctl = _ctl;
+    if (ctl == null) {
+      return;
+    }
+    ctl.unwatch();
+    if (ctl.confirmReview == _confirm) {
+      ctl.confirmReview = null;
     }
   }
 
   @override
   void dispose() {
-    _ctl?.unwatch();
+    _release();
     super.dispose();
   }
 

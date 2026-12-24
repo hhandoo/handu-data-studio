@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `install_downloaded_update_unaudited`, `last_check`, `prefs`, `save_prefs`, `status`
+// These functions are ignored because they are not marked as `pub`: `in_app_update_target`, `install_downloaded_update_unaudited`, `last_check`, `prefs`, `save_prefs`, `status`
 
 Future<UpdatePreferencesDto> getUpdatePreferences() =>
     RustLib.instance.api.crateApiUpdatesGetUpdatePreferences();

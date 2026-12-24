@@ -130,6 +130,7 @@ abstract interface class Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
   Future<ExportResultDto> exportSql(
     int session,
@@ -137,10 +138,13 @@ abstract interface class Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   /// Stream the full result of one query on a connection to a CSV or JSON
-  /// Lines file. Cancelled with [cancelConnectionWork].
+  /// Lines file. Cancelled with [cancelConnectionWork]. With
+  /// [neutraliseFormulas], CSV text cells that start like a spreadsheet
+  /// formula get a leading `'` (also for the other exports).
   Future<ExportResultDto> exportFromConnection(
     String id,
     String? database,
@@ -148,6 +152,7 @@ abstract interface class Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   // Connection Manager
@@ -178,10 +183,25 @@ abstract interface class Engine {
   Future<TableDetailsDto> describeDbObject(String id, String database, String? schema, String name);
   Future<RowSetDto> previewDbObject(String id, String database, String? schema, String name, int limit);
   Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows);
+
+  /// The kinds (`DROP`, `DELETE`, …) of the statements in [sql] that drop,
+  /// empty or change data or structure, read with the lexical rules of every
+  /// engine: a statement the editor takes for a comment or a string is found
+  /// too.
+  Future<List<String>> destructiveStatementKinds(String sql);
   Future<void> cancelConnectionWork(String id);
   Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite});
   Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path);
-  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore});
+
+  /// Passwords of an older export (not tied to their connection settings,
+  /// see `ConnectionsFileSummaryDto.passwordsBound`) are only imported with
+  /// [acceptUnboundPasswords].
+  Future<ImportReportDto> importConnectionsFile(
+    String path, {
+    String? passphrase,
+    required String passwordStore,
+    bool acceptUnboundPasswords = false,
+  });
 
   // Data Modeler: models cross the boundary as JSON documents.
   Future<List<ModelSummaryDto>> listModels();
@@ -222,8 +242,17 @@ abstract interface class Engine {
   Future<void> exportPipelineFile(String pipelineJson, String path);
   Future<List<PipelineIssueDto>> validatePipeline(String pipelineJson);
 
+  /// What a run of the pipeline from the editor needs the person to approve
+  /// first (data changes on a connection, Local DuckDB SQL, files written
+  /// outside the project), in it and in the pipelines it runs.
+  Future<List<RunReviewItemDto>> pipelineRunReview(String pipelineJson);
+
+  /// Records that the person approved these activities (their fingerprints).
+  Future<void> approvePipelineActivities(List<String> fingerprints);
+
   /// Publishes the pipeline (a new version only if it changed) and starts a
-  /// run of it; [resumeFrom] reuses what succeeded in that run.
+  /// run of it; [resumeFrom] reuses what succeeded in that run. Activities
+  /// that need approval run only once approved.
   Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom});
   Future<void> cancelPipelineRun(int runId);
   Future<List<PipelineRunDto>> pipelineRuns(String pipelineId, {int limit = 50});
@@ -356,8 +385,10 @@ abstract interface class Engine {
   Future<NotebookDocDto> notebookCreate(String name);
   Future<NotebookDocDto> notebookOpen(String path);
 
-  /// Returns whether the notebook is (still) trusted.
-  Future<bool> notebookSave(NotebookDocDto notebook);
+  /// Returns whether the notebook is (still) trusted, and its fingerprint for
+  /// the next save: trust is kept only when the notebook's fingerprint (as
+  /// last opened or saved) is the trusted file's.
+  Future<NotebookSavedDto> notebookSave(NotebookDocDto notebook);
 
   /// Trusts the notebook on disk if its code and parameters are those of
   /// [notebook], the document that was shown.
@@ -406,6 +437,10 @@ abstract interface class Engine {
     String sourceCommit = '',
   });
   Future<void> schedulerSetEnabled(String id, bool enabled);
+
+  /// What must be approved before a schedule of the pipeline (as the
+  /// working folder holds it, or as [sourceCommit] does) can be saved.
+  Future<List<RunReviewItemDto>> schedulerReviewPipeline(String pipelineId, {String sourceCommit = ''});
 
   /// Removes the trigger (history kept); its queued and running runs are cancelled.
   Future<void> schedulerDeleteTrigger(String id);
@@ -484,8 +519,13 @@ abstract interface class Engine {
   /// Removes a rule and, here, its results.
   Future<void> qualityDeleteRule(String id);
 
-  /// Approves a custom SQL rule's query, as it is now, on this computer.
-  Future<QualityRuleDto> qualityApprove(String id);
+  /// Turns a rule on or off. Approves nothing.
+  Future<QualityRuleDto> qualitySetEnabled(String id, bool enabled);
+
+  /// Approves a custom SQL rule's query, or a Python rule's code, on this
+  /// computer: only if the rule in the project is still [reviewed], the rule
+  /// as it was shown (its kind, table and code).
+  Future<QualityRuleDto> qualityApprove(QualityRuleDto reviewed);
 
   /// Checks the enabled rules about [asset] (every table when null), or only
   /// [ruleIds], and records the run. One run at a time.
@@ -563,6 +603,7 @@ abstract interface class Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   });
 
   // Updates
@@ -691,6 +732,7 @@ class BridgeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) => rust.exportDataset(
     handle: handle,
     sort: sort,
@@ -700,6 +742,7 @@ class BridgeEngine implements Engine {
     dest: dest,
     format: format,
     overwrite: overwrite,
+    neutraliseFormulas: neutraliseFormulas,
   );
   @override
   Future<ExportResultDto> exportSql(
@@ -708,7 +751,9 @@ class BridgeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
-  }) => rust.exportSql(session: session, sql: sql, dest: dest, format: format, overwrite: overwrite);
+    required bool neutraliseFormulas,
+  }) =>
+      rust.exportSql(session: session, sql: sql, dest: dest, format: format, overwrite: overwrite, neutraliseFormulas: neutraliseFormulas);
   @override
   Future<ExportResultDto> exportFromConnection(
     String id,
@@ -717,7 +762,16 @@ class BridgeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
-  }) => rust.exportFromConnection(id: id, database: database, sql: sql, dest: dest, format: format, overwrite: overwrite);
+    required bool neutraliseFormulas,
+  }) => rust.exportFromConnection(
+    id: id,
+    database: database,
+    sql: sql,
+    dest: dest,
+    format: format,
+    overwrite: overwrite,
+    neutraliseFormulas: neutraliseFormulas,
+  );
 
   @override
   Future<List<DriverInfoDto>> listDrivers() => rust.listDrivers();
@@ -782,6 +836,8 @@ class BridgeEngine implements Engine {
   Future<QueryResultDto> executeOnConnection(String id, String? database, String sql, int maxRows) =>
       rust.executeOnConnection(id: id, database: database, sql: sql, maxRows: maxRows);
   @override
+  Future<List<String>> destructiveStatementKinds(String sql) => rust.destructiveStatementKinds(sql: sql);
+  @override
   Future<void> cancelConnectionWork(String id) => rust.cancelConnectionWork(id: id);
   @override
   Future<ConnectionsExportResultDto> exportConnectionsFile(String dest, List<String> ids, {String? passphrase, required bool overwrite}) =>
@@ -789,8 +845,17 @@ class BridgeEngine implements Engine {
   @override
   Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path) => rust.inspectConnectionsFile(path: path);
   @override
-  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) =>
-      rust.importConnectionsFile(path: path, passphrase: passphrase, passwordStore: passwordStore);
+  Future<ImportReportDto> importConnectionsFile(
+    String path, {
+    String? passphrase,
+    required String passwordStore,
+    bool acceptUnboundPasswords = false,
+  }) => rust.importConnectionsFile(
+    path: path,
+    passphrase: passphrase,
+    passwordStore: passwordStore,
+    acceptUnboundPasswords: acceptUnboundPasswords,
+  );
 
   @override
   Future<List<ModelSummaryDto>> listModels() => rust.listModels();
@@ -865,6 +930,12 @@ class BridgeEngine implements Engine {
 
   @override
   Future<List<PipelineIssueDto>> validatePipeline(String pipelineJson) => rust.validatePipeline(pipelineJson: pipelineJson);
+
+  @override
+  Future<List<RunReviewItemDto>> pipelineRunReview(String pipelineJson) => rust.pipelineRunReview(pipelineJson: pipelineJson);
+
+  @override
+  Future<void> approvePipelineActivities(List<String> fingerprints) => rust.approvePipelineActivities(fingerprints: fingerprints);
 
   @override
   Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom}) =>
@@ -1072,7 +1143,15 @@ class BridgeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
-  }) => rust.prepRunToFile(sessionId: session, recipeJson: recipeJson, dest: dest, format: format, overwrite: overwrite);
+    required bool neutraliseFormulas,
+  }) => rust.prepRunToFile(
+    sessionId: session,
+    recipeJson: recipeJson,
+    dest: dest,
+    format: format,
+    overwrite: overwrite,
+    neutraliseFormulas: neutraliseFormulas,
+  );
 
   @override
   Future<PythonStatusDto> pythonStatus() => rust.pythonStatus();
@@ -1111,7 +1190,7 @@ class BridgeEngine implements Engine {
   @override
   Future<NotebookDocDto> notebookOpen(String path) => rust.notebookOpen(path: path);
   @override
-  Future<bool> notebookSave(NotebookDocDto notebook) => rust.notebookSave(notebook: notebook);
+  Future<NotebookSavedDto> notebookSave(NotebookDocDto notebook) => rust.notebookSave(notebook: notebook);
   @override
   Future<void> notebookTrust(NotebookDocDto notebook) => rust.notebookTrust(notebook: notebook);
 
@@ -1190,7 +1269,9 @@ class BridgeEngine implements Engine {
   @override
   Future<void> qualityDeleteRule(String id) => rust.qualityDeleteRule(id: id);
   @override
-  Future<QualityRuleDto> qualityApprove(String id) => rust.qualityApprove(id: id);
+  Future<QualityRuleDto> qualitySetEnabled(String id, bool enabled) => rust.qualitySetEnabled(id: id, enabled: enabled);
+  @override
+  Future<QualityRuleDto> qualityApprove(QualityRuleDto reviewed) => rust.qualityApprove(reviewed: reviewed);
   @override
   Future<QualityRunDto> qualityRun({String? asset, List<String> ruleIds = const <String>[]}) =>
       rust.qualityRun(asset: asset, ruleIds: ruleIds);
@@ -1260,6 +1341,9 @@ class BridgeEngine implements Engine {
   );
   @override
   Future<void> schedulerSetEnabled(String id, bool enabled) => rust.schedulerSetEnabled(id: id, enabled: enabled);
+  @override
+  Future<List<RunReviewItemDto>> schedulerReviewPipeline(String pipelineId, {String sourceCommit = ''}) =>
+      rust.schedulerReviewPipeline(pipelineId: pipelineId, sourceCommit: sourceCommit);
   @override
   Future<void> schedulerDeleteTrigger(String id) => rust.schedulerDeleteTrigger(id: id);
   @override

@@ -124,19 +124,23 @@ Future<List<StagedSourceDto>> prepReloadSources({
 );
 
 /// Run the whole recipe and write every row to `dest`. An existing file is
-/// replaced only with `overwrite` (after the user confirmed).
+/// replaced only with `overwrite` (after the user confirmed). With
+/// `neutralise_formulas`, CSV text cells that start like a spreadsheet
+/// formula get a leading `'`.
 Future<ExportResultDto> prepRunToFile({
   required PlatformInt64 sessionId,
   required String recipeJson,
   required String dest,
   required ExportFormatDto format,
   required bool overwrite,
+  required bool neutraliseFormulas,
 }) => RustLib.instance.api.crateApiPrepPrepRunToFile(
   sessionId: sessionId,
   recipeJson: recipeJson,
   dest: dest,
   format: format,
   overwrite: overwrite,
+  neutraliseFormulas: neutraliseFormulas,
 );
 
 class PrepColumnDto {

@@ -111,6 +111,12 @@ class NotebookController extends ChangeNotifier {
   bool trusted = false;
   String? warehouse;
   String? environment;
+
+  /// The engine's code fingerprint of the notebook as last opened, saved or
+  /// trusted: sent back with each save, which keeps trust only when it is
+  /// the trusted file's (content held from an untrusted version never
+  /// becomes trusted by saving it).
+  String fingerprint = '';
   String? selectedId;
 
   KernelDto? kernel;
@@ -337,6 +343,7 @@ class NotebookController extends ChangeNotifier {
     trusted = d.trusted;
     warehouse = d.warehouse;
     environment = d.environment;
+    fingerprint = d.fingerprint;
     selectedId = cells.firstOrNull?.id;
     dirty = false;
     saveError = null;
@@ -410,6 +417,7 @@ class NotebookController extends ChangeNotifier {
     trusted: trusted,
     warehouse: warehouse,
     environment: environment,
+    fingerprint: fingerprint,
   );
 
   /// Save now. Saving never makes an untrusted notebook trusted.
@@ -424,9 +432,10 @@ class NotebookController extends ChangeNotifier {
     dirty = false;
     _notify();
     try {
-      final t = await engine.notebookSave(doc);
+      final saved = await engine.notebookSave(doc);
       if (path == p) {
-        trusted = t;
+        trusted = saved.trusted;
+        fingerprint = saved.fingerprint;
         saveError = null;
       }
       // Keep the list's cell count current without rereading every file.
@@ -472,6 +481,7 @@ class NotebookController extends ChangeNotifier {
       final d = await engine.notebookOpen(p);
       if (path == p) {
         trusted = d.trusted;
+        fingerprint = d.fingerprint;
         _notify();
       }
     }

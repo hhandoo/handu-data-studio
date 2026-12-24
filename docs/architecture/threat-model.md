@@ -36,10 +36,10 @@ This is the full threat model. `security.md` describes each control in detail, a
 | B4 | App → GitHub (updates) | Tampering, spoofing: a malicious update | HTTPS only to GitHub hosts; signed `SHA256SUMS` (Ed25519); size cap; hash check; only newer versions; nothing installed without the user's approval | `hds-updater` unit tests |
 | B5 | App → Git remotes | Information disclosure: a token sent to another host; a malicious repository configuration | Token bound to the host it was saved for; `pushurl` and `insteadOf` ignored for tokens; only `https://`; libgit2 without TLS or SSH; review before push | `crates/git/tests/security.rs`, `https.rs`, `crates/bridge/tests/git.rs` |
 | B6 | App → anything else on the network | Information disclosure: telemetry or exfiltration | One network gate (`NetworkPolicy`) with offline mode; DuckDB extensions and `httpfs` disabled; Python sandbox (Landlock and seccomp) in offline mode | **Scenario G**: every connection the app and its children make is recorded with `strace` in an isolated network namespace |
-| B7 | Notebook and Python code → the computer | Elevation, information disclosure | Runs as the user after a trust prompt; in offline mode it cannot open network sockets (Linux 6.7+); kernels on loopback with HMAC-signed messages | `crates/kernel/tests/kernel.rs`, `crates/bridge/tests/notebooks.rs` |
+| B7 | Notebook and Python code → the computer | Elevation, information disclosure | Runs as the user after a trust prompt; in offline mode it cannot open network sockets (Linux 6.7+); kernel channels are private Unix sockets (loopback TCP on Windows) with HMAC-signed messages | `crates/kernel/tests/kernel.rs`, `crates/bridge/tests/notebooks.rs` |
 | B8 | Other local users → the data folder and the background runtime | Tampering, spoofing | Data folder and sensitive files owner-only; the IPC socket sits in an owner-only folder (0700), is itself owner-only (0600), and a client must present a per-start token from an owner-only file; the audit log is hash-chained | `crates/service/tests/ipc.rs`; audit log unit tests |
 | B9 | Secrets → logs, exports, projects, crash output | Information disclosure | `Secret` and `Password` types redact `Debug` and zero on drop; `Redacted<T>` in logs; exports with passwords need a passphrase (Argon2id); projects hold a `CredentialRef` only | `credentials`, `connectors` and `core::logging` unit tests |
-| B10 | Source → release | Tampering: a poisoned build or a leaked signing key | CI only on the pull request to `main`; actions pinned by commit SHA; the signing tool built before the key is in its environment; release only from `main` in a protected environment; provenance attestations; checksums | `.github/workflows`, checked by actionlint; release checklist |
+| B10 | Source → release | Tampering: a poisoned build or a leaked signing key | CI only on the pull request to `main`; actions pinned by commit SHA; the signing tool built in a separate read-only job and checked by digest before the publish job uses it (no third-party build code runs next to the release token, OIDC or the key); release only from `main` in a protected environment; provenance attestations; checksums | `.github/workflows`, checked by actionlint; release checklist |
 
 ## Security tests run for this review (2026-12-22)
 
@@ -52,7 +52,7 @@ This is the full threat model. `security.md` describes each control in detail, a
 - Code in notebooks and Python activities runs with the user's permissions. Outside offline mode, or on Windows and macOS, it can do anything the user can. The trust prompt says so.
 - Secrets typed into the UI pass through Dart strings, which are not zeroed.
 - The OS installers are not code-signed (Windows SmartScreen and macOS Gatekeeper warn). The update itself is signed.
-- Spreadsheets are read one sheet at a time into memory, and exports do not escape cell text that a spreadsheet program would read as a formula (HDS-091).
+- Spreadsheets are read one sheet at a time into memory (HDS-091). CSV exports neutralise formula text by default; a user who turns that off gets the cell text as it is.
 - Unix sockets stay reachable from a sandboxed kernel; one that leads to a proxy or container engine could reach elsewhere.
 - Anyone who can write to the data folder as the user can change the app's state. The audit log detects changes made without its hash chain; it cannot prevent them.
 
@@ -60,7 +60,7 @@ This is the full threat model. `security.md` describes each control in detail, a
 
 The scan of commit `83e4746` confirmed 66 findings (3 high, 38 medium, 25 low); 22 further candidates were never verified because the account reached its usage limit. The full list is in [docs/security/scan-2026-12-22.md](../security/scan-2026-12-22.md).
 
-- Fixed: a Git token could be sent to another host (HDS-118); modules beside a notebook ran inside trusted notebooks and schedules (HDS-116, residual on Python 3.9 and 3.10).
+- Fixed: a Git token could be sent to another host (HDS-118); modules beside a notebook ran inside trusted notebooks and schedules (HDS-116; kernels now need Python 3.11 or newer, which closes the residual on 3.9 and 3.10).
 - Partly fixed: the release could pick a fork's CI run (HDS-117); building release bundles without caches is open.
 - Open: symbolic links and incomplete trust in shared projects (HDS-119), Windows network paths (HDS-120), SQL checks that read SQL differently from the database (HDS-121), and smaller issues (HDS-122).
 

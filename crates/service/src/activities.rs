@@ -7,6 +7,11 @@
 //! Activities on Local DuckDB share one DuckDB session for the run, created
 //! on first use and closed with the host. Cancelling the run interrupts the
 //! running DuckDB query or cancels the connection's running statement.
+//!
+//! A host of a run from the editor carries out activities that change a
+//! database, run on Local DuckDB or write outside the project only when the
+//! person approved them ([`RunApproval`], [`crate::review`]). Every host
+//! refuses files on network shares, and a Copy query that writes.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,6 +33,7 @@ use hds_warehouse::{FileFormat as WhFormat, LoadMode, LoadRequest, LoadSource};
 use parking_lot::Mutex;
 
 use crate::quality::{InUse, RunSources, Warehouses, run_checks, verdict};
+use crate::review::{self, RunApproval};
 
 /// Work to do on a connection's connector.
 pub type ConnWork<'a> =
@@ -62,6 +68,8 @@ pub struct RunHost {
     project: Result<PathBuf, String>,
     /// Where notebook activities find Python; `None` where they cannot run.
     notebooks: Option<crate::notebook::NotebookSetup>,
+    /// Which activities that need approval it carries out.
+    approval: RunApproval,
     local: Mutex<Option<Arc<Local>>>,
 }
 
@@ -76,8 +84,37 @@ impl RunHost {
             warehouses,
             project,
             notebooks: None,
+            approval: RunApproval::Pinned,
             local: Mutex::new(None),
         }
+    }
+
+    /// Carry out only the activities `approval` allows of those that need
+    /// approval (see [`crate::review`]). Without this call the host carries
+    /// out everything ([`RunApproval::Pinned`]); the app's and the runtime's
+    /// hosts always make it.
+    pub fn with_approval(mut self, approval: RunApproval) -> Self {
+        self.approval = approval;
+        self
+    }
+
+    /// Refuse an activity that needs approval it does not have, and any
+    /// file it names that is not on this computer's own disks.
+    fn check_allowed(&self, a: &Activity) -> Result<(), String> {
+        match &a.kind {
+            ActivityKind::Copy { dest, .. } | ActivityKind::RunRecipe { dest, .. } => {
+                review::check_local_path("destination", dest)?;
+            }
+            ActivityKind::WarehouseLoad { source, .. } => {
+                review::check_local_path("source", source)?;
+            }
+            _ => {}
+        }
+        let needs = review::needs_without_connection(&a.kind, self.project.as_deref().ok());
+        if !needs.is_empty() && !self.approval.allows(&review::fingerprint(&a.kind)) {
+            return Err(not_approved(a, &needs));
+        }
+        Ok(())
     }
 
     /// Let this host run notebook activities.
@@ -131,6 +168,19 @@ impl RunHost {
             },
         )
     }
+}
+
+fn not_approved(a: &Activity, needs: &[review::Need]) -> String {
+    format!(
+        "activity {} {} and was not approved: run the pipeline from the editor and confirm it, \
+         or, for a schedule, open it and save it again to review it",
+        if a.name.is_empty() { &a.id } else { &a.name },
+        needs
+            .iter()
+            .map(review::Need::describe)
+            .collect::<Vec<_>>()
+            .join("; ")
+    )
 }
 
 /// Run `work`, calling `stop` once if `ctx` is cancelled before it returns.
@@ -233,6 +283,16 @@ pub fn stage_for_run(
         .map(|_| ())
 }
 
+/// The file an activity writes. A pipeline file can come from someone else,
+/// and creating `\\host\share\x` on Windows is an SMB sign-in that sends
+/// the user's hash to `host` (HDS-088), so it must be on this computer's own
+/// disks; it is checked before any filesystem call.
+fn local_dest(dest: &str) -> Result<PathBuf, String> {
+    let dest = PathBuf::from(dest);
+    hds_file_engine::check_local_path(&dest).map_err(|e| format!("not written: {e}"))?;
+    Ok(dest)
+}
+
 impl ActivityHost for RunHost {
     fn pipeline(&self, id: &str) -> Result<Pipeline, String> {
         project_pipeline(self.project()?, id)
@@ -242,6 +302,7 @@ impl ActivityHost for RunHost {
         if ctx.cancel.is_cancelled() {
             return Err("cancelled".into());
         }
+        self.check_allowed(a)?;
         match &a.kind {
             ActivityKind::Sql {
                 connection_id,
@@ -249,10 +310,23 @@ impl ActivityHost for RunHost {
                 sql,
             } if !connection_id.is_empty() => {
                 let db = (!database.is_empty()).then(|| database.clone());
+                let approved = self.approval.allows(&review::fingerprint(&a.kind));
                 self.on_connection(
                     ctx,
                     connection_id,
                     |c, cfg| {
+                        // Data changes on a writable connection need the
+                        // person's approval (HDS-081); a read-only one
+                        // refuses them itself.
+                        if !approved && !cfg.read_only {
+                            let kinds = review::data_changes(sql, &[c.driver()]);
+                            if !kinds.is_empty() {
+                                return Err(ConnectorError::Unsupported(not_approved(
+                                    a,
+                                    &[review::Need::ChangesData(kinds)],
+                                )));
+                            }
+                        }
                         hds_connectors::execute_with_timeout(
                             c,
                             db.as_deref(),
@@ -275,7 +349,7 @@ impl ActivityHost for RunHost {
                 let out = watched(
                     ctx,
                     move || interrupt.interrupt(),
-                    || local.analytics.lock().run(sql, 1),
+                    || local.analytics.lock().run_unconfined(sql, 1),
                 )
                 .map_err(|e| e.to_string())?;
                 Ok(serde_json::json!({ "statements": out.statements_executed }))
@@ -289,7 +363,7 @@ impl ActivityHost for RunHost {
                 overwrite,
             } => {
                 let format = format_of(format)?;
-                let dest = PathBuf::from(dest);
+                let dest = local_dest(dest)?;
                 if connection_id.is_empty() {
                     let local = self.local()?;
                     let interrupt = local.interrupt.clone();
@@ -297,10 +371,9 @@ impl ActivityHost for RunHost {
                         ctx,
                         move || interrupt.interrupt(),
                         || {
-                            local
-                                .analytics
-                                .lock()
-                                .export(sql, &dest, format, *overwrite)
+                            let analytics = local.analytics.lock();
+                            analytics.check_unconfined(sql)?;
+                            analytics.export(sql, &dest, format, *overwrite)
                         },
                     )
                     .map_err(|e| match e {
@@ -314,7 +387,11 @@ impl ActivityHost for RunHost {
                         ctx,
                         connection_id,
                         |c, _| {
-                            hds_connectors::export_query(
+                            review::check_copy_reads(sql, c.driver())
+                                .map_err(ConnectorError::ReadOnly)?;
+                            // The database refuses changes too, where it
+                            // can (a function that writes passes the check).
+                            hds_connectors::export_query_read_only(
                                 c,
                                 db.as_deref(),
                                 sql,
@@ -356,7 +433,7 @@ impl ActivityHost for RunHost {
                 let local = self.local()?;
                 let interrupt = local.interrupt.clone();
                 let conns = self.connections.clone();
-                let dest = PathBuf::from(dest);
+                let dest = local_dest(dest)?;
                 let out = watched(
                     ctx,
                     move || interrupt.interrupt(),

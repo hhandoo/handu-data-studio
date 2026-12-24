@@ -219,11 +219,19 @@ fn the_app_works_offline_and_makes_no_outside_connection() {
             k.id,
             "import socket\n\
              try:\n    socket.create_connection(('192.0.2.1', 443), timeout=3)\n    print('reached')\n\
-             except OSError as e:\n    print('refused', e.errno)",
+             except OSError as e:\n    print('refused', e.errno)\n\
+             for fam in (socket.AF_INET, socket.AF_INET6):\n    \
+             try:\n        socket.socket(fam, socket.SOCK_STREAM).close()\n        print('socket allowed')\n    \
+             except OSError as e:\n        print('socket refused', e.errno)",
             None,
         );
         assert_eq!(st, "ok", "{text}");
-        assert_eq!(text, "refused 13\n", "Landlock refuses the connection");
+        // The seccomp filter refuses every internet socket with EPERM (1), so the
+        // connection fails before Landlock (EACCES) would have to refuse it.
+        assert_eq!(
+            text, "refused 1\nsocket refused 1\nsocket refused 1\n",
+            "the network block refuses internet sockets"
+        );
         nb::kernel_shutdown(k.id).expect("shutdown");
 
         std::fs::create_dir_all(root.join("scripts")).expect("scripts");

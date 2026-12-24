@@ -85,38 +85,6 @@ QualityRuleDto blankQualityRule(String asset, {String kind = 'not_null'}) => Qua
   approved: false,
 );
 
-/// [r] with [enabled] changed.
-QualityRuleDto qualityRuleEnabled(QualityRuleDto r, bool enabled) => QualityRuleDto(
-  id: r.id,
-  asset: r.asset,
-  name: r.name,
-  description: r.description,
-  kind: r.kind,
-  unreadable: r.unreadable,
-  column: r.column,
-  columns: r.columns,
-  valueType: r.valueType,
-  min: r.min,
-  max: r.max,
-  values: r.values,
-  pattern: r.pattern,
-  refAsset: r.refAsset,
-  refColumns: r.refColumns,
-  maxAgeHours: r.maxAgeHours,
-  expectedColumns: r.expectedColumns,
-  allowExtra: r.allowExtra,
-  tolerancePercent: r.tolerancePercent,
-  sql: r.sql,
-  code: r.code,
-  severity: r.severity,
-  maxFailed: r.maxFailed,
-  maxFailedPercent: r.maxFailedPercent,
-  enabled: enabled,
-  updatedAt: r.updatedAt,
-  approved: r.approved,
-  last: r.last,
-);
-
 /// The Quality view of the Catalogue: scorecards per table, the rules of the
 /// selected table with their latest results, the trend of its runs, and the
 /// last run's details with examples of failing rows.
@@ -337,8 +305,14 @@ class QualityController extends ChangeNotifier {
     }
   }
 
+  /// Turns [rule] on or off. This approves none of its code: turning a rule
+  /// on is not a review of it.
   Future<void> setEnabled(QualityRuleDto rule, bool enabled) async {
-    await save(qualityRuleEnabled(rule, enabled));
+    final saved = await _change('Could not change the rule', () => engine.qualitySetEnabled(rule.id, enabled));
+    if (saved != null && !_disposed) {
+      app.notify('Turned the rule "${saved.name}" ${enabled ? 'on' : 'off'}');
+      await load();
+    }
   }
 
   Future<bool> delete(QualityRuleDto rule) async {
@@ -354,7 +328,8 @@ class QualityController extends ChangeNotifier {
   }
 
   Future<bool> approve(QualityRuleDto rule) async {
-    final r = await _change('Could not approve the rule', () => engine.qualityApprove(rule.id));
+    // What was shown is sent: a change that arrived since is not approved.
+    final r = await _change('Could not approve the rule', () => engine.qualityApprove(rule));
     if (r != null && !_disposed) {
       app.notify('Approved the query of "${rule.name}" on this computer');
       await load();

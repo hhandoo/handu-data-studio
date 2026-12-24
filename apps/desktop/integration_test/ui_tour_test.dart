@@ -213,6 +213,10 @@ void main() {
       ..moveTo('copy_1', const Offset(300, 60))
       ..moveTo('wait_1', const Offset(560, 20))
       ..moveTo('fail_1', const Offset(560, 130));
+    // The tour approves the data changes and the export it sets up (the
+    // page is built by now, so this replaces its dialog).
+    await tester.pump(const Duration(milliseconds: 500));
+    pipes.confirmReview = (String title, String message) async => true;
     await pipes.startRun();
     for (var i = 0; i < 100 && (pipes.running || pipes.shown == null); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -232,6 +236,9 @@ void main() {
     pipes.setField('copy_1', 'overwrite', true);
     await pipes.flush();
     final sched = scope.scheduler;
+    // The tour approves what the scheduled runs carry out, as it did for the
+    // debug run (the Schedules page is not shown yet, so nothing else asks).
+    sched.confirmReview = (String title, String message) async => true;
     final zone = (await scope.engine.schedulerStatus()).localTimezone;
     expect(
       await sched.save(

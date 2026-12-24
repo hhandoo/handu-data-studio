@@ -12,6 +12,9 @@ class FakeEngine implements Engine {
   final int rowCount;
   final UpdateStatus? update;
   final List<String> calls = <String>[];
+
+  /// The `neutraliseFormulas` choice of each export call, in order.
+  final List<bool> exportNeutralise = <bool>[];
   NetworkSettingsDto network = const NetworkSettingsDto(offlineMode: false, blockDatabaseConnections: false, updateChecksEnabled: true);
   ProjectSummary? project;
 
@@ -268,7 +271,9 @@ class FakeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
+    exportNeutralise.add(neutraliseFormulas);
     calls.add(
       'exportDataset:$dest:${format.name}:$overwrite:${columns.join(',')}:'
       '${filters.map((FilterDto f) => '${f.column} ${f.op.name} ${f.value}').join(';')}',
@@ -283,7 +288,9 @@ class FakeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
+    exportNeutralise.add(neutraliseFormulas);
     calls.add('exportSql:$session:$sql:$dest:${format.name}:$overwrite');
     return _export(dest, overwrite, 1);
   }
@@ -296,7 +303,9 @@ class FakeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
+    exportNeutralise.add(neutraliseFormulas);
     calls.add('exportConnection:$id:${database ?? ''}:$sql:$dest:${format.name}:$overwrite');
     if (exportGate != null) {
       await exportGate!.future;
@@ -457,6 +466,9 @@ class FakeEngine implements Engine {
   // "users" (3 rows) and view "active_users". Passwords: [serverPassword].
 
   String serverPassword = 'secret';
+
+  /// The driver token sessions report when they connect.
+  String sessionDriver = 'postgres';
   final Map<String, ConnectionProfileDto> profiles = <String, ConnectionProfileDto>{};
   final Map<String, String> savedPasswords = <String, String>{};
   final List<ConnectionFolderDto> connFolders = <ConnectionFolderDto>[];
@@ -659,7 +671,7 @@ class FakeEngine implements Engine {
       status: ConnectStatus.connected,
       session: SessionInfoDto(
         profileId: id,
-        driver: 'postgres',
+        driver: sessionDriver,
         serverVersion: 'PostgreSQL 16 (fake)',
         currentDatabase: 'app',
         readOnly: false,
@@ -761,6 +773,21 @@ class FakeEngine implements Engine {
     );
   }
 
+  /// What [destructiveStatementKinds] reports for a text, standing in for
+  /// the engine's reading with every dialect. Texts not listed fall back to
+  /// a simple keyword reading ([_engineChangeKeyword]).
+  final Map<String, List<String>> destructiveKinds = <String, List<String>>{};
+
+  @override
+  Future<List<String>> destructiveStatementKinds(String sql) async {
+    final known = destructiveKinds[sql];
+    if (known != null) {
+      return known;
+    }
+    final k = _engineChangeKeyword(sql);
+    return k == null ? const <String>[] : <String>[k];
+  }
+
   /// When set, [executeOnConnection] waits for it (a long-running query).
   Completer<void>? connectionGate;
 
@@ -787,11 +814,38 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path) async =>
-      const ConnectionsFileSummaryDto(connections: 1, folders: 0, hasPasswords: false);
+  Future<ConnectionsFileSummaryDto> inspectConnectionsFile(String path) async => connectionsFileSummary;
+
+  /// What [inspectConnectionsFile] reports.
+  ConnectionsFileSummaryDto connectionsFileSummary = const ConnectionsFileSummaryDto(
+    connections: 1,
+    folders: 0,
+    hasPasswords: false,
+    passwordsBound: true,
+    entries: <ConnectionsFileEntryDto>[],
+  );
+
+  /// Each import: (passphrase, acceptUnboundPasswords).
+  final List<(String?, bool)> connectionImports = <(String?, bool)>[];
+
   @override
-  Future<ImportReportDto> importConnectionsFile(String path, {String? passphrase, required String passwordStore}) async =>
-      const ImportReportDto(connections: 1, folders: 0, passwords: 0);
+  Future<ImportReportDto> importConnectionsFile(
+    String path, {
+    String? passphrase,
+    required String passwordStore,
+    bool acceptUnboundPasswords = false,
+  }) async {
+    connectionImports.add((passphrase, acceptUnboundPasswords));
+    if (connectionsFileSummary.hasPasswords && !connectionsFileSummary.passwordsBound && passphrase != null && !acceptUnboundPasswords) {
+      throw Exception('this export was made by an older version');
+    }
+    final withPasswords = passphrase != null && connectionsFileSummary.hasPasswords;
+    return ImportReportDto(
+      connections: connectionsFileSummary.connections,
+      folders: connectionsFileSummary.folders,
+      passwords: withPasswords ? 1 : 0,
+    );
+  }
 
   // ---- Data Modeler -------------------------------------------------------------
   // Models are kept as JSON by id. Analysis results are configurable so tests
@@ -997,6 +1051,35 @@ class FakeEngine implements Engine {
   int _pipelineSeq = 0;
   int _runSeq = 0;
 
+  /// What a run of a pipeline (by id), or a schedule of it, needs approved
+  /// first; items whose fingerprint is in [approvedActivities] are not listed.
+  final Map<String, List<RunReviewItemDto>> pipelineReviewItems = <String, List<RunReviewItemDto>>{};
+  final Set<String> approvedActivities = <String>{};
+
+  List<RunReviewItemDto> _unapproved(String pipelineId) => <RunReviewItemDto>[
+    for (final i in pipelineReviewItems[pipelineId] ?? const <RunReviewItemDto>[])
+      if (!approvedActivities.contains(i.fingerprint)) i,
+  ];
+
+  @override
+  Future<List<RunReviewItemDto>> pipelineRunReview(String pipelineJson) async {
+    final p = _decodeRecipe(pipelineJson);
+    calls.add('pipelineRunReview:${p['id']}');
+    return _unapproved(p['id']! as String);
+  }
+
+  @override
+  Future<void> approvePipelineActivities(List<String> fingerprints) async {
+    calls.add('approvePipelineActivities:${fingerprints.join(',')}');
+    approvedActivities.addAll(fingerprints);
+  }
+
+  @override
+  Future<List<RunReviewItemDto>> schedulerReviewPipeline(String pipelineId, {String sourceCommit = ''}) async {
+    calls.add('schedulerReviewPipeline:$pipelineId');
+    return _unapproved(pipelineId);
+  }
+
   @override
   Future<List<PipelineSummaryDto>> listPipelines() async {
     _needRecipeProject();
@@ -1120,6 +1203,9 @@ class FakeEngine implements Engine {
   @override
   Future<int> startPipelineRun(String pipelineJson, {int? resumeFrom}) async {
     final p = _decodeRecipe(pipelineJson);
+    if (_unapproved(p['id']! as String).isNotEmpty) {
+      throw Exception('an activity was not approved: run the pipeline from the editor and confirm it');
+    }
     final id = ++_runSeq;
     calls.add('startPipelineRun:${p['id']}${resumeFrom == null ? '' : ':resume $resumeFrom'}');
     final started = '2026-12-19T10:00:0$id.000Z';
@@ -1454,7 +1540,9 @@ class FakeEngine implements Engine {
     required String dest,
     required ExportFormatDto format,
     required bool overwrite,
+    required bool neutraliseFormulas,
   }) async {
+    exportNeutralise.add(neutraliseFormulas);
     calls.add('prepRunToFile:$dest:${format.name}:$overwrite');
     return _export(dest, overwrite, 1234);
   }
@@ -3017,7 +3105,49 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<QualityRuleDto> qualityApprove(String id) async {
+  Future<QualityRuleDto> qualitySetEnabled(String id, bool enabled) async {
+    calls.add('qualitySetEnabled:$id:$enabled');
+    _qualityProject();
+    final r = qualityRuleMap[id];
+    if (r == null) {
+      throw Exception('there is no rule "$id"');
+    }
+    final updated = _qualityView(r, updatedAt: _qualityNow());
+    qualityRuleMap[id] = QualityRuleDto(
+      id: updated.id,
+      asset: updated.asset,
+      name: updated.name,
+      description: updated.description,
+      kind: updated.kind,
+      unreadable: updated.unreadable,
+      column: updated.column,
+      columns: updated.columns,
+      valueType: updated.valueType,
+      min: updated.min,
+      max: updated.max,
+      values: updated.values,
+      pattern: updated.pattern,
+      refAsset: updated.refAsset,
+      refColumns: updated.refColumns,
+      maxAgeHours: updated.maxAgeHours,
+      expectedColumns: updated.expectedColumns,
+      allowExtra: updated.allowExtra,
+      tolerancePercent: updated.tolerancePercent,
+      sql: updated.sql,
+      code: updated.code,
+      severity: updated.severity,
+      maxFailed: updated.maxFailed,
+      maxFailedPercent: updated.maxFailedPercent,
+      enabled: enabled,
+      updatedAt: updated.updatedAt,
+      approved: false,
+    );
+    return _qualityView(qualityRuleMap[id]!);
+  }
+
+  @override
+  Future<QualityRuleDto> qualityApprove(QualityRuleDto reviewed) async {
+    final id = reviewed.id;
     calls.add('qualityApprove:$id');
     final r = qualityRuleMap[id];
     if (r == null) {
@@ -3026,6 +3156,9 @@ class FakeEngine implements Engine {
     final custom = _qualityCustom(r);
     if (custom == null) {
       throw Exception('only custom SQL and Python rules need approving');
+    }
+    if (r.kind != reviewed.kind || r.asset != reviewed.asset || custom != _qualityCustom(reviewed)) {
+      throw Exception('the rule changed in the project since it was shown: read it again and review it before approving it');
     }
     qualityApprovedSql[id] = custom;
     return _qualityView(r);
@@ -3288,6 +3421,9 @@ class FakeEngine implements Engine {
   }) async {
     if (project == null) {
       throw Exception('open the project the pipeline belongs to');
+    }
+    if (_unapproved(pipelineId).isNotEmpty) {
+      throw Exception('approve what the pipeline does before scheduling it');
     }
     String commit = '';
     if (sourceCommit.isNotEmpty) {
@@ -3707,10 +3843,25 @@ class FakeEngine implements Engine {
 
   /// Adds a notebook file to the project, as if written outside the app.
   NotebookDocDto addNotebook(String name, List<NotebookCellDto> cells, {bool trusted = true}) {
-    final d = NotebookDocDto(path: 'notebooks/$name.ipynb', cells: cells, metadataJson: '{}', trusted: trusted);
+    final d = NotebookDocDto(
+      path: 'notebooks/$name.ipynb',
+      cells: cells,
+      metadataJson: '{}',
+      trusted: trusted,
+      fingerprint: notebookFingerprint(cells, null, null),
+    );
     notebookFiles[d.path] = d;
     return d;
   }
+
+  /// Stands in for the engine's code fingerprint: what runs, and the
+  /// default warehouse and environment.
+  static String notebookFingerprint(List<NotebookCellDto> cells, String? warehouse, String? environment) => <String>[
+    for (final c in cells)
+      if (c.cellType == 'code' || c.cellType == 'sql') '${c.cellType}:${c.source.length}:${c.source}',
+    'w:${warehouse ?? ''}',
+    'e:${environment ?? ''}',
+  ].join('|');
 
   /// Python scripts of the project, by path: text and whether trusted.
   final Map<String, (String, bool)> scriptFiles = <String, (String, bool)>{};
@@ -3771,21 +3922,26 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<bool> notebookSave(NotebookDocDto notebook) async {
+  Future<NotebookSavedDto> notebookSave(NotebookDocDto notebook) async {
     calls.add('notebookSave:${notebook.path}');
     final old = notebookFiles[notebook.path];
     if (old == null) {
       throw Exception('notebook "${notebook.path}" was not found');
     }
+    // As the engine: trust is kept only when the editor started from the
+    // trusted file on disk.
+    final keeps = old.trusted && notebook.trusted && notebook.fingerprint == old.fingerprint;
+    final fp = notebookFingerprint(notebook.cells, notebook.warehouse, notebook.environment);
     notebookFiles[notebook.path] = NotebookDocDto(
       path: notebook.path,
       cells: notebook.cells,
       metadataJson: notebook.metadataJson,
-      trusted: old.trusted,
+      trusted: keeps,
       warehouse: notebook.warehouse,
       environment: notebook.environment,
+      fingerprint: fp,
     );
-    return old.trusted;
+    return NotebookSavedDto(trusted: keeps, fingerprint: fp);
   }
 
   @override
@@ -3800,6 +3956,7 @@ class FakeEngine implements Engine {
       trusted: true,
       warehouse: d.warehouse,
       environment: d.environment,
+      fingerprint: d.fingerprint,
     );
   }
 
@@ -4194,4 +4351,38 @@ class FakeQualityOutcome {
   final String observed;
   final String message;
   final QualitySampleDto? sample;
+}
+
+/// The fake engine's reading of a statement: the keyword of a statement
+/// that drops, empties or changes data or structure, or null. Like the real
+/// engine check it reports only what it knows changes data; leading
+/// comments end at a line feed or a carriage return.
+String? _engineChangeKeyword(String sql) {
+  const words = <String>{'DELETE', 'DROP', 'TRUNCATE', 'ALTER', 'UPDATE', 'RENAME', 'GRANT', 'REVOKE', 'MERGE', 'REPLACE'};
+  var s = sql;
+  for (;;) {
+    s = s.trimLeft();
+    if (s.startsWith('--') || s.startsWith('#')) {
+      final nl = s.indexOf(RegExp('[\r\n]'));
+      s = nl < 0 ? '' : s.substring(nl + 1);
+    } else if (s.startsWith('/*')) {
+      final end = s.indexOf('*/', 2);
+      s = end < 0 ? '' : s.substring(end + 2);
+    } else {
+      break;
+    }
+  }
+  final first = RegExp(r'^[A-Za-z]+').stringMatch(s)?.toUpperCase();
+  if (first == null) {
+    return null;
+  }
+  if (words.contains(first)) {
+    return first;
+  }
+  if (first == 'WITH') {
+    for (final m in RegExp(r'\b(DELETE|UPDATE|MERGE)\b', caseSensitive: false).allMatches(s)) {
+      return m.group(1)!.toUpperCase();
+    }
+  }
+  return null;
 }

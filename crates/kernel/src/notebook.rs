@@ -232,7 +232,7 @@ impl Notebook {
     }
 
     pub fn read(path: &Path) -> KernelResult<Self> {
-        let bytes = read_regular_bounded(path, MAX_FILE_BYTES)
+        let bytes = hds_core::fs_guard::read_regular_bounded(path, MAX_FILE_BYTES)
             .map_err(|e| KernelError::io(path, e))?
             .ok_or_else(|| {
                 KernelError::Notebook(format!(
@@ -313,9 +313,13 @@ impl Notebook {
     }
 
     /// A hash of what can run: the type and source of every code and SQL
-    /// cell, in order, and the notebook's parameters (`hds.params()`), which
-    /// trusted code reads. Outputs, markdown and other metadata do not
-    /// count.
+    /// cell, in order, the notebook's parameters (`hds.params()`), which
+    /// trusted code reads, and its default warehouse and Python environment
+    /// (`metadata.hds.warehouse` and `.environment`), which decide where
+    /// that code reads and writes and what runs it (F27). Outputs, markdown
+    /// and other metadata do not count. A notebook without a warehouse or
+    /// environment hashes as in earlier versions, so trust and schedule
+    /// pins recorded then stay valid.
     pub fn code_fingerprint(&self) -> String {
         let mut h = Sha256::new();
         for c in self.cells.iter().filter(|c| c.cell_type.runs()) {
@@ -329,6 +333,15 @@ impl Notebook {
             h.update(b"parameters\0");
             h.update((canonical.len() as u64).to_le_bytes());
             h.update(canonical.as_bytes());
+        }
+        for key in ["warehouse", "environment"] {
+            if let Some(v) = self.metadata.get("hds").and_then(|m| m.get(key)) {
+                let canonical = sort_keys(v.clone()).to_string();
+                h.update(key.as_bytes());
+                h.update([0]);
+                h.update((canonical.len() as u64).to_le_bytes());
+                h.update(canonical.as_bytes());
+            }
         }
         hex::encode(h.finalize())
     }
@@ -359,24 +372,6 @@ fn sort_keys(v: Value) -> Value {
         Value::Array(a) => Value::Array(a.into_iter().map(sort_keys).collect()),
         other => other,
     }
-}
-
-/// Read at most `max` bytes of a regular file (`None` when it is larger).
-/// A symlink to a device or a pipe (`/dev/zero`, a FIFO) in a shared project
-/// is refused instead of read without end.
-fn read_regular_bounded(path: &Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
-    use std::io::Read;
-    if !fs::metadata(path)?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(max.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= max).then_some(bytes))
 }
 
 #[cfg(test)]
@@ -472,6 +467,51 @@ mod tests {
             json!({"parameters": {"table": "customers", "days": 7}}),
         );
         assert_ne!(nb.code_fingerprint(), with);
+    }
+
+    /// F27/F48: the notebook's default warehouse and Python environment
+    /// decide where trusted code reads and writes and which interpreter
+    /// runs it, so a change to them needs review again (and breaks a
+    /// schedule's pin). A notebook without them keeps the fingerprint
+    /// earlier versions recorded, so its trust and pins stay valid.
+    #[test]
+    fn fingerprint_covers_the_warehouse_and_the_environment() {
+        let mut nb = Notebook::parse(OLD).expect("parse");
+        // What earlier versions computed for this notebook, without and
+        // with parameters.
+        assert_eq!(
+            nb.code_fingerprint(),
+            "03562c22c59704c00ffa18bb63069a3a7e095a575733ab0779710072b7c5b509"
+        );
+        nb.metadata
+            .insert("hds".into(), json!({"parameters": {"days": 7}}));
+        assert_eq!(
+            nb.code_fingerprint(),
+            "6d416eb2ebcc409103a26c706e1301b0bddf10df1c293c125419cced4709ec01"
+        );
+        let base = nb.code_fingerprint();
+        let mut seen = std::collections::BTreeSet::from([base.clone()]);
+        for hds in [
+            json!({"parameters": {"days": 7}, "warehouse": "scratch"}),
+            json!({"parameters": {"days": 7}, "warehouse": "prod"}),
+            json!({"parameters": {"days": 7}, "environment": "analytics"}),
+            json!({"parameters": {"days": 7}, "environment": "other"}),
+            json!({"parameters": {"days": 7}, "warehouse": "prod", "environment": "other"}),
+            // The same words in another field are another notebook.
+            json!({"parameters": {"days": 7}, "warehouse": "other"}),
+        ] {
+            nb.metadata.insert("hds".into(), hds.clone());
+            assert!(
+                seen.insert(nb.code_fingerprint()),
+                "{hds} has its own fingerprint"
+            );
+        }
+        // Other `hds` metadata still does not count.
+        nb.metadata.insert(
+            "hds".into(),
+            json!({"parameters": {"days": 7}, "layout": "wide"}),
+        );
+        assert_eq!(nb.code_fingerprint(), base);
     }
 
     #[test]

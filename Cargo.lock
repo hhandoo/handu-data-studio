@@ -1685,7 +1685,7 @@ dependencies = [
 
 [[package]]
 name = "hds-connectors"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1713,10 +1713,11 @@ dependencies = [
 
 [[package]]
 name = "hds-core"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "directories",
  "getrandom 0.3.4",
+ "libc",
  "log",
  "parking_lot",
  "serde",
@@ -1731,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "hds-credentials"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -1750,10 +1751,11 @@ dependencies = [
 
 [[package]]
 name = "hds-file-engine"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "calamine",
  "duckdb",
+ "hds-core",
  "parking_lot",
  "rusqlite",
  "rust_xlsxwriter",
@@ -1768,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "hds-git"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1786,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "hds-governance"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "getrandom 0.3.4",
@@ -1812,10 +1814,11 @@ dependencies = [
 
 [[package]]
 name = "hds-kernel"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "bytes",
  "chrono",
+ "hds-core",
  "hex",
  "hmac",
  "parking_lot",
@@ -1831,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "hds-metadata"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "hds-core",
@@ -1848,7 +1851,7 @@ dependencies = [
 
 [[package]]
 name = "hds-modeler"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1865,10 +1868,11 @@ dependencies = [
 
 [[package]]
 name = "hds-prep"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
+ "hds-core",
  "hds-file-engine",
  "hex",
  "rust_xlsxwriter",
@@ -1881,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "hds-project"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "hds-core",
@@ -1897,10 +1901,11 @@ dependencies = [
 
 [[package]]
 name = "hds-runtime"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "globset",
+ "hds-core",
  "hds-metadata",
  "hds-scheduler",
  "hex",
@@ -1916,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "hds-scheduler"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -1932,11 +1937,12 @@ dependencies = [
 
 [[package]]
 name = "hds-service"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "anyhow",
  "chrono",
  "directories",
+ "duckdb",
  "hds-connectors",
  "hds-core",
  "hds-credentials",
@@ -1950,10 +1956,12 @@ dependencies = [
  "hds-runtime",
  "hds-scheduler",
  "hds-warehouse",
+ "hex",
  "parking_lot",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "signal-hook",
  "tempfile",
  "thiserror",
@@ -1963,7 +1971,7 @@ dependencies = [
 
 [[package]]
 name = "hds-updater"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1982,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "hds-warehouse"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1995,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "hds_bridge"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3396,9 +3404,9 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saa"
-version = "5.6.7"
+version = "5.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dccddaf2c6e900112434038ebc36130d4d8c03c1bc7ecab394f6912b6ef32940"
+checksum = "a71bd000984e8b9c044c7051f5a4bd104f30ef915b3e4cc9e5b6e63b2776ea94"
 
 [[package]]
 name = "same-file"
@@ -4911,6 +4919,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55b31ad37d1aad854ddc8c4f16b637259ce95f757f6c32f05447279c68ed9e2a"
 dependencies = [
+ "async-io",
  "async-trait",
  "asynchronous-codec",
  "bytes",

@@ -114,6 +114,21 @@ pub struct NotebookDocDto {
     pub warehouse: Option<String>,
     /// The environment its kernel uses (`metadata.hds.environment`).
     pub environment: Option<String>,
+    /// The code fingerprint of the notebook as the app last read or wrote
+    /// it for this editor (open, create, import, save). The editor sends it
+    /// back with each save: a save keeps trust only when it is the trusted
+    /// file's fingerprint (F16), so content the editor holds from an
+    /// untrusted version is never trusted by saving it.
+    pub fingerprint: String,
+}
+
+/// What a save did.
+pub struct NotebookSavedDto {
+    /// The saved notebook may run.
+    pub trusted: bool,
+    /// The saved notebook's code fingerprint: the editor's
+    /// [`NotebookDocDto::fingerprint`] from now on.
+    pub fingerprint: String,
 }
 
 pub struct KernelDto {
@@ -482,6 +497,10 @@ fn trust_store() -> Result<TrustStore> {
 }
 
 /// A project-relative notebook path, checked to stay inside `notebooks/`.
+/// No component below the project folder may be a symbolic link (or
+/// junction): a linked `notebooks/` would have creates, saves and imports
+/// write outside the project (C79), and a linked notebook would run in the
+/// link's folder with the trust of its target (F29).
 fn resolve(rel: &str) -> Result<PathBuf> {
     let p = Path::new(rel);
     let ok = p.extension().is_some_and(|e| e == "ipynb")
@@ -489,7 +508,10 @@ fn resolve(rel: &str) -> Result<PathBuf> {
         && p.components().all(|c| matches!(c, Component::Normal(_)))
         && !p.components().any(|c| c.as_os_str() == HISTORY);
     ensure!(ok, "{rel:?} is not a notebook in this project");
-    Ok(project_root()?.join(p))
+    let root = project_root()?;
+    let path = root.join(p);
+    hds_core::fs_guard::check_within(&root, &path).map_err(|e| anyhow!("{rel}: {e}"))?;
+    Ok(path)
 }
 
 fn relative(root: &Path, p: &Path) -> String {
@@ -526,7 +548,9 @@ pub fn notebooks_list() -> Result<Vec<NotebookSummaryDto>> {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().is_none_or(|e| e != "ipynb") || !path.is_file() {
+        // Links are not followed: a notebook is a file of the project.
+        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
+        if path.extension().is_none_or(|e| e != "ipynb") || !is_file {
             continue;
         }
         let modified = entry
@@ -580,6 +604,7 @@ fn doc(rel: &str, nb: &Notebook, trusted: bool) -> NotebookDocDto {
         trusted,
         warehouse: hds_meta(nb, "warehouse"),
         environment: hds_meta(nb, "environment"),
+        fingerprint: nb.code_fingerprint(),
     }
 }
 
@@ -673,21 +698,34 @@ pub fn notebook_open(path: String) -> Result<NotebookDocDto> {
     Ok(doc(&path, &nb, trusted))
 }
 
-/// Save the notebook. It stays trusted only if the file it replaces was
-/// trusted: editing an untrusted notebook does not make it trusted.
-pub fn notebook_save(notebook: NotebookDocDto) -> Result<bool> {
+/// Save the notebook. It stays trusted only if what the editor started
+/// from is the trusted file it replaces: the file on disk is trusted, the
+/// editor showed it as trusted, and the editor's
+/// [`NotebookDocDto::fingerprint`] is that file's (F16). Editing an
+/// untrusted notebook, or content the editor still holds from a version
+/// that was not trusted (say, before a branch switch), does not make it
+/// trusted; the person reviews it and chooses Trust.
+pub fn notebook_save(notebook: NotebookDocDto) -> Result<NotebookSavedDto> {
     let path = resolve(&notebook.path)?;
     let nb = from_doc(&notebook)?;
     let trust = trust_store()?;
-    let was_trusted = match Notebook::read(&path) {
-        Ok(old) => trust.is_trusted(&path, &old)?,
+    let keeps_trust = match Notebook::read(&path) {
+        Ok(old) => keeps_trust(&notebook, &old, trust.is_trusted(&path, &old)?),
         Err(_) => false,
     };
     nb.write(&path)?;
-    if was_trusted {
+    if keeps_trust {
         trust.trust(&path, &nb)?;
     }
-    Ok(was_trusted)
+    Ok(NotebookSavedDto {
+        trusted: keeps_trust,
+        fingerprint: nb.code_fingerprint(),
+    })
+}
+
+/// Whether a save of `editor` over `on_disk` keeps trust (F16).
+fn keeps_trust(editor: &NotebookDocDto, on_disk: &Notebook, disk_trusted: bool) -> bool {
+    disk_trusted && editor.trusted && editor.fingerprint == on_disk.code_fingerprint()
 }
 
 /// The user reviewed the notebook's code and allows it to run. `notebook`
@@ -784,7 +822,8 @@ fn notebook_delete_unaudited(path: String) -> Result<String> {
     ensure!(p.is_file(), "{path} was not found");
     let root = project_root()?;
     let hist = root.join(NOTEBOOKS).join(HISTORY);
-    std::fs::create_dir_all(&hist)?;
+    // A linked notebooks/.history is refused, not followed (F47).
+    hds_core::fs_guard::create_dir_all_within(&root, &hist).map_err(|e| anyhow!(e))?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let stem = p
         .file_stem()
@@ -795,7 +834,7 @@ fn notebook_delete_unaudited(path: String) -> Result<String> {
     // by their canonical path, which a moved file no longer has (on macOS
     // and Windows it differs from the path as written).
     trust_store()?.forget(&p)?;
-    std::fs::rename(&p, &dest)?;
+    hds_core::fs_guard::rename_within(&root, &p, &dest)?;
     Ok(relative(&root, &dest))
 }
 

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `active`, `app_host`, `new_id`, `open_project_root`, `parse`, `pipelines_dir`, `process_holder`, `store`, `time`
+// These functions are ignored because they are not marked as `pub`: `active`, `app_host`, `approvals`, `new_id`, `open_project_root`, `open_read_only`, `parse`, `pipelines_dir`, `process_holder`, `scheduled_read_only`, `store`, `target_label`, `time`, `unapproved`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppWarehouse`, `AppWarehouses`, `OpenSessions`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `cancel`, `finished`, `host_for`, `id_named`, `interrupt`, `open`, `with_conn`, `with`
 
@@ -48,6 +48,21 @@ Future<List<PipelineIssueDto>> validatePipeline({
 }) => RustLib.instance.api.crateApiPipelinesValidatePipeline(
   pipelineJson: pipelineJson,
 );
+
+/// What a run of this pipeline from the editor needs the person to approve
+/// first, including in the pipelines it runs; empty when nothing.
+Future<List<RunReviewItemDto>> pipelineRunReview({
+  required String pipelineJson,
+}) => RustLib.instance.api.crateApiPipelinesPipelineRunReview(
+  pipelineJson: pipelineJson,
+);
+
+/// Record that the person approved these activities (fingerprints from
+/// [`pipeline_run_review`] or the schedule review).
+Future<void> approvePipelineActivities({required List<String> fingerprints}) =>
+    RustLib.instance.api.crateApiPipelinesApprovePipelineActivities(
+      fingerprints: fingerprints,
+    );
 
 /// Publish the pipeline as it is (a new version only if it changed) and
 /// start a run of that version in the background. With `resume_from`, the
@@ -246,4 +261,53 @@ class PipelineSummaryDto {
           activities == other.activities &&
           modified == other.modified &&
           error == other.error;
+}
+
+/// An activity the person must approve before it runs (security scan F37,
+/// C3, C15): it changes a database, runs on Local DuckDB, or writes outside
+/// the project.
+class RunReviewItemDto {
+  /// The pipeline it belongs to (the run's own, or one the run calls).
+  final String pipelineId;
+  final String activityId;
+  final String activityName;
+
+  /// The connection's name, or "Local DuckDB".
+  final String target;
+
+  /// What it does, in words ("changes the database (DELETE, DROP)").
+  final String message;
+
+  /// What an approval of it records.
+  final String fingerprint;
+
+  const RunReviewItemDto({
+    required this.pipelineId,
+    required this.activityId,
+    required this.activityName,
+    required this.target,
+    required this.message,
+    required this.fingerprint,
+  });
+
+  @override
+  int get hashCode =>
+      pipelineId.hashCode ^
+      activityId.hashCode ^
+      activityName.hashCode ^
+      target.hashCode ^
+      message.hashCode ^
+      fingerprint.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RunReviewItemDto &&
+          runtimeType == other.runtimeType &&
+          pipelineId == other.pipelineId &&
+          activityId == other.activityId &&
+          activityName == other.activityName &&
+          target == other.target &&
+          message == other.message &&
+          fingerprint == other.fingerprint;
 }
