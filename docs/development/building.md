@@ -71,3 +71,7 @@ flutter_rust_bridge_codegen generate
 ## Mobile (secondary)
 
 Android and iOS runners exist (`flutter create` scaffolding) and the engine is portable, but mobile builds have **not yet been built or tested** in CI. They are tracked as Phase 8.
+
+## Running CI's checks locally
+
+`scripts/dev/verify-local.sh` runs the checks of the `rust` and `app` CI jobs on your machine: PostgreSQL 16 (TLS), MySQL 8.4 and MariaDB 11.4 run in Docker with CI's images and settings. Use `quick`, `rust` or `app` to run a part. Build folders are kept between runs. Set `HDS_TEST_PYTHON` so the notebook tests run instead of skipping.
