@@ -1,6 +1,7 @@
 name: CI
 
-# Linux only, on GitHub's hosted runner (ADR-0056).
+# Linux, Windows x64 and macOS on Apple Silicon, on GitHub's hosted runners
+# (ADR-0056, ADR-0060).
 #
 # Branch model: work lands on `dev`, which runs no workflow. CI runs on the
 # pull request from `dev` to `main`; a newer push to that pull request
@@ -11,13 +12,19 @@ name: CI
 # by hand (Actions -> CI -> Run workflow), but only a pull request's run
 # counts for a release.
 #
-# Two jobs, one after the other (the app job is skipped when Rust fails):
+# Four jobs, one after the other (a failure skips the jobs after it):
 #   rust: version, format, clippy, tests, connectors against real database
 #         servers, MSRV.
 #   app:  Dart format, analyze and tests; licence policy; the end-to-end tests
 #         through the release-built engine; the release build of the app and
 #         the background runtime; a smoke test of that bundle; uploads it for
 #         the release.
+#   windows, macos: the Rust tests, the release build, the installer or .dmg,
+#         and a check of the app installed from it; uploads that file for the
+#         release. Format, lints, databases, Dart tests and the end-to-end
+#         tests run on Linux only. Every job is required: none may be made
+#         optional or continue on error, because the release publishes a
+#         platform only from here.
 #
 # Speed: the engine (crates/bridge, with DuckDB) is the slowest thing to
 # compile. CARGOKIT_RUST_RELEASE=1 makes the debug app of the end-to-end
@@ -194,6 +201,15 @@ jobs:
         run: |
           cargo fetch --locked
           python3 scripts/release/test_third_party.py
+          mkdir -p "$RUNNER_TEMP/third-party"
+          python3 scripts/release/third_party.py notices "$RUNNER_TEMP/third-party/THIRD_PARTY_NOTICES.txt"
+      # The Windows and macOS packages carry the same notices (HDS-110).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: third-party
+          path: ${{ runner.temp }}/third-party/THIRD_PARTY_NOTICES.txt
+          retention-days: 30
+          if-no-files-found: error
       - name: End-to-end tests through the release-built engine
         # Debug Dart (Flutter's test text input works only in debug builds),
         # release Rust: the engine library that is shipped.
@@ -218,6 +234,100 @@ jobs:
           name: linux-bundle
           path: ${{ runner.temp }}/linux-bundle.tar.gz
           # The release must be merged within this time, or CI re-run.
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+  windows:
+    name: Windows (tests, installer)
+    needs: app
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+      - name: Rust tests
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Build the app (release)
+        # The update source only here, as in the app job.
+        env:
+          HDS_GITHUB_OWNER: ${{ vars.HDS_GITHUB_OWNER || github.repository_owner }}
+          HDS_GITHUB_REPOSITORY: ${{ vars.HDS_GITHUB_REPOSITORY || github.event.repository.name }}
+          HDS_UPDATE_PUBLIC_KEY: ${{ vars.HDS_UPDATE_PUBLIC_KEY }}
+        working-directory: apps/desktop
+        run: flutter build windows --release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: third-party
+          path: third-party
+      - name: Package, install and check
+        run: scripts/ci/package-windows.sh third-party/THIRD_PARTY_NOTICES.txt dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-installer
+          path: dist/*.exe
+          # As long as the Linux bundle: the release publishes this file.
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+  macos:
+    name: macOS (tests, disk image)
+    needs: windows
+    runs-on: macos-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # v1 (the Rust version is pinned below)
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+      - name: Rust tests
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Build the app (release)
+        # The update source only here, as in the app job.
+        env:
+          HDS_GITHUB_OWNER: ${{ vars.HDS_GITHUB_OWNER || github.repository_owner }}
+          HDS_GITHUB_REPOSITORY: ${{ vars.HDS_GITHUB_REPOSITORY || github.event.repository.name }}
+          HDS_UPDATE_PUBLIC_KEY: ${{ vars.HDS_UPDATE_PUBLIC_KEY }}
+        working-directory: apps/desktop
+        run: flutter build macos --release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: third-party
+          path: third-party
+      - name: Package, install and check
+        run: scripts/ci/package-macos.sh third-party/THIRD_PARTY_NOTICES.txt dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos-image
+          path: dist/*.dmg
+          # As long as the Linux bundle: the release publishes this file.
           retention-days: 30
           compression-level: 0
           if-no-files-found: error
