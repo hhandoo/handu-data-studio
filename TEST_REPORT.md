@@ -2388,6 +2388,8 @@ CI's database steps now run these commands.
 
 ## Local verification for 0.2.0-alpha.4 (2026-12-24)
 
+This version was then renamed 0.2.0, the first stable release. The checked code differs only in the version strings and in the release-notes step of `release.yml`; see "Release 0.2.0" below.
+
 A full local run of CI's steps on dev at `35f0ada`, in a clean build folder, passed every step:
 - version, fmt, clippy (`-D warnings`);
 - `cargo test --workspace --locked --no-fail-fast`: 631 passed, 0 failed, 18 ignored;

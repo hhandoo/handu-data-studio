@@ -1,18 +1,18 @@
 # Development status
 
-_Last updated: 2026-12-24 · version 0.2.0-alpha.4_
+_Last updated: 2026-12-24 · version 0.2.0_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
 ## Next steps (handoff, 2026-12-24)
 
-0.2.0-alpha.3 is released. `dev` also holds the Settings > About > Components list, which is unreleased and planned for 0.2.0-alpha.4. Before releasing it:
+0.2.0-alpha.3 is released. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it). Before releasing it:
 
 1. Done (TEST_REPORT.md, "Components in the real release build and the package layout"): the section was looked at in a real release build, light and dark, and at 800×560; the Flutter row shows the version the flutter tool recorded (3.50.3) and the Rust row the pinned compiler. The Copy button was not tried in the real app (widget test only).
 2. Done: the bundled Python, ipykernel, pandas, pyarrow, Java and Spark rows show the versions of their files in the package layout (bundle plus the folders made by the packaging scripts). The AppImage and `.deb` files themselves were not rebuilt; the release workflow's smoke test now checks them.
 3. Done: `scripts/ci/smoke-bundle.sh` checks the list (`handu_forge --print-components`) against the bundle's files in CI and in the release.
 4. ~~Explain the 631 vs 636 test counts.~~ Done: the 636 included 16 live-server tests (TEST_REPORT, "Test counts explained").
-5. Run every CI step locally first, including MySQL 8.4 and MariaDB 11.4 in Docker (CI's images, with the setup step in `.github/workflows/ci.yml`). Then bump the version to 0.2.0-alpha.4 (pubspec `+8`) and release through the dev → main pull request (ADR-0056).
+5. Run every CI step locally first, including MySQL 8.4 and MariaDB 11.4 in Docker (CI's images, with the setup step in `.github/workflows/ci.yml`). Then bump the version to 0.2.0 (pubspec `+8`) and release through the dev → main pull request (ADR-0056).
 
 Still open beyond this, and the owner's or counsel's decision:
 - the HDS-117 cached-build decision;

@@ -7,7 +7,7 @@ handuFORGE is a desktop workbench for data that runs on your computer. It needs 
 
 Everything else stays on your computer. [INSTALLATION.md](INSTALLATION.md) covers installing it. [KNOWN_ISSUES.md](KNOWN_ISSUES.md) lists what does not work yet.
 
-This guide covers the version on the `dev` branch (0.2.0-alpha.1). Features marked "Linux" have only been tested on Linux.
+This guide covers the version on the `dev` branch (0.2.0). Features marked "Linux" have only been tested on Linux.
 
 ## The window
 

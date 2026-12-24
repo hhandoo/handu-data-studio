@@ -4,7 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [0.2.0-alpha.4] - 2026-12-24
+## [0.2.0] - 2026-12-24
+
+First stable release, on Linux (x64 AppImage and .deb). It contains everything in 0.2.0-alpha.1 to 0.2.0-alpha.3 (see their sections in CHANGELOG.md) plus the changes below. Windows and macOS builds are paused (ADR-0056).
 
 ### Added
 
