@@ -2385,3 +2385,16 @@ The database tests were then run against real servers, with `--nocapture` and no
 - MariaDB, using `cargo test -p hds-governance --test quality mysql`: 1 passed.
 
 CI's database steps now run these commands.
+
+## Local verification for 0.2.0-alpha.4 (2026-12-24)
+
+A full local run of CI's steps on dev at `35f0ada`, in a clean build folder, passed every step:
+- version, fmt, clippy (`-D warnings`);
+- `cargo test --workspace --locked --no-fail-fast`: 631 passed, 0 failed, 18 ignored;
+- PostgreSQL 16 with TLS and MySQL 8.4 (Docker `mysql:8.4`, binary log on, CI's grants), running CI's commands (connectors `--include-ignored`, modeler migrate, governance quality and catalogue, service runtime and scenario A): 75 passed, 0 failed;
+- MariaDB: 8 passed, 0 failed;
+- MSRV 1.89 `cargo check`;
+- Dart: design_system 38, data_grid 10, sql_editor 51 and the app 331 tests, all passing;
+- licences and `cargo audit`, with the same allowed warnings as 0.2.0-alpha.3;
+- end-to-end under Xvfb: 16 passed, including the notebook test with `HDS_TEST_PYTHON`;
+- `flutter build linux --release`, the `hds-runtime` build, and `smoke-bundle.sh` with `FLUTTER_VERSION=3.50.3 RUST_VERSION=1.100.1`, which includes the new `--print-components` check.
