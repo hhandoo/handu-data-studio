@@ -693,7 +693,7 @@ class _BackgroundRuntimeState extends State<_BackgroundRuntime> {
             padding: const EdgeInsets.only(top: HdsSpace.sm),
             child: Text(
               key: const ValueKey<String>('bg-unsupported'),
-              'The background runtime is not available on this platform yet. Schedules run while the app is open.',
+              'The background runtime is planned for this system. Until then, schedules run only while the app is open.',
               style: TextStyle(color: c.warning),
             ),
           ),

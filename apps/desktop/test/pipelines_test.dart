@@ -289,6 +289,18 @@ void main() {
     expect(find.text('Run clean.py with 1 parameter'), findsWidgets);
   });
 
+  testWidgets('Spark scripts are shown as planned on Windows and macOS', (WidgetTester tester) async {
+    final engine = FakeEngine();
+    final scope = await pumpPipelines(tester, engine);
+    await openPipeline(tester, scope, engine, <Map<String, Object?>>[]);
+    await tester.tap(find.byKey(key('add-activity')));
+    await tester.pumpAndSettle();
+    final item = tester.widget<PopupMenuItem<String>>(find.byKey(key('add-spark')));
+    expect(item.enabled, isFalse);
+    expect(find.text('Spark script (planned)'), findsOneWidget);
+    expect(tester.widget<PopupMenuItem<String>>(find.byKey(key('add-python'))).enabled, isTrue);
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.windows, TargetPlatform.macOS}));
+
   testWidgets('a Spark script activity picks a script and Spark\'s threads', (WidgetTester tester) async {
     final engine = FakeEngine();
     final scope = await pumpPipelines(tester, engine);
