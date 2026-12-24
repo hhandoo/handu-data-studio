@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [0.2.1] - Unreleased
+## [0.2.1] - 2026-12-24
 
 Windows x64 and macOS (Apple Silicon) are back, next to Linux (ADR-0060).
 

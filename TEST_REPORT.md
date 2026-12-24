@@ -2444,3 +2444,21 @@ The code of `a9aff71` (the 0.2.0 release commit's content), Ubuntu 24.04 under W
 | Same: release build, `hds-runtime` build, `smoke-bundle.sh` | pass. This bundle was built here, with Java 21 installed; the published packages still fail this script on this machine (HDS-142) |
 
 Not run: the PostgreSQL, MySQL and MariaDB steps (no Docker on this machine), and the tests that return early without their variables (HDS-141).
+
+## Local verification for 0.2.1 (2026-12-24)
+
+Commit `8dd8e79`, Ubuntu 24.04 under WSL2, Rust 1.100.1 and 1.89, Flutter 3.50.3, without debug info. **No Windows or macOS build has run yet**: linking, the installers, the macOS signature and the behaviour on those systems are not verified.
+
+| Check | Result |
+| --- | --- |
+| `cargo test --workspace --locked --no-fail-fast` | pass: 634 passed, 0 failed, 18 ignored. New: the Windows statement forms (2, HDS-123) and the import of macOS alpha data (1), both run on Linux |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`; MSRV 1.89 `cargo check` | pass |
+| `scripts/dev/cross-check.sh` (clippy for `x86_64-pc-windows-gnu` and `aarch64-apple-darwin`, stand-in C compilers) | pass for both. Its first run found lint errors on Windows in four crates, since fixed |
+| `scripts/dev/verify-local.sh app`: Dart format, analyze and tests | pass: design_system 38, data_grid 10, sql_editor 51, app 333 (new: Spark scripts planned on Windows and macOS) |
+| Same: licences, `cargo audit` | pass, with 9 allowed warnings |
+| Same: end-to-end under Xvfb | pass: 15 passed, 1 skipped (`HDS_TEST_PYTHON` was not set) |
+| Same: release build, `hds-runtime`, `smoke-bundle.sh` | pass, with the new check that `libdartjni.so` is not in the bundle (HDS-142; Java 21 is installed here, so the plugin builds it) |
+| `actionlint` 1.7.12 with shellcheck on `ci.yml` and `release.yml`; shellcheck on `scripts/ci`, `scripts/dev`, `macos.sh` and `fetch_pinned.sh` | pass |
+| `check-components.sh` against a stand-in program | accepts a right list; refuses a wrong version and a missing row |
+
+Not run: the PostgreSQL, MySQL and MariaDB steps (no Docker here), `package-windows.sh` and `package-macos.sh`, and the changed release workflow.
