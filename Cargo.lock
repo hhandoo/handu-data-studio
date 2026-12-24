@@ -1685,7 +1685,7 @@ dependencies = [
 
 [[package]]
 name = "hds-connectors"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1713,7 +1713,7 @@ dependencies = [
 
 [[package]]
 name = "hds-core"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "directories",
  "getrandom 0.3.4",
@@ -1732,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "hds-credentials"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "hds-file-engine"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "calamine",
  "duckdb",
@@ -1770,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "hds-git"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "hds-governance"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "getrandom 0.3.4",
@@ -1814,7 +1814,7 @@ dependencies = [
 
 [[package]]
 name = "hds-kernel"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "bytes",
  "chrono",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "hds-metadata"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "hds-core",
@@ -1851,7 +1851,7 @@ dependencies = [
 
 [[package]]
 name = "hds-modeler"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1868,7 +1868,7 @@ dependencies = [
 
 [[package]]
 name = "hds-prep"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1885,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "hds-project"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "hds-core",
@@ -1901,7 +1901,7 @@ dependencies = [
 
 [[package]]
 name = "hds-runtime"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "globset",
@@ -1921,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "hds-scheduler"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "hds-service"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1971,7 +1971,7 @@ dependencies = [
 
 [[package]]
 name = "hds-updater"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "hds-warehouse"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "chrono",
  "duckdb",
@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "hds_bridge"
-version = "0.2.0-alpha.2"
+version = "0.2.0-alpha.3"
 dependencies = [
  "anyhow",
  "chrono",

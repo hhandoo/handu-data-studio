@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0-alpha.3] - 2026-12-24
+
 ### Security
 
 These fix the findings of the security scan of 2026-12-22 (`docs/security/scan-2026-12-22.md`, ISSUE_REGISTER HDS-119 to HDS-122). They were tested on Linux only.

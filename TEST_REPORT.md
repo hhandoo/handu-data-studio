@@ -2279,3 +2279,33 @@ Without `HDS_TEST_PYTHON` the kernel tests skip and report "ok"; an earlier run 
 - Release run 51149620639 after merging #22 failed at `prepare`: the HDS-117 filter required the CI run to list the pull request, a list GitHub empties on merge. Nothing was published.
 - Pull request #23 (the filter fix): CI run 51149896032 passed. Release run 51169045266: `prepare`, `package` and `publish` passed.
 - Published v0.2.0-alpha.2 (pre-release): AppImage, .deb, CycloneDX SBOM, SHA256SUMS. Checked in this container after downloading: all three files match SHA256SUMS; the AppImage extracts, its `hds-runtime --version` prints `hds-runtime 0.2.0-alpha.2`, its desktop entry names `com.handu.handuforge`, and the app ran 15 s under Xvfb with an empty home folder; the .deb is `handu-forge` `0.2.0~alpha.2` `amd64`. The build-provenance attestation was not verified here.
+
+## Security scan fixes: verification for 0.2.0-alpha.3 (2026-12-24)
+
+The fixes for the 2026-12-22 security scan (HDS-119 to HDS-122) were made in ten groups, each with independent review rounds. The groups were then merged on `dev`. Everything below ran in this Linux container (Ubuntu 24.04, Rust 1.100.1, Flutter 3.50.3) in a clean build folder, on commit `bbbaa18` (the version bump to 0.2.0-alpha.3 followed). Nothing ran on Windows or macOS.
+
+| Check | Result |
+| --- | --- |
+| `scripts/check_version.sh` | pass |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `cargo test --workspace --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 636 passed, 0 failed, 18 ignored (the live-server tests, run below) |
+| Connectors and modeler migrations against PostgreSQL 16 with TLS (`--include-ignored`, `postgres`) | pass: 9 passed |
+| Connectors and modeler migrations against MariaDB (`--include-ignored`, `mysql`) | pass: 7 passed. MySQL 8 is not installed here; CI runs it |
+| `cargo +1.89 check --workspace --locked` (MSRV) | pass |
+| Dart format, analyze and tests | pass: design_system 38, data_grid 10, sql_editor 51, app 326 |
+| `cargo fetch --locked` and `python3 scripts/release/test_third_party.py` | pass |
+| `cargo audit` | pass: no vulnerabilities. 9 allowed warnings: 6 unmaintained crates (chrono, chrono-tz, rustls-pemfile, zbus_names, zvariant, zvariant_derive) and 3 git2 advisories (RUSTSEC-2026-0183, -0184, -0706; HDS-115) |
+| `xvfb-run -a flutter test integration_test -d linux` | pass: 15 passed and the notebook test skipped without `HDS_TEST_PYTHON`. That test then ran on its own with `HDS_TEST_PYTHON` and passed |
+| `flutter build linux --release`, the hds-runtime release build installed in the bundle, `scripts/ci/smoke-bundle.sh` | pass: "release build, libraries resolved, runtime 0.2.0-alpha.2, app ran 15 s" (before the version bump) |
+
+The first full run, on `2a18981`, found four failures, each fixed before the run above:
+
+1. `hds-service --test shared_paths`: `IMPORT DATABASE` is now refused by the extension-loading check, which runs first; the test accepts that refusal.
+2. MariaDB `mysql_export_streams_query_results` counted 1501 rows: `check_export` left its formula-marking row behind and now removes it.
+3. The end-to-end trigger test and the UI tour saved schedules without approving the pipeline's activities, which schedules now need.
+4. The PostgreSQL tests did not start: a fault in the local test script.
+
+A later end-to-end run found a timing race in the data-quality test: the quality-result trigger can run the fix pipeline, and its re-check, before the test reads the rule's history. The test now finds the pipeline's own check by its quality run id. It also waits for the second trigger's save.
+
+Not covered here: Windows and macOS behaviour (Windows network-path handling, junctions, ACLs; see ISSUE_REGISTER), MySQL 8, and the release workflow change (C96), which first runs with this release.
