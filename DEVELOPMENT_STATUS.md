@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-24 · version 0.2.0-alpha.3_
+_Last updated: 2026-12-24 · version 0.2.0-alpha.4_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
