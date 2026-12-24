@@ -4,6 +4,7 @@
 //! signed messages, cell outputs, `.ipynb` files, notebook trust, the
 //! `hds` Python SDK, and the bundled JRE and Spark (ADR-0053).
 
+pub mod bundle;
 pub mod env;
 pub mod error;
 pub mod kernel;

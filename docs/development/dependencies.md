@@ -8,7 +8,7 @@ All dependencies are compatible with Apache-2.0. Versions reflect `Cargo.lock` /
 | --- | --- | --- | --- |
 | duckdb (bundles DuckDB 2.0.1) | 1.20001.0 | MIT | file analytics engine |
 | arrow (via duckdb) | 60.2 | Apache-2.0 | columnar results |
-| rusqlite (bundles SQLite) | 0.44.0 | MIT (SQLite: public domain) | metadata store |
+| rusqlite (bundles SQLite) | 0.44.0 | MIT (SQLite: public domain) | metadata store; the bridge also asks it for the linked SQLite version (Settings > About > Components) |
 | calamine | 0.40.0 | MIT | Excel / ODS reader |
 | keyring | 4.2.0 | MIT OR Apache-2.0 | OS credential vaults |
 | ureq | 3.6.0 | MIT OR Apache-2.0 | HTTPS client (updater; Git smart HTTP transport) |
@@ -24,7 +24,7 @@ All dependencies are compatible with Apache-2.0. Versions reflect `Cargo.lock` /
 | croner | 5.1 | MIT | cron expressions (scheduler core) |
 | chrono-tz | 0.10 | MIT OR Apache-2.0 | IANA time zones (scheduler core) |
 | tempfile | 3 | MIT OR Apache-2.0 | atomic file writes (recipes), tests |
-| git2 | 0.20.4 | MIT OR Apache-2.0 | Git repositories (source control) |
+| git2 | 0.20.4 | MIT OR Apache-2.0 | Git repositories (source control); the bridge also asks it for the linked libgit2 version (Settings > About > Components) |
 | libgit2-sys (bundles libgit2 1.9) | 0.18.9 | MIT OR Apache-2.0 (crate); libgit2: GPL-2.0 with linking exception | Git implementation, statically linked; built without TLS and SSH (ADR-0023) |
 | libz-sys | 1.1.33 | MIT OR Apache-2.0 (zlib: Zlib) | compression for libgit2; uses the system zlib where present, else builds the bundled copy |
 | regex | 1.13 | MIT OR Apache-2.0 | secret scanner rules; data-quality pattern checks (whole-value matches, run in Rust so they mean the same on every database) |

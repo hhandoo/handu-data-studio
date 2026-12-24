@@ -306,7 +306,9 @@ jobs:
           SIGNED: ${{ steps.sign.outputs.signed }}
         run: |
           {
-            awk -v v="$VERSION" '$0 ~ "^## \\[?"v {f=1;next} /^## /{f=0} f' CHANGELOG.md
+            # Exactly this version's section: a regex on "0.2.0" would also
+            # take every "0.2.0-alpha.N" section.
+            awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {f=1; next} /^## /{f=0} f' CHANGELOG.md
             echo
             echo "### Downloads"
             echo

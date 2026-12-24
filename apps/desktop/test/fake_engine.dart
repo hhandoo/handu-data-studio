@@ -55,6 +55,27 @@ class FakeEngine implements Engine {
   @override
   AppInfo appInfo() => info;
 
+  /// Clearly fake component versions for tests; none is a real version.
+  List<ComponentVersion> components = const <ComponentVersion>[
+    ComponentVersion(group: 'Application', name: 'handuFORGE engine', version: '0.1.0', note: 'workspace version'),
+    ComponentVersion(group: 'Application', name: 'Background runtime (hds-runtime)', note: 'not bundled in this build'),
+    ComponentVersion(group: 'Toolchain', name: 'Rust compiler', version: 'fake-rustc', note: 'test value'),
+    ComponentVersion(group: 'Engine libraries', name: 'DuckDB', version: 'fake-duckdb', note: 'test value'),
+    ComponentVersion(group: 'Engine libraries', name: 'SQLite', version: 'fake-sqlite', note: 'test value'),
+    ComponentVersion(group: 'Bundled runtimes', name: 'Python', note: 'not bundled in this build'),
+    ComponentVersion(group: 'Bundled runtimes', name: 'Java runtime', version: 'fake-java', note: 'test value'),
+  ];
+
+  /// When set, [componentVersions] waits for it.
+  Completer<void>? componentsGate;
+
+  @override
+  Future<List<ComponentVersion>> componentVersions() async {
+    calls.add('componentVersions');
+    await componentsGate?.future;
+    return components;
+  }
+
   @override
   Future<EngineStatus> init({String? dataDirOverride}) async {
     calls.add('init');

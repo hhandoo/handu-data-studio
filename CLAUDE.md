@@ -1,6 +1,6 @@
 # Engineering instructions
 
-Permanent guidance for anyone (human or AI) working in this repository. Read this first; then [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for direction, [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for what works, [ISSUE_REGISTER.md](ISSUE_REGISTER.md) for known defects, and [TEST_REPORT.md](TEST_REPORT.md) for verified results.
+Permanent guidance for anyone (human or AI) working in this repository. **A new session continuing earlier work: read [MASTER_PROMPT.md](MASTER_PROMPT.md) next — it holds the handover (what is done, what is left, how the owner works).** Read this first; then [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for direction, [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for what works, [ISSUE_REGISTER.md](ISSUE_REGISTER.md) for known defects, and [TEST_REPORT.md](TEST_REPORT.md) for verified results.
 
 ## Product
 

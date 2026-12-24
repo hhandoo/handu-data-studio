@@ -2289,7 +2289,7 @@ The fixes for the 2026-12-22 security scan (HDS-119 to HDS-122) were made in ten
 | `scripts/check_version.sh` | pass |
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
-| `cargo test --workspace --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 636 passed, 0 failed, 18 ignored (the live-server tests, run below) |
+| `cargo test --workspace --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 620 passed, 0 failed, 18 ignored (corrected 2026-12-24: this row first said 636, which added the 16 live-server tests run below) |
 | Connectors and modeler migrations against PostgreSQL 16 with TLS (`--include-ignored`, `postgres`) | pass: 9 passed |
 | Connectors and modeler migrations against MariaDB (`--include-ignored`, `mysql`) | pass: 7 passed |
 | `cargo +1.89 check --workspace --locked` (MSRV) | pass |
@@ -2314,3 +2314,98 @@ The first CI run on pull request #24 (run 51494811180) failed in "Connectors aga
 - MariaDB 11.4.14: the `mysql` filter passed 6, and `migrate mysql` passed 1.
 
 Not covered here: Windows and macOS behaviour (Windows network-path handling, junctions, ACLs; see ISSUE_REGISTER), and the release workflow change (C96), which first runs with this release.
+
+## Release 0.2.0-alpha.3 (2026-12-24)
+
+- Pull request #24 (dev → main):
+  - First CI run, 51494811180: failed in "Connectors against PostgreSQL and MySQL 8" with ERROR 1418 in the read-only export test's fixture (see the verification section above).
+  - After the CI setup fix, CI run 51501195262 passed (Rust, App). Merged as `f632042`.
+- Release run 51515448705: `prepare`, `package`, `signing-tool` and `publish` passed. This was the first run of the separate signing-tool job (C96).
+- Published v0.2.0-alpha.3 (pre-release): AppImage, .deb, CycloneDX SBOM and SHA256SUMS.
+- Checked in this container after downloading:
+  - all three files match SHA256SUMS;
+  - the AppImage extracts, and its `hds-runtime --version` prints `hds-runtime 0.2.0-alpha.3`;
+  - its desktop entry names `com.handu.handuforge`;
+  - the app ran 15 s under Xvfb with an empty home folder, logging only a GSettings assertion, because this container has no GNOME settings schemas;
+  - the .deb is `handu-forge` `0.2.0~alpha.3` `amd64`.
+- The build-provenance attestation was not verified here.
+
+## Settings > About > Components (unreleased, 2026-12-24)
+
+Branch `feat/components`, Linux x86_64, Rust 1.97.0, Flutter 3.50.3 / Dart 3.14.3. Bindings regenerated with `flutter_rust_bridge_codegen generate` (2.13.0).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy -p hds_bridge -p hds-kernel --all-targets --locked -- -D warnings` | pass |
+| `cargo test -p hds-kernel --locked` (with `HDS_TEST_PYTHON` and `HDS_TEST_BUNDLE`) | pass: 34 + 13 (1 ignored) + 1; new: 5 in `bundle` (nothing bundled, release files read, odd files unavailable, the bundled Python probed, a real bundle) |
+| `cargo test -p hds_bridge --locked --no-fail-fast` (with `HDS_TEST_PYTHON`, `HDS_RUNTIME_BIN`, `HDS_TEST_BUNDLE`) | pass: 43 passed, 0 failed, 1 ignored; new: 5 in `api::app` (versions match Cargo.lock, `sqlite_version()`, libgit2-sys's libgit2 version, DuckDB and the running `rustc --version`; an empty installation reports "not bundled"; release files; the real `hds-runtime --version`; a real bundle) |
+| Review follow-up: `cargo fmt --all -- --check`, `cargo clippy -p hds_bridge --all-targets --locked -- -D warnings`, `cargo test -p hds_bridge --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 44 passed, 0 failed, 1 ignored; new: `duckdb_row_says_unavailable_when_duckdb_cannot_be_read`. build.rs now reads only `[[package]]` tables of Cargo.lock; the recorded versions are unchanged |
+| `python3 scripts/release/third_party.py check` | pass: 550 components, 0 outside the licence policy |
+| App: `dart format -l 140` (generated files excluded, as in CI), `flutter analyze`, `flutter test` | pass: no issues; 330 tests passed (4 new in `test/components_test.dart`) |
+
+The real bundle was a folder made by `bundle_python.sh` and `bundle_spark.sh`. It reported Python 3.12.16, ipykernel 7.4.0, pandas 3.1.2, pyarrow 26.0.1, Java 17.0.21.1+2 (Eclipse Adoptium) and Spark 4.2.1. The engine reported DuckDB v2.0.1, SQLite 3.55.0, libgit2 1.9.8, flutter_rust_bridge 2.13.0, tokio-postgres 0.7.19 and mysql 28.0.4.
+
+Not covered: a packaged AppImage or `.deb` run, the Flutter version shown in a `flutter build` (the widget tests give it explicitly), Windows and macOS.
+
+## Components in the real release build and the package layout (unreleased, 2026-12-24)
+
+Branch `dev`, Linux x86_64 under Xvfb (`xvfb-run -a -s '-screen 0 1600x1000x24'`), Flutter 3.50.3 / Dart 3.14.3 (`flutter --version`), engine built with Rust 1.100.1 (`rustup run 1.100.1 rustc --version`: `rustc 1.100.1 (20ddd0171 2026-11-25)`).
+
+Build: `cd apps/desktop && CARGOKIT_RUST_RELEASE=1 CARGOKIT_TOOLCHAIN=1.100.1 CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/home/user/hf-verify flutter build linux --release`, then `cargo +1.100.1 build --locked --release -p hds-service --bin hds-runtime --target x86_64-unknown-linux-gnu` installed as `bundle/lib/hds-runtime`, as CI does. The real `handu_forge` binary was driven with XTEST key and wheel events (command palette "Theme: Light"/"Theme: Dark", Ctrl+, for Settings, scroll to About) in an empty `HOME`, and screenshots were taken with ImageMagick `import`.
+
+| Check | Result |
+| --- | --- |
+| Release bundle without runtimes, light and dark, 1280×720 | Every row present and readable in both themes, no overflow or clipping. Flutter 3.50.3 "channel stable" (as `flutter --version`), Dart 3.14.3, Rust compiler `1.100.1 (20ddd0171 2026-11-25)` (as `rustc --version` of the pinned toolchain), flutter_rust_bridge 2.13.0, DuckDB v2.0.1, SQLite 3.55.0, libgit2 1.9.8, tokio-postgres 0.7.19, mysql 28.0.4 (all as `Cargo.lock`); hds-runtime "not bundled" before it was installed; Python, ipykernel, pandas, pyarrow, Java runtime and Apache Spark "— · not bundled in this build" |
+| Package layout: the bundle plus `hds-runtime` and the `python`, `jre`, `spark` folders made by `bundle_python.sh`/`bundle_spark.sh` (pins equal to `python-runtime.lock`, `python-requirements-linux-x64.txt`, `spark-runtime.lock`), copied into `usr/lib/handu-forge` as the AppImage does | Background runtime 0.2.0-alpha.3 (`hds-runtime --version`); Python 3.12.16, ipykernel 7.4.0, pandas 3.1.2, pyarrow 26.0.1, Java 17.0.21.1+2 (Eclipse Adoptium), Spark 4.2.1: equal to `python3 --version`, the `*.dist-info` folders, `jre/release` `JAVA_RUNTIME_VERSION` and the first line of `spark/RELEASE` |
+| Same, at the minimum window size 800×560 | Values wrap inside their column; nothing overflows. (The shell sidebar's last group is cut off above Messages at this height; not part of this section.) |
+| `FLUTTER_VERSION=3.50.3 RUST_VERSION=1.100.1 scripts/ci/smoke-bundle.sh <release bundle>` (new components check) | pass: six runtimes "not bundled", engine and hds-runtime 0.2.0-alpha.3 |
+| Same against the package layout | pass: every bundled runtime listed with the version of its files |
+| Negative runs of the same script against the package layout | fail as intended: `FLUTTER_VERSION=3.50.2` ("Flutter is listed as '3.50.3 …', but … 3.50.2"); `RUST_VERSION=1.99.0`; the expected Java version read from `JAVA_VERSION` instead (17.0.21.1 vs listed 17.0.21.1+2); a `python3` that answers `--version` but fails the app's probe ("Python is listed as '— (unavailable: …)'") |
+| App: `dart format -l 140`, `flutter analyze`, `flutter test` | pass: no issues; 331 tests passed (1 new: `--print-components prints the list …`) |
+
+Not covered: building the AppImage and `.deb` themselves with `scripts/package/linux.sh` (it downloads the runtimes again; the copied folders are the ones those scripts made), the Copy button in the real app (covered by the widget test only), Windows and macOS.
+
+## Test counts explained (2026-12-24)
+
+The components branch counted 631 passed tests and the 0.2.0-alpha.3 report 636. There is no missing test:
+- The 0.2.0-alpha.3 workspace step passed 620 tests. Its row said 636 because the 16 live-server tests (9 PostgreSQL, 7 MariaDB) had been added in; that row is now corrected.
+- The components work added 11 tests, so 620 + 11 = 631.
+- A rerun on dev at 0bea6cc (`cargo test --workspace --locked --no-fail-fast` with `HDS_TEST_PYTHON`) passed 631, failed 0 and ignored 18, across 87 test binaries.
+
+Several tests return early and report "ok" when their environment variable is unset:
+- `HDS_TEST_PG` and `HDS_TEST_MYSQL`: the governance quality and catalogue tests and the service runtime and scenario A tests. verify.sh's database steps do not run these against a server.
+- `HDS_TEST_BUNDLE`, `HDS_RUNTIME_BIN`, `HDS_TEST_SPARK_BUNDLE` and `HDS_TEST_OLD_PYTHON`.
+
+They are recorded in ISSUE_REGISTER as HDS-141 (first written as HDS-138, a number already in use). The components list itself is checked against a real bundle by `scripts/ci/smoke-bundle.sh`.
+
+The database tests were then run against real servers, with `--nocapture` and no skip message seen:
+- PostgreSQL 16 with TLS (local) and MySQL 8.4 (Docker `mysql:8.4`, with CI's setup grants), using `cargo test -p hds-governance --test quality --test catalog`: 14 and 7 passed, 0 failed.
+- PostgreSQL 16, using `cargo test -p hds-service --test runtime --test scenario_a`: 7 and 1 passed, 0 failed.
+- MariaDB, using `cargo test -p hds-governance --test quality mysql`: 1 passed.
+
+CI's database steps now run these commands.
+
+## Local verification for 0.2.0-alpha.4 (2026-12-24)
+
+This version was then renamed 0.2.0, the first stable release. The checked code differs only in the version strings and in the release-notes step of `release.yml`; see "Release 0.2.0" below.
+
+A full local run of CI's steps on dev at `35f0ada`, in a clean build folder, passed every step:
+- version, fmt, clippy (`-D warnings`);
+- `cargo test --workspace --locked --no-fail-fast`: 631 passed, 0 failed, 18 ignored;
+- PostgreSQL 16 with TLS and MySQL 8.4 (Docker `mysql:8.4`, binary log on, CI's grants), running CI's commands (connectors `--include-ignored`, modeler migrate, governance quality and catalogue, service runtime and scenario A): 75 passed, 0 failed;
+- MariaDB: 8 passed, 0 failed;
+- MSRV 1.89 `cargo check`;
+- Dart: design_system 38, data_grid 10, sql_editor 51 and the app 331 tests, all passing;
+- licences and `cargo audit`, with the same allowed warnings as 0.2.0-alpha.3;
+- end-to-end under Xvfb: 16 passed, including the notebook test with `HDS_TEST_PYTHON`;
+- `flutter build linux --release`, the `hds-runtime` build, and `smoke-bundle.sh` with `FLUTTER_VERSION=3.50.3 RUST_VERSION=1.100.1`, which includes the new `--print-components` check.
+
+## Release 0.2.0: CI failure and fix (2026-12-24)
+
+CI on pull request #25 at `093928f` failed in "Tests": `crates/bridge/tests/scheduler.rs`, `triggers_run_pinned_pipelines_from_the_scheduler_loop`, failed with run status `running` where `succeeded` was expected. The cause is in the test:
+- It wrote `new.csv` with `fs::write`, which creates the file empty and then writes it.
+- With `stable_secs: 0` a file arrival trigger counts a new file and a changed file alike, so the empty file and the 2-byte file could each start a run.
+- `wait_for_runs` returned once the first run had finished, and the test then looked at the newest, which was still running.
+
+The product behaviour is as documented. The test now writes `new.part` and renames it to `new.csv`, so the file appears whole. Five consecutive local runs of `cargo test -p hds_bridge --test scheduler` passed.

@@ -1,8 +1,37 @@
 # Development status
 
-_Last updated: 2026-12-24 · version 0.2.0-alpha.3_
+_Last updated: 2026-12-24 · version 0.2.0_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
+
+## Starting a new session (read this first)
+
+A new Claude session knows only what is in this repository. MASTER_PROMPT.md is the full handover; start the session with the message in its section 1, or this shorter one:
+
+> Read CLAUDE.md, MASTER_PROMPT.md (all of it), the "Next steps" section of DEVELOPMENT_STATUS.md, and docs/plans/windows-macos-0.2.1.md (the critique at its end wins where it disagrees with the plan). My decisions for 0.2.1 are at the top of that plan: Windows x64 and macOS Apple Silicon only; no bundled Python, Java or Spark there, shown as "planned"; unsigned installers; HDS-123 fixed before release; Android is a separate porting project, later. First check whether pull request #25 (0.2.0 for Linux) is merged and the v0.2.0 release is published. Develop and test locally. Do not push or run GitHub Actions without asking me. Then start with step 3 of the plan's checklist (cross-target checks).
+
+Where things stand (2026-12-24):
+- 0.2.0, the first stable release (Linux only), is in pull request #25. Merging it once its CI passes publishes it.
+- 0.2.1 (Windows and macOS) is planned in `docs/plans/windows-macos-0.2.1.md` and not started.
+- WSL builds and tests the Linux version only. A Windows build needs native Windows, and a macOS build needs a Mac or GitHub's macOS runners.
+
+## Next steps (handoff, 2026-12-24)
+
+0.2.0-alpha.3 is released. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it). Before releasing it:
+
+1. Done (TEST_REPORT.md, "Components in the real release build and the package layout"): the section was looked at in a real release build, light and dark, and at 800×560; the Flutter row shows the version the flutter tool recorded (3.50.3) and the Rust row the pinned compiler. The Copy button was not tried in the real app (widget test only).
+2. Done: the bundled Python, ipykernel, pandas, pyarrow, Java and Spark rows show the versions of their files in the package layout (bundle plus the folders made by the packaging scripts). The AppImage and `.deb` files themselves were not rebuilt; the release workflow's smoke test now checks them.
+3. Done: `scripts/ci/smoke-bundle.sh` checks the list (`handu_forge --print-components`) against the bundle's files in CI and in the release.
+4. ~~Explain the 631 vs 636 test counts.~~ Done: the 636 included 16 live-server tests (TEST_REPORT, "Test counts explained").
+5. Run every CI step locally first, including MySQL 8.4 and MariaDB 11.4 in Docker (CI's images, with the setup step in `.github/workflows/ci.yml`). Then bump the version to 0.2.0 (pubspec `+8`) and release through the dev → main pull request (ADR-0056).
+
+Still open beyond this, and the owner's or counsel's decision:
+- the HDS-117 cached-build decision;
+- the `HDS_GITHUB_REPOSITORY` Actions variable, which may still name the old repository;
+- licence items L1–L4, L13 and L14, export control, the JRE source offer, logo provenance and a trademark search;
+- the KDE checks for HDS-113 and HDS-114;
+- Windows HDS-041 (Windows and macOS are paused);
+- partly fixed security items HDS-123 to HDS-137.
 
 The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Release 0.1.0-alpha.4 completes Phase 3 (IMPLEMENTATION_PLAN numbering): SQL Studio, the Data Modeler and Data Preparation. Release 0.1.0-alpha.3 completed the Phase 1 defect fixes and the first Phase 2 pass. The whole suite was run on Linux on 2026-12-18 and passes (TEST_REPORT.md); Windows and macOS are checked by CI, which every release now requires.
 
@@ -139,6 +168,7 @@ Unreleased; developed and tested locally. See [docs/architecture/catalog.md](doc
 | Remediation notebooks: a data-quality trigger starts a pipeline with a Notebook activity (ADR-0035) | ✅ unreleased |
 | Custom Python rules (ADR-0048): `check(df)` over a warehouse table in a fresh kernel, approved per computer | ✅ unreleased (real Python) |
 | Audit log (ADR-0034): who did what, kept in the app database, shown in Settings | ✅ unreleased; see TEST_REPORT.md, "Audit log" |
+| Settings > About > Components: versions of the engine, `hds-runtime`, Flutter (`FlutterVersion`, recorded by the flutter tool), Dart (`Platform.version`), rustc and crate versions recorded at build time by `crates/bridge/build.rs` (the real `$RUSTC --version`, `Cargo.lock`), DuckDB/SQLite/libgit2 asked at run time, and the bundled Python, ipykernel, pandas, pyarrow, Temurin JRE and Spark read from the bundle (`hds_kernel::bundle`, on a worker thread, with time limits; "not bundled in this build" otherwise); Copy as plain text | ✅ unreleased; see TEST_REPORT.md, "Components". Seen in a real release build and the package layout, and checked by the release smoke test (`--print-components`). Not verified: Windows and macOS (not built there), the AppImage/.deb files themselves (checked by the release workflow's smoke test) |
 | Worker network controls (D14): Python kernels on Linux (ADR-0047) | ✅ unreleased |
 | Scenario G (offline run with traffic capture): `scripts/scenario_g.sh` runs the app's work through the bridge in a network namespace with no route out, under `strace` | ✅ unreleased (Linux, local run); the separate background-runtime process not covered; Spark is refused in offline mode (ADR-0053) |
 

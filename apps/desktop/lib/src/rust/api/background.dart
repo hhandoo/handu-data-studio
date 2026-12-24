@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `adapter`, `binary`, `client`, `install_background_runtime_unaudited`, `private_runtime_copy`, `remove_background_runtime_unaudited`, `runtime_answers`, `runtime_for_unit`, `set_unattended_connection_unaudited`, `tell_runtime`, `temporary_location`, `test_override`, `unit_names_unsafe_program`, `wait_for`, `writable_by_others`
+// These functions are ignored because they are not marked as `pub`: `adapter`, `binary`, `bundled_binary`, `client`, `install_background_runtime_unaudited`, `private_runtime_copy`, `remove_background_runtime_unaudited`, `runtime_answers`, `runtime_for_unit`, `set_unattended_connection_unaudited`, `tell_runtime`, `temporary_location`, `test_override`, `unit_names_unsafe_program`, `wait_for`, `writable_by_others`
 
 Future<BackgroundRuntimeDto> backgroundRuntimeStatus() =>
     RustLib.instance.api.crateApiBackgroundBackgroundRuntimeStatus();

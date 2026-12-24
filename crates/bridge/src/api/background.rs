@@ -96,7 +96,12 @@ fn binary() -> Option<PathBuf> {
         return p.is_file().then_some(p);
     }
     let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
+    bundled_binary(exe.parent()?)
+}
+
+/// The `hds-runtime` a bundle carries in `dir`, the app's folder (beside the
+/// executable, or in its `lib` folder).
+pub(crate) fn bundled_binary(dir: &Path) -> Option<PathBuf> {
     [dir.join(BINARY_NAME), dir.join("lib").join(BINARY_NAME)]
         .into_iter()
         .find(|p| p.is_file())

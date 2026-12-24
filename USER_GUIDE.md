@@ -7,7 +7,7 @@ handuFORGE is a desktop workbench for data that runs on your computer. It needs 
 
 Everything else stays on your computer. [INSTALLATION.md](INSTALLATION.md) covers installing it. [KNOWN_ISSUES.md](KNOWN_ISSUES.md) lists what does not work yet.
 
-This guide covers the version on the `dev` branch (0.2.0-alpha.1). Features marked "Linux" have only been tested on Linux.
+This guide covers the version on the `dev` branch (0.2.0). Features marked "Linux" have only been tested on Linux.
 
 ## The window
 
@@ -197,6 +197,7 @@ Settings covers:
 - **Updates:** checks, channel and release history. An update downloads only when you click it, is verified before it installs, and never installs by itself.
 - **Background runtime:** Linux.
 - **Audit log:** who changed what in this app.
+- **About & data locations:** where the app keeps its data, and **Components**: the versions of the technologies this build is made with (Flutter, Dart, Rust, DuckDB, SQLite, libgit2, the database clients) and of the runtimes it carries (Python with ipykernel, pandas and pyarrow, Java, Spark). A runtime this build does not carry says "not bundled in this build". **Copy** copies the list as text, for bug reports. Every library, with its licence, is in `THIRD_PARTY_NOTICES.txt` in the installation folder and in the SBOM published with each release.
 
 ## Where things are kept
 

@@ -7,5 +7,6 @@
 
 pub mod api;
 mod audit_log;
+mod build_info;
 mod frb_generated;
 pub mod state;

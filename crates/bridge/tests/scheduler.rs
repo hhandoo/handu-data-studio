@@ -262,7 +262,12 @@ fn triggers_run_pinned_pipelines_from_the_scheduler_loop() {
     }
     let h = sch::scheduler_history(watcher.clone(), 10).expect("history");
     assert_eq!(h[0].decision, "skipped");
-    std::fs::write(inbox.join("new.csv"), "y\n").expect("new");
+    // Written under a name the pattern does not match, then renamed, so the
+    // file appears whole: with `stable_secs: 0` a file created empty and then
+    // written can count as arriving twice (0 bytes, then 2), and the second
+    // run would still be running when the first one is checked.
+    std::fs::write(inbox.join("new.part"), "y\n").expect("new");
+    std::fs::rename(inbox.join("new.part"), inbox.join("new.csv")).expect("rename");
     let h = wait_for_runs(&watcher, 1);
     assert_eq!(h[0].reason, "new.csv arrived (2 bytes)");
     assert_eq!(

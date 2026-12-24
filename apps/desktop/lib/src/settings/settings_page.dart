@@ -11,6 +11,7 @@ import '../scheduler/background_controller.dart';
 import '../shell/actions.dart';
 import '../updates/update_dialog.dart';
 import 'audit_log.dart';
+import 'components.dart';
 
 /// One entry of the settings index (ADR-0058).
 class _SettingsSection {
@@ -564,6 +565,10 @@ class _About extends StatelessWidget {
           'Database migrations take a backup first and never delete the original on failure.',
           style: context.text.bodySmall?.copyWith(color: c.textMuted),
         ),
+        const SizedBox(height: HdsSpace.md),
+        const Divider(height: 1),
+        const SizedBox(height: HdsSpace.md),
+        const ComponentsSection(),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton(onPressed: AppActions(context).showAbout, child: const Text('Licenses and about…')),
