@@ -2314,3 +2314,18 @@ The first CI run on pull request #24 (run 51494811180) failed in "Connectors aga
 - MariaDB 11.4.14: the `mysql` filter passed 6, and `migrate mysql` passed 1.
 
 Not covered here: Windows and macOS behaviour (Windows network-path handling, junctions, ACLs; see ISSUE_REGISTER), and the release workflow change (C96), which first runs with this release.
+
+## Release 0.2.0-alpha.3 (2026-12-24)
+
+- Pull request #24 (dev → main):
+  - First CI run, 51494811180: failed in "Connectors against PostgreSQL and MySQL 8" with ERROR 1418 in the read-only export test's fixture (see the verification section above).
+  - After the CI setup fix, CI run 51501195262 passed (Rust, App). Merged as `f632042`.
+- Release run 51515448705: `prepare`, `package`, `signing-tool` and `publish` passed. This was the first run of the separate signing-tool job (C96).
+- Published v0.2.0-alpha.3 (pre-release): AppImage, .deb, CycloneDX SBOM and SHA256SUMS.
+- Checked in this container after downloading:
+  - all three files match SHA256SUMS;
+  - the AppImage extracts, and its `hds-runtime --version` prints `hds-runtime 0.2.0-alpha.3`;
+  - its desktop entry names `com.handu.handuforge`;
+  - the app ran 15 s under Xvfb with an empty home folder, logging only a GSettings assertion, because this container has no GNOME settings schemas;
+  - the .deb is `handu-forge` `0.2.0~alpha.3` `amd64`.
+- The build-provenance attestation was not verified here.
