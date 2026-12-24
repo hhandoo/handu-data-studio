@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Settings > About > Components** lists the versions of the technologies the app is built on and the runtimes it carries, each with where the version comes from: the handuFORGE engine and the bundled background runtime (`hds-runtime --version`); Flutter (recorded by the flutter tool at build time) and Dart (the running VM); the Rust compiler (its own `rustc --version`, recorded when the engine is built) and flutter_rust_bridge; DuckDB, SQLite and libgit2 (asked at run time) and the PostgreSQL and MySQL/MariaDB client crates (from `Cargo.lock`); the bundled Python with ipykernel, pandas and pyarrow (the bundled interpreter is asked), the Temurin Java runtime (`jre/release`) and Apache Spark (`spark/RELEASE`); and the operating system. A runtime the build does not carry shows "not bundled in this build", and a version that cannot be read says why; none is typed by hand. **Copy** puts the list on the clipboard as plain text for bug reports. The section points to `THIRD_PARTY_NOTICES.txt` and the release's CycloneDX SBOM for the full list of libraries.
+
 ## [0.2.0-alpha.3] - 2026-12-24
 
 ### Security

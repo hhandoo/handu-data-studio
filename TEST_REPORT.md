@@ -2329,3 +2329,21 @@ Not covered here: Windows and macOS behaviour (Windows network-path handling, ju
   - the app ran 15 s under Xvfb with an empty home folder, logging only a GSettings assertion, because this container has no GNOME settings schemas;
   - the .deb is `handu-forge` `0.2.0~alpha.3` `amd64`.
 - The build-provenance attestation was not verified here.
+
+## Settings > About > Components (unreleased, 2026-12-24)
+
+Branch `feat/components`, Linux x86_64, Rust 1.97.0, Flutter 3.50.3 / Dart 3.14.3. Bindings regenerated with `flutter_rust_bridge_codegen generate` (2.13.0).
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy -p hds_bridge -p hds-kernel --all-targets --locked -- -D warnings` | pass |
+| `cargo test -p hds-kernel --locked` (with `HDS_TEST_PYTHON` and `HDS_TEST_BUNDLE`) | pass: 34 + 13 (1 ignored) + 1; new: 5 in `bundle` (nothing bundled, release files read, odd files unavailable, the bundled Python probed, a real bundle) |
+| `cargo test -p hds_bridge --locked --no-fail-fast` (with `HDS_TEST_PYTHON`, `HDS_RUNTIME_BIN`, `HDS_TEST_BUNDLE`) | pass: 43 passed, 0 failed, 1 ignored; new: 5 in `api::app` (versions match Cargo.lock, `sqlite_version()`, libgit2-sys's libgit2 version, DuckDB and the running `rustc --version`; an empty installation reports "not bundled"; release files; the real `hds-runtime --version`; a real bundle) |
+| Review follow-up: `cargo fmt --all -- --check`, `cargo clippy -p hds_bridge --all-targets --locked -- -D warnings`, `cargo test -p hds_bridge --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 44 passed, 0 failed, 1 ignored; new: `duckdb_row_says_unavailable_when_duckdb_cannot_be_read`. build.rs now reads only `[[package]]` tables of Cargo.lock; the recorded versions are unchanged |
+| `python3 scripts/release/third_party.py check` | pass: 550 components, 0 outside the licence policy |
+| App: `dart format -l 140` (generated files excluded, as in CI), `flutter analyze`, `flutter test` | pass: no issues; 330 tests passed (4 new in `test/components_test.dart`) |
+
+The real bundle was a folder made by `bundle_python.sh` and `bundle_spark.sh`. It reported Python 3.12.16, ipykernel 7.4.0, pandas 3.1.2, pyarrow 26.0.1, Java 17.0.21.1+2 (Eclipse Adoptium) and Spark 4.2.1. The engine reported DuckDB v2.0.1, SQLite 3.55.0, libgit2 1.9.8, flutter_rust_bridge 2.13.0, tokio-postgres 0.7.19 and mysql 28.0.4.
+
+Not covered: a packaged AppImage or `.deb` run, the Flutter version shown in a `flutter build` (the widget tests give it explicitly), Windows and macOS.

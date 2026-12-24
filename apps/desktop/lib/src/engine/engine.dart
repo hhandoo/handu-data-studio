@@ -61,6 +61,10 @@ const String localDuckDbTarget = 'local-duckdb';
 /// boundary between Flutter and Rust stays explicit.
 abstract interface class Engine {
   AppInfo appInfo();
+
+  /// The versions of the technologies the engine is built with and the
+  /// runtimes the installation carries (Settings > About > Components).
+  Future<List<ComponentVersion>> componentVersions();
   Future<EngineStatus> init({String? dataDirOverride});
   Future<NetworkSettingsDto> networkSettings();
   Future<void> setNetworkSettings(NetworkSettingsDto settings);
@@ -626,6 +630,8 @@ class BridgeEngine implements Engine {
 
   @override
   AppInfo appInfo() => rust.appInfo();
+  @override
+  Future<List<ComponentVersion>> componentVersions() => rust.componentVersions();
 
   @override
   Future<EngineStatus> init({String? dataDirOverride}) => rust.initEngine(dataDirOverride: dataDirOverride);

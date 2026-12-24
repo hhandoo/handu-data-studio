@@ -2009,6 +2009,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "flutter_rust_bridge",
+ "git2",
  "hds-connectors",
  "hds-core",
  "hds-credentials",
