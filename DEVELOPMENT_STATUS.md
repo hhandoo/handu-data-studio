@@ -4,6 +4,17 @@ _Last updated: 2026-12-24 · version 0.2.0_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
+## Starting a new session (read this first)
+
+A new Claude session knows only what is in this repository. Start it with this message:
+
+> Read CLAUDE.md, the "Next steps" section of DEVELOPMENT_STATUS.md, and docs/plans/windows-macos-0.2.1.md (the critique at its end wins where it disagrees with the plan). My decisions for 0.2.1 are at the top of that plan: Windows x64 and macOS Apple Silicon only; no bundled Python, Java or Spark there, shown as "planned"; unsigned installers; HDS-123 fixed before release; Android is a separate porting project, later. First check whether pull request #25 (0.2.0 for Linux) is merged and the v0.2.0 release is published. Develop and test locally. Do not push or run GitHub Actions without asking me. Then start with step 3 of the plan's checklist (cross-target checks).
+
+Where things stand (2026-12-24):
+- 0.2.0, the first stable release (Linux only), is in pull request #25. Merging it once its CI passes publishes it.
+- 0.2.1 (Windows and macOS) is planned in `docs/plans/windows-macos-0.2.1.md` and not started.
+- WSL builds and tests the Linux version only. A Windows build needs native Windows, and a macOS build needs a Mac or GitHub's macOS runners.
+
 ## Next steps (handoff, 2026-12-24)
 
 0.2.0-alpha.3 is released. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it). Before releasing it:
