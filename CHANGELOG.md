@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+These fix the findings of the security scan of 2026-12-22 (`docs/security/scan-2026-12-22.md`, ISSUE_REGISTER HDS-119 to HDS-122). They were tested on Linux only.
+
+- **Projects from other people can no longer write or read outside their folder through symbolic links.** Saving, deleting and versioning models, recipes, pipelines, notebooks and catalogue files, project backups, and Git checkouts, merges, stashes, staging and conflict resolution all refuse to follow a link out of the project. A link to a trusted notebook is not trusted. Known gaps: a link planted at the name libgit2 gives a rename conflict (HDS-127), and a link created between the check and the write (HDS-128).
+- **Project files that are pipes or devices no longer hang the app.** Model, catalogue, project, recipe, pipeline and image files are read only when they are ordinary files, and only up to a size limit; recipe sources and warehouse loads from a file must be ordinary files. SQL that names such a file can still block (HDS-129).
+- **Trust and schedule pins now cover everything that runs.** A notebook's warehouse and Python environment are part of what you trust. Saving a notebook keeps its trust only if what you edited came from the trusted version. **Approve** approves the rule you were shown, not a later change, and switching a rule on or off approves nothing. An approval is tied to the check's kind and table. A pipeline file cannot bring its own pinned copy of a child pipeline. Data-quality triggers act only on quality runs recorded on this computer.
+- **Windows network shares are refused in more places.** Paths such as `\\server\share` (opening one on Windows sends your sign-in hash) are refused in Check integrity, the Catalogue, warehouse loads, connection files, recipe SQL and calculated columns, the views of DuckDB files, pipeline SQL and Copy destinations, and every export.
+- **SQL Studio's confirmation for data-changing statements reads SQL the way the database does.** It follows each database's rules for comments, strings and escapes, including MySQL and MariaDB executable and versioned comments, and asks for more kinds of statement (`PREPARE`/`EXECUTE`, `EXPLAIN ANALYZE`, `COPY`, `LOAD`, `CREATE OR REPLACE`, `DO`, `CALL`). The formatter no longer moves code into a MySQL `#` comment.
+- **Read-only connections are harder to get around.** Read-only MySQL and MariaDB refuse `OUTFILE` and `DUMPFILE` in any spelling. Read-only PostgreSQL refuses a list of functions that act outside the read-only transaction. DuckDB connections check that an export is one statement.
+- **Shared DuckDB SQL cannot load extensions or import databases.** `IMPORT DATABASE`, DuckDB external resources and attach types that name an extension file are refused.
+- **Pipelines from other people ask before they change data.** SQL that changes data, Local DuckDB activities, SQLite settings that write (also behind `EXPLAIN`) and destinations outside the project need your approval. Copy queries run in the database's read-only mode, except in a MySQL or MariaDB transaction that is already open and on DuckDB connections (HDS-126). On a writable PostgreSQL connection, SQL that only calls functions with side effects is not yet asked about (HDS-124).
+- **The offline Python install cannot be tricked into building a package from a local file.** Names that pip would read as archives are refused, and pip runs in an empty private folder.
+- **Notebook output is no longer readable by other users of the same computer** on Linux (the same code is used on macOS, where it has not been tested): kernels talk to the app through private local sockets instead of network ports. On Windows they still use local network ports. With network access blocked, kernels also cannot accept connections.
+- **Connection exports tie each password to its connection.** An export whose host or other settings were changed is refused. Passwords in exports from earlier versions are imported only after you confirm.
+- **CSV exports protect against spreadsheet formulas.** Text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`. This is on by default and can be turned off in the export menus.
+- Exports write through a temporary file with a random name and never replace a file that appeared in the meantime.
+- From an AppImage, the background runtime's startup unit runs a private copy of the runtime, not the AppImage's temporary mount.
+- A repository's own Git settings can no longer make the app read files elsewhere, use a folder remote you did not add, or push to an address it did not show.
+- The release's signing tool is built in a separate job without access to the release secrets (not yet run on GitHub; it is checked by the next release).
+
+### Changed
+
+- **Linked Git hooks are refused.** A repository with a symbolic link anywhere in `.git`, `.git/hooks` included, no longer opens. Keep hook scripts in the project and set `core.hooksPath` to their folder; that is accepted. Repositories whose settings use `[include]`, or point `core.excludesFile` or `core.attributesFile` outside the project, are refused until the setting is removed with Git. Source Control no longer lists submodules.
+- **Some pipeline SQL is refused.** In local SQL activities, statements other than queries may not use `PREPARE` or `EXECUTE` as plain words (put a column named `execute` or `prepare` in quotes), and a statement that is not a query must start with a keyword, so the bracketed form `(PIVOT t ON a)` is refused (write `PIVOT t ON a`). Statements with the words `EXTERNAL RESOURCE` are refused in every DuckDB session. Pipeline SQL may also use only a fixed list of table functions and pragmas, may not call macros or use `IMPORT DATABASE`, and must write the file name in `ATTACH` and `COPY` as plain text.
+- **Network shares are refused for pipelines and connections.** Pipeline SQL, Copy and Run recipe destinations and warehouse loads may not name a network share. A saved connection whose database or certificate file is on a share is still listed but does not connect until you change the path: copy the file to this computer, or use a mapped drive letter. On Linux, paths that start with `//` are refused too.
+- **Notebooks need Python 3.11 or newer.** Python 3.9 and 3.10 are refused. Environments made from them earlier are kept and listed with the reason.
+- **Some things ask once more after the upgrade:** custom quality rules approved earlier need approval again; notebooks that set a warehouse or environment need trusting again, and their schedules saving again; quality runs from before the upgrade start no data-quality trigger.
+- Read-only PostgreSQL connections, and exports on any connection, refuse a query that only mentions one of the refused function names, for example a column called `dblink`.
+
+### Fixed
+
+- The Rust dependency `saa` was updated from a yanked version (HDS-115).
+- The third-party notices now include libgit2's licence (with its linking exception and the LGPL text for LibXDiff) and the licence texts of RE2, Zstandard and the Parquet code inside DuckDB.
+
 ## [0.2.0-alpha.2] - 2026-12-22
 
 ### Fixed
