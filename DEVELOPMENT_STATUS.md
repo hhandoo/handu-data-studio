@@ -11,13 +11,13 @@ A new Claude session knows only what is in this repository. MASTER_PROMPT.md is 
 > Read CLAUDE.md, MASTER_PROMPT.md (all of it), the "Next steps" section of DEVELOPMENT_STATUS.md, and docs/plans/windows-macos-0.2.1.md (the critique at its end wins where it disagrees with the plan). My decisions for 0.2.1 are at the top of that plan: Windows x64 and macOS Apple Silicon only; no bundled Python, Java or Spark there, shown as "planned"; unsigned installers; HDS-123 fixed before release; Android is a separate porting project, later. First check whether pull request #25 (0.2.0 for Linux) is merged and the v0.2.0 release is published. Develop and test locally. Do not push or run GitHub Actions without asking me. Then start with step 3 of the plan's checklist (cross-target checks).
 
 Where things stand (2026-12-24):
-- 0.2.0, the first stable release (Linux only), is in pull request #25. Merging it once its CI passes publishes it.
+- 0.2.0, the first stable release (Linux only), was published on 2026-12-24 from pull request #25; the published files were checked (TEST_REPORT.md, "Release 0.2.0").
 - 0.2.1 (Windows and macOS) is planned in `docs/plans/windows-macos-0.2.1.md` and not started.
 - WSL builds and tests the Linux version only. A Windows build needs native Windows, and a macOS build needs a Mac or GitHub's macOS runners.
 
 ## Next steps (handoff, 2026-12-24)
 
-0.2.0-alpha.3 is released. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it). Before releasing it:
+0.2.0 is released (2026-12-24); the next work is 0.2.1 (`docs/plans/windows-macos-0.2.1.md`). The list below is the record of what was done before releasing it. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it).
 
 1. Done (TEST_REPORT.md, "Components in the real release build and the package layout"): the section was looked at in a real release build, light and dark, and at 800×560; the Flutter row shows the version the flutter tool recorded (3.50.3) and the Rust row the pinned compiler. The Copy button was not tried in the real app (widget test only).
 2. Done: the bundled Python, ipykernel, pandas, pyarrow, Java and Spark rows show the versions of their files in the package layout (bundle plus the folders made by the packaging scripts). The AppImage and `.deb` files themselves were not rebuilt; the release workflow's smoke test now checks them.

@@ -31,18 +31,9 @@ _Written 2026-12-24 at the end of a long cloud session, for a new Claude Code se
 | 0.1.0-alpha.1/.3/.4 | 2026-12-15 to 18 | Linux, Windows, macOS (arm64 and x64) | Old name "handu Data Studio". These users cannot update in-app and must reinstall. |
 | 0.2.0-alpha.1/.2 | 2026-12-22 | Linux | Rebrand to handuFORGE; Linux-only pipeline (ADR-0056) |
 | 0.2.0-alpha.3 | 2026-12-24 | Linux | Security-scan fixes F4–F66 and C3–C106, licence items L3 and L5 (ADR-0059) |
-| **0.2.0** (first stable) | pending | Linux | **Pull request #25.** Includes the Components list (planned as alpha.4 and folded in), the HDS-141 CI database tests, and a release-notes fix. |
+| **0.2.0** (first stable) | 2026-12-24 | Linux | Pull request #25, merged as `68c1e5b`. Includes the Components list (planned as alpha.4 and folded in), the HDS-141 CI database tests, and a release-notes fix. |
 
-**State of pull request #25** (dev → main, "Release 0.2.0 (stable)") on 2026-12-24:
-- Its head is the latest `dev`. The last CI run was in progress, after a scheduler-test race fix (`28f5975`) and the handoff docs.
-- **When CI is green, merging it publishes 0.2.0** through release.yml: Linux AppImage, .deb, SBOM, SHA256SUMS and provenance, marked Latest.
-- After publishing, check the files:
-  - `sha256sum -c SHA256SUMS`;
-  - extract the AppImage and confirm `hds-runtime --version` prints 0.2.0, and that `handu_forge --print-components` runs;
-  - `dpkg-deb -f` on the .deb.
-
-  Record the result in TEST_REPORT.md.
-- If CI fails: read the log (`gh api repos/hhandoo/handu-forge/actions/jobs/<id>/logs`), reproduce locally, fix the root cause (never skip a test), run the local checks, then push to dev; the pull request reruns CI.
+**0.2.0 is published** and its files were checked (TEST_REPORT.md, "Release 0.2.0"). `smoke-bundle.sh` fails on machines without the GitHub runner's Java folder (HDS-142); the app itself is not affected.
 
 ## 4. Done in the last session (2026-12-22 to 24), in short
 
@@ -68,7 +59,7 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
 
 ## 5. What is left, in order
 
-1. **0.2.0:** merge pull request #25 once CI is green (with the owner's go-ahead), then check the published release (section 3).
+1. **0.2.0:** done (2026-12-24).
 2. **0.2.1, Windows x64 and macOS Apple Silicon.** Follow `docs/plans/windows-macos-0.2.1.md`. The owner's decisions are final:
    - No bundled Python, Java or Spark, and no background runtime, on Windows/macOS; show them as "planned".
    - Unsigned installers, ad-hoc signed on macOS.

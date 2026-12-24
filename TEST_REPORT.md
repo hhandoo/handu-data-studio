@@ -2409,3 +2409,38 @@ CI on pull request #25 at `093928f` failed in "Tests": `crates/bridge/tests/sche
 - `wait_for_runs` returned once the first run had finished, and the test then looked at the newest, which was still running.
 
 The product behaviour is as documented. The test now writes `new.part` and renames it to `new.csv`, so the file appears whole. Five consecutive local runs of `cargo test -p hds_bridge --test scheduler` passed.
+
+## Release 0.2.0 (2026-12-24)
+
+- Pull request #25 (dev → main): CI run 51597368406 on `a9aff71` passed (Rust, App). Merged as `68c1e5b`.
+- Release run 51610024905: `prepare`, `signing-tool`, `package` and `publish` passed.
+- Published v0.2.0 (not a pre-release, marked Latest): AppImage, .deb, CycloneDX SBOM and SHA256SUMS. There is no `SHA256SUMS.sig`, so the in-app updater does not offer it.
+
+The published files were downloaded and checked on Ubuntu 24.04 under WSL2:
+
+| Check | Result |
+| --- | --- |
+| `sha256sum -c SHA256SUMS` | pass: AppImage, .deb and SBOM |
+| `dpkg-deb -f` | `handu-forge` `0.2.0` `amd64` |
+| AppImage extracted, .deb unpacked: `hds-runtime --version` | `hds-runtime 0.2.0` in both |
+| `handu_forge --print-components` under Xvfb, empty home folder, both packages | pass: engine and runtime 0.2.0, Flutter 3.50.3, Rust 1.100.1, Python 3.12.16, ipykernel 7.4.0, pandas 3.1.2, pyarrow 26.0.1, Java 17.0.21.1+2, Spark 4.2.1 |
+| App under Xvfb for 15 s, empty home folder, both packages | kept running |
+| `scripts/ci/smoke-bundle.sh`, both packages | **fail** on this machine: `lib/libdartjni.so: libjvm.so => not found` (HDS-142). The library was not loaded during the 15 s run (`LD_DEBUG=files`), and the script passed on GitHub's runner |
+
+Not covered: installing the .deb, use on a real desktop, and the build-provenance attestation.
+
+## Local verification on the owner's machine (WSL2, 2026-12-24)
+
+The code of `a9aff71` (the 0.2.0 release commit's content), Ubuntu 24.04 under WSL2, Rust 1.100.1 and 1.89, Flutter 3.50.3. Steps ran one at a time with 6 build jobs and without debug info (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`) to save disk space.
+
+| Check | Result |
+| --- | --- |
+| `cargo test --workspace --locked --no-fail-fast` | pass: 631 passed, 0 failed, 18 ignored |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| MSRV: `cargo +1.89 check --workspace --locked` | pass |
+| `scripts/dev/verify-local.sh app`: Dart format, analyze and tests | pass: design_system 38, data_grid 10, sql_editor 51, app 331 |
+| Same: licences, `cargo audit` | pass, with 9 allowed warnings |
+| Same: end-to-end under Xvfb | pass: 15 passed, 1 skipped (`HDS_TEST_PYTHON` was not set) |
+| Same: release build, `hds-runtime` build, `smoke-bundle.sh` | pass. This bundle was built here, with Java 21 installed; the published packages still fail this script on this machine (HDS-142) |
+
+Not run: the PostgreSQL, MySQL and MariaDB steps (no Docker on this machine), and the tests that return early without their variables (HDS-141).
