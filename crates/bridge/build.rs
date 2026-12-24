@@ -56,9 +56,15 @@ fn main() {
 fn parse_lock(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut name: Option<String> = None;
+    // Only `[[package]]` tables describe what is built; other tables (such
+    // as `[[patch.unused]]`) carry their own name/version pairs.
+    let mut in_package = false;
     for line in text.lines().map(str::trim) {
-        if line == "[[package]]" {
+        if line.starts_with('[') {
+            in_package = line == "[[package]]";
             name = None;
+        } else if !in_package {
+            continue;
         } else if let Some(v) = value_of(line, "name") {
             name = Some(v);
         } else if let Some(v) = value_of(line, "version") {

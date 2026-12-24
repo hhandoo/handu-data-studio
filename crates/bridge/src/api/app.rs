@@ -101,6 +101,27 @@ fn row(
     }
 }
 
+/// The DuckDB row: the version `SELECT version()` returned, or, when the
+/// engine could not open DuckDB (`"unknown"`), "unavailable" with the reason.
+fn duckdb_row(version: &str, locked: Option<&str>) -> ComponentVersion {
+    let ok = version != "unknown";
+    let how = if ok {
+        "SELECT version() at run time"
+    } else {
+        "unavailable: the engine could not open DuckDB to ask its version"
+    };
+    let note = match locked {
+        Some(v) => format!("{how}; duckdb crate {v}"),
+        None => how.to_string(),
+    };
+    row(
+        "Engine libraries",
+        "DuckDB",
+        ok.then(|| version.to_string()),
+        note,
+    )
+}
+
 /// The versions of the technologies the engine is built with and the
 /// runtimes the installation carries next to the executable. Not `sync`:
 /// it runs the bundled `hds-runtime --version` and probes the bundled
@@ -171,13 +192,7 @@ fn components_in(dir: Option<&Path>) -> Vec<ComponentVersion> {
         "Rust crate, from Cargo.lock at build time",
     ));
 
-    let duck = duckdb_version();
-    out.push(row(
-        LIBS,
-        "DuckDB",
-        (duck != "unknown").then_some(duck),
-        crate_note("duckdb", "SELECT version() at run time"),
-    ));
+    out.push(duckdb_row(&duckdb_version(), locked("duckdb")));
     out.push(row(
         LIBS,
         "SQLite",
@@ -458,8 +473,12 @@ mod tests {
                 .expect("Cargo.lock");
         let mut found = Vec::new();
         let mut lines = lock.lines();
+        let mut prev = "";
         while let Some(l) = lines.next() {
-            if l == format!("name = \"{name}\"") {
+            // Only `[[package]]` entries, not e.g. `[[patch.unused]]`.
+            let in_package = prev == "[[package]]";
+            prev = l;
+            if in_package && l == format!("name = \"{name}\"") {
                 let v = lines.next().expect("version line");
                 found.push(
                     v.trim_start_matches("version = \"")
@@ -469,6 +488,23 @@ mod tests {
             }
         }
         found.join(", ")
+    }
+
+    #[test]
+    fn duckdb_row_says_unavailable_when_duckdb_cannot_be_read() {
+        let failed = duckdb_row("unknown", Some("1.2.3"));
+        assert_eq!(failed.version, None);
+        assert!(failed.note.starts_with("unavailable: "), "{}", failed.note);
+        assert!(!failed.note.contains("SELECT version()"), "{}", failed.note);
+        assert!(
+            failed.note.ends_with("; duckdb crate 1.2.3"),
+            "{}",
+            failed.note
+        );
+
+        let read = duckdb_row("v1.2.0", None);
+        assert_eq!(read.version.as_deref(), Some("v1.2.0"));
+        assert_eq!(read.note, "SELECT version() at run time");
     }
 
     #[test]

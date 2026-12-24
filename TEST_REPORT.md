@@ -2325,6 +2325,7 @@ Branch `feat/components`, Linux x86_64, Rust 1.97.0, Flutter 3.50.3 / Dart 3.14.
 | `cargo clippy -p hds_bridge -p hds-kernel --all-targets --locked -- -D warnings` | pass |
 | `cargo test -p hds-kernel --locked` (with `HDS_TEST_PYTHON` and `HDS_TEST_BUNDLE`) | pass: 34 + 13 (1 ignored) + 1; new: 5 in `bundle` (nothing bundled, release files read, odd files unavailable, the bundled Python probed, a real bundle) |
 | `cargo test -p hds_bridge --locked --no-fail-fast` (with `HDS_TEST_PYTHON`, `HDS_RUNTIME_BIN`, `HDS_TEST_BUNDLE`) | pass: 43 passed, 0 failed, 1 ignored; new: 5 in `api::app` (versions match Cargo.lock, `sqlite_version()`, libgit2-sys's libgit2 version, DuckDB and the running `rustc --version`; an empty installation reports "not bundled"; release files; the real `hds-runtime --version`; a real bundle) |
+| Review follow-up: `cargo fmt --all -- --check`, `cargo clippy -p hds_bridge --all-targets --locked -- -D warnings`, `cargo test -p hds_bridge --locked --no-fail-fast` (with `HDS_TEST_PYTHON`) | pass: 44 passed, 0 failed, 1 ignored; new: `duckdb_row_says_unavailable_when_duckdb_cannot_be_read`. build.rs now reads only `[[package]]` tables of Cargo.lock; the recorded versions are unchanged |
 | `python3 scripts/release/third_party.py check` | pass: 550 components, 0 outside the licence policy |
 | App: `dart format -l 140` (generated files excluded, as in CI), `flutter analyze`, `flutter test` | pass: no issues; 330 tests passed (4 new in `test/components_test.dart`) |
 
