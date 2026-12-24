@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bundled_runtimes`, `components_in`, `duckdb_version`, `get_ui_object`, `parse_ui_object`, `row`, `set_network_settings_unaudited`
+// These functions are ignored because they are not marked as `pub`: `bundled_runtimes`, `components_in`, `duckdb_row`, `duckdb_version`, `get_ui_object`, `parse_ui_object`, `row`, `set_network_settings_unaudited`
 
 AppInfo appInfo() => RustLib.instance.api.crateApiAppAppInfo();
 
