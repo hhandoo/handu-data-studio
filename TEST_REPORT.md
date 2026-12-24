@@ -2400,3 +2400,12 @@ A full local run of CI's steps on dev at `35f0ada`, in a clean build folder, pas
 - licences and `cargo audit`, with the same allowed warnings as 0.2.0-alpha.3;
 - end-to-end under Xvfb: 16 passed, including the notebook test with `HDS_TEST_PYTHON`;
 - `flutter build linux --release`, the `hds-runtime` build, and `smoke-bundle.sh` with `FLUTTER_VERSION=3.50.3 RUST_VERSION=1.100.1`, which includes the new `--print-components` check.
+
+## Release 0.2.0: CI failure and fix (2026-12-24)
+
+CI on pull request #25 at `093928f` failed in "Tests": `crates/bridge/tests/scheduler.rs`, `triggers_run_pinned_pipelines_from_the_scheduler_loop`, failed with run status `running` where `succeeded` was expected. The cause is in the test:
+- It wrote `new.csv` with `fs::write`, which creates the file empty and then writes it.
+- With `stable_secs: 0` a file arrival trigger counts a new file and a changed file alike, so the empty file and the 2-byte file could each start a run.
+- `wait_for_runs` returned once the first run had finished, and the test then looked at the newest, which was still running.
+
+The product behaviour is as documented. The test now writes `new.part` and renames it to `new.csv`, so the file appears whole. Five consecutive local runs of `cargo test -p hds_bridge --test scheduler` passed.
