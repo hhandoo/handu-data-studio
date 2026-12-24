@@ -812,7 +812,19 @@ void main() {
     expect(find.byKey(const ValueKey<String>('sch-event-note')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('sch-save')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('sch-item-Drop folder')), findsOneWidget);
+    // The review and the save are engine calls that pumpAndSettle does not
+    // wait for. What the first trigger approved is not asked about again;
+    // anything the review still lists is approved here.
+    final dropItem = find.byKey(const ValueKey<String>('sch-item-Drop folder'));
+    for (var i = 0; i < 100 && dropItem.evaluate().isEmpty; i++) {
+      if (approve.evaluate().isNotEmpty) {
+        await tester.tap(approve);
+        await tester.pumpAndSettle();
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(dropItem, findsOneWidget, reason: sched.error ?? '');
     final watcher = sched.current!;
     // pumpAndSettle does not wait for engine calls: wait until the page is idle.
     Future<void> idleDelete() async {
@@ -1925,8 +1937,16 @@ void main() {
     final attempt = (await engine.pipelineRunAttempts(checked.id)).single;
     expect(attempt.status, 'failed');
     expect(attempt.message, startsWith('1 of 3 data-quality rules did not pass: "Emails present" failed (quality run '));
+    // The pipeline's check is recorded with the others, under the quality
+    // run its message names. The trigger may already have run the fix (and
+    // its re-check) by now, so the count is checked once the fix is done.
+    final runId = int.parse(RegExp(r'quality run (\d+)').firstMatch(attempt.message)!.group(1)!);
     final latest = await engine.qualityHistory('emails-present');
-    expect(latest.length, 2, reason: 'the pipeline recorded its checks with the others');
+    expect(
+      latest.where((QualityResultDto r) => r.runId.toInt() == runId && r.status == 'failed'),
+      hasLength(1),
+      reason: 'the pipeline recorded its checks with the others',
+    );
 
     // The trigger runs the fix; the fix's re-check is noted, not run.
     List<OccurrenceDto> events = <OccurrenceDto>[];
@@ -1947,6 +1967,10 @@ void main() {
     expect(fixed.startedBy, 'data quality: Fix bad emails');
     expect(fixOut.existsSync(), isTrue);
     expect((await engine.pipelineRuns(fix['id']! as String)).length, 1, reason: 'the fix did not start itself again');
+    // The rule's history: the first check, the pipeline's, the fix's re-check.
+    final all = await engine.qualityHistory('emails-present');
+    expect(all, hasLength(3));
+    expect(all.where((QualityResultDto r) => r.runId.toInt() == runId), hasLength(1));
     await engine.schedulerDeleteTrigger(triggerId);
 
     await scope.app.closeProject();
