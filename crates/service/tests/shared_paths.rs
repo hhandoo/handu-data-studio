@@ -333,6 +333,12 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
             Err(e) if e.contains("A pipeline's SQL may come from someone else") => {
                 assert!(!e.contains("secret"), "{sql}: {e}");
             }
+            // IMPORT DATABASE (and its PRAGMA) can load extensions, so the
+            // statement check that refuses extension loading refuses it
+            // first, also before DuckDB runs anything.
+            Err(e)
+                if sql.to_ascii_lowercase().contains("import")
+                    && e.contains("installing or loading DuckDB extensions is disabled") => {}
             other => not_refused.push(format!("{sql} => {other:?}")),
         }
     }

@@ -1230,6 +1230,9 @@ pub(crate) fn check_export(c: &mut dyn Connector, database: Option<&str>, table:
         std::fs::read_to_string(&raw).expect("read"),
         "id,name,note\n-1,\"=HYPERLINK(\"\"x\"\")\",-5\n"
     );
+    // The table is left as it was given: callers count its rows after.
+    c.execute_script(database, &format!("DELETE FROM {table} WHERE id < 0"), 1)
+        .expect("delete");
 }
 
 #[cfg(test)]

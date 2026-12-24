@@ -236,6 +236,9 @@ void main() {
     pipes.setField('copy_1', 'overwrite', true);
     await pipes.flush();
     final sched = scope.scheduler;
+    // The tour approves what the scheduled runs carry out, as it did for the
+    // debug run (the Schedules page is not shown yet, so nothing else asks).
+    sched.confirmReview = (String title, String message) async => true;
     final zone = (await scope.engine.schedulerStatus()).localTimezone;
     expect(
       await sched.save(

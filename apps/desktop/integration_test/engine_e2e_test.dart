@@ -752,6 +752,16 @@ void main() {
     expect(find.byKey(const ValueKey<String>('sch-preview-4')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('sch-save')));
     await tester.pumpAndSettle();
+    // A scheduled run carries out only what was approved: the copy to a file
+    // outside the project is asked about before the trigger is saved. The
+    // review is an engine call that pumpAndSettle does not wait for.
+    final approve = find.widgetWithText(FilledButton, 'Approve and save');
+    for (var i = 0; i < 50 && approve.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(approve, findsOneWidget);
+    await tester.tap(approve);
+    await tester.pumpAndSettle();
     // Saving is an engine call that pumpAndSettle does not wait for.
     for (var i = 0; i < 50 && find.byKey(const ValueKey<String>('sch-item-Morning export')).evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
