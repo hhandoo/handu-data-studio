@@ -123,12 +123,17 @@ jobs:
         run: |
           cargo test -p hds-connectors --locked -- --include-ignored
           cargo test -p hds-modeler --locked --test migrate
+          # Governance and service tests that use these servers (HDS-138);
+          # without the variables they return early.
+          cargo test -p hds-governance --locked --test quality --test catalog
+          cargo test -p hds-service --locked --test runtime --test scenario_a
       - name: Connectors against MariaDB
         env:
           HDS_TEST_MYSQL: host=127.0.0.1 port=3307 user=hds password=hds-test-pw dbname=hds_test
         run: |
           cargo test -p hds-connectors --locked mysql -- --include-ignored
           cargo test -p hds-modeler --locked --test migrate mysql
+          cargo test -p hds-governance --locked --test quality mysql
       - name: MSRV (1.89)
         # Its own target folder, so it never invalidates the build above; not
         # cached, to keep the caches within GitHub's 10 GB.

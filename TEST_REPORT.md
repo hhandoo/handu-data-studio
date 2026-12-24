@@ -2377,4 +2377,11 @@ Several tests return early and report "ok" when their environment variable is un
 - `HDS_TEST_PG` and `HDS_TEST_MYSQL`: the governance quality and catalogue tests and the service runtime and scenario A tests. verify.sh's database steps do not run these against a server.
 - `HDS_TEST_BUNDLE`, `HDS_RUNTIME_BIN`, `HDS_TEST_SPARK_BUNDLE` and `HDS_TEST_OLD_PYTHON`.
 
-These are recorded as open in ISSUE_REGISTER (HDS-138). The components list itself is checked against a real bundle by `scripts/ci/smoke-bundle.sh`.
+They are recorded in ISSUE_REGISTER as HDS-138. The components list itself is checked against a real bundle by `scripts/ci/smoke-bundle.sh`.
+
+The database tests were then run against real servers, with `--nocapture` and no skip message seen:
+- PostgreSQL 16 with TLS (local) and MySQL 8.4 (Docker `mysql:8.4`, with CI's setup grants), using `cargo test -p hds-governance --test quality --test catalog`: 14 and 7 passed, 0 failed.
+- PostgreSQL 16, using `cargo test -p hds-service --test runtime --test scenario_a`: 7 and 1 passed, 0 failed.
+- MariaDB, using `cargo test -p hds-governance --test quality mysql`: 1 passed.
+
+CI's database steps now run these commands.
