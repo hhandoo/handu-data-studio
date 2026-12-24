@@ -74,6 +74,11 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# path_provider_android brings in the jni plugin, whose library is only used on
+# Android but is built wherever a JDK is found, with that JDK's folder as its
+# search path. Nothing loads it here, so it stays out of the bundle (HDS-142).
+list(REMOVE_ITEM PLUGIN_BUNDLED_LIBRARIES "$<TARGET_FILE:jni>")
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build

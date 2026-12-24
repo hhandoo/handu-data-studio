@@ -20,6 +20,9 @@ done
 # A debug build carries the kernel snapshot; an AOT (release) build has lib/libapp.so instead.
 [[ ! -e "$bundle/data/flutter_assets/kernel_blob.bin" ]] || fail "not a release build (kernel_blob.bin present)"
 
+# Android's JNI helper needs a JVM no user has at the build machine's path (HDS-142).
+[[ ! -e "$bundle/lib/libdartjni.so" ]] || fail "lib/libdartjni.so is in the bundle"
+
 missing="$(for f in "$bundle/handu_forge" "$bundle"/lib/*.so "$bundle/lib/hds-runtime"; do
   LD_LIBRARY_PATH="$bundle/lib" ldd "$f" | grep 'not found' | sed "s|^|${f#"$bundle"/}: |" || true
 done)"
