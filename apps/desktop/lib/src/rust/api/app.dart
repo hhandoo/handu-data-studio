@@ -7,9 +7,17 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `duckdb_version`, `get_ui_object`, `parse_ui_object`, `set_network_settings_unaudited`
+// These functions are ignored because they are not marked as `pub`: `bundled_runtimes`, `components_in`, `duckdb_version`, `get_ui_object`, `parse_ui_object`, `row`, `set_network_settings_unaudited`
 
 AppInfo appInfo() => RustLib.instance.api.crateApiAppAppInfo();
+
+/// The versions of the technologies the engine is built with and the
+/// runtimes the installation carries next to the executable. Not `sync`:
+/// it runs the bundled `hds-runtime --version` and probes the bundled
+/// Python (each with a time limit), so it runs on a worker thread. Flutter
+/// and Dart are added by the UI, which knows them.
+Future<List<ComponentVersion>> componentVersions() =>
+    RustLib.instance.api.crateApiAppComponentVersions();
 
 /// Initialise the engine. `data_dir_override` supports portable mode and the
 /// sandboxed data directories of mobile platforms.
@@ -86,6 +94,42 @@ class AppInfo {
           os == other.os &&
           arch == other.arch &&
           duckdbVersion == other.duckdbVersion;
+}
+
+/// One row of Settings > About > Components: a technology the app is built
+/// on or carries, with its real version.
+class ComponentVersion {
+  /// `Application`, `Toolchain`, `Engine libraries` or `Bundled runtimes`.
+  final String group;
+  final String name;
+
+  /// `None` when the component is not bundled in this build or its
+  /// version could not be read; `note` then says which.
+  final String? version;
+
+  /// Where the version comes from, or why there is none.
+  final String note;
+
+  const ComponentVersion({
+    required this.group,
+    required this.name,
+    this.version,
+    required this.note,
+  });
+
+  @override
+  int get hashCode =>
+      group.hashCode ^ name.hashCode ^ version.hashCode ^ note.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ComponentVersion &&
+          runtimeType == other.runtimeType &&
+          group == other.group &&
+          name == other.name &&
+          version == other.version &&
+          note == other.note;
 }
 
 class EngineStatus {

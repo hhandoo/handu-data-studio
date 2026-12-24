@@ -7,20 +7,29 @@ import 'package:handu_forge/src/shell/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_engine.dart';
-import 'prep_test.dart' show QueueDialogs, settle;
+import 'prep_test.dart' show QueueDialogs;
+import 'prep_test.dart' as prep show settle;
 
 ValueKey<String> key(String k) => ValueKey<String>(k);
 
-Future<void> openSettings(WidgetTester tester, Size size) async {
+Future<void> openSettings(WidgetTester tester, Size size) => openSettingsWith(tester, FakeEngine(), size);
+
+/// [settle] false pumps frames without waiting for animations to end, for
+/// sections still waiting on the engine (their spinner never settles).
+Future<void> openSettingsWith(WidgetTester tester, FakeEngine engine, Size size, {bool settle = true}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(
-    HanduForgeApp(engine: FakeEngine(), checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: QueueDialogs()),
-  );
+  await tester.pumpWidget(HanduForgeApp(engine: engine, checkUpdatesOnLaunch: false, healthCheckInterval: null, dialogs: QueueDialogs()));
+  if (!settle) {
+    await tester.pump(const Duration(seconds: 1));
+    AppScope.of(tester.element(find.byType(Shell))).app.setWorkspace(Workspace.settings);
+    await tester.pump(const Duration(seconds: 1));
+    return;
+  }
   await tester.pumpAndSettle();
   AppScope.of(tester.element(find.byType(Shell))).app.setWorkspace(Workspace.settings);
-  await settle(tester);
+  await prep.settle(tester);
 }
 
 bool selected(WidgetTester tester, String id) {
@@ -47,7 +56,7 @@ void main() {
     expect(selected(tester, 'appearance'), isTrue);
 
     await tester.tap(find.byKey(key('settings-index-about')));
-    await settle(tester);
+    await prep.settle(tester);
     expect(selected(tester, 'about'), isTrue);
     expect(selected(tester, 'appearance'), isFalse);
     final list = tester.getRect(find.byKey(key('settings-sections')));
@@ -56,7 +65,7 @@ void main() {
 
     // Scrolling back to the top marks the first section again.
     await tester.drag(find.byKey(key('settings-sections')), const Offset(0, 20000));
-    await settle(tester);
+    await prep.settle(tester);
     expect(selected(tester, 'appearance'), isTrue);
   });
 

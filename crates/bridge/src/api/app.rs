@@ -5,7 +5,9 @@ use anyhow::Result;
 use flutter_rust_bridge::frb;
 use hds_core::network::NetworkSettings;
 use hds_core::AppPaths;
+use std::path::Path;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 #[frb(init)]
 pub fn init_app() {
@@ -68,6 +70,217 @@ fn duckdb_version() -> String {
                 .unwrap_or_else(|| "unknown".into())
         })
         .clone()
+}
+
+/// One row of Settings > About > Components: a technology the app is built
+/// on or carries, with its real version.
+pub struct ComponentVersion {
+    /// `Application`, `Toolchain`, `Engine libraries` or `Bundled runtimes`.
+    pub group: String,
+    pub name: String,
+    /// `None` when the component is not bundled in this build or its
+    /// version could not be read; `note` then says which.
+    pub version: Option<String>,
+    /// Where the version comes from, or why there is none.
+    pub note: String,
+}
+
+const NOT_BUNDLED: &str = "not bundled in this build";
+
+fn row(
+    group: &str,
+    name: &str,
+    version: Option<String>,
+    note: impl Into<String>,
+) -> ComponentVersion {
+    ComponentVersion {
+        group: group.into(),
+        name: name.into(),
+        version: version.filter(|v| !v.trim().is_empty()),
+        note: note.into(),
+    }
+}
+
+/// The versions of the technologies the engine is built with and the
+/// runtimes the installation carries next to the executable. Not `sync`:
+/// it runs the bundled `hds-runtime --version` and probes the bundled
+/// Python (each with a time limit), so it runs on a worker thread. Flutter
+/// and Dart are added by the UI, which knows them.
+pub fn component_versions() -> Vec<ComponentVersion> {
+    let exe = std::env::current_exe().ok();
+    components_in(exe.as_deref().and_then(Path::parent))
+}
+
+/// [`component_versions`] for an installation in `dir` (`None`: unknown).
+fn components_in(dir: Option<&Path>) -> Vec<ComponentVersion> {
+    const APP: &str = "Application";
+    const TOOLS: &str = "Toolchain";
+    const LIBS: &str = "Engine libraries";
+    const RUNTIMES: &str = "Bundled runtimes";
+    let locked = crate::build_info::locked;
+    let crate_note = |name: &str, how: &str| match locked(name) {
+        Some(v) => format!("{how}; {name} crate {v}"),
+        None => how.to_string(),
+    };
+    let mut out = vec![row(
+        APP,
+        "handuFORGE engine",
+        Some(hds_core::APP_VERSION.into()),
+        "workspace version",
+    )];
+    out.push(match dir.and_then(super::background::bundled_binary) {
+        None => row(APP, "Background runtime (hds-runtime)", None, NOT_BUNDLED),
+        Some(bin) => {
+            match hds_kernel::bundle::first_output_line(&bin, "--version", Duration::from_secs(10))
+            {
+                Ok(line) => row(
+                    APP,
+                    "Background runtime (hds-runtime)",
+                    Some(
+                        line.strip_prefix("hds-runtime ")
+                            .unwrap_or(&line)
+                            .to_string(),
+                    ),
+                    "hds-runtime --version",
+                ),
+                Err(e) => row(
+                    APP,
+                    "Background runtime (hds-runtime)",
+                    None,
+                    format!("unavailable: {e}"),
+                ),
+            }
+        }
+    });
+
+    let rustc = crate::build_info::RUSTC_VERSION;
+    out.push(row(
+        TOOLS,
+        "Rust compiler",
+        Some(rustc.strip_prefix("rustc ").unwrap_or(rustc).to_string()),
+        if rustc.is_empty() {
+            "not recorded by this build"
+        } else {
+            "rustc --version, recorded when the engine was built"
+        },
+    ));
+    out.push(row(
+        TOOLS,
+        "flutter_rust_bridge",
+        locked("flutter_rust_bridge").map(str::to_string),
+        "Rust crate, from Cargo.lock at build time",
+    ));
+
+    let duck = duckdb_version();
+    out.push(row(
+        LIBS,
+        "DuckDB",
+        (duck != "unknown").then_some(duck),
+        crate_note("duckdb", "SELECT version() at run time"),
+    ));
+    out.push(row(
+        LIBS,
+        "SQLite",
+        Some(rusqlite::version().to_string()),
+        crate_note("rusqlite", "linked library, asked at run time"),
+    ));
+    let (major, minor, rev) = git2::Version::get().libgit2_version();
+    out.push(row(
+        LIBS,
+        "libgit2",
+        Some(format!("{major}.{minor}.{rev}")),
+        format!(
+            "linked library, asked at run time; git2 crate {}",
+            git2::Version::get().crate_version()
+        ),
+    ));
+    out.push(row(
+        LIBS,
+        "PostgreSQL client (tokio-postgres)",
+        locked("tokio-postgres").map(str::to_string),
+        "Rust crate, from Cargo.lock at build time",
+    ));
+    out.push(row(
+        LIBS,
+        "MySQL/MariaDB client (mysql)",
+        locked("mysql").map(str::to_string),
+        "Rust crate, from Cargo.lock at build time",
+    ));
+
+    out.extend(bundled_runtimes(dir, RUNTIMES));
+    out
+}
+
+fn bundled_runtimes(dir: Option<&Path>, group: &str) -> Vec<ComponentVersion> {
+    use hds_kernel::bundle::{self, Bundled};
+    let mut out = Vec::new();
+    let Some(dir) = dir else {
+        for name in [
+            "Python",
+            "ipykernel",
+            "pandas",
+            "pyarrow",
+            "Java runtime",
+            "Apache Spark",
+        ] {
+            out.push(row(
+                group,
+                name,
+                None,
+                "unavailable: the app's folder is unknown",
+            ));
+        }
+        return out;
+    };
+    match bundle::python(dir) {
+        Bundled::Found(info) => {
+            out.push(row(
+                group,
+                "Python",
+                Some(info.version.clone()),
+                "python folder, asked at run time",
+            ));
+            for (name, v) in [
+                ("ipykernel", info.ipykernel),
+                ("pandas", info.pandas),
+                ("pyarrow", info.pyarrow),
+            ] {
+                let note = if v.is_some() {
+                    "in the bundled Python"
+                } else {
+                    "not installed in the bundled Python"
+                };
+                out.push(row(group, name, v, note));
+            }
+        }
+        other => {
+            let note = match other {
+                Bundled::Unavailable(e) => format!("unavailable: {e}"),
+                _ => NOT_BUNDLED.into(),
+            };
+            for name in ["Python", "ipykernel", "pandas", "pyarrow"] {
+                out.push(row(group, name, None, note.clone()));
+            }
+        }
+    }
+    out.push(match bundle::java(dir) {
+        Bundled::Found((vendor, v)) => {
+            let note = if vendor.is_empty() {
+                "jre/release".to_string()
+            } else {
+                format!("{vendor}, jre/release")
+            };
+            row(group, "Java runtime", Some(v), note)
+        }
+        Bundled::Unavailable(e) => row(group, "Java runtime", None, format!("unavailable: {e}")),
+        Bundled::NotBundled => row(group, "Java runtime", None, NOT_BUNDLED),
+    });
+    out.push(match bundle::spark(dir) {
+        Bundled::Found(v) => row(group, "Apache Spark", Some(v), "spark/RELEASE"),
+        Bundled::Unavailable(e) => row(group, "Apache Spark", None, format!("unavailable: {e}")),
+        Bundled::NotBundled => row(group, "Apache Spark", None, NOT_BUNDLED),
+    });
+    out
 }
 
 /// Initialise the engine. `data_dir_override` supports portable mode and the
@@ -227,6 +440,170 @@ mod tests {
             "the bundled DuckDB reports its version"
         );
         assert_eq!(DUCKDB_OPENS.load(Ordering::SeqCst), 1);
+    }
+
+    fn version_of(rows: &[ComponentVersion], name: &str) -> Option<String> {
+        rows.iter()
+            .find(|r| r.name == name)
+            .unwrap_or_else(|| panic!("no row {name}"))
+            .version
+            .clone()
+    }
+
+    /// The `version` of `name` in the workspace's Cargo.lock, read here
+    /// independently of build.rs.
+    fn lock_version(name: &str) -> String {
+        let lock =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock"))
+                .expect("Cargo.lock");
+        let mut found = Vec::new();
+        let mut lines = lock.lines();
+        while let Some(l) = lines.next() {
+            if l == format!("name = \"{name}\"") {
+                let v = lines.next().expect("version line");
+                found.push(
+                    v.trim_start_matches("version = \"")
+                        .trim_end_matches('"')
+                        .to_string(),
+                );
+            }
+        }
+        found.join(", ")
+    }
+
+    #[test]
+    fn engine_components_carry_real_versions() {
+        let rows = components_in(None);
+        assert!(rows
+            .iter()
+            .all(|r| !r.name.is_empty() && !r.group.is_empty()));
+        assert!(
+            rows.iter()
+                .all(|r| r.version.is_some() || !r.note.is_empty()),
+            "a row without a version says why"
+        );
+        assert_eq!(
+            version_of(&rows, "handuFORGE engine").as_deref(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+        assert_eq!(
+            version_of(&rows, "flutter_rust_bridge"),
+            Some(lock_version("flutter_rust_bridge"))
+        );
+        assert_eq!(
+            version_of(&rows, "PostgreSQL client (tokio-postgres)"),
+            Some(lock_version("tokio-postgres"))
+        );
+        assert_eq!(
+            version_of(&rows, "MySQL/MariaDB client (mysql)"),
+            Some(lock_version("mysql"))
+        );
+        assert_eq!(
+            version_of(&rows, "SQLite"),
+            Some(rusqlite::version().to_string())
+        );
+        let sqlite: String = rusqlite::Connection::open_in_memory()
+            .expect("sqlite")
+            .query_row("SELECT sqlite_version()", [], |r| r.get(0))
+            .expect("sqlite_version");
+        assert_eq!(version_of(&rows, "SQLite"), Some(sqlite));
+        // libgit2-sys is locked as `<crate>+<libgit2 version>`.
+        let libgit2 = lock_version("libgit2-sys");
+        assert_eq!(
+            version_of(&rows, "libgit2").as_deref(),
+            libgit2.split('+').nth(1)
+        );
+        let duck = version_of(&rows, "DuckDB").expect("DuckDB");
+        assert_eq!(duck, duckdb_version());
+        // The compiler is the one running this test's build.
+        let rustc = version_of(&rows, "Rust compiler").expect("rustc");
+        let real =
+            std::process::Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
+                .arg("--version")
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+        if !real.is_empty() {
+            assert_eq!(format!("rustc {rustc}"), real);
+        }
+    }
+
+    #[test]
+    fn runtimes_an_installation_lacks_are_not_bundled() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let rows = components_in(Some(dir.path()));
+        for name in [
+            "Background runtime (hds-runtime)",
+            "Python",
+            "ipykernel",
+            "pandas",
+            "pyarrow",
+            "Java runtime",
+            "Apache Spark",
+        ] {
+            let r = rows.iter().find(|r| r.name == name).expect(name);
+            assert_eq!(r.version, None, "{name}");
+            assert_eq!(r.note, NOT_BUNDLED, "{name}");
+        }
+    }
+
+    #[test]
+    fn bundled_runtimes_report_the_versions_of_their_files() {
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::create_dir_all(dir.path().join("jre")).expect("jre");
+        std::fs::create_dir_all(dir.path().join("spark")).expect("spark");
+        std::fs::write(
+            dir.path().join("jre/release"),
+            "IMPLEMENTOR=\"Eclipse Adoptium\"\nJAVA_RUNTIME_VERSION=\"17.0.21.1+2\"\n",
+        )
+        .expect("release");
+        std::fs::write(
+            dir.path().join("spark/RELEASE"),
+            "Spark 4.2.1 built for Hadoop 3.5.0\n",
+        )
+        .expect("RELEASE");
+        let rows = components_in(Some(dir.path()));
+        assert_eq!(
+            version_of(&rows, "Java runtime").as_deref(),
+            Some("17.0.21.1+2")
+        );
+        assert_eq!(version_of(&rows, "Apache Spark").as_deref(), Some("4.2.1"));
+    }
+
+    /// A built `hds-runtime` (HDS_RUNTIME_BIN, as the background tests use)
+    /// placed in an installation's `lib` folder reports the workspace version.
+    #[cfg(unix)]
+    #[test]
+    fn the_bundled_background_runtime_reports_its_version() {
+        let Some(bin) = std::env::var_os("HDS_RUNTIME_BIN").filter(|p| !p.is_empty()) else {
+            eprintln!("HDS_RUNTIME_BIN not set; skipped");
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::create_dir_all(dir.path().join("lib")).expect("lib");
+        std::os::unix::fs::symlink(&bin, dir.path().join("lib/hds-runtime")).expect("link");
+        let rows = components_in(Some(dir.path()));
+        assert_eq!(
+            version_of(&rows, "Background runtime (hds-runtime)").as_deref(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+    }
+
+    /// `HDS_TEST_BUNDLE` names a bundle folder made by the packaging scripts
+    /// (`python`, `jre`, `spark`); every bundled runtime then has a version.
+    #[test]
+    fn a_real_bundle_lists_every_bundled_runtime() {
+        let Some(dir) = std::env::var_os("HDS_TEST_BUNDLE").filter(|p| !p.is_empty()) else {
+            eprintln!("HDS_TEST_BUNDLE not set; skipped");
+            return;
+        };
+        let rows = components_in(Some(Path::new(&dir)));
+        for r in &rows {
+            eprintln!("{} / {}: {:?} ({})", r.group, r.name, r.version, r.note);
+        }
+        for r in rows.iter().filter(|r| r.group == "Bundled runtimes") {
+            assert!(r.version.is_some(), "{}: {}", r.name, r.note);
+        }
     }
 
     #[test]

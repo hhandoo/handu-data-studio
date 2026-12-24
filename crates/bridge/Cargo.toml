@@ -40,10 +40,12 @@ hds-service.workspace = true
 hds-governance.workspace = true
 serde.workspace = true
 tempfile.workspace = true
+# Only to report the linked SQLite and libgit2 versions (Settings > About).
+rusqlite.workspace = true
+git2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-rusqlite.workspace = true
 
 # Generated code (frb_generated.rs) uses unsafe FFI, so the workspace-wide
 # `unsafe_code = "deny"` lint is intentionally not inherited here.

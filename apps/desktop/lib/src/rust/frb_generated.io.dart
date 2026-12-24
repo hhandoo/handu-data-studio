@@ -221,6 +221,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ColumnProfileDto dco_decode_column_profile_dto(dynamic raw);
 
   @protected
+  ComponentVersion dco_decode_component_version(dynamic raw);
+
+  @protected
   ConnectResultDto dco_decode_connect_result_dto(dynamic raw);
 
   @protected
@@ -445,6 +448,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ColumnProfileDto> dco_decode_list_column_profile_dto(dynamic raw);
+
+  @protected
+  List<ComponentVersion> dco_decode_list_component_version(dynamic raw);
 
   @protected
   List<ConnectionFolderDto> dco_decode_list_connection_folder_dto(dynamic raw);
@@ -1165,6 +1171,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ColumnProfileDto sse_decode_column_profile_dto(SseDeserializer deserializer);
 
   @protected
+  ComponentVersion sse_decode_component_version(SseDeserializer deserializer);
+
+  @protected
   ConnectResultDto sse_decode_connect_result_dto(SseDeserializer deserializer);
 
   @protected
@@ -1433,6 +1442,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ColumnProfileDto> sse_decode_list_column_profile_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ComponentVersion> sse_decode_list_component_version(
     SseDeserializer deserializer,
   );
 
@@ -2384,6 +2398,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_component_version(
+    ComponentVersion self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_connect_result_dto(
     ConnectResultDto self,
     SseSerializer serializer,
@@ -2731,6 +2751,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_column_profile_dto(
     List<ColumnProfileDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_component_version(
+    List<ComponentVersion> self,
     SseSerializer serializer,
   );
 
