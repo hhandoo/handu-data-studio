@@ -204,7 +204,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/third-party"
           python3 scripts/release/third_party.py notices "$RUNNER_TEMP/third-party/THIRD_PARTY_NOTICES.txt"
       # The Windows and macOS packages carry the same notices (HDS-110).
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: third-party
           path: ${{ runner.temp }}/third-party/THIRD_PARTY_NOTICES.txt
@@ -229,7 +229,7 @@ jobs:
       - name: Keep the tested bundle for the release
         # A tar keeps file modes and symbolic links.
         run: tar -C apps/desktop/build/linux/x64/release -czf "$RUNNER_TEMP/linux-bundle.tar.gz" bundle
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-bundle
           path: ${{ runner.temp }}/linux-bundle.tar.gz
@@ -276,7 +276,7 @@ jobs:
           path: third-party
       - name: Package, install and check
         run: scripts/ci/package-windows.sh third-party/THIRD_PARTY_NOTICES.txt dist
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
           path: dist/*.exe
@@ -323,7 +323,7 @@ jobs:
           path: third-party
       - name: Package, install and check
         run: scripts/ci/package-macos.sh third-party/THIRD_PARTY_NOTICES.txt dist
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-image
           path: dist/*.dmg
