@@ -41,6 +41,15 @@ void main() {
     expect(text.indexOf('Flutter'), lessThan(text.indexOf('DuckDB')));
   });
 
+  test('--print-components prints the list the engine and the build report, as Copy does', () async {
+    final engine = FakeEngine();
+    final text = await componentsReport(engine);
+    expect(engine.calls, contains('componentVersions'));
+    expect(text, componentsText(FakeEngine.info, allComponents(FakeEngine.info, engine.components, uiComponents())));
+    expect(text, contains('  handuFORGE engine: 0.1.0 (workspace version)\n'));
+    expect(printComponentsFlag, '--print-components');
+  });
+
   testWidgets('About lists the components once the engine answers, and Copy copies them as text', (WidgetTester tester) async {
     final engine = FakeEngine()..componentsGate = Completer<void>();
     String? copied;

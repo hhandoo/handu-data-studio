@@ -2347,3 +2347,21 @@ Branch `feat/components`, Linux x86_64, Rust 1.97.0, Flutter 3.50.3 / Dart 3.14.
 The real bundle was a folder made by `bundle_python.sh` and `bundle_spark.sh`. It reported Python 3.12.16, ipykernel 7.4.0, pandas 3.1.2, pyarrow 26.0.1, Java 17.0.21.1+2 (Eclipse Adoptium) and Spark 4.2.1. The engine reported DuckDB v2.0.1, SQLite 3.55.0, libgit2 1.9.8, flutter_rust_bridge 2.13.0, tokio-postgres 0.7.19 and mysql 28.0.4.
 
 Not covered: a packaged AppImage or `.deb` run, the Flutter version shown in a `flutter build` (the widget tests give it explicitly), Windows and macOS.
+
+## Components in the real release build and the package layout (unreleased, 2026-12-24)
+
+Branch `dev`, Linux x86_64 under Xvfb (`xvfb-run -a -s '-screen 0 1600x1000x24'`), Flutter 3.50.3 / Dart 3.14.3 (`flutter --version`), engine built with Rust 1.100.1 (`rustup run 1.100.1 rustc --version`: `rustc 1.100.1 (20ddd0171 2026-11-25)`).
+
+Build: `cd apps/desktop && CARGOKIT_RUST_RELEASE=1 CARGOKIT_TOOLCHAIN=1.100.1 CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/home/user/hf-verify flutter build linux --release`, then `cargo +1.100.1 build --locked --release -p hds-service --bin hds-runtime --target x86_64-unknown-linux-gnu` installed as `bundle/lib/hds-runtime`, as CI does. The real `handu_forge` binary was driven with XTEST key and wheel events (command palette "Theme: Light"/"Theme: Dark", Ctrl+, for Settings, scroll to About) in an empty `HOME`, and screenshots were taken with ImageMagick `import`.
+
+| Check | Result |
+| --- | --- |
+| Release bundle without runtimes, light and dark, 1280×720 | Every row present and readable in both themes, no overflow or clipping. Flutter 3.50.3 "channel stable" (as `flutter --version`), Dart 3.14.3, Rust compiler `1.100.1 (20ddd0171 2026-11-25)` (as `rustc --version` of the pinned toolchain), flutter_rust_bridge 2.13.0, DuckDB v2.0.1, SQLite 3.55.0, libgit2 1.9.8, tokio-postgres 0.7.19, mysql 28.0.4 (all as `Cargo.lock`); hds-runtime "not bundled" before it was installed; Python, ipykernel, pandas, pyarrow, Java runtime and Apache Spark "— · not bundled in this build" |
+| Package layout: the bundle plus `hds-runtime` and the `python`, `jre`, `spark` folders made by `bundle_python.sh`/`bundle_spark.sh` (pins equal to `python-runtime.lock`, `python-requirements-linux-x64.txt`, `spark-runtime.lock`), copied into `usr/lib/handu-forge` as the AppImage does | Background runtime 0.2.0-alpha.3 (`hds-runtime --version`); Python 3.12.16, ipykernel 7.4.0, pandas 3.1.2, pyarrow 26.0.1, Java 17.0.21.1+2 (Eclipse Adoptium), Spark 4.2.1: equal to `python3 --version`, the `*.dist-info` folders, `jre/release` `JAVA_RUNTIME_VERSION` and the first line of `spark/RELEASE` |
+| Same, at the minimum window size 800×560 | Values wrap inside their column; nothing overflows. (The shell sidebar's last group is cut off above Messages at this height; not part of this section.) |
+| `FLUTTER_VERSION=3.50.3 RUST_VERSION=1.100.1 scripts/ci/smoke-bundle.sh <release bundle>` (new components check) | pass: six runtimes "not bundled", engine and hds-runtime 0.2.0-alpha.3 |
+| Same against the package layout | pass: every bundled runtime listed with the version of its files |
+| Negative runs of the same script against the package layout | fail as intended: `FLUTTER_VERSION=3.50.2` ("Flutter is listed as '3.50.3 …', but … 3.50.2"); `RUST_VERSION=1.99.0`; the expected Java version read from `JAVA_VERSION` instead (17.0.21.1 vs listed 17.0.21.1+2); a `python3` that answers `--version` but fails the app's probe ("Python is listed as '— (unavailable: …)'") |
+| App: `dart format -l 140`, `flutter analyze`, `flutter test` | pass: no issues; 331 tests passed (1 new: `--print-components prints the list …`) |
+
+Not covered: building the AppImage and `.deb` themselves with `scripts/package/linux.sh` (it downloads the runtimes again; the copied folders are the ones those scripts made), the Copy button in the real app (covered by the widget test only), Windows and macOS.

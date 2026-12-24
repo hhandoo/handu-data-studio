@@ -61,6 +61,19 @@ String componentsText(AppInfo info, List<ComponentVersion> rows) {
   return b.toString();
 }
 
+/// The command-line flag that makes the app print [componentsReport] to
+/// standard output and exit, before any window or data folder is opened. The
+/// release smoke test (scripts/ci/smoke-bundle.sh) checks the printed versions
+/// against the bundle's own files.
+const String printComponentsFlag = '--print-components';
+
+/// The components list as plain text, read from [engine] as About shows it.
+Future<String> componentsReport(Engine engine) async {
+  final info = engine.appInfo();
+  final rows = allComponents(info, await engine.componentVersions(), uiComponents());
+  return componentsText(info, rows);
+}
+
 /// Settings > About > Components: the versions of the technologies the app
 /// is built on and the runtimes it carries. The engine reads them on a
 /// worker thread (the bundled Python is probed), so they arrive later.
