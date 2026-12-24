@@ -88,7 +88,7 @@ getrandom = "0.3"
 zeroize = "1"
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
-similar = "2"
+similar = "3"
 zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport", "ipc-transport"] }
 hmac = "0.13"
 bytes = "1"
