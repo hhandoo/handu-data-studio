@@ -28,6 +28,7 @@ All dependencies are compatible with Apache-2.0. Versions reflect `Cargo.lock` /
 | libgit2-sys (bundles libgit2 1.9) | 0.18.9 | MIT OR Apache-2.0 (crate); libgit2: GPL-2.0 with linking exception | Git implementation, statically linked; built without TLS and SSH (ADR-0023) |
 | libz-sys | 1.1.33 | MIT OR Apache-2.0 (zlib: Zlib) | compression for libgit2; uses the system zlib where present, else builds the bundled copy |
 | regex | 1.13 | MIT OR Apache-2.0 | secret scanner rules; data-quality pattern checks (whole-value matches, run in Rust so they mean the same on every database) |
+| libc | 0.2 | MIT OR Apache-2.0 | `O_NONBLOCK` / `O_NOFOLLOW` opens of project files on Unix (`hds_core::fs_guard`, ADR-0059); already in the build through other crates |
 | similar | 2.7 | Apache-2.0 | line and notebook-cell diffs |
 | sqlparser (with sqlparser_derive, feature `visitor`) | 0.64.0 | Apache-2.0 | reads table, file and column references from SQL text for lineage (ADR-0030); parsing only, nothing is run |
 | recursive, stacker, psm (via sqlparser) | 0.1 | MIT / MIT OR Apache-2.0 | grows the stack instead of overflowing on deeply nested SQL; psm's build uses ar_archive_writer (Apache-2.0 WITH LLVM-exception) and object at build time only |
