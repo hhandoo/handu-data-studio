@@ -603,7 +603,14 @@ mod tests {
         );
         assert!(exported.is_err(), "{exported:?}");
         assert!(!hidden.exists(), "the hidden COPY ran during an export");
+        // An extension statement hidden the same way is refused too.
+        // (LOAD, not INSTALL, so the test never reaches for the network.)
+        let load = "CREATE TABLE s AS SELECT 1 --\r; LOAD httpfs; SELECT 1";
+        let e = c.execute_script(None, load, 10).expect_err("hidden LOAD");
+        assert!(e.to_string().contains("never downloads"), "{e}");
         // On a read-only connection the hidden COPY is refused as a write.
+        // (Windows lets only one connection at a time open the file.)
+        drop(c);
         let mut ro = cfg.clone();
         ro.read_only = true;
         let mut r = connect(&ro, &Password::none(), &NetworkPolicy::default()).expect("open");
@@ -612,11 +619,6 @@ mod tests {
             !hidden.exists(),
             "the hidden COPY ran on a read-only connection"
         );
-        // An extension statement hidden the same way is refused too.
-        // (LOAD, not INSTALL, so the test never reaches for the network.)
-        let load = "CREATE TABLE s AS SELECT 1 --\r; LOAD httpfs; SELECT 1";
-        let e = c.execute_script(None, load, 10).expect_err("hidden LOAD");
-        assert!(e.to_string().contains("never downloads"), "{e}");
     }
 
     #[test]
@@ -658,7 +660,14 @@ mod tests {
         let csv = d.path().join("x.csv");
         std::fs::write(&csv, "a\n1\n").expect("write");
         let local = csv.display().to_string().replace('\'', "''");
-        let net = format!("/{local}");
+        // `/` and this is the network form of the same file: `//tmp/x` is
+        // `/tmp/x` on Linux, `//./C:/x` is `C:/x` on Windows.
+        let slashed = if cfg!(windows) {
+            format!("/./{}", local.replace('\\', "/"))
+        } else {
+            local.clone()
+        };
+        let net = format!("/{slashed}");
         // The same file named as a qualified table: DuckDB joins every part
         // of a name it cannot find with '.' and reads that as a file.
         std::fs::write(d.path().join("x.c.csv"), "a\n1\n").expect("write");
@@ -674,7 +683,7 @@ mod tests {
                  CREATE VIEW unc_reader AS SELECT * FROM read_csv_auto('{net}', header = true);
                  CREATE VIEW unc_scan AS SELECT * FROM '{net}';
                  CREATE VIEW unc_list AS SELECT * FROM read_csv_auto(['{local}', '{net}']);
-                 CREATE VIEW computed AS SELECT * FROM read_csv_auto(concat('/', '{local}'));
+                 CREATE VIEW computed AS SELECT * FROM read_csv_auto(concat('/', '{slashed}'));
                  CREATE VIEW sql_text AS SELECT * FROM query('SELECT * FROM read_csv_auto(''{net}'')');
                  CREATE VIEW \"odd AS name\" AS SELECT * FROM unc_reader;
                  CREATE VIEW nested AS SELECT * FROM plain WHERE a IN (SELECT a FROM \"odd AS name\");

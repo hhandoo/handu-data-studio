@@ -23,6 +23,7 @@ Windows x64 and macOS (Apple Silicon) are back, next to Linux (ADR-0060).
 
 ### Fixed
 
+- Windows: exports written by DuckDB (query results, tables, recipes and pipeline copies) work, also to paths longer than 260 characters (HDS-144). A DuckDB file still cannot be open in two places at once there, such as a connection and a scheduled pipeline (HDS-145).
 - Linux: the packages no longer contain `libdartjni.so`, an unused Android helper library (HDS-142).
 
 ## [0.2.0] - 2026-12-24

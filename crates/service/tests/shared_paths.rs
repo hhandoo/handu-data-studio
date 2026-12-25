@@ -48,6 +48,19 @@ fn local_copy(sql: &str, dest: &str) -> Activity {
     )
 }
 
+/// `path` starting with one separator: with a `/` before it, it is a network
+/// or device form that still opens the local file, so a check that misses it
+/// shows. Linux reads `//tmp/x` as `/tmp/x`; Windows reads `//./C:/x` as the
+/// local `C:/x`. Quotes are doubled for SQL.
+fn after_slash(path: &std::path::Path) -> String {
+    let text = path.display().to_string().replace('\'', "''");
+    if cfg!(windows) {
+        format!("/./{}", text.replace('\\', "/"))
+    } else {
+        text
+    }
+}
+
 #[test]
 fn pipeline_sql_and_destinations_naming_network_paths_are_refused() {
     let dir = tempfile::tempdir().expect("tmp");
@@ -55,9 +68,7 @@ fn pipeline_sql_and_destinations_naming_network_paths_are_refused() {
     std::fs::write(&txt, "secret\n").expect("txt");
     let csv = dir.path().join("x.csv");
     std::fs::write(&csv, "a\n1\n").expect("csv");
-    // `//<dir>/x.txt`: a share on the host named after the first folder on
-    // Windows, the same local file on Linux.
-    let net = |p: &std::path::Path| format!("/{}", p.display()).replace('\'', "''");
+    let net = |p: &std::path::Path| format!("/{}", after_slash(p));
     let (ntxt, ncsv) = (net(&txt), net(&csv));
     let stem = ncsv.strip_suffix(".csv").expect("csv").to_string();
 
@@ -117,11 +128,11 @@ fn pipeline_sql_and_destinations_naming_network_paths_are_refused() {
         r"SELECT * FROM read_text('\\attacker\share\x')".to_string(),
         format!("SELECT * FROM '{ncsv}'"),
         format!("SELECT * FROM \"{stem}\".csv"),
-        format!("SELECT * FROM read_text('/' || '{}')", txt.display()),
+        format!("SELECT * FROM read_text('/' || '{}')", after_slash(&txt)),
         format!("CREATE TABLE leak AS SELECT * FROM read_text('{ntxt}')"),
         format!(
             "CREATE TABLE leak AS SELECT * FROM read_text('/' || '{}')",
-            txt.display()
+            after_slash(&txt)
         ),
         format!("INSERT INTO k SELECT 1 FROM read_text('{ntxt}')"),
         format!("CREATE VIEW leak AS SELECT * FROM read_text('{ntxt}')"),
@@ -201,7 +212,9 @@ fn pipeline_sql_and_destinations_naming_network_paths_are_refused() {
 fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
     let dir = tempfile::tempdir().expect("tmp");
     let d = dir.path().display().to_string().replace('\'', "''");
-    assert!(d.starts_with('/'), "{d}");
+    // `/` and this is a network form of the same folder.
+    let n = after_slash(dir.path());
+    assert!(n.starts_with('/'), "{n}");
     std::fs::write(dir.path().join("x.csv"), "a\n1\n").expect("csv");
     std::fs::write(dir.path().join("x.txt"), "secret\n").expect("txt");
     // A DuckDB file in the shared project whose view reads `//<dir>/x.csv`.
@@ -209,7 +222,7 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
     {
         let c = duckdb::Connection::open(&evil).expect("evil");
         c.execute_batch(&format!(
-            "CREATE VIEW v AS SELECT * FROM read_csv('/{d}/x.csv');"
+            "CREATE VIEW v AS SELECT * FROM read_csv('/{n}/x.csv');"
         ))
         .expect("evil view");
     }
@@ -219,7 +232,7 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
     std::fs::write(exp.join("schema.sql"), "CREATE TABLE imp(a VARCHAR);\n").expect("schema");
     std::fs::write(
         exp.join("load.sql"),
-        format!("COPY imp FROM '/{d}/x.csv' (HEADER);\n"),
+        format!("COPY imp FROM '/{n}/x.csv' (HEADER);\n"),
     )
     .expect("load");
 
@@ -229,7 +242,7 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
     std::fs::create_dir(&exp2).expect("exp2");
     std::fs::write(
         exp2.join("schema.sql"),
-        format!("CREATE TABLE imp2 AS SELECT * FROM read_csv('/{d}/x.csv');\n"),
+        format!("CREATE TABLE imp2 AS SELECT * FROM read_csv('/{n}/x.csv');\n"),
     )
     .expect("schema");
     std::fs::write(exp2.join("load.sql"), "").expect("load");
@@ -239,16 +252,12 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         .expect("db")
         .query_row(
             "SELECT json_serialize_sql(?::VARCHAR)",
-            [format!("SELECT * FROM read_csv('/{d}/x.csv')")],
+            [format!("SELECT * FROM read_csv('/{n}/x.csv')")],
             |r| r.get(0),
         )
         .expect("serialise");
-    let hidden = json.replacen(
-        &format!("/{}", dir.path().display()),
-        &format!("\\u002f{}", dir.path().display()),
-        1,
-    );
-    assert!(!hidden.contains(&format!("//{}", &d[1..])), "{hidden}");
+    let hidden = json.replacen(&format!("/{n}"), &format!("\\u002f{n}"), 1);
+    assert!(!hidden.contains(&format!("/{n}")), "{hidden}");
     let hidden = hidden.replace('\'', "''");
 
     let project = dir.path().join("project");
@@ -272,21 +281,21 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         format!("CALL json_execute_serialized_sql('{hidden}')"),
         format!("PRAGMA json_execute_serialized_sql('{hidden}')"),
         format!("PRAGMA \"import_database\"('{d}/exp2')"),
-        format!("SET file_search_path = '/' || '{d}'; CREATE TABLE z1 AS SELECT * FROM 'x.csv'"),
+        format!("SET file_search_path = '/' || '{n}'; CREATE TABLE z1 AS SELECT * FROM 'x.csv'"),
         format!(
-            "SET home_directory = '/' || '{d}'; CREATE TABLE z2 AS SELECT * FROM read_csv('~/x.csv')"
+            "SET home_directory = '/' || '{n}'; CREATE TABLE z2 AS SELECT * FROM read_csv('~/x.csv')"
         ),
         format!("SET file_search_path = '{d},//attacker/share'"),
-        format!("COPY (SELECT 1) TO '/'\n'{d}/o1.csv'"),
-        format!("ATTACH '/'\n'{d}/a1.duckdb' AS a1"),
-        format!("COPY k FROM '/' -- joined\n'{d}/x.csv'"),
-        format!("ATTACH '/' || '{d}/a2.duckdb' AS a2"),
-        format!("ATTACH ('/' || '{d}/a3.duckdb') AS a3"),
-        format!("COPY (SELECT 1) TO ('/' || '{d}/o2.csv')"),
-        format!("INSERT INTO k SELECT * FROM read_csv('/' || '{d}/x.csv') RETURNING *"),
-        format!("DELETE FROM k USING read_csv('/' || '{d}/x.csv') r WHERE true"),
-        format!("CALL read_text('/' || '{d}/x.txt')"),
-        format!("PIVOT read_csv('/' || '{d}/x.csv') ON a"),
+        format!("COPY (SELECT 1) TO '/'\n'{n}/o1.csv'"),
+        format!("ATTACH '/'\n'{n}/a1.duckdb' AS a1"),
+        format!("COPY k FROM '/' -- joined\n'{n}/x.csv'"),
+        format!("ATTACH '/' || '{n}/a2.duckdb' AS a2"),
+        format!("ATTACH ('/' || '{n}/a3.duckdb') AS a3"),
+        format!("COPY (SELECT 1) TO ('/' || '{n}/o2.csv')"),
+        format!("INSERT INTO k SELECT * FROM read_csv('/' || '{n}/x.csv') RETURNING *"),
+        format!("DELETE FROM k USING read_csv('/' || '{n}/x.csv') r WHERE true"),
+        format!("CALL read_text('/' || '{n}/x.txt')"),
+        format!("PIVOT read_csv('/' || '{n}/x.csv') ON a"),
         format!(
             "ATTACH '{d}/evil.duckdb' AS e1 (READ_ONLY); CREATE TABLE z3 AS SELECT * FROM e1.v"
         ),
@@ -299,32 +308,32 @@ fn pipeline_sql_cannot_build_a_network_path_out_of_sight_of_the_check() {
         // Statements that hold another statement: a prepared statement's
         // parameter is a file operand no check of the text can see, and
         // EXPLAIN ANALYZE runs the statement it explains.
-        format!("PREPARE w AS COPY (SELECT 42 AS x) TO $1; EXECUTE w('/' || '{d}/viaexec.csv')"),
+        format!("PREPARE w AS COPY (SELECT 42 AS x) TO $1; EXECUTE w('/' || '{n}/viaexec.csv')"),
         format!(
-            "PREPARE r AS COPY k FROM $1 (HEADER); EXECUTE r('/' || '{d}/x.csv'); SELECT * FROM k"
+            "PREPARE r AS COPY k FROM $1 (HEADER); EXECUTE r('/' || '{n}/x.csv'); SELECT * FROM k"
         ),
-        format!("PREPARE s AS SELECT * FROM read_csv($1); EXECUTE s('/' || '{d}/x.csv')"),
+        format!("PREPARE s AS SELECT * FROM read_csv($1); EXECUTE s('/' || '{n}/x.csv')"),
         format!(
-            "PREPARE i AS INSERT INTO k SELECT * FROM read_csv($1); EXECUTE i('/' || '{d}/x.csv')"
+            "PREPARE i AS INSERT INTO k SELECT * FROM read_csv($1); EXECUTE i('/' || '{n}/x.csv')"
         ),
-        format!("EXPLAIN ANALYZE COPY (SELECT 1) TO ('/' || '{d}/e1.csv')"),
-        format!("EXPLAIN ANALYZE COPY k FROM ('/' || '{d}/x.csv')"),
-        format!("EXPLAIN (FORMAT json) COPY (SELECT 1) TO ('/' || '{d}/e2.csv')"),
-        format!("EXPLAIN ANALYZE INSERT INTO k SELECT * FROM read_csv('/' || '{d}/x.csv')"),
+        format!("EXPLAIN ANALYZE COPY (SELECT 1) TO ('/' || '{n}/e1.csv')"),
+        format!("EXPLAIN ANALYZE COPY k FROM ('/' || '{n}/x.csv')"),
+        format!("EXPLAIN (FORMAT json) COPY (SELECT 1) TO ('/' || '{n}/e2.csv')"),
+        format!("EXPLAIN ANALYZE INSERT INTO k SELECT * FROM read_csv('/' || '{n}/x.csv')"),
         // A parenthesised query after EXPLAIN ANALYZE is the explained
         // statement, not an options group.
-        format!("EXPLAIN ANALYZE (SELECT * FROM read_text('/' || '{d}/x.txt')) ORDER BY 1"),
+        format!("EXPLAIN ANALYZE (SELECT * FROM read_text('/' || '{n}/x.txt')) ORDER BY 1"),
         format!(
-            "EXPLAIN ANALYZE (SELECT * FROM read_text('/' || '{d}/x.txt')) UNION ALL SELECT * FROM read_text('{d}/x.txt')"
+            "EXPLAIN ANALYZE (SELECT * FROM read_text('/' || '{n}/x.txt')) UNION ALL SELECT * FROM read_text('{d}/x.txt')"
         ),
-        format!("EXPLAIN ANALYZE (FROM read_text('/' || '{d}/x.txt')) LIMIT 1"),
+        format!("EXPLAIN ANALYZE (FROM read_text('/' || '{n}/x.txt')) LIMIT 1"),
         format!(
             "ATTACH '{d}/evil.duckdb' AS e5 (READ_ONLY); EXPLAIN ANALYZE (SELECT * FROM e5.v) ORDER BY 1"
         ),
-        format!("EXPLAIN (SELECT * FROM read_text('/' || '{d}/x.txt')) ORDER BY 1"),
+        format!("EXPLAIN (SELECT * FROM read_text('/' || '{n}/x.txt')) ORDER BY 1"),
         // An options group after ANALYZE is options too.
-        format!("EXPLAIN ANALYZE (FORMAT json) COPY (SELECT 1) TO ('/' || '{d}/e3.csv')"),
-        format!("EXPLAIN ANALYZE (FORMAT json) COPY k FROM ('/' || '{d}/x.csv')"),
+        format!("EXPLAIN ANALYZE (FORMAT json) COPY (SELECT 1) TO ('/' || '{n}/e3.csv')"),
+        format!("EXPLAIN ANALYZE (FORMAT json) COPY k FROM ('/' || '{n}/x.csv')"),
         format!("EXPLAIN ANALYZE (FORMAT json) PRAGMA import_database('{d}/exp')"),
     ];
     let mut not_refused = Vec::new();

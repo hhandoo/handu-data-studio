@@ -329,6 +329,8 @@ fn unconfined(conn: &Connection, stmt: &str, known_forms: bool) -> GuardResult<(
             let group = stmt
                 .get(toks[open].end..toks.get(i - 1).map_or(stmt.len(), |t| t.start))
                 .unwrap_or_default();
+            // Plain options are not a statement form of their own.
+            let known_forms = known_forms && !forms::explain_options(group);
             if depth != 0
                 || (!group.trim().is_empty() && unconfined(conn, group, known_forms).is_err())
             {
@@ -1575,6 +1577,19 @@ mod tests {
         }
     }
 
+    /// A path that starts with one separator: `/` and this is a network or
+    /// device form of `path` that still opens the local file, so a check
+    /// that misses it shows. Linux reads `//tmp/x` as `/tmp/x`; Windows reads
+    /// `//./C:/x` as the local `C:/x`.
+    fn after_slash(path: &std::path::Path) -> String {
+        let text = path.display().to_string();
+        if cfg!(windows) {
+            format!("/./{}", text.replace('\\', "/"))
+        } else {
+            text
+        }
+    }
+
     /// Paths a script builds where a check of each literal on its own
     /// cannot see them. Parsing and token reading only: nothing runs.
     #[test]
@@ -1582,7 +1597,7 @@ mod tests {
         let d = tempfile::tempdir().expect("tmp");
         let csv = d.path().join("x.csv");
         std::fs::write(&csv, "a\n1\n").expect("write");
-        let net = format!("'/{}'", csv.display().to_string().replace('\'', "''"));
+        let net = format!("'/{}'", after_slash(&csv).replace('\'', "''"));
         let c = Connection::open_in_memory().expect("duckdb");
         c.execute_batch(&format!(
             "CREATE TABLE t AS SELECT 1 AS a;
@@ -1914,7 +1929,7 @@ mod tests {
         let d = tempfile::tempdir().expect("tmp");
         let csv = d.path().join("x.csv");
         std::fs::write(&csv, "a\n1\n").expect("write");
-        let net = format!("'/{}'", csv.display().to_string().replace('\'', "''"));
+        let net = format!("'/{}'", after_slash(&csv).replace('\'', "''"));
         let c = Connection::open_in_memory().expect("duckdb");
         c.execute_batch(&format!(
             "CREATE TABLE t AS SELECT 1 AS a;

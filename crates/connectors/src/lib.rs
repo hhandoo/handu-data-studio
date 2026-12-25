@@ -1541,7 +1541,11 @@ mod tests {
         drop(duckdb::Connection::open(&duck).expect("create"));
         for (driver, path) in [(Driver::Sqlite, &file), (Driver::DuckDb, &duck)] {
             let mut c = ConnectionConfig::new(driver);
-            c.file_path = format!("/{}", path.display());
+            c.file_path = if cfg!(windows) {
+                format!("//./{}", path.display())
+            } else {
+                format!("/{}", path.display())
+            };
             let e = c.validate().expect_err("network form");
             assert!(e.to_string().contains("only files on this computer"), "{e}");
             assert!(connect(&c, &Password::none(), &policy).is_err());

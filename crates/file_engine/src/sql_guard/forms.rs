@@ -603,6 +603,21 @@ impl Cursor<'_> {
     }
 }
 
+/// Whether `group`, the text between the parentheses after `EXPLAIN`, holds
+/// only options that name nothing: `FORMAT json`, `ANALYZE`, `VERBOSE`, as
+/// bare words separated by commas. No quotes, comments or other names.
+pub(super) fn explain_options(group: &str) -> bool {
+    group.split(',').all(|option| {
+        let mut words = option.split_whitespace();
+        let name = words.next().unwrap_or_default().to_ascii_lowercase();
+        matches!(name.as_str(), "format" | "analyze" | "analyse" | "verbose")
+            && words
+                .next()
+                .is_none_or(|v| v.bytes().all(|b| b.is_ascii_alphabetic()))
+            && words.next().is_none()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::check_statement;
@@ -624,6 +639,9 @@ mod tests {
         for ok in [
             "SELECT * FROM t",
             "EXPLAIN SELECT * FROM t",
+            "EXPLAIN (FORMAT json) SELECT * FROM t",
+            "EXPLAIN ANALYZE (FORMAT json) COPY (SELECT 1) TO 'x.csv'",
+            "EXPLAIN (ANALYZE, FORMAT json) INSERT INTO t VALUES (1, 2)",
             "CREATE TABLE x AS SELECT * FROM t",
             "CREATE OR REPLACE TEMP TABLE x AS FROM read_csv_auto('data/x.csv')",
             "CREATE TABLE IF NOT EXISTS main.x (a INTEGER PRIMARY KEY, b DECIMAL(10, 2), c VARCHAR DEFAULT 'x', d INTEGER[])",
@@ -717,6 +735,11 @@ mod tests {
             "SET VARIABLE p = (SELECT content FROM read_text('/' || '/h'))",
             "COPY leak TO 'out.csv'",
             "EXPLAIN COPY t TO 'x.csv' SOMETHING NEW",
+            "EXPLAIN (FORMAT '//h/s/x') COPY t TO 'x.csv'",
+            "EXPLAIN (FROM leak) COPY t TO 'x.csv'",
+            "EXPLAIN (FORMAT json, x leak) COPY t TO 'x.csv'",
+            "EXPLAIN ANALYZE (FORMAT json) COPY t TO ('/' || '/h/s/x.csv')",
+            "EXPLAIN ANALYZE (FORMAT json) COPY t TO 'x.csv' SOMETHING NEW",
             "PIVOT t ON a IN (SELECT 1 FROM t)",
             "PIVOT leak ON content",
         ] {

@@ -58,6 +58,22 @@ fn append_raw_config(root: &Path, bytes: &[u8]) {
     f.write_all(bytes).expect("append");
 }
 
+/// `text` as a value in a Git configuration file, where a backslash (in
+/// Windows paths) starts an escape.
+fn config_value(text: &str) -> String {
+    text.replace('\\', "\\\\")
+}
+
+/// `path` with forward slashes, as Git writes paths on Windows too.
+fn forward(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
+}
+
 // ---- F31: a remote that names another repository on this computer ---------------------
 
 #[test]
@@ -78,7 +94,11 @@ fn a_local_remote_from_the_repositorys_own_configuration_is_not_used() {
     // The shared folder's configuration names it as `origin`.
     append_raw_config(
         &root,
-        format!("[remote \"origin\"]\n\turl = {private_url}\n").as_bytes(),
+        format!(
+            "[remote \"origin\"]\n\turl = {}\n",
+            config_value(&private_url)
+        )
+        .as_bytes(),
     );
     let repo2 = Repository::open(&root).expect("open");
     for e in [
@@ -144,7 +164,7 @@ fn a_push_address_that_is_not_utf8_is_refused() {
         git2::Repository::init_bare(&evil).expect("bare");
     }
     let mut line = b"\tpushurl = ".to_vec();
-    line.extend_from_slice(dir.path().to_string_lossy().as_bytes());
+    line.extend_from_slice(config_value(&dir.path().to_string_lossy()).as_bytes());
     line.extend_from_slice(b"/evil\xff.git\n");
     let mut text = fs::read(root.join(".git/config")).expect("read");
     let at = text
@@ -182,8 +202,8 @@ fn a_shared_repository_configuration_cannot_name_files_elsewhere() {
     fs::write(&included, "[user]\n\tname = Injected\n").expect("write");
     let ignore = outside.join("ignore");
     fs::write(&ignore, "secret.txt\n").expect("write");
-    let inc = included.to_string_lossy();
-    let ign = ignore.to_string_lossy();
+    let inc = config_value(&included.to_string_lossy());
+    let ign = config_value(&ignore.to_string_lossy());
     for (extra, why) in [
         (format!("[include]\n\tpath = {inc}\n"), "include"),
         (format!("[INCLUDE]\npath={inc}\n"), "include"),
@@ -254,7 +274,7 @@ fn a_shared_repository_configuration_cannot_name_files_elsewhere() {
             cfg.get_string("core.excludesfile")
                 .expect("core key")
                 .as_str(),
-            ign.as_ref(),
+            ignore.to_string_lossy(),
             "{extra}"
         );
     }
@@ -303,8 +323,8 @@ fn settings_that_stay_inside_the_project_still_open() {
         &root,
         format!(
             "[core]\n\thooksPath = .husky\n\texcludesFile = {}\n\tattributesFile = {}\n             [alias]\n\tlg = log \\\n\t\t--oneline\n",
-            ign.display(),
-            root.join("tools/attributes").display()
+            forward(&ign),
+            forward(&root.join("tools/attributes"))
         )
         .as_bytes(),
     );
@@ -896,7 +916,7 @@ fn a_shared_core_worktree_is_refused_before_git_reads_it() {
     let dir = tempfile::tempdir().expect("tmp");
     let (root, outside, _) = project(dir.path());
     let original = fs::read(root.join(".git/config")).expect("read");
-    let other = outside.to_string_lossy().to_string();
+    let other = config_value(&outside.to_string_lossy());
     for value in [
         other.as_str(),
         "\\\\\\\\attacker\\\\share",
@@ -924,7 +944,7 @@ fn a_shared_core_worktree_is_refused_before_git_reads_it() {
         assert!(e.to_string().contains("sets core.worktree"), "{extra}: {e}");
     }
     // The project folder itself, relative to `.git` or absolute, is fine.
-    for value in ["..", root.to_string_lossy().as_ref()] {
+    for value in ["..", config_value(&root.to_string_lossy()).as_str()] {
         let mut text = original.clone();
         text.extend_from_slice(format!("[core]\n\tworktree = {value}\n").as_bytes());
         fs::write(root.join(".git/config"), &text).expect("write");

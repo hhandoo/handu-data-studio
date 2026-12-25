@@ -160,7 +160,11 @@ const TMP_NAME_CHARS: usize = 64;
 
 /// A file created exclusively, with a random name, in the destination's
 /// folder; removed on drop unless it is moved into place.
-struct PrivateFile(tempfile::NamedTempFile);
+struct PrivateFile {
+    /// The open file. `None` once [`PrivateFile::engine_path`] closed it.
+    file: Option<File>,
+    path: tempfile::TempPath,
+}
 
 impl PrivateFile {
     fn create(parent: &Path, name: &str, suffix: &str) -> FileEngineResult<Self> {
@@ -174,35 +178,47 @@ impl PrivateFile {
             use std::os::unix::fs::PermissionsExt;
             b.permissions(std::fs::Permissions::from_mode(0o666));
         }
-        b.tempfile_in(parent)
-            .map(Self)
-            .map_err(|e| FileEngineError::io(parent, e))
+        let (file, path) = b
+            .tempfile_in(parent)
+            .map_err(|e| FileEngineError::io(parent, e))?
+            .into_parts();
+        Ok(Self {
+            file: Some(file),
+            path,
+        })
     }
 
     fn path(&self) -> &Path {
-        self.0.path()
+        &self.path
     }
 
     fn handle(&self) -> FileEngineResult<File> {
-        self.0
-            .as_file()
-            .try_clone()
-            .map_err(|e| FileEngineError::io(self.path(), e))
+        match &self.file {
+            Some(f) => f.try_clone(),
+            None => return Err(replaced(self.path())),
+        }
+        .map_err(|e| FileEngineError::io(self.path(), e))
     }
 
     /// The path a database engine should write to: on Linux the handle's
     /// `/proc/self/fd` entry, which always opens this file even if its name
     /// was replaced; elsewhere the file's path, checked again before use.
-    fn engine_path(&self) -> PathBuf {
+    ///
+    /// On Windows this closes the handle: DuckDB opens the file it writes
+    /// without sharing it, which fails while any other handle is open.
+    fn engine_path(&mut self) -> PathBuf {
         #[cfg(target_os = "linux")]
-        {
+        if let Some(file) = &self.file {
             use std::os::fd::AsRawFd;
-            let p = PathBuf::from(format!("/proc/self/fd/{}", self.0.as_file().as_raw_fd()));
-            if let (Ok(a), Ok(b)) = (std::fs::metadata(&p), self.0.as_file().metadata())
+            let p = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+            if let (Ok(a), Ok(b)) = (std::fs::metadata(&p), file.metadata())
                 && same_file(&a, &b)
             {
                 return p;
             }
+        }
+        if cfg!(windows) {
+            self.file = None;
         }
         self.path().to_path_buf()
     }
@@ -215,10 +231,10 @@ impl PrivateFile {
         };
         #[cfg(unix)]
         let same = self
-            .0
-            .as_file()
-            .metadata()
-            .is_ok_and(|held| same_file(&on_disk, &held));
+            .file
+            .as_ref()
+            .and_then(|f| f.metadata().ok())
+            .is_some_and(|held| same_file(&on_disk, &held));
         #[cfg(not(unix))]
         let same = true;
         on_disk.file_type().is_file() && same
@@ -229,14 +245,14 @@ impl PrivateFile {
 pub(crate) struct Scratch(PrivateFile);
 
 impl Scratch {
-    pub(crate) fn engine_path(&self) -> PathBuf {
+    pub(crate) fn engine_path(&mut self) -> PathBuf {
         self.0.engine_path()
     }
 
     /// Reads the file from the start through its own handle (on Linux
     /// [`Scratch::engine_path`] is that handle; elsewhere the name must still
     /// be the file created for it).
-    pub(crate) fn reader(&self) -> FileEngineResult<File> {
+    pub(crate) fn reader(&mut self) -> FileEngineResult<File> {
         use std::io::{Seek, SeekFrom};
         if !self.0.in_place() {
             return Err(replaced(self.0.path()));
@@ -320,8 +336,9 @@ impl Target {
     /// The path a database engine should write the temporary file through:
     /// on Linux the handle's `/proc/self/fd` entry, which always opens the
     /// created file even if its name was replaced; elsewhere its path,
-    /// checked again in [`Target::commit`].
-    pub fn engine_path(&self) -> PathBuf {
+    /// checked again in [`Target::commit`]. On Windows this closes the file's
+    /// own handle, so [`Target::writer`] is not available afterwards.
+    pub fn engine_path(&mut self) -> PathBuf {
         self.tmp.engine_path()
     }
 
@@ -344,13 +361,42 @@ impl Target {
             tmp,
             ..
         } = self;
+        // The written file stays private until the move: `tmp` removes it when
+        // the move fails and finds nothing to remove when it worked.
+        #[cfg(windows)]
+        let (moved, to) = (
+            tempfile::TempPath::try_from_path(long_path(&tmp.path))
+                .map_err(|e| FileEngineError::io(&dest, e))?,
+            long_path(&dest),
+        );
+        #[cfg(not(windows))]
+        let (moved, to) = (tmp.path, &dest);
         let r = if overwrite {
-            tmp.0.persist(&dest)
+            moved.persist(to)
         } else {
-            tmp.0.persist_noclobber(&dest)
+            moved.persist_noclobber(to)
         };
         r.map_err(|e| FileEngineError::io(&dest, e.error))?;
         Ok(())
+    }
+}
+
+/// `path` in the verbatim form (`\\?\C:\…`), which Windows accepts beyond 260
+/// characters. Moving a file by its ordinary path fails there. A path that
+/// is not on a drive letter is returned as it is.
+#[cfg(windows)]
+fn long_path(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let Ok(full) = std::path::absolute(path) else {
+        return path.to_path_buf();
+    };
+    match full.components().next() {
+        Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)) => {
+            let mut s = std::ffi::OsString::from(r"\\?\");
+            s.push(full.as_os_str());
+            PathBuf::from(s)
+        }
+        _ => path.to_path_buf(),
     }
 }
 
@@ -467,7 +513,7 @@ pub(crate) fn copy_select(
     overwrite: bool,
     options: ExportOptions,
 ) -> FileEngineResult<ExportOutcome> {
-    let Some(target) = Target::prepare(dest, overwrite)? else {
+    let Some(mut target) = Target::prepare(dest, overwrite)? else {
         return Ok(not_written(dest));
     };
     // USE_TMP_FILE false: DuckDB writes into the file created for it, not
@@ -485,7 +531,7 @@ pub(crate) fn copy_select(
         // instead would lose its ORDER BY: DuckDB does not keep the order of
         // a subquery.)
         let text = text_columns(conn, select_sql);
-        let raw = target.scratch()?;
+        let mut raw = target.scratch()?;
         let rows = conn.execute(&copy_to(&raw.engine_path()), [])?;
         let mut out = target.writer()?;
         let io = |e| FileEngineError::io(dest, e);
@@ -1130,7 +1176,7 @@ mod tests {
 
         // DuckDB COPY writes to the engine path.
         let conn = crate::analytics::open_engine().expect("engine");
-        let t = Target::prepare(&dest, false)
+        let mut t = Target::prepare(&dest, false)
             .expect("prepare")
             .expect("new");
         swap_for_link(&t, &victim);

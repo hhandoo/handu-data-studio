@@ -1021,7 +1021,10 @@ mod tests {
         let ext = dir.join("evil.duckdb_extension");
         std::fs::write(&ext, vec![0u8; 1024]).expect("write");
         let path = ext.to_str().expect("utf-8 path").to_owned();
-        assert_eq!(path, path.to_lowercase(), "the test needs a lowercase path");
+        // Windows and macOS find the file whatever the case of its path.
+        if cfg!(target_os = "linux") {
+            assert_eq!(path, path.to_lowercase(), "the test needs a lowercase path");
+        }
         let folder = dir.to_str().expect("utf-8 path").to_owned();
         let db = dir.join("x.db");
         let db = db.to_str().expect("utf-8 path");
@@ -1082,7 +1085,10 @@ mod tests {
         let ext = dir.join("evil.duckdb_extension");
         std::fs::write(&ext, vec![0u8; 1024]).expect("write");
         let path = ext.to_str().expect("utf-8 path").to_owned();
-        assert_eq!(path, path.to_lowercase(), "the test needs a lowercase path");
+        // Windows and macOS find the file whatever the case of its path.
+        if cfg!(target_os = "linux") {
+            assert_eq!(path, path.to_lowercase(), "the test needs a lowercase path");
+        }
         let db = dir.join("x.db");
         let db = db.to_str().expect("utf-8 path").to_owned();
         let s = AnalyticsSession::new().expect("session");

@@ -162,7 +162,8 @@ fn a_project_is_versioned_reviewed_and_pushed() {
     let mut text = std::fs::read_to_string(&config).expect("config");
     text.push_str(&format!(
         "[remote \"planted\"]\n\turl = {}\n",
-        copy.display()
+        // A backslash starts an escape in a Git configuration file.
+        copy.display().to_string().replace('\\', "\\\\")
     ));
     std::fs::write(&config, text).expect("write config");
     let e = git::git_fetch("planted".into()).expect_err("not added in the app");

@@ -2462,3 +2462,22 @@ Commit `8dd8e79`, Ubuntu 24.04 under WSL2, Rust 1.100.1 and 1.89, Flutter 3.50.3
 | `check-components.sh` against a stand-in program | accepts a right list; refuses a wrong version and a missing row |
 
 Not run: the PostgreSQL, MySQL and MariaDB steps (no Docker here), `package-windows.sh` and `package-macos.sh`, and the changed release workflow.
+
+## First CI run of 0.2.1 and its fixes (2026-12-25)
+
+CI run 51647949547 on `6e7b30b`: Rust and App passed; **Windows failed**: 36 Rust tests in 11 test programs; macOS was skipped. Causes: exports written by DuckDB never worked on Windows (HDS-144), a DuckDB file cannot be opened twice there (HDS-145, open), and tests that assumed Linux paths.
+
+After the fixes, on the same PC. The Windows test programs were built from Linux with Zig (`x86_64-pc-windows-gnu`, not the MSVC build CI makes) and run on Windows 10.0.26300:
+
+| Check | Result |
+| --- | --- |
+| `cargo test --locked --no-fail-fast` for hds-file-engine, hds-connectors, hds-git, hds-prep, hds-service and hds_bridge, on Linux | pass: 301 passed, 0 failed, 16 ignored |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `scripts/dev/cross-check.sh` | pass for both systems, run before the `EXPLAIN` fix below |
+| Test programs on Windows | pass: 212 passed, 0 failed, 13 ignored in 20 programs, with every program that failed in CI. The first run of `shared_paths` failed: the Windows rule for pipeline SQL (HDS-123) refused harmless `EXPLAIN` options such as `FORMAT json`. Plain options are now accepted; the explained statement is still checked. After that fix the file engine and `shared_paths` tests passed again on both systems, and clippy passed |
+
+`scripts/dev/windows-tests.sh hds-git`, the script that repeats this, passed (6 programs).
+
+The network-path tests use `//./C:/...` on Windows: a device form that DuckDB opens as the local file, so a check that misses it shows.
+
+Not run: the other crates and the Dart tests on this code, a Windows build with MSVC, the installer, and anything on macOS.
