@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-25 · version 0.2.1 (not released)_
+_Last updated: 2026-12-25 · version 0.2.1 (released)_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
@@ -10,12 +10,12 @@ A new Claude session knows only what is in this repository. MASTER_PROMPT.md is 
 
 Where things stand (2026-12-25):
 - 0.2.0, the first stable release (Linux only), was published on 2026-12-24 from pull request #25; the published files were checked (TEST_REPORT.md, "Release 0.2.0").
-- 0.2.1 (Windows x64 and macOS Apple Silicon, ADR-0060) is written on `dev`: code, packaging scripts, CI jobs and release workflow. Pull request #26 is open. Its first CI run failed in the Windows Rust tests (HDS-144); the fixes are on `dev` (TEST_REPORT.md, "First CI run of 0.2.1 and its fixes"). Before CI reached them, reading the Windows and macOS steps found a packaging fault, two unportable tests and an export defect on macOS (HDS-146); all are fixed and pass on Linux (TEST_REPORT.md, "Checks on the new machine for 0.2.1"). The second CI run passed the Windows tests and app build and failed at that packaging fault. The Windows installer and everything on macOS have not run yet.
+- 0.2.1 (Linux, Windows x64 and macOS Apple Silicon, ADR-0060) was published on 2026-12-25 from pull request #26, after its third CI run passed all four jobs; the published files were checked (TEST_REPORT.md, "Release 0.2.1"). Nobody has yet used the Windows or macOS app by hand.
 - WSL builds the Linux version. `scripts/dev/windows-tests.sh` also runs the Rust tests on the PC's Windows. A Windows build needs native Windows, and a macOS build needs a Mac or GitHub's macOS runners.
 
 ## Next steps (handoff, 2026-12-24)
 
-0.2.0 is released (2026-12-24); the current work is pull request #26 for 0.2.1 (MASTER_PROMPT.md, section 5). The list below is the record of what was done before releasing it. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it).
+0.2.0 (2026-12-24) and 0.2.1 (2026-12-25) are released; what is left is in MASTER_PROMPT.md, section 5. The list below is the record of what was done before releasing 0.2.0. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it).
 
 1. Done (TEST_REPORT.md, "Components in the real release build and the package layout"): the section was looked at in a real release build, light and dark, and at 800×560; the Flutter row shows the version the flutter tool recorded (3.50.3) and the Rust row the pinned compiler. The Copy button was not tried in the real app (widget test only).
 2. Done: the bundled Python, ipykernel, pandas, pyarrow, Java and Spark rows show the versions of their files in the package layout (bundle plus the folders made by the packaging scripts). The AppImage and `.deb` files themselves were not rebuilt; the release workflow's smoke test now checks them.

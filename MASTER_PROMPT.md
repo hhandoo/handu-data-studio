@@ -14,7 +14,7 @@ git clone -b dev https://github.com/hhandoo/handu-forge.git
 
 Then start Claude Code in that folder and paste:
 
-> You are continuing development of handuFORGE in this repository, on a new machine. Read, in order: CLAUDE.md, MASTER_PROMPT.md (all of it), and the "Starting a new session" and "Next steps" sections at the top of DEVELOPMENT_STATUS.md. Then check the live state: `git log --oneline -15`, whether pull request #26 (0.2.1, Windows and macOS) is merged, and the result of its latest CI run. Check which tools from MASTER_PROMPT.md section 8 are missing here and ask me before installing any. Report what you find in a few lines, then continue with the first unfinished item in section 5. Work and test locally first. Do not push, open or merge pull requests, or publish anything without asking me. Follow CLAUDE.md's rules exactly: never fabricate, never claim a test passed that you did not see pass.
+> You are continuing development of handuFORGE in this repository, on a new machine. Read, in order: CLAUDE.md, MASTER_PROMPT.md (all of it), and the "Starting a new session" and "Next steps" sections at the top of DEVELOPMENT_STATUS.md. Then check the live state: `git log --oneline -15`, the latest release (0.2.1 when this was written), and whether a dev → main pull request is open. Check which tools from MASTER_PROMPT.md section 8 are missing here and ask me before installing any. Report what you find in a few lines, then continue with the first unfinished item in section 5. Work and test locally first. Do not push, open or merge pull requests, or publish anything without asking me. Follow CLAUDE.md's rules exactly: never fabricate, never claim a test passed that you did not see pass.
 
 ---
 
@@ -40,11 +40,11 @@ Then start Claude Code in that folder and paste:
 | 0.2.0-alpha.1/.2 | 2026-12-22 | Linux | Rebrand to handuFORGE; Linux-only pipeline (ADR-0056) |
 | 0.2.0-alpha.3 | 2026-12-24 | Linux | Security-scan fixes F4–F66 and C3–C106, licence items L3 and L5 (ADR-0059) |
 | **0.2.0** (first stable) | 2026-12-24 | Linux | Pull request #25, merged as `68c1e5b`. Includes the Components list (planned as alpha.4 and folded in), the HDS-141 CI database tests, and a release-notes fix. |
-| **0.2.1** | not released | Linux, Windows x64, macOS arm64 | Pull request #26, open on 2026-12-25 |
+| **0.2.1** | 2026-12-25 | Linux, Windows x64, macOS arm64 | Pull request #26, merged as `41edcc1`. Its CHANGELOG section is dated 2026-12-24. |
 
 **0.2.0 is published** and its files were checked (TEST_REPORT.md, "Release 0.2.0").
 
-**0.2.1 is in pull request #26** (https://github.com/hhandoo/handu-forge/pull/26). Merging it publishes 0.2.1. Its first CI run (51647949547) passed both Linux jobs and failed on Windows with 36 Rust tests; macOS was skipped. The fixes are on `dev` in the commit "Windows: exports work...", with what was tested in TEST_REPORT.md, "First CI run of 0.2.1 and its fixes".
+**0.2.1 is published** (https://github.com/hhandoo/handu-forge/releases/tag/v0.2.1) and its files were checked (TEST_REPORT.md, "Release 0.2.1"). It took three CI runs. Nobody has yet used the Windows or macOS app by hand.
 
 ## 4. Done recently, in short
 
@@ -82,16 +82,14 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
 
 ## 5. What is left, in order
 
-1. **Get pull request #26 green.** Read the latest CI run first. If a job failed, read its log, find every failure and its cause, fix them together, test locally, then ask before pushing.
-   - **Windows:** the Rust tests are the part that failed before. They passed in the second run (51715224077), as did the MSVC release build; `package-windows.sh` failed at a download, fixed since. The installer and the app check have never run.
-   - **macOS:** nothing has run yet. Watch for temporary folders behind a link (`/var` is `/private/var`) and paths with capital letters.
-   - Expect more than one round. A full round takes about 3.5 to 5 hours, plus any wait for a macOS machine; the two Linux jobs take about 1 hour 45 minutes.
-   - Do not merge until all four jobs are green. `main` has no rule that enforces this.
-2. **Release 0.2.1.** After the owner agrees, merge #26; that publishes it. The changed `release.yml` runs for the first time then. Check the date of the 0.2.1 section in CHANGELOG.md before the merge. Afterwards check the published files as was done for 0.2.0 (docs/release/release-checklist.md), and record it. The owner's decisions for 0.2.1 are final:
+1. **Try 0.2.1 by hand on Windows and macOS.** CI only installs or opens the app and checks that it runs for 15 seconds. Look at the first start with the system's warning, a connection, a query, an export and a notebook with your own Python.
+2. **Keep the owner's decisions for 0.2.1**; they are final:
    - No bundled Python, Java or Spark, and no background runtime, on Windows and macOS; they show as "planned".
    - Unsigned Windows installer, ad-hoc signed macOS app.
    - No macOS Intel build.
-3. **Android** has never been built. It is a porting project, not a release step: notebooks, Spark, the background runtime and the OS credential vault are desktop-only. Plan it separately with the owner after 0.2.1.
+
+   For the next release: a full CI run took 4 hours 25 minutes. `main` has no rule that enforces green checks, so do not merge before all four jobs pass.
+3. **Android** has never been built. It is a porting project, not a release step: notebooks, Spark, the background runtime and the OS credential vault are desktop-only. Plan it separately with the owner.
 4. **Open issues** (ISSUE_REGISTER.md; none Critical):
    - **HDS-113 / HDS-114** (window frame and desktop integration): fixed, but not yet seen on a real KDE desktop. The owner can check on their machine.
    - **HDS-117** (release supply chain): partly fixed. Whether to stop using cached builds in release CI is the owner's decision.
