@@ -152,15 +152,17 @@ fn a_push_address_that_is_not_utf8_is_refused() {
     repo.add_remote("origin", &good_url).expect("remote");
     // A pushurl whose bytes are not UTF-8: git2 shows no pushurl, so the
     // review showed the fetch URL, while libgit2 pushes to the raw bytes.
-    #[cfg(unix)]
+    // macOS file systems refuse such a folder name, so there the address is
+    // only in the configuration, as on Windows.
+    #[cfg(target_os = "linux")]
     let evil_name = {
         use std::os::unix::ffi::OsStrExt;
         std::ffi::OsStr::from_bytes(b"evil\xff.git").to_os_string()
     };
-    #[cfg(not(unix))]
+    #[cfg(not(target_os = "linux"))]
     let evil_name = std::ffi::OsString::from("evil.git");
     let evil = dir.path().join(&evil_name);
-    if cfg!(unix) {
+    if cfg!(target_os = "linux") {
         git2::Repository::init_bare(&evil).expect("bare");
     }
     let mut line = b"\tpushurl = ".to_vec();
@@ -182,7 +184,7 @@ fn a_push_address_that_is_not_utf8_is_refused() {
         .expect_err("refused");
     assert!(e.to_string().contains("UTF-8"), "{e}");
     assert!(repo.push_preview("origin", "main").is_err());
-    if cfg!(unix) {
+    if cfg!(target_os = "linux") {
         let evil = git2::Repository::open_bare(&evil).expect("open");
         assert!(
             evil.find_reference("refs/heads/main").is_err(),

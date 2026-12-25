@@ -1,0 +1,5 @@
+# Git on Windows may check text files out with CRLF line endings. The shell
+# scripts CI runs there, and the Cargo.toml they read the version from, must
+# keep LF.
+*.sh text eol=lf
+Cargo.toml text eol=lf

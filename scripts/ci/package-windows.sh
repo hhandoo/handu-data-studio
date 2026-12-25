@@ -13,8 +13,6 @@ name="handu-forge-$version-windows-x64-setup"
 bundle="$root/apps/desktop/build/windows/x64/runner/Release"
 fail() { echo "::error::Windows package: $*"; exit 1; }
 work="$(mktemp -d)"
-# Options such as /DIR=... are not paths for Git Bash to translate.
-export MSYS2_ARG_CONV_EXCL='*'
 
 for f in handu_forge.exe flutter_windows.dll hds_bridge.dll data/app.so vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
   [[ -f "$bundle/$f" ]] || fail "the build has no $f"
@@ -27,6 +25,9 @@ cp "$root/LICENSE" "$root/NOTICE" "$bundle/"
 "$root/scripts/package/fetch_pinned.sh" \
   https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe \
   sha256 a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c "$work/innosetup.exe"
+# From here on, options such as /DIR=... are not paths for Git Bash to
+# translate. Not before: curl, a Windows program, needs its -o path translated.
+export MSYS2_ARG_CONV_EXCL='*'
 "$work/innosetup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/DIR=$(cygpath -w "$work/inno")"
 "$work/inno/ISCC.exe" "/DAppVersion=$version" "/DSourceDir=$(cygpath -w "$bundle")" "/DOutputDir=$(cygpath -w "$out")" \
   "/DOutputBase=$name" "$(cygpath -w "$root/scripts/package/windows.iss")"
