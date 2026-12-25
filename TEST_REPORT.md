@@ -2505,3 +2505,7 @@ Found by reading the parts of the Windows and macOS jobs that have never run, be
 An earlier database run reported 4 failures in the background runtime tests. It was started with `docker` as the main group, and the tests then treat folders of the user's own group as open to others. With the user's own group they pass.
 
 Not run: anything on Windows or macOS with these changes, `package-windows.sh`, `package-macos.sh`, and the notebook tests that need `HDS_TEST_PYTHON`.
+
+### Second CI run of 0.2.1
+
+CI run 51715224077 on `3a00ed9`, without the changes above: Rust and App passed. On Windows the Rust tests passed (568 passed, 0 failed, 18 ignored), so the 36 failures of the first run are fixed in the MSVC build too, and `flutter build windows --release` passed for the first time in this pipeline. **`package-windows.sh` failed** with `curl: (23)`, the download fault described above. macOS was skipped. The installer and everything on macOS have still not run.

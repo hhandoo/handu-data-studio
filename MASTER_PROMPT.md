@@ -83,7 +83,7 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
 ## 5. What is left, in order
 
 1. **Get pull request #26 green.** Read the latest CI run first. If a job failed, read its log, find every failure and its cause, fix them together, test locally, then ask before pushing.
-   - **Windows:** the Rust tests are the part that failed before. The MSVC release build, `package-windows.sh`, the installer and the app check have never run.
+   - **Windows:** the Rust tests are the part that failed before. They passed in the second run (51715224077), as did the MSVC release build; `package-windows.sh` failed at a download, fixed since. The installer and the app check have never run.
    - **macOS:** nothing has run yet. Watch for temporary folders behind a link (`/var` is `/private/var`) and paths with capital letters.
    - Expect more than one round. A full round takes about 3.5 to 5 hours, plus any wait for a macOS machine; the two Linux jobs take about 1 hour 45 minutes.
    - Do not merge until all four jobs are green. `main` has no rule that enforces this.
