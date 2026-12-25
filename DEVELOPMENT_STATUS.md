@@ -1,23 +1,21 @@
 # Development status
 
-_Last updated: 2026-12-24 · version 0.2.0_
+_Last updated: 2026-12-25 · version 0.2.1 (not released)_
 
 Legend: ✅ built and tested · 🟡 partial · ⏳ planned · ❌ not started
 
 ## Starting a new session (read this first)
 
-A new Claude session knows only what is in this repository. MASTER_PROMPT.md is the full handover; start the session with the message in its section 1, or this shorter one:
+A new Claude session knows only what is in this repository. MASTER_PROMPT.md is the full handover; start the session with the message in its section 1.
 
-> Read CLAUDE.md, MASTER_PROMPT.md (all of it), the "Next steps" section of DEVELOPMENT_STATUS.md, and docs/plans/windows-macos-0.2.1.md (the critique at its end wins where it disagrees with the plan). My decisions for 0.2.1 are at the top of that plan: Windows x64 and macOS Apple Silicon only; no bundled Python, Java or Spark there, shown as "planned"; unsigned installers; HDS-123 fixed before release; Android is a separate porting project, later. First check whether pull request #25 (0.2.0 for Linux) is merged and the v0.2.0 release is published. Develop and test locally. Do not push or run GitHub Actions without asking me. Then start with step 3 of the plan's checklist (cross-target checks).
-
-Where things stand (2026-12-24):
-- 0.2.0, the first stable release (Linux only), is in pull request #25. Merging it once its CI passes publishes it.
-- 0.2.1 (Windows and macOS) is planned in `docs/plans/windows-macos-0.2.1.md` and not started.
-- WSL builds and tests the Linux version only. A Windows build needs native Windows, and a macOS build needs a Mac or GitHub's macOS runners.
+Where things stand (2026-12-25):
+- 0.2.0, the first stable release (Linux only), was published on 2026-12-24 from pull request #25; the published files were checked (TEST_REPORT.md, "Release 0.2.0").
+- 0.2.1 (Windows x64 and macOS Apple Silicon, ADR-0060) is written on `dev`: code, packaging scripts, CI jobs and release workflow. Pull request #26 is open. Its first CI run failed in the Windows Rust tests (HDS-144); the fixes are on `dev` (TEST_REPORT.md, "First CI run of 0.2.1 and its fixes"). Before CI reached them, reading the Windows and macOS steps found a packaging fault, two unportable tests and an export defect on macOS (HDS-146); all are fixed and pass on Linux (TEST_REPORT.md, "Checks on the new machine for 0.2.1"). The second CI run passed the Windows tests and app build and failed at that packaging fault. The Windows installer and everything on macOS have not run yet.
+- WSL builds the Linux version. `scripts/dev/windows-tests.sh` also runs the Rust tests on the PC's Windows. A Windows build needs native Windows, and a macOS build needs a Mac or GitHub's macOS runners.
 
 ## Next steps (handoff, 2026-12-24)
 
-0.2.0-alpha.3 is released. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it). Before releasing it:
+0.2.0 is released (2026-12-24); the current work is pull request #26 for 0.2.1 (MASTER_PROMPT.md, section 5). The list below is the record of what was done before releasing it. The Settings > About > Components list, first planned for 0.2.0-alpha.4, ships in 0.2.0, the first stable release (the owner chose to fold alpha.4 into it).
 
 1. Done (TEST_REPORT.md, "Components in the real release build and the package layout"): the section was looked at in a real release build, light and dark, and at 800×560; the Flutter row shows the version the flutter tool recorded (3.50.3) and the Rust row the pinned compiler. The Copy button was not tried in the real app (widget test only).
 2. Done: the bundled Python, ipykernel, pandas, pyarrow, Java and Spark rows show the versions of their files in the package layout (bundle plus the folders made by the packaging scripts). The AppImage and `.deb` files themselves were not rebuilt; the release workflow's smoke test now checks them.
@@ -30,7 +28,7 @@ Still open beyond this, and the owner's or counsel's decision:
 - the `HDS_GITHUB_REPOSITORY` Actions variable, which may still name the old repository;
 - licence items L1–L4, L13 and L14, export control, the JRE source offer, logo provenance and a trademark search;
 - the KDE checks for HDS-113 and HDS-114;
-- Windows HDS-041 (Windows and macOS are paused);
+- Windows HDS-041;
 - partly fixed security items HDS-123 to HDS-137.
 
 The roadmap to the full local data platform (notebooks, pipelines, background runtime, scheduler, Spark, warehouse, Git) is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Its phase numbers supersede the table below from Phase 2 onwards. Audit findings are in [ISSUE_REGISTER.md](ISSUE_REGISTER.md), and observed test results in [TEST_REPORT.md](TEST_REPORT.md). Release 0.1.0-alpha.4 completes Phase 3 (IMPLEMENTATION_PLAN numbering): SQL Studio, the Data Modeler and Data Preparation. Release 0.1.0-alpha.3 completed the Phase 1 defect fixes and the first Phase 2 pass. The whole suite was run on Linux on 2026-12-18 and passes (TEST_REPORT.md); Windows and macOS are checked by CI, which every release now requires.

@@ -12,6 +12,10 @@
 //! - App-start triggers count app starts, which the app reports
 //!   (`app_started`), not starts of the runtime.
 
+// The runtime runs on Unix only; elsewhere `run` refuses and the code behind
+// it is compiled but not used.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

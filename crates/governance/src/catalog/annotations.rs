@@ -817,6 +817,7 @@ pub(crate) fn write_atomic<T: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
 
     #[cfg(unix)]

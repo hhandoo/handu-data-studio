@@ -47,6 +47,13 @@ impl AppPaths {
         }
         let current = Self::project(DATA_FOLDER_NAME)?;
         let legacy = Self::project(LEGACY_DATA_FOLDER_NAME)?;
+        #[cfg(target_os = "macos")]
+        if let Some(home) = directories::BaseDirs::new()
+            && let Err(e) = import_sandboxed(home.home_dir(), &current, &legacy)
+        {
+            // The old data is still where it was; the app starts without it.
+            eprintln!("the data of handu Data Studio was not copied: {e}");
+        }
         Ok(Self::pick(current, legacy))
     }
 
@@ -114,6 +121,62 @@ impl AppPaths {
         }
         Ok(())
     }
+}
+
+/// Where macOS kept the files of the sandboxed 0.1.0 alphas, whose bundle id
+/// was `com.handu.datastudio`, under the home folder.
+#[cfg(any(target_os = "macos", test))]
+const LEGACY_CONTAINER: &str = "Library/Containers/com.handu.datastudio/Data";
+
+/// Copy the data of a sandboxed 0.1.0 alpha to `current`, once: only when
+/// neither `current` nor `legacy` exists. Since 0.2.1 the macOS app is not
+/// sandboxed (ADR-0060), so it no longer sees its container. The original is
+/// read and never changed, and `current` appears only when the copy is
+/// complete. Returns whether data was copied.
+#[cfg(any(target_os = "macos", test))]
+fn import_sandboxed(home: &Path, current: &AppPaths, legacy: &AppPaths) -> CoreResult<bool> {
+    let Ok(inside) = legacy.data_dir.strip_prefix(home) else {
+        return Ok(false);
+    };
+    let source = home.join(LEGACY_CONTAINER).join(inside);
+    if current.data_dir.exists() || legacy.data_dir.exists() || !source.is_dir() {
+        return Ok(false);
+    }
+    let (Some(parent), Some(name)) = (current.data_dir.parent(), current.data_dir.file_name())
+    else {
+        return Ok(false);
+    };
+    std::fs::create_dir_all(parent).map_err(|e| CoreError::io(parent, e))?;
+    let part = parent.join(format!(
+        ".{}-import-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    let copied = copy_tree(&source, &part).and_then(|()| {
+        std::fs::rename(&part, &current.data_dir).map_err(|e| CoreError::io(&current.data_dir, e))
+    });
+    if copied.is_err() {
+        // Only the unfinished copy made above.
+        let _ = std::fs::remove_dir_all(&part);
+    }
+    copied.map(|()| true)
+}
+
+/// Copy the folders and regular files of `from`; links are left out.
+#[cfg(any(target_os = "macos", test))]
+fn copy_tree(from: &Path, to: &Path) -> CoreResult<()> {
+    create_private_dir(to)?;
+    for entry in std::fs::read_dir(from).map_err(|e| CoreError::io(from, e))? {
+        let entry = entry.map_err(|e| CoreError::io(from, e))?;
+        let (path, dest) = (entry.path(), to.join(entry.file_name()));
+        let kind = entry.file_type().map_err(|e| CoreError::io(&path, e))?;
+        if kind.is_dir() {
+            copy_tree(&path, &dest)?;
+        } else if kind.is_file() {
+            std::fs::copy(&path, &dest).map_err(|e| CoreError::io(&path, e))?;
+        }
+    }
+    Ok(())
 }
 
 /// Read the 32-byte secret in `path`, or create it (random, owner-only) when
@@ -209,6 +272,46 @@ mod tests {
             AppPaths::pick(current.clone(), legacy.clone()).data_dir,
             current.data_dir
         );
+    }
+
+    #[test]
+    fn data_of_the_sandboxed_mac_alphas_is_copied_once_and_kept() {
+        let tmp = tempfile::tempdir().expect("test step");
+        let home = tmp.path();
+        let at = |name: &str| {
+            let mut p = AppPaths::rooted_at(home);
+            p.data_dir = home.join("Library/Application Support").join(name);
+            p
+        };
+        let (current, legacy) = (at("handuFORGE"), at("handu-Data-Studio"));
+
+        // No alpha was installed.
+        assert!(!import_sandboxed(home, &current, &legacy).expect("nothing"));
+        assert!(!current.data_dir.exists());
+
+        let old = home
+            .join(LEGACY_CONTAINER)
+            .join("Library/Application Support/handu-Data-Studio");
+        std::fs::create_dir_all(old.join("projects/P.hdw")).expect("test step");
+        std::fs::write(old.join("app.sqlite"), "old").expect("test step");
+        std::fs::write(old.join("projects/P.hdw/q.sql"), "SELECT 1").expect("test step");
+        assert!(import_sandboxed(home, &current, &legacy).expect("copied"));
+        let read = |p: PathBuf| std::fs::read_to_string(p).expect("test step");
+        assert_eq!(read(current.data_dir.join("app.sqlite")), "old");
+        assert_eq!(
+            read(current.data_dir.join("projects/P.hdw/q.sql")),
+            "SELECT 1"
+        );
+        assert_eq!(read(old.join("app.sqlite")), "old", "the original stays");
+        let left = std::fs::read_dir(home.join("Library/Application Support"))
+            .expect("test step")
+            .count();
+        assert_eq!(left, 1, "no unfinished copy is left");
+
+        // Never again: what the app wrote since then is not replaced.
+        std::fs::write(current.data_dir.join("app.sqlite"), "new").expect("test step");
+        assert!(!import_sandboxed(home, &current, &legacy).expect("kept"));
+        assert_eq!(read(current.data_dir.join("app.sqlite")), "new");
     }
 
     #[test]

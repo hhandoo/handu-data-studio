@@ -719,6 +719,19 @@ mod tests {
         assert_eq!(out.rows, 5);
     }
 
+    /// A path that starts with one separator: `/` and this is a network or
+    /// device form of `path` that still opens the local file, so a check
+    /// that misses it shows. Linux reads `//tmp/x` as `/tmp/x`; Windows reads
+    /// `//./C:/x` as the local `C:/x`.
+    fn after_slash(path: &std::path::Path) -> String {
+        let text = path.display().to_string();
+        if cfg!(windows) {
+            format!("/./{}", text.replace('\\', "/"))
+        } else {
+            text
+        }
+    }
+
     /// HDS-088 on Windows: DuckDB looks a path up (an SMB sign-in for
     /// `\\host\share`) before its file allowlist refuses it. A view or macro
     /// of a browsed DuckDB file that names a network path, or computes a path
@@ -727,11 +740,9 @@ mod tests {
     #[test]
     fn duckdb_file_views_naming_network_paths_are_refused_before_duckdb_binds_them() {
         let d = tempfile::tempdir().expect("tempdir");
-        // On Linux `//tmp/...` is the local /tmp, so DuckDB can create the
-        // views; on Windows the same text is a share on the host `tmp`.
         let csv = d.path().join("x.csv");
         std::fs::write(&csv, "a\n1\n").expect("write");
-        let net = quote_literal(&format!("/{}", csv.display()));
+        let net = quote_literal(&format!("/{}", after_slash(&csv)));
         let p = d.path().join("shared.duckdb");
         {
             let c = Connection::open(&p).expect("open");
@@ -748,7 +759,7 @@ mod tests {
                  CREATE VIEW via_table_macro AS SELECT * FROM tm();
                  CREATE VIEW nested AS SELECT * FROM orders WHERE id IN (SELECT 1 FROM unc_text);
                  CREATE VIEW leak AS SELECT * FROM read_csv_auto({net});",
-                local = quote_literal(&csv.display().to_string()),
+                local = quote_literal(&after_slash(&csv)),
             ))
             .expect("seed");
         }

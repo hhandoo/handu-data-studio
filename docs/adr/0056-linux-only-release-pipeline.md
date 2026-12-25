@@ -1,6 +1,6 @@
 # ADR-0056: Linux-only releases from one tested build
 
-- Status: Accepted
+- Status: Accepted; "Linux only" superseded by [ADR-0060](0060-windows-and-macos-return.md)
 - Date: 2026-12-22
 
 ## Context

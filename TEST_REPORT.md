@@ -2409,3 +2409,103 @@ CI on pull request #25 at `093928f` failed in "Tests": `crates/bridge/tests/sche
 - `wait_for_runs` returned once the first run had finished, and the test then looked at the newest, which was still running.
 
 The product behaviour is as documented. The test now writes `new.part` and renames it to `new.csv`, so the file appears whole. Five consecutive local runs of `cargo test -p hds_bridge --test scheduler` passed.
+
+## Release 0.2.0 (2026-12-24)
+
+- Pull request #25 (dev → main): CI run 51597368406 on `a9aff71` passed (Rust, App). Merged as `68c1e5b`.
+- Release run 51610024905: `prepare`, `signing-tool`, `package` and `publish` passed.
+- Published v0.2.0 (not a pre-release, marked Latest): AppImage, .deb, CycloneDX SBOM and SHA256SUMS. There is no `SHA256SUMS.sig`, so the in-app updater does not offer it.
+
+The published files were downloaded and checked on Ubuntu 24.04 under WSL2:
+
+| Check | Result |
+| --- | --- |
+| `sha256sum -c SHA256SUMS` | pass: AppImage, .deb and SBOM |
+| `dpkg-deb -f` | `handu-forge` `0.2.0` `amd64` |
+| AppImage extracted, .deb unpacked: `hds-runtime --version` | `hds-runtime 0.2.0` in both |
+| `handu_forge --print-components` under Xvfb, empty home folder, both packages | pass: engine and runtime 0.2.0, Flutter 3.50.3, Rust 1.100.1, Python 3.12.16, ipykernel 7.4.0, pandas 3.1.2, pyarrow 26.0.1, Java 17.0.21.1+2, Spark 4.2.1 |
+| App under Xvfb for 15 s, empty home folder, both packages | kept running |
+| `scripts/ci/smoke-bundle.sh`, both packages | **fail** on this machine: `lib/libdartjni.so: libjvm.so => not found` (HDS-142). The library was not loaded during the 15 s run (`LD_DEBUG=files`), and the script passed on GitHub's runner |
+
+Not covered: installing the .deb, use on a real desktop, and the build-provenance attestation.
+
+## Local verification on the owner's machine (WSL2, 2026-12-24)
+
+The code of `a9aff71` (the 0.2.0 release commit's content), Ubuntu 24.04 under WSL2, Rust 1.100.1 and 1.89, Flutter 3.50.3. Steps ran one at a time with 6 build jobs and without debug info (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`) to save disk space.
+
+| Check | Result |
+| --- | --- |
+| `cargo test --workspace --locked --no-fail-fast` | pass: 631 passed, 0 failed, 18 ignored |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| MSRV: `cargo +1.89 check --workspace --locked` | pass |
+| `scripts/dev/verify-local.sh app`: Dart format, analyze and tests | pass: design_system 38, data_grid 10, sql_editor 51, app 331 |
+| Same: licences, `cargo audit` | pass, with 9 allowed warnings |
+| Same: end-to-end under Xvfb | pass: 15 passed, 1 skipped (`HDS_TEST_PYTHON` was not set) |
+| Same: release build, `hds-runtime` build, `smoke-bundle.sh` | pass. This bundle was built here, with Java 21 installed; the published packages still fail this script on this machine (HDS-142) |
+
+Not run: the PostgreSQL, MySQL and MariaDB steps (no Docker on this machine), and the tests that return early without their variables (HDS-141).
+
+## Local verification for 0.2.1 (2026-12-24)
+
+Commit `8dd8e79`, Ubuntu 24.04 under WSL2, Rust 1.100.1 and 1.89, Flutter 3.50.3, without debug info. **No Windows or macOS build has run yet**: linking, the installers, the macOS signature and the behaviour on those systems are not verified.
+
+| Check | Result |
+| --- | --- |
+| `cargo test --workspace --locked --no-fail-fast` | pass: 634 passed, 0 failed, 18 ignored. New: the Windows statement forms (2, HDS-123) and the import of macOS alpha data (1), both run on Linux |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`; MSRV 1.89 `cargo check` | pass |
+| `scripts/dev/cross-check.sh` (clippy for `x86_64-pc-windows-gnu` and `aarch64-apple-darwin`, stand-in C compilers) | pass for both. Its first run found lint errors on Windows in four crates, since fixed |
+| `scripts/dev/verify-local.sh app`: Dart format, analyze and tests | pass: design_system 38, data_grid 10, sql_editor 51, app 333 (new: Spark scripts planned on Windows and macOS) |
+| Same: licences, `cargo audit` | pass, with 9 allowed warnings |
+| Same: end-to-end under Xvfb | pass: 15 passed, 1 skipped (`HDS_TEST_PYTHON` was not set) |
+| Same: release build, `hds-runtime`, `smoke-bundle.sh` | pass, with the new check that `libdartjni.so` is not in the bundle (HDS-142; Java 21 is installed here, so the plugin builds it) |
+| `actionlint` 1.7.12 with shellcheck on `ci.yml` and `release.yml`; shellcheck on `scripts/ci`, `scripts/dev`, `macos.sh` and `fetch_pinned.sh` | pass |
+| `check-components.sh` against a stand-in program | accepts a right list; refuses a wrong version and a missing row |
+
+Not run: the PostgreSQL, MySQL and MariaDB steps (no Docker here), `package-windows.sh` and `package-macos.sh`, and the changed release workflow.
+
+## First CI run of 0.2.1 and its fixes (2026-12-25)
+
+CI run 51647949547 on `6e7b30b`: Rust and App passed; **Windows failed**: 36 Rust tests in 11 test programs; macOS was skipped. Causes: exports written by DuckDB never worked on Windows (HDS-144), a DuckDB file cannot be opened twice there (HDS-145, open), and tests that assumed Linux paths.
+
+After the fixes, on the same PC. The Windows test programs were built from Linux with Zig (`x86_64-pc-windows-gnu`, not the MSVC build CI makes) and run on Windows 10.0.26300:
+
+| Check | Result |
+| --- | --- |
+| `cargo test --locked --no-fail-fast` for hds-file-engine, hds-connectors, hds-git, hds-prep, hds-service and hds_bridge, on Linux | pass: 301 passed, 0 failed, 16 ignored |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
+| `scripts/dev/cross-check.sh` | pass for both systems, run before the `EXPLAIN` fix below |
+| Test programs on Windows | pass: 212 passed, 0 failed, 13 ignored in 20 programs, with every program that failed in CI. The first run of `shared_paths` failed: the Windows rule for pipeline SQL (HDS-123) refused harmless `EXPLAIN` options such as `FORMAT json`. Plain options are now accepted; the explained statement is still checked. After that fix the file engine and `shared_paths` tests passed again on both systems, and clippy passed |
+
+`scripts/dev/windows-tests.sh hds-git`, the script that repeats this, passed (6 programs).
+
+The network-path tests use `//./C:/...` on Windows: a device form that DuckDB opens as the local file, so a check that misses it shows.
+
+Not run: the other crates and the Dart tests on this code, a Windows build with MSVC, the installer, and anything on macOS.
+
+## Checks on the new machine for 0.2.1 (2026-12-25)
+
+Debian 13 (x86-64), Rust 1.100.1 and 1.89, Flutter 3.50.3, Docker 26.1.5. The code is `3a00ed9` plus the changes of this section: the Windows packaging script, `.gitattributes`, two tests that could not pass on macOS, and HDS-146.
+
+Found by reading the parts of the Windows and macOS jobs that have never run, before CI reached them:
+
+- `package-windows.sh` switched off Git Bash's path translation before `curl` ran, so the Inno Setup download would have failed. It is now switched off after the download.
+- Nothing kept LF line endings for the shell scripts and `Cargo.toml` on Windows. `.gitattributes` does now; in a clone with `core.autocrlf=true` both files were CRLF without it and LF with it.
+- Three tests written after macOS last ran would fail there. `pip_runs_in_an_empty_private_folder` used GNU `stat -c`, and `a_push_address_that_is_not_utf8_is_refused` made a folder name macOS refuses; both are portable now. `writes_never_go_through_a_link_put_at_the_temporary_name` showed a real defect, HDS-146, which is fixed; the test is not limited to Linux.
+
+| Check | Result |
+| --- | --- |
+| `scripts/dev/verify-local.sh rust`: version, fmt, clippy, workspace tests, PostgreSQL 16, MySQL 8.4, MariaDB 11.4, Rust 1.89 | pass; workspace tests 638 passed, 0 failed, 18 ignored |
+| Tests of the 8 crates that export or use exports, in a copy where every export takes the macOS way (no `/proc/self/fd`) | pass: 346 passed, 0 failed, 15 ignored |
+| `scripts/dev/cross-check.sh`, both systems | pass |
+| Licence checks, end-to-end tests under Xvfb, `flutter build linux --release`, `hds-runtime`, `smoke-bundle.sh` | pass; end-to-end 15 passed, 1 skipped |
+| Dart format, analyze and tests (no Dart file changed since) | pass: app 333, design_system 38, data_grid 10, sql_editor 51 |
+| `cargo audit` | pass, 9 allowed warnings |
+| Workspace tests with the temporary folder behind a link, as on macOS, before the HDS-146 fix | 632 passed, 2 failed: both ask for a lowercase path, on Linux only, and the link's name had capitals. They passed behind a lowercase link |
+
+An earlier database run reported 4 failures in the background runtime tests. It was started with `docker` as the main group, and the tests then treat folders of the user's own group as open to others. With the user's own group they pass.
+
+Not run: anything on Windows or macOS with these changes, `package-windows.sh`, `package-macos.sh`, and the notebook tests that need `HDS_TEST_PYTHON`.
+
+### Second CI run of 0.2.1
+
+CI run 51715224077 on `3a00ed9`, without the changes above: Rust and App passed. On Windows the Rust tests passed (568 passed, 0 failed, 18 ignored), so the 36 failures of the first run are fixed in the MSVC build too, and `flutter build windows --release` passed for the first time in this pipeline. **`package-windows.sh` failed** with `curl: (23)`, the download fault described above. macOS was skipped. The installer and everything on macOS have still not run.

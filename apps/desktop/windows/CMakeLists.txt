@@ -57,6 +57,11 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# path_provider_android brings in the jni plugin, whose library is only used on
+# Android but is built wherever a JDK is found, with that JDK's folder as its
+# search path. Nothing loads it here, so it stays out of the bundle (HDS-142).
+list(REMOVE_ITEM PLUGIN_BUNDLED_LIBRARIES "$<TARGET_FILE:jni>")
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
@@ -86,6 +91,12 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# The Visual C++ runtime (vcruntime140.dll, msvcp140.dll, ...), which a new
+# Windows does not have, next to the program (ADR-0060).
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${INSTALL_BUNDLE_LIB_DIR}")
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT Runtime)
+include(InstallRequiredSystemLibraries)
 
 # Copy the native assets provided by the hook/build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")

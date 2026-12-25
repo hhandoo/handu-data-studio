@@ -585,13 +585,14 @@ mod tests {
         let store = EnvStore::new(dir.path().join("envs"));
         let bin = dir.path().join("envs").join("work").join("bin");
         fs::create_dir_all(&bin).expect("bin");
-        // A stand-in interpreter that records where it was started.
+        // A stand-in interpreter that records where it was started (GNU
+        // stat, or the one of macOS).
         let record = dir.path().join("record");
         let fake = bin.join("python3");
         fs::write(
             &fake,
             format!(
-                "#!/bin/sh\n{{ pwd -P; ls -A; stat -c %a .; }} > '{}'\necho done\n",
+                "#!/bin/sh\n{{ pwd -P; ls -A; stat -c %a . 2>/dev/null || stat -f %Lp .; }} > '{}'\necho done\n",
                 record.display()
             ),
         )

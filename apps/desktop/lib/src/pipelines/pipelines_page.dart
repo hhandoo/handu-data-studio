@@ -427,12 +427,13 @@ class _PipelineEditorState extends State<_PipelineEditor> {
               PopupMenuItem<String>(
                 key: ValueKey<String>('add-${t.type}'),
                 value: t.type,
+                enabled: !isPlannedHere(t.type),
                 child: ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(t.icon, size: 18),
-                  title: Text(t.label),
-                  subtitle: Text(t.summary),
+                  title: Text(isPlannedHere(t.type) ? '${t.label} (planned)' : t.label),
+                  subtitle: Text(isPlannedHere(t.type) ? 'Spark comes with the Linux packages only for now' : t.summary),
                 ),
               ),
           ],

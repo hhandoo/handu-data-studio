@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 /// A pipeline document as the app edits it: the JSON map the engine reads
@@ -197,6 +198,11 @@ final List<ActivityType> activityTypes = <ActivityType>[
   ),
   ActivityType('fail', 'Fail', Icons.report_outlined, 'Fail the activity with a message', () => <String, Object?>{'message': ''}),
 ];
+
+/// Whether [type] cannot run on this system yet: Spark and its Java are
+/// bundled in the Linux packages only (ADR-0060).
+bool isPlannedHere(String type) =>
+    type == 'spark' && (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS);
 
 ActivityType? activityType(String? type) => activityTypes.where((ActivityType t) => t.type == type).firstOrNull;
 

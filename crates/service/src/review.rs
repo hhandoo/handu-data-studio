@@ -717,21 +717,31 @@ mod tests {
         }
     }
 
+    /// `path` as an absolute path on this system: on a drive on Windows.
+    fn at(path: &str) -> String {
+        format!("{}{path}", if cfg!(windows) { "C:" } else { "" })
+    }
+
+    fn absolute(path: &str) -> PathBuf {
+        PathBuf::from(at(path))
+    }
+
     #[test]
     fn destinations_inside_the_project() {
-        let p = Path::new("/work/proj");
-        assert!(inside_project("/work/proj/out/a.csv", Some(p)));
-        assert!(!inside_project("/work/proj/../secret.csv", Some(p)));
+        let p = absolute("/work/proj");
+        let p = p.as_path();
+        assert!(inside_project(&at("/work/proj/out/a.csv"), Some(p)));
+        assert!(!inside_project(&at("/work/proj/../secret.csv"), Some(p)));
         assert!(!inside_project(
-            "/work/proj/.git/hooks/post-checkout",
+            &at("/work/proj/.git/hooks/post-checkout"),
             Some(p)
         ));
-        assert!(!inside_project("/work/proj/.GIT/config", Some(p)));
-        assert!(!inside_project("/work/projx/a.csv", Some(p)));
-        assert!(!inside_project("/work/proj", Some(p)));
+        assert!(!inside_project(&at("/work/proj/.GIT/config"), Some(p)));
+        assert!(!inside_project(&at("/work/projx/a.csv"), Some(p)));
+        assert!(!inside_project(&at("/work/proj"), Some(p)));
         assert!(!inside_project("out/a.csv", Some(p)));
-        assert!(!inside_project("/work/proj/a.csv", None));
-        assert!(!inside_project("/home/me/.bashrc", Some(p)));
+        assert!(!inside_project(&at("/work/proj/a.csv"), None));
+        assert!(!inside_project(&at("/home/me/.bashrc"), Some(p)));
     }
 
     /// Review C15: Windows reads `.git.`, `.git ` (trailing dots and
@@ -739,7 +749,8 @@ mod tests {
     /// `.git` folder deeper down (a nested repository) runs hooks too.
     #[test]
     fn windows_spellings_of_git_are_not_inside() {
-        let p = Path::new("/work/proj");
+        let p = absolute("/work/proj");
+        let p = p.as_path();
         for dest in [
             "/work/proj/.git./hooks/post-checkout",
             "/work/proj/.git /hooks/post-checkout",
@@ -749,14 +760,14 @@ mod tests {
             "/work/proj/.git::$INDEX_ALLOCATION/hooks/post-checkout",
             "/work/proj/vendor/lib/.git/hooks/post-checkout",
         ] {
-            assert!(!inside_project(dest, Some(p)), "{dest}");
+            assert!(!inside_project(&at(dest), Some(p)), "{dest}");
         }
         for dest in [
             "/work/proj/.github/x.csv",
             "/work/proj/git/x.csv",
             "/work/proj/.gitx",
         ] {
-            assert!(inside_project(dest, Some(p)), "{dest}");
+            assert!(inside_project(&at(dest), Some(p)), "{dest}");
         }
     }
 

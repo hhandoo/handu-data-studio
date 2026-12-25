@@ -1456,7 +1456,14 @@ fn recipe_sql_can_open_only_the_recipe_sources() {
     let readers = [
         format!("read_text({secret_lit})"),
         format!("read_csv_auto({secret_lit})"),
-        format!("read_text({})", lit(&format!("/{}", secret.display()))),
+        format!(
+            "read_text({})",
+            lit(&if cfg!(windows) {
+                format!("//./{}", secret.display())
+            } else {
+                format!("/{}", secret.display())
+            })
+        ),
         format!("glob({})", lit(&format!("{}/*", outside.path().display()))),
         format!("query_table({secret_lit})"),
         format!("query('SELECT * FROM read_text(''{}'')')", secret.display()),

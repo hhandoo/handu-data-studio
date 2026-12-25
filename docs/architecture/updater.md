@@ -47,9 +47,9 @@ Automatic checks run asynchronously after startup (never blocking it) when enabl
 
 | Package | Action |
 | --- | --- |
-| Windows `-setup.exe` | Launch the signed installer; the app exits so files can be replaced. |
-| Windows `.msix` | Open with the system App Installer. |
-| macOS `.dmg` | Open the disk image; the user drags the app (Gatekeeper validates signature/notarization). |
+| Windows `-setup.exe` | Launch the installer (not code-signed yet, ADR-0060); the app exits so files can be replaced. |
+| Windows `.msix` | Open with the system App Installer (no release has made one). |
+| macOS `.dmg` | Open the disk image; the user drags the app (not notarised yet, so Gatekeeper asks, ADR-0060). |
 | Linux AppImage | Replace the running AppImage atomically, keeping `<name>.previous` for rollback; restart. |
 | Linux `.deb`/`.rpm` | Show the exact command (`sudo apt install ./file.deb` / `sudo dnf install ./file.rpm`); no privilege escalation by the app. |
 | Android `.apk` | Hand the verified APK to the system package installer, which asks the user to confirm. |
