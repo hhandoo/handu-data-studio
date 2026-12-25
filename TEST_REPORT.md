@@ -2509,3 +2509,39 @@ Not run: anything on Windows or macOS with these changes, `package-windows.sh`, 
 ### Second CI run of 0.2.1
 
 CI run 51715224077 on `3a00ed9`, without the changes above: Rust and App passed. On Windows the Rust tests passed (568 passed, 0 failed, 18 ignored), so the 36 failures of the first run are fixed in the MSVC build too, and `flutter build windows --release` passed for the first time in this pipeline. **`package-windows.sh` failed** with `curl: (23)`, the download fault described above. macOS was skipped. The installer and everything on macOS have still not run.
+
+### Third CI run of 0.2.1
+
+CI run 51733432809 on `f0040b3`, 2026-12-25: all four jobs passed, in 4 hours 25 minutes.
+
+| Job | Result |
+| --- | --- |
+| Rust | 721 passed, 0 failed, 18 ignored (sum of all steps, so tests that ran in more than one step count more than once) |
+| App | app 333, design_system 38, data_grid 10, sql_editor 51 passed; end-to-end 15 passed, 1 skipped |
+| Windows | 568 passed, 0 failed, 18 ignored. `package-windows.sh`: installed, components listed, app ran 15 s |
+| macOS | 635 passed, 0 failed, 18 ignored, with the `without_handle_paths_*` tests of HDS-146. `package-macos.sh`: signature intact, components listed, app ran 15 s. Gatekeeper rejects the app, as expected without a Developer ID |
+
+## Release 0.2.1 (2026-12-25)
+
+Pull request #26 was merged as `41edcc1`, and release run 51770138958 passed all four jobs. The release is public, marked latest, and its tag is on that commit. The files were downloaded again and checked:
+
+| Check | Result |
+| --- | --- |
+| Expected files: AppImage, `.deb`, Windows installer, macOS disk image, SBOM, `SHA256SUMS` | all present |
+| `sha256sum -c SHA256SUMS` | 5 of 5 OK |
+| Provenance records on GitHub | each of the 5 files has one that names its checksum, `release.yml` on `main`, commit `41edcc1` and this run |
+| Release notes | the "Fixed" part of 0.2.1, the system warnings and the note about the updater were read |
+
+Not checked: the signatures of the provenance records (`gh` 2.46.0 here has no `attestation` command), and the apps by hand on Windows, macOS or Linux. No update signing key is set, so there is no `SHA256SUMS.sig` and the in-app updater does not offer this release.
+
+## Documentation and screenshots (2026-12-25)
+
+On `dev` after 0.2.1; no code changed.
+
+| Check | Result |
+| --- | --- |
+| `xvfb-run -a flutter test integration_test/ui_tour_test.dart -d linux` with `HDS_SHOTS` | pass, 1 test. It saved 51 screenshots; 8 of them, cropped to 1600×850, are in `docs/images` |
+| Links and anchors inside the repository, in README, SUPPORT, `docs/README.md` and the user pages | all found |
+| README rendered by GitHub's Markdown service, and its diagram by Mermaid 11 | looked at: images, tables and diagram show |
+
+The recipe step count in the README, the user guide and DEVELOPMENT_STATUS was corrected from 22 to 21, the number in `StepKind` and in the app's step list.

@@ -11,21 +11,21 @@ body:
     id: version
     attributes:
       label: Version
-      description: Settings → About shows the version.
+      description: Settings → About shows the version. Copy under Components gives the full list.
     validations:
       required: true
   - type: dropdown
     id: os
     attributes:
       label: Operating system
-      options: [Windows, macOS, Linux, Android, iOS]
+      options: [Linux, Windows, macOS]
     validations:
       required: true
   - type: input
     id: package
     attributes:
       label: Package type
-      description: e.g. setup.exe, MSIX, DMG, AppImage, deb, rpm, built from source
+      description: e.g. setup.exe, DMG, AppImage, deb, built from source
   - type: textarea
     id: steps
     attributes:

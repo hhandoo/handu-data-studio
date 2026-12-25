@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report vulnerabilities privately using GitHub's **"Report a vulnerability"** (private security advisory) on the official repository. Do not open a public issue for security problems.
+Please report vulnerabilities privately with [**Report a vulnerability**](https://github.com/hhandoo/handu-forge/security/advisories/new) (a private GitHub security advisory). Do not open a public issue for security problems.
 
 Include the affected version, platform, reproduction steps and impact. We aim to acknowledge reports within 5 working days.
 

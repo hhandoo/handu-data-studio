@@ -4,14 +4,14 @@ handuFORGE is published on the repository's GitHub Releases page. Each release h
 
 | System | File | Notes |
 | --- | --- | --- |
-| Linux x86-64 | `handu-forge-<version>-linux-x64.deb` | Debian, Ubuntu and derivatives. Needs `libgtk-3-0` and `libsecret-1-0`. |
+| Linux x86-64 | `handu-forge-<version>-linux-x64.deb` | Debian, Ubuntu and derivatives. Needs `libgtk-3-0` and `libsecret-1-0`. Built and checked on Ubuntu 24.04; older systems have not been tried. |
 | Linux x86-64 | `handu-forge-<version>-linux-x64.AppImage` | Other distributions; make it executable and run it. |
 | Windows x64 | `handu-forge-<version>-windows-x64-setup.exe` | Installs per user or for all users. |
-| macOS (Apple silicon, Intel) | `handu-forge-<version>-macos-<arm64 or x64>.dmg` | macOS 12 or later. |
+| macOS (Apple Silicon) | `handu-forge-<version>-macos-arm64.dmg` | macOS 12 or later. There is no Intel version. |
 | All | `SHA256SUMS`, `SHA256SUMS.sig` | Checksums, and their Ed25519 signature when the release was signed. |
 | All | `handu-forge-<version>-sbom.cdx.json` | Software bill of materials (CycloneDX). |
 
-Releases with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. The app is in alpha: keep backups of projects you care about. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Releases with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. The app is young: keep backups of projects you care about. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## Check the download
 
@@ -19,7 +19,7 @@ Releases with a suffix (`-alpha.N`, `-beta.N`, `-rc.N`) are pre-releases. The ap
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-The in-app updater checks the signature itself, and refuses an update without a valid one.
+The in-app updater checks the signature itself, and refuses an update without a valid one. Releases up to 0.2.1 have no `SHA256SUMS.sig`, so install new versions by hand for now.
 
 ## Linux
 
@@ -38,11 +38,11 @@ chmod +x handu-forge-<version>-linux-x64.AppImage
 
 ## Windows
 
-Run the setup program. Windows SmartScreen may warn about an unrecognised publisher while releases are not code-signed. Schedules run only while the app is open: the background runtime is not included on Windows yet.
+Run the setup program. Releases are not code-signed yet, so Windows SmartScreen may warn about an unrecognised publisher: choose **More info**, then **Run anyway**. With Smart App Control on, Windows blocks the installer and offers no way round. Schedules run only while the app is open: the background runtime is not included on Windows yet.
 
 ## macOS
 
-Open the `.dmg` and drag the app to Applications. Until releases are signed and notarised, macOS blocks the first start; open it with right-click → Open. Schedules run only while the app is open: the background runtime is not included on macOS yet.
+Open the `.dmg` and drag the app to Applications. Until releases are signed and notarised, macOS refuses the first start. After that refusal, open **System Settings → Privacy & Security** and choose **Open Anyway**. Schedules run only while the app is open: the background runtime is not included on macOS yet.
 
 ## Upgrading
 

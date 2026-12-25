@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation: a new README with screenshots, a documentation index and a support page. The installation guide, user guide and known issues are up to date for 0.2.1.
+
 ## [0.2.1] - 2026-12-24
 
 Windows x64 and macOS (Apple Silicon) are back, next to Linux (ADR-0060).

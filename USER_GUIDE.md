@@ -7,7 +7,7 @@ handuFORGE is a desktop workbench for data that runs on your computer. It needs 
 
 Everything else stays on your computer. [INSTALLATION.md](INSTALLATION.md) covers installing it. [KNOWN_ISSUES.md](KNOWN_ISSUES.md) lists what does not work yet.
 
-This guide covers the version on the `dev` branch (0.2.0). Features marked "Linux" have only been tested on Linux.
+This guide covers version 0.2.1. Features marked "Linux" work only there.
 
 ## The window
 
@@ -82,14 +82,14 @@ Projects never contain passwords. Removed items go to the project's history fold
 
 - **Files:** notebooks are `.ipynb` files in the project.
 - **Cells:** Python, SQL, Markdown and raw cells. Run one, run all, interrupt and restart. Outputs, input prompts and parameters are supported.
-- **Python:** you choose it yourself, a Python 3 with `ipykernel` installed. The app does not bundle Python yet, and it never searches your system for one.
+- **Python:** the Linux packages carry Python 3.12 with ipykernel, pandas and pyarrow. On Windows and macOS you choose a Python 3 with `ipykernel` installed. The app never searches your system for one.
 - **Environments:** created and filled offline, from wheels or requirements files you provide.
 - **Trust:** a notebook from someone else opens untrusted, and runs nothing until you trust it.
 - **The `hds` module** in Python cells reads and writes project data: `hds.table`, `hds.sql`, `hds.write`, `hds.params`, `hds.output`.
 
 ## Data Preparation (Ctrl+5)
 
-A recipe is a list of steps applied to a file, a sheet or a table of an open connection. There are 22 kinds of step, covering:
+A recipe is a list of steps applied to a file, a sheet or a table of an open connection. There are 21 kinds of step, covering:
 - columns, filters and cleaning;
 - text and dates;
 - grouping, pivots and window functions;
