@@ -1,12 +1,20 @@
 # Master prompt: handover to a new Claude session
 
-_Written 2026-12-24 at the end of a long cloud session, for a new Claude Code session on the owner's own machine (WSL). It records what was done, what is left, how the owner wants work done, and how to use local compute to work faster and spend fewer tokens. Facts here were true on 2026-12-24. Check the repository (git log, the docs named below) before acting on anything that may have moved._
+_Updated 2026-12-25 for a new Claude Code session on a new machine. It records what was done, what is left, how the owner wants work done, and how to test locally. Everything needed is in the repository; nothing has to be copied from the old machine. Check the live state before acting on anything that may have moved._
 
 ---
 
 ## 1. Paste this into the new session
 
-> You are continuing development of handuFORGE in this repository. Read, in order: CLAUDE.md, MASTER_PROMPT.md (all of it), the "Starting a new session" and "Next steps" sections at the top of DEVELOPMENT_STATUS.md, and docs/plans/windows-macos-0.2.1.md (its critique at the end wins where it disagrees with the plan). Then check the live state: `git log --oneline -15`; whether pull request #25 (0.2.0 for Linux) is merged; whether the v0.2.0 release is published on GitHub. Report what you find in a few lines, then continue with the first unfinished item in MASTER_PROMPT.md section 5. Work and test locally on this machine (scripts/dev/verify-local.sh). Do not push, open pull requests, run GitHub Actions or publish anything without asking me first. Follow CLAUDE.md's rules exactly: never fabricate, never claim a test passed that you did not see pass.
+First, on the new machine:
+
+```bash
+git clone -b dev https://github.com/hhandoo/handu-forge.git
+```
+
+Then start Claude Code in that folder and paste:
+
+> You are continuing development of handuFORGE in this repository, on a new machine. Read, in order: CLAUDE.md, MASTER_PROMPT.md (all of it), and the "Starting a new session" and "Next steps" sections at the top of DEVELOPMENT_STATUS.md. Then check the live state: `git log --oneline -15`, whether pull request #26 (0.2.1, Windows and macOS) is merged, and the result of its latest CI run. Check which tools from MASTER_PROMPT.md section 8 are missing here and ask me before installing any. Report what you find in a few lines, then continue with the first unfinished item in section 5. Work and test locally first. Do not push, open or merge pull requests, or publish anything without asking me. Follow CLAUDE.md's rules exactly: never fabricate, never claim a test passed that you did not see pass.
 
 ---
 
@@ -32,10 +40,24 @@ _Written 2026-12-24 at the end of a long cloud session, for a new Claude Code se
 | 0.2.0-alpha.1/.2 | 2026-12-22 | Linux | Rebrand to handuFORGE; Linux-only pipeline (ADR-0056) |
 | 0.2.0-alpha.3 | 2026-12-24 | Linux | Security-scan fixes F4–F66 and C3–C106, licence items L3 and L5 (ADR-0059) |
 | **0.2.0** (first stable) | 2026-12-24 | Linux | Pull request #25, merged as `68c1e5b`. Includes the Components list (planned as alpha.4 and folded in), the HDS-141 CI database tests, and a release-notes fix. |
+| **0.2.1** | not released | Linux, Windows x64, macOS arm64 | Pull request #26, open on 2026-12-25 |
 
-**0.2.0 is published** and its files were checked (TEST_REPORT.md, "Release 0.2.0"). `smoke-bundle.sh` fails on machines without the GitHub runner's Java folder (HDS-142); the app itself is not affected.
+**0.2.0 is published** and its files were checked (TEST_REPORT.md, "Release 0.2.0").
 
-## 4. Done in the last session (2026-12-22 to 24), in short
+**0.2.1 is in pull request #26** (https://github.com/hhandoo/handu-forge/pull/26). Merging it publishes 0.2.1. Its first CI run (51647949547) passed both Linux jobs and failed on Windows with 36 Rust tests; macOS was skipped. The fixes are on `dev` in the commit "Windows: exports work...", with what was tested in TEST_REPORT.md, "First CI run of 0.2.1 and its fixes".
+
+## 4. Done recently, in short
+
+**2026-12-24 and 25: 0.2.1** (ADR-0060, CHANGELOG 0.2.1)
+
+- Windows and macOS CI jobs that test, package, install and check the app; the release publishes those files.
+- HDS-123: on Windows, pipeline SQL runs only in a fixed list of checked forms.
+- HDS-142: an unused Android library is out of the desktop bundle.
+- HDS-144: DuckDB exports never worked on Windows, because the app kept the temporary file open. Fixed in `crates/file_engine/src/export.rs`.
+- macOS: no App Sandbox; data of the 0.1.0 alphas is copied once.
+- `scripts/dev/cross-check.sh` and `scripts/dev/windows-tests.sh` (section 8).
+
+**2026-12-22 to 24: 0.2.0**
 
 Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
 
@@ -45,7 +67,7 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
 
   Open remainders are HDS-123 to HDS-140.
 - **Licence review** (docs/legal/licence-review-2026-12-22.md): L3 and L5 done; the others need counsel (section 6).
-- **CI** (.github/workflows/ci.yml) runs only on the dev → main pull request, in two jobs, one after the other:
+- **CI** (.github/workflows/ci.yml) runs only on the dev → main pull request, in jobs that run one after the other (`windows` and `macos` follow these two since 0.2.1):
   - `rust`: fmt, clippy, tests, then PostgreSQL 16 (TLS), MySQL 8.4 and MariaDB 11.4. The governance and service database tests run there too (HDS-141). MSRV 1.89.
   - `app`: Dart checks, licences, end-to-end tests under Xvfb, the release build, and a smoke test that includes the components check.
 - **Release** (release.yml) packages exactly the bundle CI tested; nothing is rebuilt.
@@ -59,26 +81,30 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
 
 ## 5. What is left, in order
 
-1. **0.2.0:** done (2026-12-24).
-2. **0.2.1, Windows x64 and macOS Apple Silicon.** The local part is done (ADR-0060): next are the pull request, with the owner's go-ahead, and its CI rounds. Background: Follow `docs/plans/windows-macos-0.2.1.md`. The owner's decisions are final:
-   - No bundled Python, Java or Spark, and no background runtime, on Windows/macOS; show them as "planned".
-   - Unsigned installers, ad-hoc signed on macOS.
-   - Fix HDS-123 (UNC/network paths in SQL can leak the NTLM hash on Windows) before release.
+1. **Get pull request #26 green.** Read the latest CI run first. If a job failed, read its log, find every failure and its cause, fix them together, test locally, then ask before pushing.
+   - **Windows:** the Rust tests are the part that failed before. The MSVC release build, `package-windows.sh`, the installer and the app check have never run.
+   - **macOS:** nothing has run yet. Watch for temporary folders behind a link (`/var` is `/private/var`) and paths with capital letters.
+   - Expect more than one round. A full round takes about 3.5 to 5 hours, plus any wait for a macOS machine; the two Linux jobs take about 1 hour 45 minutes.
+   - Do not merge until all four jobs are green. `main` has no rule that enforces this.
+2. **Release 0.2.1.** After the owner agrees, merge #26; that publishes it. The changed `release.yml` runs for the first time then. Check the date of the 0.2.1 section in CHANGELOG.md before the merge. Afterwards check the published files as was done for 0.2.0 (docs/release/release-checklist.md), and record it. The owner's decisions for 0.2.1 are final:
+   - No bundled Python, Java or Spark, and no background runtime, on Windows and macOS; they show as "planned".
+   - Unsigned Windows installer, ad-hoc signed macOS app.
    - No macOS Intel build.
-
-   Work through the plan's checklist from step 3. The local cross-target checks (`cargo check`/`clippy --target x86_64-pc-windows-gnu` and `aarch64-apple-darwin`) catch compile errors before any CI round. Expect 3–5 CI rounds on GitHub's Windows/macOS runners; past failures surfaced one per round. Ask the owner before opening that pull request.
 3. **Android** has never been built. It is a porting project, not a release step: notebooks, Spark, the background runtime and the OS credential vault are desktop-only. Plan it separately with the owner after 0.2.1.
 4. **Open issues** (ISSUE_REGISTER.md; none Critical):
    - **HDS-113 / HDS-114** (window frame and desktop integration): fixed, but not yet seen on a real KDE desktop. The owner can check on their machine.
    - **HDS-117** (release supply chain): partly fixed. Whether to stop using cached builds in release CI is the owner's decision.
-   - **Windows-only:** HDS-041 (no cell interrupt) and HDS-125 (unencrypted loopback kernel channel). Decide during 0.2.1.
+   - **Windows-only:** HDS-041 (no cell interrupt) and HDS-125 (unencrypted loopback kernel channel). Not decided yet.
    - **HDS-115:** `cargo audit` warnings, allowed in CI's audit list.
+   - **HDS-143:** macOS may ask again for saved passwords after an update, until the app has a Developer ID.
+   - **HDS-145:** on Windows a DuckDB file cannot be open in two places at once, such as a connection and a scheduled pipeline.
    - **HDS-124 to HDS-134:** Low or Medium remainders of the security fixes, each with its gap described.
    - **HDS-136 to HDS-140:** behaviour changes, by design.
    - **HDS-141:** the bundle, Spark and old-Python tests still skip silently when their variables are unset.
 5. **The owner's own items:**
    - Check that the `HDS_GITHUB_REPOSITORY` Actions variable names `handu-forge`, if it is set.
-   - Branch protection on `main` requiring the "Rust" and "App" checks (ADR-0056).
+   - Branch protection on `main` requiring all four checks: Rust, App, Windows and macOS (ADR-0060).
+   - Dependabot pull requests #11 to #18 are open against `dev`.
 
 ## 6. Decisions only the owner (or counsel) can make
 
@@ -105,6 +131,7 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
   - `#[frb(sync)]` functions must be cheap.
   - Never hand-edit generated bindings. Run `flutter_rust_bridge_codegen generate` in apps/desktop after changing `crates/bridge/src/api`.
 - **Security constraints:** no accounts, no telemetry, no cloud services. The only network use is user-configured databases, GitHub Releases update checks and downloads the user approves, and Git sync the user starts. Secrets live only in the OS vault or the encrypted credential file, and are never logged.
+- **Disk space is limited on the owner's machine**, and other programs share it. Run one heavy build at a time with a memory limit, delete build output after testing, and check free space first. WSL's disk file grows and does not shrink by itself. Parallel builds without a limit crashed WSL twice. Never stop programs you did not start.
 - **The owner prefers** short plain answers, honest time estimates, and being told plainly when something failed.
 
 ## 8. Using local compute well (speed and tokens)
@@ -114,6 +141,8 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
   - Docker, xvfb, openssl, python3, `cargo install cargo-audit`.
   - Linux build packages from `scripts/ci/linux-deps.sh`.
   - Optionally a Python 3.11+ with ipykernel, set as `HDS_TEST_PYTHON` so the notebook tests run.
+- **GitHub:** `gh auth login` is needed to read CI logs and open pull requests.
+- **Limits for a heavy build:** `systemd-run --user --wait --pipe --collect -p MemoryMax=16G -p Nice=10 <script>`, with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` to keep build folders small. Start it from a script that changes to the repository folder itself.
 - **One command runs CI's checks locally:** `scripts/dev/verify-local.sh` (all steps), or `quick` (fmt, clippy, Rust tests), `rust` (plus the databases in Docker and MSRV), or `app` (Dart, licences, audit, end-to-end, release build, smoke).
   - Build folders persist, so reruns after small changes are fast.
   - On a fast machine, a full run should take well under CI's hour (an estimate).
@@ -125,7 +154,10 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
   - Keep long builds and tests in background shells and look only at summaries.
   - Don't re-derive facts this file or the docs already state.
   - Use subagents or workflows for genuinely parallel work: independent reviews, or a fan-out over many files.
-- **Windows and macOS cannot be built in WSL.** Cross-target `cargo check`/`clippy` catches compile errors locally. Real builds need native Windows, a Mac, or GitHub's runners.
+- **Windows and macOS from Linux:**
+  - `scripts/dev/cross-check.sh` finds Rust compile errors and lints for both systems.
+  - `scripts/dev/windows-tests.sh <crate>...` builds Rust tests for Windows and runs them on the PC's own Windows from WSL. It found and confirmed the fixes for the first failed Windows run. It uses the GNU target, not CI's MSVC build.
+  - The Windows app, the installer and everything on macOS need GitHub's runners, or a real machine.
 
 ## 9. Where to look
 
@@ -135,11 +167,12 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
 - **TEST_REPORT.md:** every verified run.
 - **CHANGELOG.md:** what each release contains.
 - **IMPLEMENTATION_PLAN.md:** the roadmap.
-- **docs/adr/:** decisions 0001–0059. The most relevant now:
-  - 0056: Linux-only pipeline;
+- **docs/adr/:** decisions 0001–0060. The most relevant now:
+  - 0056: how a release is made (its Linux-only part is replaced by 0060);
   - 0057: native Linux frame;
   - 0058: design language;
-  - 0059: confined SQL and paths.
-- **docs/plans/windows-macos-0.2.1.md:** the next big piece of work.
+  - 0059: confined SQL and paths;
+  - 0060: Windows and macOS return.
+- **docs/plans/windows-macos-0.2.1.md:** the plan behind 0.2.1.
 - **docs/release/release-checklist.md:** how a release works.
 - **docs/security/scan-2026-12-22.md** and **docs/legal/licence-review-2026-12-22.md:** the security and licence reviews.
