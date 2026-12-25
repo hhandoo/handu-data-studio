@@ -2481,3 +2481,27 @@ After the fixes, on the same PC. The Windows test programs were built from Linux
 The network-path tests use `//./C:/...` on Windows: a device form that DuckDB opens as the local file, so a check that misses it shows.
 
 Not run: the other crates and the Dart tests on this code, a Windows build with MSVC, the installer, and anything on macOS.
+
+## Checks on the new machine for 0.2.1 (2026-12-25)
+
+Debian 13 (x86-64), Rust 1.100.1 and 1.89, Flutter 3.50.3, Docker 26.1.5. The code is `3a00ed9` plus the changes of this section: the Windows packaging script, `.gitattributes`, two tests that could not pass on macOS, and HDS-146.
+
+Found by reading the parts of the Windows and macOS jobs that have never run, before CI reached them:
+
+- `package-windows.sh` switched off Git Bash's path translation before `curl` ran, so the Inno Setup download would have failed. It is now switched off after the download.
+- Nothing kept LF line endings for the shell scripts and `Cargo.toml` on Windows. `.gitattributes` does now; in a clone with `core.autocrlf=true` both files were CRLF without it and LF with it.
+- Three tests written after macOS last ran would fail there. `pip_runs_in_an_empty_private_folder` used GNU `stat -c`, and `a_push_address_that_is_not_utf8_is_refused` made a folder name macOS refuses; both are portable now. `writes_never_go_through_a_link_put_at_the_temporary_name` showed a real defect, HDS-146, which is fixed; the test is not limited to Linux.
+
+| Check | Result |
+| --- | --- |
+| `scripts/dev/verify-local.sh rust`: version, fmt, clippy, workspace tests, PostgreSQL 16, MySQL 8.4, MariaDB 11.4, Rust 1.89 | pass; workspace tests 638 passed, 0 failed, 18 ignored |
+| Tests of the 8 crates that export or use exports, in a copy where every export takes the macOS way (no `/proc/self/fd`) | pass: 346 passed, 0 failed, 15 ignored |
+| `scripts/dev/cross-check.sh`, both systems | pass |
+| Licence checks, end-to-end tests under Xvfb, `flutter build linux --release`, `hds-runtime`, `smoke-bundle.sh` | pass; end-to-end 15 passed, 1 skipped |
+| Dart format, analyze and tests (no Dart file changed since) | pass: app 333, design_system 38, data_grid 10, sql_editor 51 |
+| `cargo audit` | pass, 9 allowed warnings |
+| Workspace tests with the temporary folder behind a link, as on macOS, before the HDS-146 fix | 632 passed, 2 failed: both ask for a lowercase path, on Linux only, and the link's name had capitals. They passed behind a lowercase link |
+
+An earlier database run reported 4 failures in the background runtime tests. It was started with `docker` as the main group, and the tests then treat folders of the user's own group as open to others. With the user's own group they pass.
+
+Not run: anything on Windows or macOS with these changes, `package-windows.sh`, `package-macos.sh`, and the notebook tests that need `HDS_TEST_PYTHON`.

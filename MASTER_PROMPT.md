@@ -55,6 +55,7 @@ Then start Claude Code in that folder and paste:
 - HDS-142: an unused Android library is out of the desktop bundle.
 - HDS-144: DuckDB exports never worked on Windows, because the app kept the temporary file open. Fixed in `crates/file_engine/src/export.rs`.
 - macOS: no App Sandbox; data of the 0.1.0 alphas is copied once.
+- HDS-146: on macOS an export could be led through a link to overwrite another file. DuckDB now writes in a private folder there. Fixed together with a fault in `package-windows.sh` and two tests that could not pass on macOS (TEST_REPORT.md, "Checks on the new machine for 0.2.1").
 - `scripts/dev/cross-check.sh` and `scripts/dev/windows-tests.sh` (section 8).
 
 **2026-12-22 to 24: 0.2.0**
@@ -98,6 +99,7 @@ Full details are in CHANGELOG.md, TEST_REPORT.md and ISSUE_REGISTER.md.
    - **HDS-115:** `cargo audit` warnings, allowed in CI's audit list.
    - **HDS-143:** macOS may ask again for saved passwords after an update, until the app has a Developer ID.
    - **HDS-145:** on Windows a DuckDB file cannot be open in two places at once, such as a connection and a scheduled pipeline.
+   - **HDS-147:** on macOS, recipe exports to some network drives may fail.
    - **HDS-124 to HDS-134:** Low or Medium remainders of the security fixes, each with its gap described.
    - **HDS-136 to HDS-140:** behaviour changes, by design.
    - **HDS-141:** the bundle, Spark and old-Python tests still skip silently when their variables are unset.

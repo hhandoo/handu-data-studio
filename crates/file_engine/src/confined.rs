@@ -29,7 +29,9 @@
 //! every other export ([`crate::export::Target`]).
 
 use crate::error::{FileEngineError, FileEngineResult};
-use crate::export::{ExportFormat, ExportOptions, ExportOutcome, Target, copy_select, not_written};
+use crate::export::{
+    ExportFormat, ExportOptions, ExportOutcome, Target, copy_select_staged, not_written,
+};
 use crate::format::check_local_path;
 use crate::sql_text::quote_literal;
 use duckdb::Connection;
@@ -71,8 +73,16 @@ pub fn open(
     files: &[String],
     attach: Option<(&Path, &str)>,
 ) -> FileEngineResult<(Connection, TempDir)> {
-    let scratch = tempfile::Builder::new()
-        .prefix("hds-duckdb-")
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("hds-duckdb-");
+    // Results pass through this folder, and the system's temporary folder
+    // may be shared: only this user may open it (HDS-146).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let scratch = builder
         .tempdir()
         .map_err(|e| FileEngineError::io(std::env::temp_dir(), e))?;
     let spill = scratch.path().join("spill");
@@ -115,7 +125,15 @@ pub fn export(
         return Ok(not_written(dest));
     };
     let staged = scratch.join(format!("export.{}", format.extension()));
-    let out = copy_select(conn, select_sql, &staged, format, true, options);
+    let out = copy_select_staged(
+        conn,
+        select_sql,
+        &staged,
+        format,
+        true,
+        options,
+        Some(scratch),
+    );
     let result = out.and_then(|out| {
         copy_into(&staged, &target)?;
         target.commit()?;
@@ -265,5 +283,58 @@ mod tests {
     fn a_network_database_is_never_attached() {
         assert!(open(&[], Some((Path::new(r"\\attacker\share\x.duckdb"), "db"))).is_err());
         assert!(open(&[], Some((Path::new("//attacker/share/x.duckdb"), "db"))).is_err());
+    }
+
+    /// HDS-146: on a system without `/proc/self/fd` (macOS) DuckDB writes
+    /// into a private folder, which must be one this session may write to.
+    #[cfg(unix)]
+    #[test]
+    fn exports_work_without_handle_paths() {
+        crate::export::NO_HANDLE_PATHS.set(true);
+        let d = tempfile::tempdir().expect("tempdir");
+        let (conn, scratch) = open(&[], None).expect("open");
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(scratch.path())
+                .expect("scratch")
+                .permissions(),
+        );
+        assert_eq!(
+            mode & 0o777,
+            0o700,
+            "only this user may open the scratch folder"
+        );
+        for format in [
+            ExportFormat::Csv,
+            ExportFormat::Parquet,
+            ExportFormat::JsonLines,
+        ] {
+            let dest = d.path().join(format!("out.{}", format.extension()));
+            let out = export(
+                &conn,
+                scratch.path(),
+                "SELECT range AS n, '=' || range AS s FROM range(1000)",
+                &dest,
+                format,
+                false,
+                ExportOptions::default(),
+            )
+            .expect("export");
+            assert_eq!(out.rows, 1000, "{format:?}");
+            assert!(std::fs::metadata(&dest).expect("written").len() > 1000);
+        }
+        let csv = std::fs::read_to_string(d.path().join("out.csv")).expect("read");
+        assert!(
+            csv.starts_with(
+                "n,s
+0,'=0
+"
+            ),
+            "{}",
+            &csv[..40]
+        );
+        assert_eq!(csv.lines().count(), 1001);
+        let left = std::fs::read_dir(scratch.path()).expect("ls").count();
+        assert_eq!(left, 1, "only the spill folder is left");
+        crate::export::NO_HANDLE_PATHS.set(false);
     }
 }

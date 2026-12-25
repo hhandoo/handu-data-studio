@@ -20,6 +20,8 @@ Windows x64 and macOS (Apple Silicon) are back, next to Linux (ADR-0060).
 ### Security
 
 - Windows: a pipeline's local SQL runs only queries and a fixed list of other statement forms that can be checked completely, so SQL from a shared project cannot make Windows send your sign-in to another computer (HDS-123). `MERGE`, `CREATE MACRO`, `COPY FROM DATABASE` and settings that hold a path, among others, are refused there. Linux and macOS are unchanged.
+- macOS: while an export is written, a link put in the destination folder by someone else can no longer make it overwrite another file (HDS-146).
+- Linux: the temporary folder that recipe, pipeline and DuckDB file exports pass through can be opened only by you (HDS-146).
 
 ### Fixed
 
