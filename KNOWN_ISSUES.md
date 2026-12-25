@@ -1,19 +1,21 @@
 # Known issues
 
-What does not work yet, or works with limits, in the current development version (0.2.0-alpha.1). The details are in:
+What does not work yet, or works with limits, in the current version (0.2.1). The details are in:
 - [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md): what is built;
 - [ISSUE_REGISTER.md](ISSUE_REGISTER.md): defects and their fixes;
 - [TEST_REPORT.md](TEST_REPORT.md): what was verified, and how.
 
 ## Platforms
 
-- **Windows and macOS are untested for most features.** Development and testing happen on Linux; the release workflow builds Windows and macOS packages, but the features added since 0.1.0-alpha.4 (in 0.2.0-alpha.1) have not been run there.
+- **Windows and macOS have had little use by hand.** CI runs the engine's tests there, installs or opens the app and checks that it keeps running (0.2.1). The end-to-end tests of the interface run on Linux only.
+- **macOS: Apple Silicon only.** There is no Intel version.
+- **Windows: one opener per DuckDB file.** A DuckDB file that is open in a connection cannot be opened by a scheduled pipeline at the same time (HDS-145).
 - **Background runtime: Linux only.** On Windows and macOS schedules run only while the app is open (no service, named-pipe or launchd adapter yet), and the packages do not include `hds-runtime`.
-- **Window frame:** on Linux the desktop draws the window's title bar and buttons (ADR-0057). That was checked in tests and under Xvfb, not yet on a KDE Plasma or GNOME desktop. The app-drawn frame on Windows and macOS (ADR-0033) has not been run on those systems.
+- **Window frame:** on Linux the desktop draws the window's title bar and buttons (ADR-0057). That was checked in tests and under Xvfb, not yet on a KDE Plasma or GNOME desktop. The app-drawn frame on Windows and macOS (ADR-0033) has not been checked by hand there.
 - **AppImage icon:** an AppImage started straight from a download has no installed desktop entry, so some desktops show a generic window icon. Integrate it with the desktop (for example with AppImageLauncher or Gear Lever), or use the `.deb`.
 - **Login triggers** read systemd-logind, so they work only on Linux with systemd.
 - **Kernel memory and processor limits** apply on Linux only.
-- **Releases are not code-signed.** Windows SmartScreen and macOS Gatekeeper warn on first start (see INSTALLATION.md). The update itself is verified by its Ed25519 signature.
+- **Releases are not code-signed.** Windows SmartScreen and macOS Gatekeeper warn on first start (see INSTALLATION.md). No update signing key is set yet either, so the in-app updater does not offer new versions: install them by hand.
 
 ## Renamed to handuFORGE (ADR-0055)
 

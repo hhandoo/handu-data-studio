@@ -2533,3 +2533,15 @@ Pull request #26 was merged as `41edcc1`, and release run 51770138958 passed all
 | Release notes | the "Fixed" part of 0.2.1, the system warnings and the note about the updater were read |
 
 Not checked: the signatures of the provenance records (`gh` 2.46.0 here has no `attestation` command), and the apps by hand on Windows, macOS or Linux. No update signing key is set, so there is no `SHA256SUMS.sig` and the in-app updater does not offer this release.
+
+## Documentation and screenshots (2026-12-25)
+
+On `dev` after 0.2.1; no code changed.
+
+| Check | Result |
+| --- | --- |
+| `xvfb-run -a flutter test integration_test/ui_tour_test.dart -d linux` with `HDS_SHOTS` | pass, 1 test. It saved 51 screenshots; 8 of them, cropped to 1600×850, are in `docs/images` |
+| Links and anchors inside the repository, in README, SUPPORT, `docs/README.md` and the user pages | all found |
+| README rendered by GitHub's Markdown service, and its diagram by Mermaid 11 | looked at: images, tables and diagram show |
+
+The recipe step count in the README, the user guide and DEVELOPMENT_STATUS was corrected from 22 to 21, the number in `StepKind` and in the app's step list.

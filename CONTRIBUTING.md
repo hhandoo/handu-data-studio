@@ -17,10 +17,10 @@ Thank you for helping. By contributing you agree that your contributions are lic
 ## Workflow
 
 1. Open an issue for anything larger than a small fix.
-2. Create a branch, keep commits focused, and write tests with the change.
-3. Run the checks below locally; CI runs the same.
+2. Create a branch from `dev`, keep commits focused, and write tests with the change.
+3. Run the checks below locally. CI runs them, and more, on the pull request from `dev` to `main` that makes a release.
 4. Update `DEVELOPMENT_STATUS.md` and `CHANGELOG.md` (Unreleased) when behaviour changes.
-5. Open a pull request using the template.
+5. Open a pull request against `dev`, using the template.
 
 ## Checks
 
